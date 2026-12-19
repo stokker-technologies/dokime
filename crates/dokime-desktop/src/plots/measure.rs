@@ -84,7 +84,8 @@ fn frames(cx: &mut TestAppContext) {
                 grid.update(cx, |g, cx| {
                     g.offset = if scrolling { frame * 9 } else { 0 };
                     for i in g.offset / 240 * 3..(g.offset + 900).div_ceil(240) * 3 {
-                        let plot = project(&descriptor, &PlotEnvelope::decode(data.as_slice()).unwrap(), &theme, |_, _| None).unwrap();
+                        let plot =
+                            project(&descriptor, &PlotEnvelope::decode(data.as_slice()).unwrap(), None, &theme, |_, _| None).unwrap();
                         g.plots[i].update(cx, |v, cx| v.set_plot(plot, cx));
                     }
                     cx.notify();

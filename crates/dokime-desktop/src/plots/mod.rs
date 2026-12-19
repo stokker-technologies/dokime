@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Entity, EventEmitter, Hitbox, HitboxBehavior, Hsla, IntoElement,
+    App, AppContext, Bounds, Context, Corners, CursorStyle, DispatchPhase, Entity, EventEmitter, Hitbox, HitboxBehavior, Hsla, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathBuilder, Pixels, Point, Render, RenderImage, Rgba,
     ScrollEvent, SharedString, Styled, TextAlign, TextRun, Window, canvas, div, fill, point, px, size,
 };
@@ -68,6 +68,17 @@ impl Drag {
 /// Frames whose timings the statistics keep.
 const SAMPLES: usize = 600;
 
+#[derive(Clone, Copy, PartialEq)]
+struct SceneKey {
+    revision: u64,
+    viewport: Viewport,
+    size: [f32; 2],
+    scale: f32,
+    hover: Option<[f32; 2]>,
+    lag: Option<u64>,
+    playback: Option<usize>,
+}
+
 /// A plot in a GPUI window: it owns the viewport, so data revisions never move a view the
 /// viewer holds.
 pub struct PlotView {
@@ -77,6 +88,9 @@ pub struct PlotView {
     theme: Theme,
     lag: Lag,
     cache: Cache,
+    revision: u64,
+    building: bool,
+    prepared: Option<(SceneKey, Arc<Scene>)>,
     /// The textures of the rasters the last frame painted, by raster.
     images: HashMap<usize, (Arc<Raster>, Arc<RenderImage>)>,
     /// Textures no frame uses any more, released at the next paint.
@@ -99,6 +113,9 @@ impl PlotView {
             theme,
             lag: Lag::default(),
             cache: Cache::default(),
+            revision: 0,
+            building: false,
+            prepared: None,
             images: HashMap::new(),
             released: Vec::new(),
             drag: None,
@@ -115,6 +132,7 @@ impl PlotView {
         if !matches!(plot, Plot::Xy(_)) {
             self.playback = Default::default();
         }
+        self.revision += 1;
         self.plot = plot;
         if self.playback.held.is_none() {
             cx.notify();
@@ -154,21 +172,58 @@ impl PlotView {
         self.stats = FrameStats::default();
     }
 
-    /// Lays the frame out; runs before paint, with the window's cursor and scale.
-    fn prepare(&mut self, bounds: Bounds<Pixels>, scale: f32, cursor: Point<Pixels>) -> (Scene, Vec<Arc<RenderImage>>) {
-        let started = Instant::now();
+    fn prepare(&mut self, bounds: Bounds<Pixels>, window: &Window, cx: &mut Context<Self>) -> Option<(Arc<Scene>, Vec<Arc<RenderImage>>)> {
+        let cursor = window.mouse_position();
         let local = [f32::from(cursor.x - bounds.origin.x), f32::from(cursor.y - bounds.origin.y)];
-        let inside = self.area.contains(&cursor);
-        let scene = scene::build(scene::Frame {
-            plot: self.playback.held.as_ref().unwrap_or(&self.plot),
-            viewport: &mut self.viewport,
-            size: [f32::from(bounds.size.width), f32::from(bounds.size.height)],
-            scale,
-            theme: &self.theme,
-            hover: (inside && self.hovered && self.drag.is_none()).then_some(local),
+        let key = SceneKey {
+            revision: self.revision,
+            viewport: self.viewport,
+            size: [bounds.size.width.into(), bounds.size.height.into()],
+            scale: window.scale_factor(),
+            hover: (bounds.contains(&cursor) && self.hovered && self.drag.is_none()).then_some(local),
             lag: self.lag.shown(),
-            cache: &mut self.cache,
-        });
+            playback: match &self.playback.held {
+                Some(Plot::Xy(p)) => p.shown_until,
+                _ => None,
+            },
+        };
+        if !self.building && self.prepared.as_ref().is_none_or(|(previous, _)| previous != &key) {
+            self.building = true;
+            let plot = self.plot().clone();
+            let theme = self.theme.clone();
+            let mut cache = std::mem::take(&mut self.cache);
+            let work = cx.background_spawn(async move {
+                let started = Instant::now();
+                let mut viewport = key.viewport;
+                let scene = scene::build(scene::Frame {
+                    plot: &plot,
+                    viewport: &mut viewport,
+                    size: key.size,
+                    scale: key.scale,
+                    theme: &theme,
+                    hover: key.hover,
+                    lag: key.lag,
+                    cache: &mut cache,
+                });
+                (viewport, cache, Arc::new(scene), started.elapsed())
+            });
+            cx.spawn(async move |view, cx| {
+                let (viewport, cache, scene, elapsed) = work.await;
+                let _ = view.update(cx, |this, cx| {
+                    this.building = false;
+                    this.cache = cache;
+                    this.stats.build.push(elapsed);
+                    // A gesture during the build takes precedence over automatic fitting.
+                    if this.viewport == key.viewport {
+                        this.viewport = viewport;
+                        this.prepared = Some((SceneKey { viewport, ..key }, scene));
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        let scene = self.prepared.as_ref()?.1.clone();
         self.legend = scene
             .legend
             .iter()
@@ -188,8 +243,7 @@ impl PlotView {
             size: size(px(area.w), px(area.h)),
         };
         let images = self.textures(&scene);
-        self.stats.build.push(started.elapsed());
-        (scene, images)
+        Some((scene, images))
     }
 
     /// The texture of each raster in the scene, converting only rasters new to this frame.
@@ -344,13 +398,14 @@ impl Render for PlotView {
             .child(
                 canvas(
                     move |bounds, window, cx| {
-                        let (scale, cursor) = (window.scale_factor(), window.mouse_position());
-                        (
-                            view.update(cx, |this, _| this.prepare(bounds, scale, cursor)),
-                            window.insert_hitbox(bounds, HitboxBehavior::Normal),
-                        )
+                        if !window.content_mask().bounds.intersects(&bounds) {
+                            return None;
+                        }
+                        let frame = view.update(cx, |this, cx| this.prepare(bounds, window, cx))?;
+                        Some((frame, window.insert_hitbox(bounds, HitboxBehavior::Normal)))
                     },
-                    move |bounds, ((scene, images), hitbox), window, cx| {
+                    move |bounds, frame, window, cx| {
+                        let Some(((scene, images), hitbox)) = frame else { return };
                         let started = Instant::now();
                         let released = painter.update(cx, |this, _| std::mem::take(&mut this.released));
                         for image in released {

@@ -255,7 +255,7 @@ pub fn placeholder(data: &PlotPayload) -> Option<(&str, &str)> {
 
 /// Resolve parameters with an empty stream name and telemetry with its stream and field.
 pub fn project(
-    plot: &Plot, envelope: &PlotEnvelope, theme: &p::Theme, lookup: impl Fn(&str, &str) -> Option<f64>,
+    plot: &Plot, envelope: &PlotEnvelope, append_id: Option<u64>, theme: &p::Theme, lookup: impl Fn(&str, &str) -> Option<f64>,
 ) -> Result<p::Plot, String> {
     let data = envelope.payload.as_ref().ok_or("Plot Unavailable")?;
     let analysis = data.analysis.as_ref().and_then(|a| a.result.as_ref()?.kind.as_ref());
@@ -427,7 +427,7 @@ pub fn project(
                 axes,
                 style,
                 times: frame()?.time.clone().into(),
-                append_id: None,
+                append_id,
                 y: traces()?,
                 shown_until: None,
             }
@@ -747,7 +747,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let p::Plot::TimeSeries(t) = project(&plot, &env, &p::Theme::light(), |_, _| None).unwrap() else { panic!() };
+        let p::Plot::TimeSeries(t) = project(&plot, &env, None, &p::Theme::light(), |_, _| None).unwrap() else { panic!() };
         assert_eq!(t.axes.right_unit, "W");
         assert_eq!(t.y[0].axis, p::TraceAxis::Right);
         assert!(t.y[0].y[1].is_nan());

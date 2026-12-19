@@ -35,7 +35,7 @@ use tonic::Status;
 
 type Selection = BTreeMap<String, DocumentPlotDefinition>;
 #[derive(Default)]
-pub(crate) struct Panels {
+pub struct Panels {
     active: Selection,
     pub(crate) prompts: Vec<dokime_client_internal::PromptView>,
     shown: Vec<dokime_client_internal::PromptView>,
@@ -84,7 +84,10 @@ async fn stream(
             let Some(id) = change.envelope.as_ref().map(|e| e.plot_id.clone()) else { continue };
             let Some(descriptor) = selection.get(&id).and_then(plots::descriptor) else { continue };
             let live = held.entry(id.clone()).or_default();
+            let before = live.data_revision();
             live.apply(change, now).map_err(Status::data_loss)?;
+            let changed = live.data_revision() != before;
+            let append_id = live.append_id();
             let mut frame = Frame {
                 id,
                 plot: None,
@@ -98,14 +101,16 @@ async fn stream(
                 if let Some((title, reason)) = plots::placeholder(payload) {
                     frame.label = Some(format!("{title} · {reason}"))
                 } else {
-                    match plots::project(&descriptor, envelope, &theme, |_, _| None) {
-                        Ok(mut plot) => {
-                            if let Plot::TimeSeries(series) = &mut plot {
-                                series.axes.markers.extend(plots::prompt_markers(&prompts, theme.trace(0)));
+                    if changed {
+                        match plots::project(&descriptor, envelope, append_id, &theme, |_, _| None) {
+                            Ok(mut plot) => {
+                                if let Plot::TimeSeries(series) = &mut plot {
+                                    series.axes.markers.extend(plots::prompt_markers(&prompts, theme.trace(0)));
+                                }
+                                frame.plot = Some(plot);
                             }
-                            frame.plot = Some(plot);
+                            Err(e) => frame.label = Some(e),
                         }
-                        Err(e) => frame.label = Some(e),
                     }
                     frame.stats = plots::statistics(&descriptor, payload)
                         .into_iter()
@@ -130,16 +135,16 @@ impl Panels {
         let next = Rc::new(RefCell::new(Selection::new()));
         self.next = next.clone();
         let weak = cx.weak_entity();
-        window.on_next_frame(move |_, cx| {
+        window.on_next_frame(move |window, cx| {
             let _ = weak.update(cx, |doc, cx| {
                 if Rc::ptr_eq(&doc.panels.next, &next) {
-                    doc.panels.sync(host, next.take(), cx);
+                    doc.panels.sync(host, next.take(), window, cx);
                 }
             });
         });
     }
 
-    fn sync(&mut self, host: Option<host::Session>, next: Selection, cx: &mut Context<Document>) {
+    fn sync(&mut self, host: Option<host::Session>, next: Selection, window: &Window, cx: &mut Context<Document>) {
         if self.active == next && self.prompts == self.shown {
             return;
         }
@@ -158,13 +163,47 @@ impl Panels {
             doc.panels.error = result.err().map(|e| format!("Stale · {}", e.message()));
             cx.notify();
         });
+        let handle = window.window_handle();
         let delivery = cx.spawn(async move |weak, cx| {
-            while let Some(frames) = rx.recv().await {
+            while let Some(first) = rx.recv().await {
+                let (send, mut tick) = tokio::sync::oneshot::channel();
+                if handle
+                    .update(cx, |_, window, _| {
+                        window.on_next_frame(move |_, _| {
+                            let _ = send.send(());
+                        })
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                // Merge only projected frames. Every host delta has already reached LivePlot.
+                let mut frames = HashMap::new();
+                let mut batch = first;
+                loop {
+                    for mut frame in batch {
+                        if let Some(previous) = frames.remove(&frame.id) {
+                            let previous: Frame = previous;
+                            if frame.plot.is_none() {
+                                frame.plot = previous.plot;
+                            }
+                            if frame.stats.is_empty() {
+                                frame.stats = previous.stats;
+                            }
+                        }
+                        frames.insert(frame.id.clone(), frame);
+                    }
+                    tokio::select! {
+                        biased;
+                        _=&mut tick => break,
+                        next=rx.recv()=>if let Some(next)=next {batch=next;}else{let _=tick.await;break;}
+                    }
+                }
                 if weak
                     .update(cx, |doc, cx| {
                         let panels = &mut doc.panels;
                         let mut changed = false;
-                        for frame in frames {
+                        for frame in frames.into_values() {
                             let id = frame.id;
                             if panels.labels.get(&id) != frame.label.as_ref() {
                                 changed = true;
@@ -182,11 +221,13 @@ impl Panels {
                                     },
                                 );
                             }
+                            if let Some(view) = panels.views.get(&id) {
+                                view.update(cx, |view, cx| view.set_behind(Some(Duration::from_millis(frame.behind)), cx));
+                            }
                             if let Some(plot) = frame.plot {
                                 if let Some(view) = panels.views.get(&id) {
                                     view.update(cx, |view, cx| {
                                         view.set_plot(plot, cx);
-                                        view.set_behind(Some(Duration::from_millis(frame.behind)), cx);
                                     });
                                 } else {
                                     let view = cx.new(|_| PlotView::new(plot, Viewport::new(Mode::Fit), theme.clone()));
@@ -234,7 +275,6 @@ impl Panels {
                 }
             }
         }
-        let mut panel = v_flex().relative().h(px(300.)).w_full();
         if let Some(view) = self.views.get(&id) {
             let viewport = view.read(cx).viewport();
             if let Some(request) = &mut def.request
@@ -242,6 +282,43 @@ impl Panels {
             {
                 request.viewport = Some(PlotWindow { from: viewport.x.min, to: viewport.x.max });
             }
+        }
+        let visible = self.active.contains_key(&id);
+        let key = id.clone();
+        let mut panel = v_flex().relative().h(px(300.)).w_full();
+        let next = self.next.clone();
+        panel = panel.child(
+            canvas(
+                move |bounds, window, _| {
+                    if window.content_mask().bounds.intersects(&bounds) {
+                        if let Some(PlotRequest {
+                            panel_width,
+                            panel_height,
+                            plot_type,
+                            max_points,
+                            ..
+                        }) = &mut def.request
+                        {
+                            *panel_width = Some(f32::from(bounds.size.width).round() as u32);
+                            *panel_height = Some(f32::from(bounds.size.height).round() as u32);
+                            if *plot_type == dokime_sdk::PlotKind::TimeSeries as i32 {
+                                let budget = u64::from(panel_width.unwrap_or(1).max(1)) * 4;
+                                *max_points = Some(max_points.map_or(budget, |limit| limit.min(budget)));
+                            }
+                        }
+                        next.borrow_mut().insert(id, def);
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        );
+        if !visible {
+            return panel;
+        }
+        let id = key;
+        if let Some(view) = self.views.get(&id) {
             panel = panel.child(div().flex_1().min_h_0().child(view.clone()));
         }
         if let Some(label) = self.error.as_ref().or(self.labels.get(&id)) {
@@ -309,23 +386,7 @@ impl Panels {
                 });
             }),
         ));
-        let next = self.next.clone();
-        panel.child(
-            canvas(
-                move |bounds, window, _| {
-                    if window.content_mask().bounds.intersects(&bounds) {
-                        if let Some(PlotRequest { panel_width, panel_height, .. }) = &mut def.request {
-                            *panel_width = Some(f32::from(bounds.size.width).round() as u32);
-                            *panel_height = Some(f32::from(bounds.size.height).round() as u32);
-                        }
-                        next.borrow_mut().insert(id, def);
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .size_full(),
-        )
+        panel
     }
 }
 

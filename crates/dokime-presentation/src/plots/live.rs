@@ -14,6 +14,8 @@ use dokime_protocol::host::plots::*;
 #[derive(Default)]
 pub struct LivePlot {
     held: Option<PlotEnvelope>,
+    append_id: Option<u64>,
+    revision: u64,
     buckets: std::collections::BTreeMap<i64, PlotFrame>,
     waiting: Option<u64>,
     behind: Option<(u64, u64)>,
@@ -23,6 +25,15 @@ pub struct LivePlot {
 }
 
 impl LivePlot {
+    pub fn append_id(&self) -> Option<u64> {
+        self.append_id
+    }
+
+    /// Statistics and status updates do not change the plotted columns.
+    pub fn data_revision(&self) -> u64 {
+        self.revision
+    }
+
     pub fn lag(&mut self, behind_ms: u64, now_ms: u64) {
         if behind_ms > 0 {
             self.behind = Some(((behind_ms.saturating_add(500) / 1000).max(1), now_ms))
@@ -74,6 +85,7 @@ impl LivePlot {
         }
         let data = next.payload.as_mut().ok_or("Missing plot payload")?;
         let pending = data.summaries.is_empty();
+        let replaced = matches!(kind, Snapshot | Replace) || !data.replaced_buckets.is_empty();
         match kind {
             Snapshot | Replace => {
                 if pending && let Some(old) = previous.and_then(|e| e.payload.as_mut()) {
@@ -135,6 +147,19 @@ impl LivePlot {
                 }
             }
             _ => return Err("Unknown update"),
+        }
+        if kind != Statistics {
+            self.revision += 1;
+            if replaced {
+                use std::hash::{DefaultHasher, Hash, Hasher};
+                use std::sync::atomic::{AtomicU64, Ordering};
+                // A restarted watch can replace a snapshot at the very same host revision.
+                static GENERATION: AtomicU64 = AtomicU64::new(0);
+                let e = self.held.as_ref().ok_or("Missing snapshot")?;
+                let mut hash = DefaultHasher::new();
+                (&e.plot_id, &e.epoch, &e.selection, GENERATION.fetch_add(1, Ordering::Relaxed)).hash(&mut hash);
+                self.append_id = Some(hash.finish());
+            }
         }
         self.statistics_pending = pending && kind != Statistics;
         self.waiting = None;
@@ -246,6 +271,24 @@ mod tests {
             }),
         }
     }
+    #[test]
+    fn only_appends_preserve_trajectory_identity() {
+        use PlotStreamKind::*;
+        let mut p = LivePlot::default();
+        p.apply(update(Snapshot, 1, vec![0.], vec![]), 0).unwrap();
+        let first = p.append_id().unwrap();
+        p.apply(update(Delta, 2, vec![1.], vec![]), 0).unwrap();
+        let revision = p.data_revision();
+        p.apply(update(Statistics, 3, vec![], vec![]), 0).unwrap();
+        assert_eq!(p.data_revision(), revision);
+        assert_eq!(p.append_id(), Some(first));
+        for (revision, kind) in [(4, Delta), (5, Replace), (5, Snapshot)] {
+            let old = p.append_id();
+            p.apply(update(kind, revision, vec![0.5], vec![0.]), 0).unwrap();
+            assert_ne!(p.append_id(), old);
+        }
+    }
+
     #[test]
     fn revisions_and_dirty_buckets() {
         let mut p = LivePlot::default();
