@@ -59,10 +59,7 @@ fn client_manages_secret_storage() -> Result<(), Box<dyn Error>> {
             // Save a Secret by Identifier and Reject Stale Edits
             let root = super::support::tempdir()?;
             let storage = root.path().to_owned();
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
-            let process =
-                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(&storage, &credentials.environment).await?;
+            let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(&storage).await?;
             let secrets =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .secrets
@@ -115,8 +112,7 @@ fn client_manages_secret_storage() -> Result<(), Box<dyn Error>> {
             assert!(preview.entries[0].exists);
             assert!(secrets.import(b"invalid".to_vec(), Default::default(), Default::default(), true).await.is_err());
             process.close().await?;
-            let process =
-                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(&storage, &credentials.environment).await?;
+            let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(&storage).await?;
             let secrets =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .secrets

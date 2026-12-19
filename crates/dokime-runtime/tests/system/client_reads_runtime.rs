@@ -116,9 +116,7 @@ fn registered_backend_retains_uploaded_content_after_restart() -> Result<(), Box
         tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Publish Through Product Files Backed by the Library Storage Manager
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let bytes = (0..4096).map(|index| (index % 251) as u8).collect::<Vec<_>>();
@@ -129,7 +127,7 @@ fn registered_backend_retains_uploaded_content_after_restart() -> Result<(), Box
             process.close().await?;
 
             // Reopen the Same Backend and Read the Original Durable Reference
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let retained = client.files.get(file.clone()).await?;
@@ -155,11 +153,7 @@ fn client_reads_runtime() -> Result<(), Box<dyn Error>> {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Start a Real Host and Inspect Desktop Bootstrap Identity
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
-            let process =
-                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &credentials.environment)
-                    .await?;
+            let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, super::support::client_settings())?;
             let status = client.status.get().await?;
@@ -185,9 +179,7 @@ fn client_reads_runtime() -> Result<(), Box<dyn Error>> {
             process.close().await?;
 
             // Reopen the Same Root with a New History and Stable Identity
-            let process =
-                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &credentials.environment)
-                    .await?;
+            let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, super::support::client_settings())?;
             let reopened = client.status.get().await?;

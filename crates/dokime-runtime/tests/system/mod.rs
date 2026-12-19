@@ -36,7 +36,6 @@ mod client_runs_thermal_suite_over_grpc;
 mod client_transfers_execution_content;
 mod client_upgrades_managed_plugin_with_streams;
 mod cpp_plugin_matches_rust_thermal_evidence;
-#[cfg(target_os = "windows")]
 mod credentials_leave_with_discarded_roots;
 mod csharp_plugin_matches_rust_thermal_evidence;
 mod cycle_seal_retains_evidence;

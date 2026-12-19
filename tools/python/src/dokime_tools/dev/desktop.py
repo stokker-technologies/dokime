@@ -21,7 +21,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import uuid
 from collections.abc import Mapping, Sequence
 from ctypes import wintypes
 from pathlib import Path
@@ -169,36 +168,12 @@ class Owner:
 # === Public Functions === #
 
 
-def isolated(source: Mapping[str, str], root: Path, namespace: str) -> dict[str, str]:
+def isolated(source: Mapping[str, str], root: Path) -> dict[str, str]:
     """The Environment That Confines the Desktop, Its Host and Tools to One Root and Namespace."""
     environment = {name: value for name, value in source.items() if name not in REDIRECTS}
     environment["DOKIME_APPLICATION_ROOT"] = str(root)
-    environment["DOKIME_CREDENTIAL_NAMESPACE"] = namespace
+    environment["DOKIME_CREDENTIAL_NAMESPACE"] = f"file:{root.resolve() / 'credentials'}"
     return environment
-
-
-def discard(root: Path, namespace: str, host: Path, environment: Mapping[str, str]) -> None:
-    """Remove Every Credential Each Root Under This Folder Holds, Then the Folder."""
-    failed = []
-    for marker in sorted(root.rglob("backend-id")):
-        removed = subprocess.run(
-            [str(host), "--credential-namespace", namespace, "--storage", str(marker.parent), "--remove-credentials"],
-            env=dict(environment),
-            check=False,
-            creationflags=spawn_flags(),
-            stdin=subprocess.DEVNULL,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-        )
-        if removed.returncode != 0:
-            failed.append(str(marker.parent))
-    if failed:
-        # Deleting the Folder Now Would Orphan Its Credentials; Keep It for a Manual Removal.
-        raise policy.ToolError(
-            f"Remove Credentials of {', '.join(failed)} in Namespace {namespace}; Kept {root}. Rerun "
-            f"{host.name} --credential-namespace {namespace} --storage <root> --remove-credentials, Then Delete It"
-        )
-    shutil.rmtree(root)
 
 
 def plugin_paths(arguments: list[str] | None = None) -> list[Path]:
@@ -241,7 +216,7 @@ def main(arguments: list[str] | None = None) -> int:
         stderr=sys.stderr,
     )
 
-    # Build the Shipped Plugins and the Tools That Install Them and Remove Credentials
+    # Build the Shipped Plugins and the CLI That Installs Them
     shipped = [plugin["package"] for plugin in policy.policy(ROOT, "release").get("plugins", [])]
     subprocess.run(
         [
@@ -257,10 +232,6 @@ def main(arguments: list[str] | None = None) -> int:
             "dokime-cli",
             "--bin",
             "dokime",
-            "--package",
-            "dokime-runtime",
-            "--bin",
-            "dokime-host",
         ],
         cwd=ROOT,
         check=True,
@@ -270,12 +241,11 @@ def main(arguments: list[str] | None = None) -> int:
         stderr=sys.stderr,
     )
     cli = ROOT / "target/debug" / f"dokime{extension}"
-    host = ROOT / "target/debug" / f"dokime-host{extension}"
 
     # Create the Disposable Root and Credential Namespace; Never the User's Own
     root = Path(tempfile.mkdtemp(prefix="dokime-dev-"))
-    namespace = f"dokime-dev-{uuid.uuid4().hex}"
-    environment = isolated(os.environ, root, namespace)
+    environment = isolated(os.environ, root)
+    namespace = environment["DOKIME_CREDENTIAL_NAMESPACE"]
     data = root / "data"
     print(f"[dev] Application Root: {root}", flush=True)
     print(f"[dev] Credential Namespace: {namespace}", flush=True)
@@ -400,7 +370,7 @@ def main(arguments: list[str] | None = None) -> int:
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), signal.SIG_IGN)
         owner.stop()
-        discard(root, namespace, host, environment)
+        shutil.rmtree(root)
         print(f"[dev] Removed {root} and the Credentials of {namespace}", flush=True)
     return status
 

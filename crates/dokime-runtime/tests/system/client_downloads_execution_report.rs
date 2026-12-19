@@ -60,8 +60,6 @@ fn client_downloads_execution_report() -> Result<(), Box<dyn Error>> {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Seal an Execution; Sealing Freezes Its Report Once
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
             let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
             let entry = host.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let origin = host.materialize(&entry, "execution.execution.capture", super::support::parameters(23.0, 0, true)).await?;
@@ -76,7 +74,7 @@ fn client_downloads_execution_report() -> Result<(), Box<dyn Error>> {
             drop(host);
 
             // Create Returns the Frozen Report After Restart, for Every Request
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, super::support::client_settings())?;
             let subject = ReportSubject {

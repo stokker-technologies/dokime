@@ -51,9 +51,7 @@ fn client_installs_and_removes_managed_plugins() -> Result<(), Box<dyn Error>> {
             let executable = std::fs::read(support::thermal_fixture()?)?;
             let first_archive = bundle(&executable, "thermal", "1.0.0")?;
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let (placement, options) = installation(&client, first_archive).await?;
@@ -82,7 +80,7 @@ fn client_installs_and_removes_managed_plugins() -> Result<(), Box<dyn Error>> {
             process.close().await?;
 
             // Restart Activates the Durable Managed Entry and Deletion Retires It
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let restarted = client.plugins.get("thermal").await?.entry.unwrap();

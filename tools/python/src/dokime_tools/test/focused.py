@@ -21,7 +21,6 @@ from pathlib import Path
 
 # Third Party Imports
 # Local Imports
-import dokime_tools.test.credentials
 import dokime_tools.test.scratch
 
 from .. import temporary
@@ -130,23 +129,16 @@ def run(directory: Path, arguments: Sequence[str], *, plan: bool = False) -> int
         environment = dict(cargo.compiler_environment("test"), CARGO_BUILD_WARNINGS="deny", TEST_PROFILE="dev")
         scratch_root = dokime_tools.test.scratch.Root(environment, destination.parent)
         try:
-            scratch_environment = scratch_root.environment
-            credential_store = dokime_tools.test.credentials.Store(scratch_environment) if names else None
-            try:
-                selected = credential_store.environment if credential_store is not None else scratch_environment
-                result = subprocess.run(
-                    command,
-                    cwd=directory,
-                    env=selected,
-                    stdin=sys.stdin,
-                    stdout=sys.stdout,
-                    stderr=sys.stderr,
-                    check=False,
-                    creationflags=spawn_flags(),
-                )
-            finally:
-                if credential_store is not None:
-                    credential_store.close()
+            result = subprocess.run(
+                command,
+                cwd=directory,
+                env=scratch_root.environment,
+                stdin=sys.stdin,
+                stdout=sys.stdout,
+                stderr=sys.stderr,
+                check=False,
+                creationflags=spawn_flags(),
+            )
         finally:
             try:
                 junit = scratch / "store" / nextest.PROFILE / "junit.xml"

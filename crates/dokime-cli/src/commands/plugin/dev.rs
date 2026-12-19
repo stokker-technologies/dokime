@@ -36,7 +36,7 @@ use tokio::{
 // Local Imports
 use crate::{Result, error::Error, settings::Settings};
 use dokime_packaging::bundle::{self, DevelopmentInput};
-use dokime_runtime::{PluginProcess, STOP_GRACE, process, services};
+use dokime_runtime::{PluginProcess, STOP_GRACE, process};
 
 /* === Constants === */
 
@@ -72,9 +72,7 @@ pub(crate) async fn run(args: Args, mut settings: Settings) -> Result<()> {
     settings.pairing = None;
     settings.endpoint = None;
     settings.storage = None;
-    settings.credential_namespace =
-        root.path().file_name().ok_or("Develop Plugin: Name the Temporary Root")?.to_string_lossy().into_owned();
-    let credentials = settings.credentials()?;
+    settings.credential_namespace = format!("file:{}", root.path().join("credentials").display());
     let mut server = None;
     let mut process = None;
     let mut desktop = None;
@@ -168,13 +166,7 @@ pub(crate) async fn run(args: Args, mut settings: Settings) -> Result<()> {
         None => Ok(()),
     };
     drop(process);
-    let removed = if root.path().join("backend-id").exists() { services::remove_credentials(root.path(), &credentials) } else { Ok(()) };
-    if let Err(error) = desktop_closed.and(closed).and(stopped).and(removed) {
-        let retained = root.keep();
-        return Err(
-            format!("Develop Plugin: {result:?}; Cleanup Failed: {error}; Inspect the Retained Root at {}", retained.display()).into()
-        );
-    }
+    desktop_closed.and(closed).and(stopped)?;
     root.close()?;
     result
 }

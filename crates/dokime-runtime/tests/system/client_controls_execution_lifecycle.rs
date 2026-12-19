@@ -185,11 +185,9 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
         time::timeout(super::support::SYSTEM_HANG_GUARD, async {
         // Create a Mutable Cycle and Register Its Cases Without Running
         let root = super::support::tempdir()?;
-        let credential_root = super::support::tempdir()?;
-        let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
         let settings = super::support::settings();
         let mut plugin = PluginProcess::start(&super::support::thermal_fixture()?, true, &settings.placement).await?;
-        let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+        let process = HostProcess::start(root.path()).await?;
         let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
         let client = Client::from_channel(channel.clone(), super::support::client_settings())?;
         let entry = client
@@ -711,7 +709,7 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
         process.close().await?;
 
         // Read the Durable Command After Restarting the Host
-        let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+        let process = HostProcess::start(root.path()).await?;
         let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?;
         let command = client.executions.commands.get("finish-command", identifier).await?.command.unwrap();
         assert_eq!(command.phase, ExecutionCommandPhase::Completed as i32);
@@ -728,11 +726,9 @@ fn unfinished_command_receipts_interrupt_after_restart() -> Result<(), Box<dyn E
         time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Start the Host and Thermal Plugin
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
             let settings = super::support::settings();
             let mut plugin = PluginProcess::start(&super::support::thermal_fixture()?, true, &settings.placement).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, super::support::client_settings())?;
             let entry = client
@@ -818,7 +814,7 @@ fn unfinished_command_receipts_interrupt_after_restart() -> Result<(), Box<dyn E
 
             // Interrupt the Process and Recover the Command Receipt
             process.kill().await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, super::support::client_settings())?;
             let recovered = client.executions.commands.get("interrupted-command", identifier.clone()).await?.command.unwrap();

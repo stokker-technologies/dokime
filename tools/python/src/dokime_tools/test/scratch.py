@@ -40,6 +40,7 @@ class Root:
         self.reports = reports
         try:
             self.environment = dict(os.environ if environment is None else environment)
+            self.environment["DOKIME_CREDENTIAL_NAMESPACE"] = f"file:{self._directory.root / 'credentials'}"
             self.environment.update({name: str(self.path) for name in ("TEMP", "TMP", "TMPDIR")})
         except BaseException:
             self._directory.close()

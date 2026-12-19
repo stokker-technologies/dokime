@@ -433,7 +433,6 @@ pub(super) fn benchmark(criterion: &mut Criterion, executor: &Runtime, times: &T
     });
     if let Some(delivery) = delivery {
         executor.block_on(delivery.server.close()).unwrap();
-        services::remove_credentials(delivery.root.path(), &publication::credentials()).unwrap();
     }
     group.finish();
 }

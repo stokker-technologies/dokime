@@ -195,8 +195,6 @@ fn python_client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
         time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Prepare the Installed Pure SDK and Launch the Real Plugin and Host
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
             let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
             let python = env::var_os("DOKIME_PYTHON").map(PathBuf::from).unwrap_or_else(|| {
                 let directory = if EXE_SUFFIX.is_empty() { ".venv/bin" } else { ".venv/Scripts" };
@@ -204,7 +202,7 @@ fn python_client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
             });
             let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/system/client_thermal.py");
             let expected = root.path().join("expected.bin");
-            let process = HostProcess::start_with_environment(&root.path().join("store"), &credentials.environment).await?;
+            let process = HostProcess::start(&root.path().join("store")).await?;
 
             // Drive the Complete Journey with the Pure Python Package's Generated Clients
             let output = Command::from(process::command(&python))
@@ -218,7 +216,7 @@ fn python_client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
             process.close().await?;
 
             // Reconnect After a Real Process Restart and Compare All Stored Evidence
-            let process = HostProcess::start_with_environment(&root.path().join("store"), &credentials.environment).await?;
+            let process = HostProcess::start(&root.path().join("store")).await?;
             let output = Command::from(process::command(&python))
                 .arg(&script)
                 .args(["read", &process.url])

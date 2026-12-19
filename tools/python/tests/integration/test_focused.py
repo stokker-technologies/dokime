@@ -26,7 +26,6 @@ from unittest.mock import patch
 # Local Imports
 import dokime_tools.test
 import dokime_tools.test.archive
-import dokime_tools.test.credentials
 import dokime_tools.test.scratch
 from dokime_tools.ci import tasks
 from dokime_tools.test import focused, lanes
@@ -288,9 +287,6 @@ class ChangedPathsTests(unittest.TestCase):
                 return SimpleNamespace(returncode=7)
 
             with (
-                patch.object(
-                    dokime_tools.test.credentials, "Store", side_effect=lambda environment: Resource(environment)
-                ) as store_factory,
                 patch.object(focused.subprocess, "run", side_effect=execute),
                 patch.object(
                     focused.cargo, "compiler_environment", return_value={"CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER": "custom-linker"}
@@ -298,7 +294,6 @@ class ChangedPathsTests(unittest.TestCase):
             ):
                 self.assertEqual(focused.run(root, ["--package", "example", "--test", "integration", "save", "--", "--exact"]), 7)
                 self.assertEqual(focused.run(root, ["--package", "example", "--tests", "--no-run"]), 7)
-            self.assertEqual(store_factory.call_count, 2)
             self.assertEqual(compiler.call_count, 2)
             compiler.assert_called_with("test")
             for command, _, _ in observed:
@@ -309,6 +304,7 @@ class ChangedPathsTests(unittest.TestCase):
             self.assertEqual(command[-3:], ["--", "--exact", "save"])
             self.assertEqual(command[command.index("--no-tests") + 1], "fail")
             self.assertNotIn("--no-tests", observed[1][0])
+            self.assertTrue(options["env"]["DOKIME_CREDENTIAL_NAMESPACE"].startswith("file:"))
             self.assertEqual(options["env"]["CARGO_BUILD_WARNINGS"], "deny")
             self.assertEqual(options["env"]["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"], "custom-linker")
             self.assertFalse(profile["fail-fast"])

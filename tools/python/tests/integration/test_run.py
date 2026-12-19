@@ -25,7 +25,7 @@ from unittest.mock import Mock, patch
 # Third Party Imports
 # Local Imports
 from dokime_tools.build import paths
-from dokime_tools.test import archive, benchmark, credentials, execution, job, lanes, policy, report
+from dokime_tools.test import archive, benchmark, execution, job, lanes, policy, report
 
 # Type Checking Imports
 
@@ -50,22 +50,18 @@ class RunTests(unittest.TestCase):
             junit = scratch / "junit.xml"
             junit.write_text('<testsuite><testcase name="passes"/></testsuite>', encoding="utf-8")
             rules = policy.load(ROOT)
-            store = Mock(environment={"DBUS_SESSION_BUS_ADDRESS": "unix:path=/private-credentials"})
-            with (
-                patch.object(credentials, "Store", return_value=store) as create,
-                patch.object(execution, "execute", return_value=0) as execute,
-            ):
+            with patch.object(execution, "execute", return_value=0) as execute:
                 result = lanes.record(directory, rules, "unit-rust", "unit", "rust", ".", "dev", [], directory, {}, junit, scratch)
                 self.assertEqual(result["outcome"], "passed")
-                create.assert_called_once()
-                self.assertIs(execute.call_args.args[2], store.environment)
-                store.close.assert_called_once()
+                namespace = execute.call_args.args[2]["DOKIME_CREDENTIAL_NAMESPACE"]
+                self.assertEqual(namespace, f"file:{Path(execute.call_args.args[2]['TEMP']).parent / 'credentials'}")
+                self.assertFalse(Path(namespace.removeprefix("file:")).parent.exists())
 
                 execute.side_effect = RuntimeError("Controlled Runner Failure")
                 self.assertRaises(
                     RuntimeError, lanes.record, directory, rules, "unit-rust", "unit", "rust", ".", "dev", [], directory, {}, junit, scratch
                 )
-                self.assertEqual(store.close.call_count, 2)
+                self.assertFalse(Path(execute.call_args.args[2]["TEMP"]).exists())
         finally:
             temporary_directory.cleanup()
 

@@ -31,7 +31,7 @@ import dokime_tools.test.desktop
 
 from ..build import paths
 from ..release import reports
-from . import archive, credentials, desktop_bench, execution, lanes, policy, report, scratch
+from . import archive, desktop_bench, execution, lanes, policy, report, scratch
 
 # Type Checking Imports
 
@@ -192,7 +192,7 @@ def _codegen(directory: Path) -> dict:
 def _system(
     directory: Path, command: list[str], cwd: Path, environment: dict[str, str], home: Path, *, desktop: bool
 ) -> tuple[int, int | None]:
-    """System Benches Run Real Hosts in Reclaimed Scratch: the Desktop With a Display, the Rest With a Private Credential Store."""
+    """System Benches Run Real Hosts in Reclaimed Scratch."""
     root = scratch.Root(environment, home / ("desktop" if desktop else "scratch"))
     try:
         if desktop:
@@ -201,11 +201,7 @@ def _system(
                 return execution.measure(command, cwd, root.environment, output=home / "run.log")
             finally:
                 display.close()
-        store = credentials.Store(root.environment)
-        try:
-            return execution.measure(command, cwd, store.environment, output=home / "run.log")
-        finally:
-            store.close()
+        return execution.measure(command, cwd, root.environment, output=home / "run.log")
     finally:
         root.close()
 

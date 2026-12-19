@@ -66,7 +66,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut plugin = None;
     let mut controlled = false;
     let mut manual = false;
-    let mut remove_credentials = false;
     let mut environment = None;
     let mut credentials = CredentialNamespace::default();
     while let Some(argument) = arguments.next() {
@@ -76,7 +75,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "--launch-plugin" => plugin = Some(PathBuf::from(arguments.next().ok_or("Start Plugin: Supply --launch-plugin PATH")?)),
             "--controlled-clock" => controlled = true,
             "--manual-clock" => manual = true,
-            "--remove-credentials" => remove_credentials = true,
             "--credential-namespace" => {
                 credentials = CredentialNamespace::new(arguments.next().ok_or("Start Host: Supply --credential-namespace NAME")?)?
             }
@@ -88,11 +86,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let file = environment.as_deref().map(log_directives).transpose()?.flatten();
     let directives = env::var("RUST_LOG").ok().or(file).unwrap_or_default();
     let filter = EnvFilter::builder().with_default_directive(LevelFilter::INFO.into()).parse(directives)?;
-    if remove_credentials {
-        let root = root.ok_or("Remove Credentials: Supply --storage PATH")?;
-        services::remove_credentials(&root, &credentials)?;
-        return Ok(());
-    }
     if controlled && manual {
         return Err("Start Host: Choose --controlled-clock or --manual-clock".into());
     }
