@@ -115,7 +115,9 @@ pub fn number(n: f64, f: Option<&ValueFormat>, increment: Option<f64>) -> String
 pub fn seconds(t: &Timestamp) -> f64 {
     t.seconds as f64 + f64::from(t.nanos) * 1e-9
 }
-pub fn timestamp(t: &Timestamp, f: Option<&ValueFormat>, run: Option<&Timestamp>, cycle: Option<&Timestamp>) -> String {
+pub fn timestamp(
+    t: &Timestamp, f: Option<&ValueFormat>, run: Option<&Timestamp>, cycle: Option<&Timestamp>, offset: time::UtcOffset,
+) -> String {
     let pattern = match format_kind(f) {
         Some(Format::ElapsedSinceRun(v) | Format::ElapsedSinceCycle(v)) => {
             let start = if matches!(format_kind(f), Some(Format::ElapsedSinceRun(_))) { run } else { cycle };
@@ -133,6 +135,7 @@ pub fn timestamp(t: &Timestamp, f: Option<&ValueFormat>, run: Option<&Timestamp>
         return "-".into();
     };
     let mut out = String::new();
+    let Some(d) = d.checked_to_offset(offset) else { return "-".into() };
     let mut chars = pattern.chars();
     while let Some(c) = chars.next() {
         if c != '%' {
@@ -153,8 +156,8 @@ pub fn timestamp(t: &Timestamp, f: Option<&ValueFormat>, run: Option<&Timestamp>
     }
     out
 }
-pub fn time_of_day(t: &Timestamp) -> String {
-    let full = timestamp(t, None, None, None);
+pub fn time_of_day(t: &Timestamp, offset: time::UtcOffset) -> String {
+    let full = timestamp(t, None, None, None, offset);
     full.split_once(' ').map_or("-", |(_, s)| &s[..5]).into()
 }
 pub fn relative_time(t: &Timestamp, now: &Timestamp) -> String {
@@ -216,7 +219,7 @@ pub fn value(v: &Value, f: Option<&ValueFormat>) -> String {
         Some(Kind::UnsignedInteger(x)) => x.to_string(),
         Some(Kind::Exact(x)) => exact(x).unwrap_or_else(|| "-".into()),
         Some(Kind::Number(x)) => number(*x, f, None),
-        Some(Kind::Datetime(t)) => timestamp(t, f, None, None),
+        Some(Kind::Datetime(t)) => timestamp(t, f, None, None, time::UtcOffset::UTC),
         Some(Kind::Boolean(b)) => b.to_string(),
         Some(Kind::Text(s)) => s.clone(),
         Some(Kind::Data(b)) => serde_json::to_string(b).unwrap(),
