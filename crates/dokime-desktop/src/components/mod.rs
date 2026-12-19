@@ -32,3 +32,13 @@ mod table_panel;
 pub use table_panel::*;
 mod pill;
 pub use pill::*;
+
+pub(crate) fn menu_item(label: impl Into<gpui_kit::SharedString>) -> gpui_kit::component::menu::PopupMenuItem {
+    use gpui_kit::{
+        component::{h_flex, menu::PopupMenuItem},
+        *,
+    };
+    let label = label.into();
+    let text = label.clone();
+    PopupMenuItem::element(move |_, cx| h_flex().min_h(crate::settings_page::row_height(cx)).child(text.clone())).accessibility_label(label)
+}

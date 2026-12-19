@@ -250,6 +250,12 @@ impl Settings {
             let _ = owner.update(cx, |this, cx| run(this, w, cx));
         })
     }
+    fn apply_button(input: Entity<InputState>, cx: &App) -> component::button::Button {
+        component::button::Button::new("apply")
+            .min_h(control_height(cx))
+            .label("Apply")
+            .on_click(move |_, _, cx| input.update(cx, |_, cx| cx.emit(InputEvent::PressEnter { secondary: false, shift: false })))
+    }
     fn number(
         title: &'static str, help: &'static str, value: u64, default: u64, change: impl Fn(&mut Self, u64, &mut Context<Self>) + 'static,
         cx: &Context<Self>,
@@ -264,8 +270,12 @@ impl Settings {
             input.update(cx, |input, cx| input.set_value(value.to_string(), window, cx));
             let change = change.clone();
             let editor = input.clone();
-            let dialog_id = window.open_dialog(cx, move |dialog, _, _| {
-                dialog.title(title).child(Input::new(&editor).id("setting-number")).child("Enter a positive whole number and press Enter.")
+            let dialog_id = window.open_dialog(cx, move |dialog, _, cx| {
+                dialog
+                    .title(title)
+                    .child(Input::new(&editor).min_h(control_height(cx)).id("setting-number"))
+                    .child("Enter a positive whole number.")
+                    .child(Self::apply_button(editor.clone(), cx))
             });
             cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, w, cx| {
                 if matches!(event, InputEvent::PressEnter { .. })

@@ -318,7 +318,7 @@ impl Settings {
                 let edit = edit.clone();
                 component::button::Button::new(id.clone())
                     .min_h(super::control_height(cx))
-                    .label(label.clone())
+                    .label(if label.is_empty() { "Not Set".to_owned() } else { label.clone() })
                     .on_click(move |_, w, cx| edit(w, cx))
             }));
         }

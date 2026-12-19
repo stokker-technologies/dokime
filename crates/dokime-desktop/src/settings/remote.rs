@@ -207,8 +207,9 @@ impl Settings {
         input.update(cx, |s, cx| s.set_value(value.to_owned(), window, cx));
         let mut edit = edit;
         let editor = input.clone();
-        let dialog_id =
-            window.open_dialog(cx, move |dialog, _, _| dialog.title(title).child(Input::new(&editor)).child("Press Enter to apply."));
+        let dialog_id = window.open_dialog(cx, move |dialog, _, cx| {
+            dialog.title(title).child(Input::new(&editor).min_h(control_height(cx))).child(Self::apply_button(editor.clone(), cx))
+        });
         cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 let text = input.read(cx).value().trim().to_owned();

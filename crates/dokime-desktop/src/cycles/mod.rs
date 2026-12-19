@@ -229,7 +229,7 @@ impl Render for Picker {
                     .cursor_pointer()
                     .gap_3()
                     .px_2()
-                    .h_9()
+                    .h(crate::settings_page::row_height(cx))
                     .flex_shrink_0()
                     .rounded(cx.theme().radius)
                     .hover(|s| s.bg(cx.theme().muted))
@@ -244,6 +244,8 @@ impl Render for Picker {
                     .test_support(),
             );
         }
-        body.child(Input::new(&self.search)).child(list).when(!found, |body| body.child("No Matching Cycles"))
+        body.child(Input::new(&self.search).min_h(crate::settings_page::control_height(cx)))
+            .child(list)
+            .when(!found, |body| body.child("No Matching Cycles"))
     }
 }

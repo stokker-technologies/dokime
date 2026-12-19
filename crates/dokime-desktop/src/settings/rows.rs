@@ -12,7 +12,7 @@ use gpui_kit::{
         ActiveTheme, Icon, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
-        menu::{DropdownMenu, PopupMenuItem},
+        menu::DropdownMenu,
         setting::{SettingGroup, SettingItem, SettingPage},
         v_flex,
     },
@@ -95,7 +95,7 @@ pub(super) fn choice(
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 options.iter().fold(menu, |menu, (name, checked, pick)| {
                     let pick = pick.clone();
-                    menu.item(PopupMenuItem::new(*name).checked(*checked).on_click(move |_, w, cx| pick(w, cx)))
+                    menu.item(crate::components::menu_item(*name).checked(*checked).on_click(move |_, w, cx| pick(w, cx)))
                 })
             })
     })

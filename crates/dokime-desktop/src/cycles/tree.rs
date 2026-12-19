@@ -348,10 +348,13 @@ impl Shell {
         let t = &self.tree;
         let r = &t.results;
         let f = &t.filter;
-        let mut bar = h_flex().gap_2().child(div().flex_1().min_w_0().child(Input::new(&page.search)));
+        let mut bar = h_flex()
+            .gap_2()
+            .child(div().flex_1().min_w_0().child(Input::new(&page.search).min_h(crate::settings_page::control_height(cx))));
         if t.checked.len() >= 2 {
             bar = bar.child(
                 Button::new("compare")
+                    .min_h(crate::settings_page::control_height(cx))
                     .icon(IconName::Columns2)
                     .label(format!("Compare ({})", t.checked.len()))
                     .on_click(cx.listener(|this, _, w, cx| this.visit(Route::Comparison { executions: this.tree.checked.clone() }, w, cx))),
@@ -359,6 +362,7 @@ impl Shell {
         }
         bar = bar.child(
             Button::new("new")
+                .min_h(crate::settings_page::control_height(cx))
                 .primary()
                 .icon(IconName::Plus)
                 .label("New Cycle")
@@ -379,6 +383,7 @@ impl Shell {
             let active = !selected.is_empty();
             let owner = cx.weak_entity();
             let pill = Button::new(name)
+                .min_h(crate::settings_page::control_height(cx))
                 .small()
                 .label(if active { selected } else { name.into() })
                 .icon(IconName::ChevronDown)
@@ -387,7 +392,7 @@ impl Shell {
                     for (value, label, on) in &options {
                         let owner = owner.clone();
                         let v = *value;
-                        menu = menu.item(PopupMenuItem::new(label.clone()).checked(*on).on_click(move |_, _, cx| {
+                        menu = menu.item(crate::components::menu_item(label.clone()).checked(*on).on_click(move |_, _, cx| {
                             let _ = owner.update(cx, |s, cx| s.choose(i, v, cx));
                         }));
                     }
@@ -396,6 +401,7 @@ impl Shell {
             pills = pills.child(h_flex().child(pill).when(active, |d| {
                 d.child(
                     Button::new(("clear", i))
+                        .min_h(crate::settings_page::control_height(cx))
                         .ghost()
                         .small()
                         .icon(IconName::X)
@@ -411,10 +417,12 @@ impl Shell {
         let open = self.cycles.read(cx);
         if let Some(error) = r.error.clone().or_else(|| open.error.as_ref().map(|e| e.message().to_owned())) {
             body = body.child(
-                h_flex()
-                    .gap_2()
-                    .child(error)
-                    .child(Button::new("retry").label("Retry").on_click(cx.listener(|this, _, _, cx| this.reset(cx)))),
+                h_flex().gap_2().child(error).child(
+                    Button::new("retry")
+                        .min_h(crate::settings_page::control_height(cx))
+                        .label("Retry")
+                        .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
+                ),
             );
         }
         if self.open_rows(cx).is_empty() && r.earlier.is_empty() {
@@ -432,12 +440,14 @@ impl Shell {
                     "",
                 ))
                 .when(!loading && *f != Default::default(), |d| {
-                    d.child(Button::new("clear-filters").label("Clear Filters").on_click(cx.listener(move |this, _, w, cx| {
-                        this.tree.filter = Default::default();
-                        this.tree.date = DATES[0];
-                        search.update(cx, |s, cx| s.set_value("", w, cx));
-                        this.reset(cx)
-                    })))
+                    d.child(Button::new("clear-filters").min_h(crate::settings_page::control_height(cx)).label("Clear Filters").on_click(
+                        cx.listener(move |this, _, w, cx| {
+                            this.tree.filter = Default::default();
+                            this.tree.date = DATES[0];
+                            search.update(cx, |s, cx| s.set_value("", w, cx));
+                            this.reset(cx)
+                        }),
+                    ))
                 });
         } else {
             let wide = w.viewport_size().width >= px(1100.);
@@ -493,6 +503,7 @@ impl Shell {
                                 rows.push(Row {
                                     node: Some(node),
                                     attempt: node.ordinal,
+                                    only: attempts[&n.case.case_id].len() == 1,
                                     depth: depth + 2,
                                     ..row
                                 });
@@ -591,7 +602,8 @@ impl Shell {
                 Button::new("toggle-cycles")
                     .ghost()
                     .xsmall()
-                    .size(slot(cx))
+                    .w(slot(cx))
+                    .h(row_height(cx))
                     .icon(chevron(!self.tree.closed))
                     .tooltip("Toggle Cycles")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -673,20 +685,23 @@ impl Shell {
                     .text_sm()
                     .when(selected, |d| d.bg(cx.theme().accent).font_weight(FontWeight::SEMIBOLD))
                     .when(t.focus[full as usize].is_focused(w) && t.cursor == index, |d| d.bg(cx.theme().secondary));
-                for depth in 0..item.depth {
+                let levels = item.depth - usize::from(full);
+                for depth in 0..levels {
                     row = row.child(
                         div().absolute().left(slot(cx) * 0.5 + step * depth as f32).h_full().border_l_1().border_color(cx.theme().border),
                     );
                 }
-                row = row.child(div().w(step * item.depth as f32).flex_none());
+                row = row.child(div().w(step * levels as f32).flex_none());
                 if let Some(title) = &item.heading {
                     return Some(row.child(div().ml_2().text_xs().text_color(muted).child((*title).to_owned())).into_any_element());
                 }
                 let button = |action: &'static str, icon| {
-                    Button::new((action, index)).ghost().xsmall().size(slot(cx)).icon(icon).on_click(cx.listener(move |this, _, w, cx| {
-                        cx.stop_propagation();
-                        this.activate(index, action, full, w, cx)
-                    }))
+                    Button::new((action, index)).ghost().xsmall().w(slot(cx)).h(row_height(cx)).icon(icon).on_click(cx.listener(
+                        move |this, _, w, cx| {
+                            cx.stop_propagation();
+                            this.activate(index, action, full, w, cx)
+                        },
+                    ))
                 };
                 row = if let Some(open) = expanded {
                     row.aria_expanded(open).child(button("fold", chevron(open)).tooltip("Toggle Group"))
@@ -753,23 +768,27 @@ impl Shell {
                     }
                 };
                 let attempt = if item.attempt > 0 { format!("#{}", item.attempt) } else { String::new() };
+                let tip = name.clone();
                 row = row
+                    .tooltip(move |w, cx| component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
                     .aria_selected(selected)
                     .aria_label(format!("{name} {attempt}").trim().to_owned())
                     .cursor_pointer()
                     .hover(|d| d.bg(cx.theme().muted))
                     .child(Icon::new(if waiting { IconName::CircleAlert } else { icon }).small().text_color(color).ml_1())
-                    .child(div().ml_2().flex_1().min_w_0().truncate().child(name));
+                    .child(div().ml_1().flex_1().min_w_0().truncate().child(if !full && item.only { String::new() } else { name }));
                 if n.is_some_and(|n| execution.is_none() && n.can_create(item.cycle.unwrap())) {
                     row = row.child(button("new", IconName::Plus).tooltip("New Execution"));
                 }
                 let suffix = if !full && n.is_none() || item.cycle.is_none() { progress.clone() } else { attempt };
-                row = row.child(div().w_8().flex_none().text_right().text_xs().text_color(muted).child(suffix));
+                if !suffix.is_empty() {
+                    row = row.child(div().ml_1().flex_none().text_right().text_xs().text_color(muted).child(suffix));
+                }
                 if full && item.cycle.is_some() {
                     let id = execution.and_then(|n| n.id()).map(str::to_owned);
                     let check = h_flex().justify_center().w(row_height(cx)).h_full().flex_none().when_some(id, |d, id| {
-                        d.child(Checkbox::new("check").checked(t.checked.contains(&id)).on_click(cx.listener(
-                            move |this, on: &bool, _, cx| {
+                        d.child(Checkbox::new("check").size(row_height(cx)).justify_center().checked(t.checked.contains(&id)).on_click(
+                            cx.listener(move |this, on: &bool, _, cx| {
                                 cx.stop_propagation();
                                 if *on {
                                     this.tree.checked.push(id.clone())
@@ -777,8 +796,8 @@ impl Shell {
                                     this.tree.checked.retain(|key| key != &id)
                                 }
                                 cx.notify()
-                            },
-                        )))
+                            }),
+                        ))
                     });
                     let operator = detail.and_then(|e| e.summary.as_ref()).map_or("", |s| s.operator.as_str());
                     let time = detail
@@ -804,6 +823,7 @@ struct Row<'a> {
     node: Option<&'a data::Node>,
     depth: usize,
     attempt: usize,
+    only: bool,
     heading: Option<&'a str>,
 }
 impl<'a> Row<'a> {
@@ -823,8 +843,7 @@ fn status(s: api::CycleStatus) -> String {
     format::title(&s.as_str_name().trim_start_matches("CYCLE_STATUS_").to_lowercase())
 }
 pub(super) fn slot(cx: &App) -> Pixels {
-    let height = row_height(cx);
-    if height >= px(48.) { height } else { px(22.) }
+    cx.theme().font_size * 1.5
 }
 fn chevron(open: bool) -> IconName {
     if open { IconName::ChevronDown } else { IconName::ChevronRight }

@@ -73,6 +73,7 @@ impl Lines {
             let timestamp = event
                 .observed_at
                 .and_then(|at| time::OffsetDateTime::from_unix_timestamp(at.seconds).ok())
+                .map(|t| t.to_offset(crate::document::local_offset(t.unix_timestamp())))
                 .map(|t| format!("{:02}:{:02}:{:02}", t.hour(), t.minute(), t.second()))
                 .unwrap_or_default();
             self.push(format!("{timestamp}  {:<5}  {}  {}", event.level, event.target, event.message.replace(['\r', '\n'], " ")));
