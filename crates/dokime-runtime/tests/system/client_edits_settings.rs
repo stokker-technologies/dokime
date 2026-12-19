@@ -42,7 +42,6 @@ use super::support;
 use dokime::plugin::Plugin;
 use dokime_client_internal::Client;
 use dokime_client_internal::PluginsSettingsListOptions;
-use dokime_client_internal::PluginsSettingsSetOptions;
 use dokime_client_internal::SettingsSetOptions;
 use dokime_client_internal::{PluginsGetOptions, PluginsWatchOptions};
 use harmos_protocol::host::PluginState;
@@ -147,7 +146,7 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url })),
             };
             let created = client.plugins.create("settings_fixture", placement, PluginValue { enabled: true }).await?;
-            let mut entry = created.entry.ok_or("Create Settings Fixture: Missing Entry")?;
+            let mut entry = created;
             let mut watching = client
                 .plugins
                 .watch_with(PluginsWatchOptions {
@@ -214,11 +213,7 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
                     },
                 )]),
             };
-            let options = PluginsSettingsSetOptions {
-                request_id: Some("plugin-value".into()),
-                ..Default::default()
-            };
-            let saved_plugin = client.plugins.settings.set_with("settings_fixture", value.clone(), before.revision, options).await?;
+            let saved_plugin = client.plugins.settings.set("settings_fixture", value.clone(), before.revision).await?;
             assert_eq!(saved_plugin.value, Some(value));
             let invalid = SettingValues {
                 values: HashMap::from([(

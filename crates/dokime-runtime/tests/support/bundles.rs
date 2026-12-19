@@ -22,7 +22,8 @@ use harmos_runtime::bundle::Manifest;
 
 // Local Imports
 use dokime::FileReference;
-use dokime_client_internal::Client;
+use dokime_client_internal::{Client, PluginsCreateOptions};
+use harmos_protocol::host::{PluginManaged, PluginPlacement, plugin_placement};
 use std::env::consts::EXE_SUFFIX;
 use std::env::consts::OS;
 use std::error::Error;
@@ -77,6 +78,19 @@ pub fn bundle(executable: &[u8], name: &str, version: &str) -> Result<Vec<u8>, B
 }
 pub async fn upload(client: &Client, bytes: Vec<u8>) -> Result<FileReference, Box<dyn Error>> {
     super::native_file(client, "", "", &bytes).await
+}
+
+/// Upload a Bundle and Return the Create Arguments That Install It: Its Managed Placement and the Uploaded Bundle.
+pub async fn installation(client: &Client, bytes: Vec<u8>) -> Result<(PluginPlacement, PluginsCreateOptions), Box<dyn Error>> {
+    let bundle = upload(client, bytes).await?;
+    let placement = PluginPlacement {
+        kind: Some(plugin_placement::Kind::Managed(PluginManaged { sha256: bundle.sha256.clone() })),
+    };
+    let options = PluginsCreateOptions {
+        bundle: Some(bundle),
+        ..Default::default()
+    };
+    Ok((placement, options))
 }
 
 /* === Private Functions === */

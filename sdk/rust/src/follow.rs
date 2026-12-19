@@ -286,7 +286,7 @@ pub(crate) fn binary_observer<T: BinaryObserver + Default>(retired: &Retired) ->
     let source = T::default().source();
     if !source.include.is_empty() && !(source.newest && source.include.len() == 1) {
         return Err(Error::Invalid(format!(
-            "Declare Binary Observer {}: Give It One File, a Path Without Includes or .newest() of One Include",
+            "Declare Binary Observer {}: Give It One File, a Path Without Includes or newest With One Include",
             T::identifier()
         )));
     }
@@ -377,7 +377,10 @@ mod tests {
         const PATTERNS: &'static [(&'static str, &'static str)] = &[("error", r"ERROR (?P<code>\d+)")];
 
         fn source(&self) -> Source {
-            Source::plugin("/var/log").include("*.log")
+            Source {
+                include: vec!["*.log".into()],
+                ..Source::plugin("/var/log")
+            }
         }
     }
 
@@ -399,7 +402,10 @@ mod tests {
 
     impl BinaryObserver for TraceObserver {
         fn source(&self) -> Source {
-            Source::plugin("/var/trace").include("*.bin")
+            Source {
+                include: vec!["*.bin".into()],
+                ..Source::plugin("/var/trace")
+            }
         }
 
         async fn sample(&mut self, _: &operations::Context, data: Bytes) -> Result<i64> {

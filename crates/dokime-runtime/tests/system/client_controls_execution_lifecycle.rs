@@ -201,9 +201,7 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
                 },
                 PluginValue { enabled: true },
             )
-            .await?
-            .entry
-            .unwrap();
+            .await?;
         super::support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
         let execution = Client::from_channel(channel.clone(), super::support::client_settings())?.executions.clone();
         let cycle = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
@@ -746,9 +744,7 @@ fn unfinished_command_receipts_interrupt_after_restart() -> Result<(), Box<dyn E
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             super::support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
 
             // Admit an Interactive Execution
@@ -877,9 +873,7 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             super::support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             let cases = client
                 .cases

@@ -22,16 +22,15 @@ use std::fs;
 
 // Third Party Imports
 use harmos_protocol::host::plugin_placement;
-use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginRemote, PluginState, PluginValue};
+use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginState, PluginValue};
 use prost_reflect::{self, DescriptorPool, DynamicMessage};
-use sha2::{Digest, Sha256};
 use tokio::time;
 use tonic::transport::Endpoint;
 
 // Local Imports
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
 use super::support;
-use super::support::bundles::upload;
+use super::support::bundles::installation;
 use dokime::CapturedRecordSelection;
 use dokime::EvidenceScope;
 use dokime::MapValue;
@@ -76,14 +75,8 @@ const REGISTER: u64 = 1_152_921_504_606_847_975;
 /// Install the Packaged Bundle Through a Verified Managed Upload and Await Its Ready Entry.
 async fn install(client: &Client) -> Result<(), Box<dyn Error>> {
     let archive = fs::read(support::obc_bundle()?)?;
-    let content = upload(client, archive.clone()).await?;
-    let placement = PluginPlacement {
-        kind: Some(plugin_placement::Kind::Managed(PluginManaged {
-            content: Some(content),
-            sha256: Sha256::digest(&archive).to_vec(),
-        })),
-    };
-    let entry = client.plugins.create("obc", placement, PluginValue { enabled: true }).await?.entry.ok_or("Install OBC: Missing Entry")?;
+    let (placement, options) = installation(client, archive).await?;
+    let entry = client.plugins.create_with("obc", placement, PluginValue { enabled: true }, options).await?;
     let entry = support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
     assert_eq!(entry.state, PluginState::Ready as i32);
     Ok(())
@@ -417,12 +410,7 @@ fn real_clock_executions_end_passed() -> Result<(), Box<dyn Error>> {
             let placement = PluginPlacement {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: thermal.endpoint().into() })),
             };
-            let entry = client
-                .plugins
-                .create("thermal", placement, PluginValue { enabled: true })
-                .await?
-                .entry
-                .ok_or("Add Thermal: Missing Entry")?;
+            let entry = client.plugins.create("thermal", placement, PluginValue { enabled: true }).await?;
             support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
 
             // Every Run Seals Passed; Counts and Durations Belong to the Controlled-Clock Stories

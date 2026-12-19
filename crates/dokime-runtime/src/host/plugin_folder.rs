@@ -105,6 +105,8 @@ pub(crate) struct Folders {
 pub(super) struct Adopted {
     pub name: String,
     pub entry: PluginEntry,
+    /// The Byte Length of a Managed Entry's Stored Bundle.
+    pub length: u64,
     pub settings: Option<SettingValues>,
 }
 
@@ -605,11 +607,10 @@ pub(super) fn adopt(
     let folder = root.join(FOLDER);
     fs::create_dir_all(&folder)?;
     let mut saved: BTreeMap<String, Saved> = settings.get(SAVED)?.unwrap_or_default();
-    for Adopted { name, entry, settings } in adopted {
+    for Adopted { name, entry, length, settings } in adopted {
         let enabled = entry.value.as_ref().is_none_or(|value| value.enabled);
         match entry.placement.and_then(|placement| placement.kind) {
             Some(plugin_placement::Kind::Managed(managed)) => {
-                let length = managed.content.as_ref().map_or(0, |content| content.length);
                 let Some(bytes) = stored(length, &managed.sha256)? else {
                     tracing::warn!(plugin = %name, "Move Plugin: Its Bundle Is Gone; Install It Again");
                     continue;

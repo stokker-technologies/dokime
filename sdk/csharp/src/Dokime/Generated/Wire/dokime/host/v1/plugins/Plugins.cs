@@ -26,34 +26,34 @@ namespace Dokime.Clients;
           string.Concat(
             "Chxkb2tpbWUvaG9zdC92MS9wbHVnaW5zLnByb3RvEg5kb2tpbWUuaG9zdC52",
             "MRocaGFybW9zL2hvc3QvdjEvcGx1Z2lucy5wcm90bxodaGFybW9zL21vZGVs",
-            "L3YxL2NhbGxlcnMucHJvdG8imQIKFFBsdWdpbnNDcmVhdGVSZXF1ZXN0Eh0K",
-            "CnJlcXVlc3RfaWQYASABKAlSCXJlcXVlc3RJZBISCgRuYW1lGAIgASgJUgRu",
-            "YW1lEj0KCXBsYWNlbWVudBgDIAEoCzIfLmhhcm1vcy5ob3N0LnYxLlBsdWdp",
-            "blBsYWNlbWVudFIJcGxhY2VtZW50EjEKBXZhbHVlGAQgASgLMhsuaGFybW9z",
-            "Lmhvc3QudjEuUGx1Z2luVmFsdWVSBXZhbHVlEhsKBm9yaWdpbhgFIAEoCUgA",
-            "UgZvcmlnaW6IAQESJAoLc2RrX3ZlcnNpb24YBiABKAlIAVIKc2RrVmVyc2lv",
-            "bogBAUIJCgdfb3JpZ2luQg4KDF9zZGtfdmVyc2lvbjLeBQoHUGx1Z2lucxJS",
-            "CgNHZXQSIS5oYXJtb3MuaG9zdC52MS5QbHVnaW5zR2V0UmVxdWVzdBoiLmhh",
-            "cm1vcy5ob3N0LnYxLlBsdWdpbnNHZXRSZXNwb25zZSIEyPMYARJVCgRMaXN0",
-            "EiIuaGFybW9zLmhvc3QudjEuUGx1Z2luc0xpc3RSZXF1ZXN0GiMuaGFybW9z",
-            "Lmhvc3QudjEuUGx1Z2luc0xpc3RSZXNwb25zZSIEyPMYARJaCgVXYXRjaBIj",
-            "Lmhhcm1vcy5ob3N0LnYxLlBsdWdpbnNXYXRjaFJlcXVlc3QaJC5oYXJtb3Mu",
-            "aG9zdC52MS5QbHVnaW5zV2F0Y2hSZXNwb25zZSIEyPMYATABElsKBkNyZWF0",
-            "ZRIkLmRva2ltZS5ob3N0LnYxLlBsdWdpbnNDcmVhdGVSZXF1ZXN0GiUuaGFy",
-            "bW9zLmhvc3QudjEuUGx1Z2luc0NyZWF0ZVJlc3BvbnNlIgTI8xgBElIKA1Nl",
-            "dBIhLmhhcm1vcy5ob3N0LnYxLlBsdWdpbnNTZXRSZXF1ZXN0GiIuaGFybW9z",
-            "Lmhvc3QudjEuUGx1Z2luc1NldFJlc3BvbnNlIgTI8xgBElsKBkRlbGV0ZRIk",
-            "Lmhhcm1vcy5ob3N0LnYxLlBsdWdpbnNEZWxldGVSZXF1ZXN0GiUuaGFybW9z",
-            "Lmhvc3QudjEuUGx1Z2luc0RlbGV0ZVJlc3BvbnNlIgTI8xgBEl4KB1Jlc3Rh",
-            "cnQSJS5oYXJtb3MuaG9zdC52MS5QbHVnaW5zUmVzdGFydFJlcXVlc3QaJi5o",
-            "YXJtb3MuaG9zdC52MS5QbHVnaW5zUmVzdGFydFJlc3BvbnNlIgTI8xgBEl4K",
-            "B1JlcGxhY2USJS5oYXJtb3MuaG9zdC52MS5QbHVnaW5zUmVwbGFjZVJlcXVl",
-            "c3QaJi5oYXJtb3MuaG9zdC52MS5QbHVnaW5zUmVwbGFjZVJlc3BvbnNlIgTI",
-            "8xgBQhGqAg5Eb2tpbWUuQ2xpZW50c2IGcHJvdG8z"));
+            "L3YxL2NhbGxlcnMucHJvdG8aGmhhcm1vcy9tb2RlbC92MS9maWxlLnByb3Rv",
+            "ItQCChRQbHVnaW5zQ3JlYXRlUmVxdWVzdBISCgRuYW1lGAIgASgJUgRuYW1l",
+            "Ej0KCXBsYWNlbWVudBgDIAEoCzIfLmhhcm1vcy5ob3N0LnYxLlBsdWdpblBs",
+            "YWNlbWVudFIJcGxhY2VtZW50EjEKBXZhbHVlGAQgASgLMhsuaGFybW9zLmhv",
+            "c3QudjEuUGx1Z2luVmFsdWVSBXZhbHVlEhsKBm9yaWdpbhgFIAEoCUgAUgZv",
+            "cmlnaW6IAQESJAoLc2RrX3ZlcnNpb24YBiABKAlIAVIKc2RrVmVyc2lvbogB",
+            "ARI7CgZidW5kbGUYByABKAsyHi5oYXJtb3MubW9kZWwudjEuRmlsZVJlZmVy",
+            "ZW5jZUgCUgZidW5kbGWIAQFCCQoHX29yaWdpbkIOCgxfc2RrX3ZlcnNpb25C",
+            "CQoHX2J1bmRsZUoECAEQAlIKcmVxdWVzdF9pZDL+BAoHUGx1Z2lucxJSCgNH",
+            "ZXQSIS5oYXJtb3MuaG9zdC52MS5QbHVnaW5zR2V0UmVxdWVzdBoiLmhhcm1v",
+            "cy5ob3N0LnYxLlBsdWdpbnNHZXRSZXNwb25zZSIEyPMYARJVCgRMaXN0EiIu",
+            "aGFybW9zLmhvc3QudjEuUGx1Z2luc0xpc3RSZXF1ZXN0GiMuaGFybW9zLmhv",
+            "c3QudjEuUGx1Z2luc0xpc3RSZXNwb25zZSIEyPMYARJaCgVXYXRjaBIjLmhh",
+            "cm1vcy5ob3N0LnYxLlBsdWdpbnNXYXRjaFJlcXVlc3QaJC5oYXJtb3MuaG9z",
+            "dC52MS5QbHVnaW5zV2F0Y2hSZXNwb25zZSIEyPMYATABElsKBkNyZWF0ZRIk",
+            "LmRva2ltZS5ob3N0LnYxLlBsdWdpbnNDcmVhdGVSZXF1ZXN0GiUuaGFybW9z",
+            "Lmhvc3QudjEuUGx1Z2luc0NyZWF0ZVJlc3BvbnNlIgTI8xgBElIKA1NldBIh",
+            "Lmhhcm1vcy5ob3N0LnYxLlBsdWdpbnNTZXRSZXF1ZXN0GiIuaGFybW9zLmhv",
+            "c3QudjEuUGx1Z2luc1NldFJlc3BvbnNlIgTI8xgBElsKBkRlbGV0ZRIkLmhh",
+            "cm1vcy5ob3N0LnYxLlBsdWdpbnNEZWxldGVSZXF1ZXN0GiUuaGFybW9zLmhv",
+            "c3QudjEuUGx1Z2luc0RlbGV0ZVJlc3BvbnNlIgTI8xgBEl4KB1Jlc3RhcnQS",
+            "JS5oYXJtb3MuaG9zdC52MS5QbHVnaW5zUmVzdGFydFJlcXVlc3QaJi5oYXJt",
+            "b3MuaG9zdC52MS5QbHVnaW5zUmVzdGFydFJlc3BvbnNlIgTI8xgBQhGqAg5E",
+            "b2tpbWUuQ2xpZW50c2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
-          new pbr::FileDescriptor[] { global::Harmos.Clients.PluginsReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, },
+          new pbr::FileDescriptor[] { global::Harmos.Clients.PluginsReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.FileReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PluginsCreateRequest), global::Dokime.Clients.PluginsCreateRequest.Parser, new[]{ "RequestId", "Name", "Placement", "Value", "Origin", "SdkVersion" }, new[]{ "Origin", "SdkVersion" }, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PluginsCreateRequest), global::Dokime.Clients.PluginsCreateRequest.Parser, new[]{ "Name", "Placement", "Value", "Origin", "SdkVersion", "Bundle" }, new[]{ "Origin", "SdkVersion", "Bundle" }, null, null, null)
           }));
     }
     #endregion
@@ -95,12 +95,12 @@ namespace Dokime.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PluginsCreateRequest(PluginsCreateRequest other) : this() {
-      requestId_ = other.requestId_;
       name_ = other.name_;
       placement_ = other.placement_ != null ? other.placement_.Clone() : null;
       value_ = other.value_ != null ? other.value_.Clone() : null;
       origin_ = other.origin_;
       sdkVersion_ = other.sdkVersion_;
+      bundle_ = other.bundle_ != null ? other.bundle_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -108,18 +108,6 @@ namespace Dokime.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PluginsCreateRequest Clone() {
       return new PluginsCreateRequest(this);
-    }
-
-    /// <summary>Field number for the "request_id" field.</summary>
-    public const int RequestIdFieldNumber = 1;
-    private string requestId_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string RequestId {
-      get { return requestId_; }
-      set {
-        requestId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
     }
 
     /// <summary>Field number for the "name" field.</summary>
@@ -210,6 +198,18 @@ namespace Dokime.Clients;
       sdkVersion_ = null;
     }
 
+    /// <summary>Field number for the "bundle" field.</summary>
+    public const int BundleFieldNumber = 7;
+    private global::Harmos.FileReference bundle_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Harmos.FileReference Bundle {
+      get { return bundle_; }
+      set {
+        bundle_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -225,12 +225,12 @@ namespace Dokime.Clients;
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if (RequestId != other.RequestId) return false;
       if (Name != other.Name) return false;
       if (!object.Equals(Placement, other.Placement)) return false;
       if (!object.Equals(Value, other.Value)) return false;
       if (Origin != other.Origin) return false;
       if (SdkVersion != other.SdkVersion) return false;
+      if (!object.Equals(Bundle, other.Bundle)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -238,12 +238,12 @@ namespace Dokime.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (RequestId.Length != 0) hash ^= RequestId.GetHashCode();
       if (Name.Length != 0) hash ^= Name.GetHashCode();
       if (placement_ != null) hash ^= Placement.GetHashCode();
       if (value_ != null) hash ^= Value.GetHashCode();
       if (HasOrigin) hash ^= Origin.GetHashCode();
       if (HasSdkVersion) hash ^= SdkVersion.GetHashCode();
+      if (bundle_ != null) hash ^= Bundle.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -262,10 +262,6 @@ namespace Dokime.Clients;
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      if (RequestId.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(RequestId);
-      }
       if (Name.Length != 0) {
         output.WriteRawTag(18);
         output.WriteString(Name);
@@ -285,6 +281,10 @@ namespace Dokime.Clients;
       if (HasSdkVersion) {
         output.WriteRawTag(50);
         output.WriteString(SdkVersion);
+      }
+      if (bundle_ != null) {
+        output.WriteRawTag(58);
+        output.WriteMessage(Bundle);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
@@ -296,10 +296,6 @@ namespace Dokime.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (RequestId.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(RequestId);
-      }
       if (Name.Length != 0) {
         output.WriteRawTag(18);
         output.WriteString(Name);
@@ -320,6 +316,10 @@ namespace Dokime.Clients;
         output.WriteRawTag(50);
         output.WriteString(SdkVersion);
       }
+      if (bundle_ != null) {
+        output.WriteRawTag(58);
+        output.WriteMessage(Bundle);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -330,9 +330,6 @@ namespace Dokime.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (RequestId.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(RequestId);
-      }
       if (Name.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Name);
       }
@@ -348,6 +345,9 @@ namespace Dokime.Clients;
       if (HasSdkVersion) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(SdkVersion);
       }
+      if (bundle_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Bundle);
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -359,9 +359,6 @@ namespace Dokime.Clients;
     public void MergeFrom(PluginsCreateRequest other) {
       if (other == null) {
         return;
-      }
-      if (other.RequestId.Length != 0) {
-        RequestId = other.RequestId;
       }
       if (other.Name.Length != 0) {
         Name = other.Name;
@@ -384,6 +381,12 @@ namespace Dokime.Clients;
       if (other.HasSdkVersion) {
         SdkVersion = other.SdkVersion;
       }
+      if (other.bundle_ != null) {
+        if (bundle_ == null) {
+          Bundle = new global::Harmos.FileReference();
+        }
+        Bundle.MergeFrom(other.Bundle);
+      }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -403,10 +406,6 @@ namespace Dokime.Clients;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
-          case 10: {
-            RequestId = input.ReadString();
-            break;
-          }
           case 18: {
             Name = input.ReadString();
             break;
@@ -431,6 +430,13 @@ namespace Dokime.Clients;
           }
           case 50: {
             SdkVersion = input.ReadString();
+            break;
+          }
+          case 58: {
+            if (bundle_ == null) {
+              Bundle = new global::Harmos.FileReference();
+            }
+            input.ReadMessage(Bundle);
             break;
           }
         }
@@ -452,10 +458,6 @@ namespace Dokime.Clients;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
-          case 10: {
-            RequestId = input.ReadString();
-            break;
-          }
           case 18: {
             Name = input.ReadString();
             break;
@@ -480,6 +482,13 @@ namespace Dokime.Clients;
           }
           case 50: {
             SdkVersion = input.ReadString();
+            break;
+          }
+          case 58: {
+            if (bundle_ == null) {
+              Bundle = new global::Harmos.FileReference();
+            }
+            input.ReadMessage(Bundle);
             break;
           }
         }

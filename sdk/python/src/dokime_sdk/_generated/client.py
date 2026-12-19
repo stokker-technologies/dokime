@@ -43,8 +43,6 @@ from harmos._generated.proto.host.v1.plugins_pb2 import (
     PluginsGetResponse,
     PluginsListRequest,
     PluginsListResponse,
-    PluginsReplaceRequest,
-    PluginsReplaceResponse,
     PluginsRestartRequest,
     PluginsRestartResponse,
     PluginsSetRequest,
@@ -1512,13 +1510,12 @@ class PluginsSettingsResource:
         value: SettingValues,
         expected_revision: bytes,
         *,
-        request_id: str | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> harmos._generated.proto.host.v1.plugins.settings_pb2.SettingsSetResponse:
         request = harmos._generated.proto.host.v1.plugins.settings_pb2.SettingsSetRequest(
-            name=name, value=value, expected_revision=expected_revision, request_id=request_id if request_id is not None else str(uuid4())
+            name=name, value=value, expected_revision=expected_revision
         )
         response = await unary(
             self._channel,
@@ -2899,21 +2896,14 @@ class PluginsResource:
         placement: PluginPlacement,
         value: PluginValue,
         *,
-        request_id: str | None = None,
         origin: str | None = None,
         sdk_version: str | None = None,
+        bundle: FileReference | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
-    ) -> PluginsCreateResponse:
-        request = PluginsCreateRequest(
-            request_id=request_id if request_id is not None else str(uuid4()),
-            name=name,
-            placement=placement,
-            value=value,
-            origin=origin,
-            sdk_version=sdk_version,
-        )
+    ) -> PluginEntry:
+        request = PluginsCreateRequest(name=name, placement=placement, value=value, origin=origin, sdk_version=sdk_version, bundle=bundle)
         response = await unary(
             self._channel,
             "/dokime.host.v1.Plugins/Create",
@@ -2924,7 +2914,9 @@ class PluginsResource:
             credentials=credentials,
             action="plugins.create",
         )
-        return response
+        if not response.HasField("entry"):
+            raise ValueError("Read Plugins.Create: Missing Payload")
+        return response.entry
 
     async def set(
         self,
@@ -2935,7 +2927,7 @@ class PluginsResource:
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
-    ) -> PluginsSetResponse:
+    ) -> PluginEntry:
         request = PluginsSetRequest(name=name, value=value, expected_revision=expected_revision)
         response = await unary(
             self._channel,
@@ -2947,7 +2939,9 @@ class PluginsResource:
             credentials=credentials,
             action="plugins.set",
         )
-        return response
+        if not response.HasField("entry"):
+            raise ValueError("Read Plugins.Set: Missing Payload")
+        return response.entry
 
     async def delete(
         self,
@@ -2957,7 +2951,7 @@ class PluginsResource:
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
-    ) -> Receipt:
+    ) -> PluginsDeleteResponse:
         request = PluginsDeleteRequest(name=name, expected_revision=expected_revision)
         response = await unary(
             self._channel,
@@ -2969,9 +2963,7 @@ class PluginsResource:
             credentials=credentials,
             action="plugins.delete",
         )
-        if not response.HasField("receipt"):
-            raise ValueError("Read Plugins.Delete: Missing Payload")
-        return response.receipt
+        return response
 
     async def restart(
         self,
@@ -2996,35 +2988,6 @@ class PluginsResource:
         if not response.HasField("entry"):
             raise ValueError("Read Plugins.Restart: Missing Payload")
         return response.entry
-
-    async def replace(
-        self,
-        name: str,
-        placement: PluginPlacement,
-        expected_revision: bytes,
-        *,
-        request_id: str | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> PluginsReplaceResponse:
-        request = PluginsReplaceRequest(
-            name=name,
-            placement=placement,
-            expected_revision=expected_revision,
-            request_id=request_id if request_id is not None else str(uuid4()),
-        )
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.Plugins/Replace",
-            request,
-            PluginsReplaceResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="plugins.replace",
-        )
-        return response
 
 
 class PromptDefinitionsResource:

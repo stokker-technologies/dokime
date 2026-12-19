@@ -277,9 +277,7 @@ async fn soak(options: Options) -> Result<bool> {
             },
             PluginValue { enabled: true },
         )
-        .await?
-        .entry
-        .ok_or("Admit Plugin: Return Its Entry")?;
+        .await?;
     ready(&client, entry).await?;
     let run = output.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| std::process::id().to_string());
     let store = options.fabric.as_deref().map(|endpoint| sync::store(endpoint, &run)).unwrap_or_default();

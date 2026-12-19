@@ -854,15 +854,6 @@ using ::harmos::host::v1::PluginsRestartResponse;
 namespace dokime::host {
 using ::dokime::host::v1::Plugins;
 }
-namespace harmos::host {
-using ::harmos::host::v1::PluginsReplaceRequest;
-}
-namespace harmos::host {
-using ::harmos::host::v1::PluginsReplaceResponse;
-}
-namespace dokime::host {
-using ::dokime::host::v1::Plugins;
-}
 namespace dokime::host {
 using ::dokime::host::v1::PromptDefinitionsGetRequest;
 }

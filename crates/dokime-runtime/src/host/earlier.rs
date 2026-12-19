@@ -137,6 +137,43 @@ struct RegistryEntry {
     settings: Vec<u8>,
 }
 
+/// The Stored Bundle Length an Earlier Managed Entry Carried in Its Placement's Content Reference.
+#[derive(Clone, PartialEq, Message)]
+struct EarlierEntry {
+    #[prost(message, optional, tag = "2")]
+    placement: Option<EarlierPlacement>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct EarlierPlacement {
+    #[prost(message, optional, tag = "1")]
+    managed: Option<EarlierManaged>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct EarlierManaged {
+    #[prost(message, optional, tag = "1")]
+    content: Option<EarlierContent>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct EarlierContent {
+    #[prost(uint64, tag = "3")]
+    length: u64,
+}
+
+/* === Implementations === */
+
+impl EarlierEntry {
+    fn length(&self) -> u64 {
+        self.placement
+            .as_ref()
+            .and_then(|placement| placement.managed.as_ref())
+            .and_then(|managed| managed.content.as_ref())
+            .map_or(0, |content| content.length)
+    }
+}
+
 /* === Public Functions === */
 
 /// Move an Earlier Root's Settings, Credentials Catalog and Plugins Into `settings.toml` and the Plugins Folder, Then
@@ -163,8 +200,9 @@ pub(super) fn adopt(root: &Path) -> Result<()> {
         let registry: Registry = serde_json::from_slice(&object.payload).map_err(|source| invalid("Plugins", source))?;
         for (name, saved) in registry.entries {
             let entry = PluginEntry::decode(saved.entry.as_slice())?;
+            let length = EarlierEntry::decode(saved.entry.as_slice())?.length();
             let settings = (!saved.settings.is_empty()).then(|| SettingValues::decode(saved.settings.as_slice())).transpose()?;
-            adopted.push(Adopted { name, entry, settings });
+            adopted.push(Adopted { name, entry, length, settings });
         }
     }
     plugin_folder::adopt(root, &settings, adopted, |length, sha256| Ok(earlier.file(length, sha256)?))?;

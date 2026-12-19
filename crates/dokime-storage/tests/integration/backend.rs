@@ -42,7 +42,7 @@ use harmos_storage::execution::Execution;
 use harmos_storage::query::projection::{ProjectionDefinition, ProjectionRead, ProjectionTransform, advance_projection};
 use harmos_storage::query::{ObjectSelection, ObjectVersions, RecordSelection, StreamSelection};
 use harmos_storage::state::{RecoveryEntry, RecoverySnapshot, SnapshotPayload};
-use harmos_storage::writes::DecodedBatch;
+use harmos_storage::writes::{self, DecodedBatch};
 use harmos_storage::{
     CompareExchange, IdentityKind, IdentitySelection, MutationId, MutationItem, ObjectExchange, ObjectKey, ObjectValue, RecordInput,
     StorageFilesystemSettings, StoragePolicy, StorageRequestSettings, StorageResponseSettings, StorageSettings, StoredIdentity,
@@ -461,6 +461,22 @@ async fn administration_prefix_matches_full_scan_at_a_retained_cut_without_rejec
 }
 
 /* === Private Functions === */
+/// Commit Sample Rows of One Stream Directly as One Unidentified Columnar Append.
+async fn append(backend: &dyn harmos_storage::StorageBackend, schema: &StorageSchema, rows: Vec<StoredRow>) -> StoryResult<StorageCursor> {
+    let first = rows.first().ok_or("Supply Sample Rows")?;
+    let append = writes::SampleAppend::unidentified(
+        first.record.position.clone(),
+        first.record.scope.clone(),
+        writes::DecodedBatch {
+            destination: first.stream.clone(),
+            schema: schema.key.clone(),
+            data: ArrowBatch::try_new(source::stream(schema, &rows)?)?,
+        },
+        schema.clone(),
+    );
+    Ok(backend.append_sample_columns(&[Arc::new(append)]).await?)
+}
+
 fn schema(history: &StoreHistory) -> StoryResult<StorageSchema> {
     Ok(StorageSchema {
         position: StorageCursor { history: history.clone(), sequence: 1 },
@@ -700,7 +716,7 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
             sequence: index + 1,
         });
     }
-    storage.append_samples(mixed).await?;
+    conformance::append_rows(&storage, mixed).await?;
     storage.flush().await?;
     let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let deleted_chunks = {
@@ -913,7 +929,7 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
         stream: Identifier::new("unrelated-stream")?,
         sequence: 1,
     };
-    storage.append_samples(vec![sample]).await?;
+    conformance::append_rows(&storage, vec![sample]).await?;
     let mut writer = storage
         .produce_file(FileMetadata {
             id: Identifier::new("unrelated-file")?,
@@ -1218,10 +1234,10 @@ async fn pinned_native_arrow_pages_keep_their_saved_cut() -> StoryResult {
     let schema = schema(&history)?;
     backend.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
     let first = rows(&schema, 2, 23, "first")?;
-    backend.append_samples(StorageBatch::new(first.clone())).await?;
+    append(backend.as_ref(), &schema, first.clone()).await?;
     let saved = backend.get_saved_position().await?;
     let snapshot = backend.create_snapshot(&saved).await?;
-    backend.append_samples(StorageBatch::new(rows(&schema, 25, 10, "second")?)).await?;
+    append(backend.as_ref(), &schema, rows(&schema, 25, 10, "second")?).await?;
     let mut scan = ArrowScan {
         source: ColumnSource {
             kind: ColumnKind::Stream,
@@ -1301,7 +1317,7 @@ async fn sample_page_progress() -> StoryResult {
         bytes: vec![0, 255],
     }
     .encode();
-    let at = backend.append_samples(StorageBatch::new(expected.clone())).await?;
+    let at = append(backend.as_ref(), &schema, expected.clone()).await?;
     let snapshot = backend.create_snapshot(&at).await?;
     let selection = selection(&schema.key, "execution")?;
 
@@ -1349,9 +1365,9 @@ async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResu
     let schema = schema(backend.get_history())?;
     backend.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
     let mut expected = rows(&schema, 2, 4, "execution")?;
-    backend.append_samples(StorageBatch::new(expected.clone())).await?;
+    append(backend.as_ref(), &schema, expected.clone()).await?;
     let more = rows(&schema, 6, 4, "execution")?;
-    backend.append_samples(StorageBatch::new(more.clone())).await?;
+    append(backend.as_ref(), &schema, more.clone()).await?;
     expected.extend(more);
     let streams = || -> StoryResult<Vec<std::path::PathBuf>> {
         let mut files = fs::read_dir(root.path().join("evidence/telemetry"))?
@@ -1382,7 +1398,7 @@ async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResu
     let backend = &reopened.primary;
     backend.create_session().await?;
     let tail = rows(&schema, 10, 3, "execution")?;
-    let at = backend.append_samples(StorageBatch::new(tail.clone())).await?;
+    let at = append(backend.as_ref(), &schema, tail.clone()).await?;
     expected.extend(tail);
     let snapshot = backend.create_snapshot(&at).await?;
     let page = ScanPage {
@@ -1413,7 +1429,7 @@ async fn interleaved_scopes_page_every_sample_once() -> StoryResult {
     let mut at = None;
     for (turn, scope) in ["a", "b", "a", "b", "a"].into_iter().enumerate() {
         let part = rows(&schema, 2 + 4 * turn as u64, 4, scope)?;
-        at = Some(backend.append_samples(StorageBatch::new(part.clone())).await?);
+        at = Some(append(backend.as_ref(), &schema, part.clone()).await?);
         expected.extend(part);
     }
     let snapshot = backend.create_snapshot(&at.unwrap()).await?;
@@ -1693,7 +1709,7 @@ async fn native_writes_wait_for_an_evidence_commit_in_the_shared_database() -> S
         writer.execute_batch("COMMIT;")
     });
     let expected = rows(&schema, 2, 4, "first")?;
-    backends.primary.append_samples(StorageBatch::new(expected.clone())).await?;
+    append(backends.primary.as_ref(), &schema, expected.clone()).await?;
     release.join().unwrap()?;
     let saved = backends.primary.get_saved_position().await?;
     let snapshot = backends.primary.create_snapshot(&saved).await?;
@@ -1721,10 +1737,10 @@ async fn failed_native_catalog_commit_does_not_publish_arrow_rows() -> StoryResu
         "CREATE TRIGGER reject_arrow BEFORE INSERT ON arrow_chunks BEGIN SELECT RAISE(ABORT,'injected commit failure'); END;",
     )?;
     let expected = rows(&schema, 2, 4, "first")?;
-    assert!(backends.primary.append_samples(StorageBatch::new(expected.clone())).await.is_err());
+    assert!(append(backends.primary.as_ref(), &schema, expected.clone()).await.is_err());
     assert_eq!(backends.primary.get_saved_position().await?.sequence, 1);
     catalog.execute_batch("DROP TRIGGER reject_arrow")?;
-    backends.primary.append_samples(StorageBatch::new(expected.clone())).await?;
+    append(backends.primary.as_ref(), &schema, expected.clone()).await?;
     let saved = backends.primary.get_saved_position().await?;
     backends.primary.delete_session().await?;
     drop(backends);
@@ -1815,7 +1831,7 @@ async fn native_indexes_and_shared_projections_retain_published_results_after_re
     backend.create_session().await?;
     let schema = schema(backend.get_history())?;
     backend.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
-    backend.append_samples(StorageBatch::new(rows(&schema, 2, 4, "first")?)).await?;
+    append(backend.as_ref(), &schema, rows(&schema, 2, 4, "first")?).await?;
     let at = backend.get_saved_position().await?;
     let snapshot = backend.create_snapshot(&at).await?;
     let source = ColumnSource {

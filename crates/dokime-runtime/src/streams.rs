@@ -40,7 +40,6 @@ use harmos_runtime::{
     storage::{Batch, Cursor, StreamConsumer},
 };
 use prost_types::Timestamp;
-use serde_json::Value;
 use tokio::sync::watch::{self, Sender};
 
 // Local Imports
@@ -271,13 +270,8 @@ impl Intake {
         for (definition, _, publication) in batch.publications() {
             let result = self.ingest(definition, publication.value.row(), publication.value.gaps(), &mut gapped, &mut work);
             if let Err(source) = result {
-                let scope = publication
-                    .value
-                    .context()
-                    .and_then(|context| serde_json::from_str::<Value>(context).ok())
-                    .and_then(|context| context["scope"].as_str().map(str::to_owned));
-                if let Some(scope) = scope {
-                    self.fail(&scope, format!("Ingest Execution Samples: Stream {}: {source}; Rerun the Execution", definition.id()));
+                if let Some(scope) = publication.value.row().scope.as_deref() {
+                    self.fail(scope, format!("Ingest Execution Samples: Stream {}: {source}; Rerun the Execution", definition.id()));
                 }
                 tracing::error!(%source, "Ingest Execution Samples");
             }
@@ -332,9 +326,7 @@ impl Intake {
         &self, definition: &'a Definition, publication: &'a PublicationRow, gaps: &[Gap], gapped: &mut Vec<(String, Evidence)>,
         work: &mut BTreeMap<(String, String), Vec<Work<'a>>>,
     ) -> crate::Result<()> {
-        let Some(context) = &publication.context else { return Ok(()) };
-        let context: Value = serde_json::from_str(context).map_err(|source| Error::Invalid(format!("Ingest Sample Scope: {source}")))?;
-        let Some(execution) = context["scope"].as_str() else { return Ok(()) };
+        let Some(execution) = publication.scope.as_deref() else { return Ok(()) };
         let mut scopes = self.scopes.lock().map_err(|source| Error::Invalid(format!("Ingest Sample Scope: {source}")))?;
         let scope = scopes.get_mut(execution).ok_or_else(|| Error::Invalid("Ingest Sample Scope: Retain Its Execution Binding".into()))?;
         let Some(stream) = scope.streams.get_mut(definition.id()) else { return Ok(()) };
@@ -365,10 +357,7 @@ impl Intake {
             return Ok(());
         }
         let receipt_ns = publication.published_unix_micros.unwrap_or_default().saturating_mul(1000);
-        let source_ns = context
-            .get("source_time")
-            .map(|at| at["seconds"].as_i64().unwrap_or_default().saturating_mul(1_000_000_000) + at["nanos"].as_i64().unwrap_or_default())
-            .unwrap_or(receipt_ns);
+        let source_ns = publication.source_unix_nanos.unwrap_or(receipt_ns);
         match queue.last_mut() {
             Some(Work::Rows(_, rows)) => rows.push((source_ns, publication.payload.as_slice())),
             _ => queue.push(Work::Rows(definition.schema(), vec![(source_ns, publication.payload.as_slice())])),
@@ -488,7 +477,9 @@ mod tests {
                 Ok(PublicationRow {
                     payload: codec.encode(&serde_json::json!({"value": value}))?,
                     published_unix_micros: Some(10 + index as i64 * 1_000_000),
-                    context: Some(serde_json::json!({"scope": "execution", "source_time": {"seconds": index, "nanos": 100}}).to_string()),
+                    context: None,
+                    scope: Some("execution".into()),
+                    source_unix_nanos: Some(index as i64 * 1_000_000_000 + 100),
                 })
             })
             .collect::<Result<Vec<_>, Box<dyn Error>>>()?;

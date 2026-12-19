@@ -2533,11 +2533,10 @@ internal sealed class PluginsResource
       yield return response;
     }
   }
-  public async Task<global::Harmos.Clients.PluginsCreateResponse> Create(string name, global::Harmos.Clients.PluginPlacement placement, global::Harmos.Clients.PluginValue value, string? requestId = null, string? origin = null, string? sdkVersion = null, CallOptions context = default)
+  public async Task<global::Harmos.Clients.PluginEntry> Create(string name, global::Harmos.Clients.PluginPlacement placement, global::Harmos.Clients.PluginValue value, string? origin = null, string? sdkVersion = null, global::Harmos.FileReference? bundle = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.PluginsCreateRequest
     {
-      RequestId = requestId ?? Guid.NewGuid().ToString("N"),
       Name = name,
       Placement = placement,
       Value = value,
@@ -2549,6 +2548,10 @@ internal sealed class PluginsResource
     if (sdkVersion is not null)
     {
       request.SdkVersion = sdkVersion;
+    }
+    if (bundle is not null)
+    {
+      request.Bundle = bundle;
     }
     var method = new Method<global::Dokime.Clients.PluginsCreateRequest, global::Harmos.Clients.PluginsCreateResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Create",
         Marshallers.Create<global::Dokime.Clients.PluginsCreateRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsCreateRequest.Parser.ParseFrom(bytes)),
@@ -2563,9 +2566,9 @@ internal sealed class PluginsResource
     {
       throw new RpcException(new Status(error.StatusCode, "Call plugins.create: " + error.Status.Detail), error.Trailers);
     }
-    return response;
+    return response.Entry ?? throw new InvalidOperationException("Read Plugins.Create: Missing Payload");
   }
-  public async Task<global::Harmos.Clients.PluginsSetResponse> Set(string name, global::Harmos.Clients.PluginValue value, ByteString expectedRevision, CallOptions context = default)
+  public async Task<global::Harmos.Clients.PluginEntry> Set(string name, global::Harmos.Clients.PluginValue value, ByteString expectedRevision, CallOptions context = default)
   {
     var request = new global::Harmos.Clients.PluginsSetRequest
     {
@@ -2586,9 +2589,9 @@ internal sealed class PluginsResource
     {
       throw new RpcException(new Status(error.StatusCode, "Call plugins.set: " + error.Status.Detail), error.Trailers);
     }
-    return response;
+    return response.Entry ?? throw new InvalidOperationException("Read Plugins.Set: Missing Payload");
   }
-  public async Task<global::Harmos.Receipt> Delete(string name, ByteString expectedRevision, CallOptions context = default)
+  public async Task<global::Harmos.Clients.PluginsDeleteResponse> Delete(string name, ByteString expectedRevision, CallOptions context = default)
   {
     var request = new global::Harmos.Clients.PluginsDeleteRequest
     {
@@ -2608,7 +2611,7 @@ internal sealed class PluginsResource
     {
       throw new RpcException(new Status(error.StatusCode, "Call plugins.delete: " + error.Status.Detail), error.Trailers);
     }
-    return response.Receipt ?? throw new InvalidOperationException("Read Plugins.Delete: Missing Payload");
+    return response;
   }
   public async Task<global::Harmos.Clients.PluginEntry> Restart(string name, ByteString expectedRevision, CallOptions context = default)
   {
@@ -2631,30 +2634,6 @@ internal sealed class PluginsResource
       throw new RpcException(new Status(error.StatusCode, "Call plugins.restart: " + error.Status.Detail), error.Trailers);
     }
     return response.Entry ?? throw new InvalidOperationException("Read Plugins.Restart: Missing Payload");
-  }
-  public async Task<global::Harmos.Clients.PluginsReplaceResponse> Replace(string name, global::Harmos.Clients.PluginPlacement placement, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
-  {
-    var request = new global::Harmos.Clients.PluginsReplaceRequest
-    {
-      Name = name,
-      Placement = placement,
-      ExpectedRevision = expectedRevision,
-      RequestId = requestId ?? Guid.NewGuid().ToString("N"),
-    };
-    var method = new Method<global::Harmos.Clients.PluginsReplaceRequest, global::Harmos.Clients.PluginsReplaceResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Replace",
-        Marshallers.Create<global::Harmos.Clients.PluginsReplaceRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsReplaceRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Harmos.Clients.PluginsReplaceResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsReplaceResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Harmos.Clients.PluginsReplaceResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call plugins.replace: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
   }
 }
 internal sealed class PluginsPagesResource
@@ -2779,14 +2758,13 @@ internal sealed class PluginsSettingsResource
     }
     return response;
   }
-  public async Task<global::Harmos.Clients.SettingsSetResponse> Set(string name, global::Harmos.SettingValues value, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
+  public async Task<global::Harmos.Clients.SettingsSetResponse> Set(string name, global::Harmos.SettingValues value, ByteString expectedRevision, CallOptions context = default)
   {
     var request = new global::Harmos.Clients.SettingsSetRequest
     {
       Name = name,
       Value = value,
       ExpectedRevision = expectedRevision,
-      RequestId = requestId ?? Guid.NewGuid().ToString("N"),
     };
     var method = new Method<global::Harmos.Clients.SettingsSetRequest, global::Harmos.Clients.SettingsSetResponse>(MethodType.Unary, "dokime.host.v1.plugins.Settings", "Set",
         Marshallers.Create<global::Harmos.Clients.SettingsSetRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.SettingsSetRequest.Parser.ParseFrom(bytes)),

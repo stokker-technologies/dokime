@@ -77,7 +77,7 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             let client = Client::from_channel(channel, support::client_settings())?;
             let entry = client.plugins.create("thermal", PluginPlacement {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
-            }, PluginValue { enabled: true }).await?.entry.unwrap();
+            }, PluginValue { enabled: true }).await?;
             support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             let cases = support::materialize(&client, "thermal.thermal", "thermal.thermal.cycle", HashMap::new()).await?;
             let origin = cases[0].origin.clone().unwrap();
@@ -216,7 +216,7 @@ fn cycle_seal_writes_no_temporary_files() -> Result<(), Box<dyn Error>> {
             let mut plugin = PluginProcess::start(&support::thermal_fixture()?, true, &settings.placement).await?;
             let entry = client.plugins.create("thermal", PluginPlacement {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
-            }, PluginValue { enabled: true }).await?.entry.unwrap();
+            }, PluginValue { enabled: true }).await?;
             support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             let cases = support::materialize(&client, "thermal.thermal", "thermal.thermal.cycle", HashMap::new()).await?;
             let cycle = client.cycles.create(vec![cases[0].origin.clone().unwrap()], Metadata { label: "Report Failure".into(), ..Default::default() }, false, "").await?.cycle.unwrap();

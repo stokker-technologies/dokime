@@ -18,8 +18,6 @@ using PluginsGetRequest = Harmos.Clients.PluginsGetRequest;
 using PluginsGetResponse = Harmos.Clients.PluginsGetResponse;
 using PluginsListRequest = Harmos.Clients.PluginsListRequest;
 using PluginsListResponse = Harmos.Clients.PluginsListResponse;
-using PluginsReplaceRequest = Harmos.Clients.PluginsReplaceRequest;
-using PluginsReplaceResponse = Harmos.Clients.PluginsReplaceResponse;
 using PluginsRestartRequest = Harmos.Clients.PluginsRestartRequest;
 using PluginsRestartResponse = Harmos.Clients.PluginsRestartResponse;
 using PluginsSetRequest = Harmos.Clients.PluginsSetRequest;
@@ -139,12 +137,6 @@ internal sealed class FakeBackend : CallInvoker
       var entry = plugins[restartedPlugin.Name];
       entry.Activation++;
       return new PluginsRestartResponse { Entry = entry.Clone() };
-    }
-    if (method == "/dokime.host.v1.Plugins/Replace" && request is PluginsReplaceRequest replacedPlugin)
-    {
-      var entry = plugins[replacedPlugin.Name];
-      entry.Placement = replacedPlugin.Placement.Clone();
-      return new PluginsReplaceResponse { Entry = entry.Clone() };
     }
     if (method == "/dokime.host.v1.plugins.Settings/List" && request is SettingsListRequest)
       return new SettingsListResponse { Value = settings.Clone(), Revision = ByteString.CopyFromUtf8("settings-revision") };

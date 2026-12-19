@@ -191,7 +191,7 @@ fn plugin_captures_device_files() -> Result<(), Box<dyn error::Error>> {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
             };
             let created = client.plugins.create("capture", placement, PluginValue { enabled: true }).await?;
-            super::support::plugin_state(&client.plugins, created.entry.unwrap(), harmos_protocol::host::PluginState::Ready).await?;
+            super::support::plugin_state(&client.plugins, created, harmos_protocol::host::PluginState::Ready).await?;
             let (device, reports) = (device.path(), reports.path());
 
             // Copy the Device Tree Once, Preserving Relative Paths

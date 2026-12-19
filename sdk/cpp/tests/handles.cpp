@@ -396,9 +396,8 @@ TEST_CASE("Plugin Handles Register Watch Read and Delete Product Entries") {
   dokime::ConnectionSettings settings;
   settings.remote = host.endpoint;
   auto client = dokime::connect(settings);
-  auto registered = client.plugins().register_plugin(dokime::Plugin("example", "1.0.0"), "127.0.0.1:0", "plugin-request");
+  auto registered = client.plugins().register_plugin(dokime::Plugin("example", "1.0.0"), "127.0.0.1:0");
   REQUIRE(host.plugins.created.name() == "example");
-  REQUIRE(host.plugins.created.request_id() == "plugin-request");
   REQUIRE(host.plugins.created.placement().remote().url().starts_with("http://127.0.0.1:"));
   REQUIRE(host.plugins.created.value().enabled());
   REQUIRE_FALSE(host.plugins.created.has_origin());

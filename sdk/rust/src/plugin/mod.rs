@@ -644,10 +644,7 @@ impl Plugin {
                 ..Default::default()
             })
             .await?;
-            let options = client::PluginRegisterOptions {
-                address: Some(address.into()),
-                ..Default::default()
-            };
+            let options = client::PluginRegisterOptions { address: Some(address.into()) };
             let result = async {
                 client.plugins().register_with(self, options).await?;
                 signal::ctrl_c().await?;

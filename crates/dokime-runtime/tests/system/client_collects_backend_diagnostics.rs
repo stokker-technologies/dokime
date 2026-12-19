@@ -136,9 +136,7 @@ fn client_collects_backend_diagnostics() -> Result<(), Box<dyn Error>> {
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             let entry = super::support::plugin_state(&plugins, entry, harmos_protocol::host::PluginState::Ready).await?;
             assert!(entry.description.as_ref().unwrap().id.contains(secret));
             loop {

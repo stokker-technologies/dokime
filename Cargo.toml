@@ -67,14 +67,14 @@ dokime-test-support = { path = "crates/dokime-test-support" }
 
 # Library
 # Pin Every Library Crate and harmos-sdk Exactly: Harmos 0.1.x Releases Break; Move Them, the harmos CLI Revision in mise.toml and the Notices to One Release Together.
-harmos = { version = "=0.1.39" }
-harmos-domain = { version = "=0.1.39" }
-harmos-operations = { version = "=0.1.39" }
-harmos-packaging = { version = "=0.1.39" }
-harmos-protocol = { version = "=0.1.39" }
-harmos-query = { version = "=0.1.39" }
-harmos-runtime = { version = "=0.1.39" }
-harmos-storage = { version = "=0.1.39" }
+harmos = { version = "=0.1.40" }
+harmos-domain = { version = "=0.1.40" }
+harmos-operations = { version = "=0.1.40" }
+harmos-packaging = { version = "=0.1.40" }
+harmos-protocol = { version = "=0.1.40" }
+harmos-query = { version = "=0.1.40" }
+harmos-runtime = { version = "=0.1.40" }
+harmos-storage = { version = "=0.1.40" }
 
 # Error Handling
 thiserror = { version = "2.0.21" }
@@ -113,7 +113,7 @@ postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
 prost = { version = "0.14.6" }
 prost-build = { version = "=0.14.4", default-features = false }
 prost-reflect = { version = "0.16.5", features = ["serde"] }
-prost-types = { version = "=0.14.4" }
+prost-types = { version = "0.14.6" }
 schemars = { version = "1.2.3" }
 protoc-bin-vendored = { version = "3.3.0", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
@@ -156,8 +156,8 @@ tokio-util = { version = "=0.7.20" }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
 # Leaves provider selection to the crates that need one; Dokime uses aws-lc-rs (post-quantum key exchange).
 rustls = { version = "0.23.49", default-features = false }
-tonic = { version = "=0.14.8" }
-tonic-prost = { version = "0.14.8", default-features = false }
+tonic = { version = "0.14.11" }
+tonic-prost = { version = "0.14.11", default-features = false }
 tonic-prost-build = { version = "=0.14.8", default-features = false }
 
 # Storage

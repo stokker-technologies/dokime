@@ -163,7 +163,10 @@ impl TextObserver for DeviceLog {
     const PATTERNS: &'static [(&'static str, &'static str)] = &[("error", r"ERROR (?P<code>\d+)")];
 
     fn source(&self) -> Source {
-        Source::plugin(logs().to_string_lossy()).include("*.log")
+        Source {
+            include: vec!["*.log".into()],
+            ..Source::plugin(logs().to_string_lossy())
+        }
     }
 }
 
@@ -320,8 +323,24 @@ async fn track(ctx: &Context) -> Result<()> {
     }
     let status_root = root.join("status");
     fs::create_dir_all(&status_root)?;
-    ctx.stream(Source::plugin(root.to_string_lossy()).include("*.log"), "logs", LOG_INTERVAL).await?;
-    ctx.mirror(Source::plugin(status_root.to_string_lossy()).include("status.json"), "status", MIRROR_INTERVAL).await?;
+    ctx.stream(
+        Source {
+            include: vec!["*.log".into()],
+            ..Source::plugin(root.to_string_lossy())
+        },
+        "logs",
+        LOG_INTERVAL,
+    )
+    .await?;
+    ctx.mirror(
+        Source {
+            include: vec!["status.json".into()],
+            ..Source::plugin(status_root.to_string_lossy())
+        },
+        "status",
+        MIRROR_INTERVAL,
+    )
+    .await?;
     let duration = Duration::from_secs_f64(run.duration_s);
     let started = Instant::now();
     let (mut lines, mut files, mut sequence) = (0u64, 1u64, 0u64);

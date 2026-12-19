@@ -32,13 +32,13 @@ public sealed class PluginCollection
   internal List<TemplateBinding> Bindings { get; } = [];
   internal PluginCollection(Client client) => this.client = client;
 
-  public async Task<RegisteredPlugin> RegisterAsync(Plugin plugin, ConnectionSettings? settings = null, string? requestId = null,
+  public async Task<RegisteredPlugin> RegisterAsync(Plugin plugin, ConnectionSettings? settings = null,
     CancellationToken cancellationToken = default)
   {
     using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, closing.Token);
     cancellation.Token.ThrowIfCancellationRequested();
     var identity = Interlocked.Increment(ref nextRegistration);
-    var registration = RegisterCoreAsync(plugin, settings, requestId, cancellation.Token);
+    var registration = RegisterCoreAsync(plugin, settings, cancellation.Token);
     pending.TryAdd(identity, registration);
     try
     {
@@ -75,8 +75,7 @@ public sealed class PluginCollection
       throw new AggregateException("Close Client: Resolve Each Pending Registration Failure", failures);
   }
 
-  private async Task<RegisteredPlugin> RegisterCoreAsync(Plugin plugin, ConnectionSettings? settings, string? requestId,
-    CancellationToken cancellationToken)
+  private async Task<RegisteredPlugin> RegisterCoreAsync(Plugin plugin, ConnectionSettings? settings, CancellationToken cancellationToken)
   {
     _ = client.Options(cancellationToken);
     var address = settings?.PluginAddress ?? "127.0.0.1:0";
@@ -85,8 +84,8 @@ public sealed class PluginCollection
     try
     {
       var placement = new PluginPlacement { Remote = new PluginRemote { Url = endpoint.Address } };
-      var reply = await client.Transport.Plugins.Create(plugin.Identifier, placement, new PluginValue { Enabled = true }, Client.Identity(requestId), sdkVersion: SdkVersion, context: client.Options(cancellationToken));
-      registered = new RegisteredPlugin(client, this, reply.Entry, endpoint);
+      var created = await client.Transport.Plugins.Create(plugin.Identifier, placement, new PluginValue { Enabled = true }, sdkVersion: SdkVersion, context: client.Options(cancellationToken));
+      registered = new RegisteredPlugin(client, this, created, endpoint);
       Owned.Add(registered);
       registered.CheckFailure();
       if (registered.State != "Ready")

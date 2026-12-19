@@ -315,7 +315,6 @@ pub use harmos_protocol::host::PluginsCreateResponse;
 pub use harmos_protocol::host::PluginsDeleteResponse;
 pub use harmos_protocol::host::PluginsGetResponse;
 pub use harmos_protocol::host::PluginsListResponse;
-pub use harmos_protocol::host::PluginsReplaceResponse;
 pub use harmos_protocol::host::PluginsRestartResponse;
 pub use harmos_protocol::host::PluginsSetResponse;
 pub use harmos_protocol::host::PluginsWatchResponse;

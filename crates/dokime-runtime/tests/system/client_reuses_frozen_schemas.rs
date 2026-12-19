@@ -86,9 +86,7 @@ fn client_reuses_frozen_schemas() -> Result<(), Box<dyn Error>> {
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             let entry = super::support::plugin_state(&client.plugins, entry, harmos_protocol::host::PluginState::Ready).await?;
 
             // Run Two Executions with the Same Frozen Descriptors.

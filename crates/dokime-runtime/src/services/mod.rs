@@ -20,7 +20,6 @@ mod file_captures;
 mod growing_artifacts;
 #[cfg(test)]
 mod plot_views;
-mod plugin_revival;
 #[cfg(test)]
 mod record_fanout;
 mod root_claim;
@@ -439,7 +438,6 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
 async fn observe_plugins(
     operations: OperationManager, context: Weak<Context>, settings: ClientSettings, cancellation: CancellationToken, status: Arc<Status>,
 ) -> Result<()> {
-    let mut revival = plugin_revival::Revival::default();
     loop {
         let mut watch = operations.download_protobuf::<Watch>(
             PluginsWatchRequest { name: None, at: None },
@@ -480,11 +478,6 @@ async fn observe_plugins(
                     Some(Kind::Deleted(name)) => context.follows.forget(name),
                     _ => {}
                 }
-                match &change.kind {
-                    Some(Kind::Entry(entry)) => revival.observe(entry, &operations, &cancellation),
-                    Some(Kind::Deleted(name)) => revival.forget(name),
-                    None => {}
-                }
                 let fields = match &change.kind {
                     Some(Kind::Entry(entry)) => [("plugin".into(), entry.name.clone()), ("state".into(), entry.state.to_string())].into(),
                     Some(Kind::Deleted(name)) => [("plugin".into(), name.clone()), ("deleted".into(), true.to_string())].into(),
@@ -509,11 +502,6 @@ async fn observe_plugins(
                 },
                 _ => &[],
             };
-            if let Some(Event::Snapshot(_)) = &event.event {
-                for entry in registered {
-                    revival.observe(entry, &operations, &cancellation);
-                }
-            }
             if let Err(error) = host::plugins::secrets::seed_defaults(&context, registered).await {
                 tracing::warn!(%error, "Seed Plugin Secret Defaults: Kept Secret Storage Unchanged");
             }

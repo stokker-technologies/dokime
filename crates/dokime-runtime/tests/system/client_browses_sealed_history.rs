@@ -125,9 +125,7 @@ fn client_browses_sealed_history() -> Result<(), Box<dyn Error>> {
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             super::support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             let cases = super::support::materialize(&client, "thermal.thermal", "thermal.thermal.cycle", HashMap::new()).await?;
             let created = cycles

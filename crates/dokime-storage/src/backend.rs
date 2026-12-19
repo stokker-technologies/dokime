@@ -575,9 +575,6 @@ impl StorageBackend for Backend {
     fn append_records(&self, values: StorageBatch<StoredRecord>) -> StorageFuture<'_, StorageCursor> {
         Box::pin(self.call(move |state| rows::append_records(state, values.as_slice())))
     }
-    fn append_samples(&self, values: StorageBatch<StoredRow>) -> StorageFuture<'_, StorageCursor> {
-        Box::pin(self.call(move |state| rows::append_samples(state, values.as_slice())))
-    }
     fn append_sample_columns<'a>(&'a self, appends: &'a [Arc<SampleAppend>]) -> StorageFuture<'a, StorageCursor> {
         let appends = appends.to_vec();
         Box::pin(self.call(move |state| rows::append_sample_columns(state, &appends)))
@@ -984,7 +981,6 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE TABLE IF NOT EXISTS recovery_snapshots(sequence INTEGER PRIMARY KEY, header BLOB NOT NULL, payload BLOB NOT NULL, published INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_meta(name TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_rows(position INTEGER PRIMARY KEY, kind INTEGER NOT NULL, schema_key TEXT, schema_id TEXT, item TEXT, scope TEXT, stream TEXT, time_ns INTEGER, data BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_sample_appends(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,digest BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_sample_streams(id INTEGER PRIMARY KEY,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT,stream TEXT NOT NULL,first INTEGER NOT NULL,last INTEGER NOT NULL,ended INTEGER);
             CREATE INDEX IF NOT EXISTS storage_sample_identity ON storage_sample_streams(schema_key,item,stream,scope) WHERE ended IS NULL;
             CREATE INDEX IF NOT EXISTS storage_sample_scope ON storage_sample_streams(scope);

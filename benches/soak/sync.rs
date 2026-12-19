@@ -69,9 +69,7 @@ pub async fn start(
             },
             PluginValue { enabled: true },
         )
-        .await?
-        .entry
-        .ok_or("Admit Fabric Plugin: Return Its Entry")?;
+        .await?;
     ready(client, entry).await?;
 
     // The Same Settings a Tester Enters for the Stand-In, and an App Secret Instead of an Interactive Sign-In

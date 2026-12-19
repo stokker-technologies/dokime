@@ -196,7 +196,7 @@ TEST_CASE("Transport Reads the Backend") {
   value.set_enabled(true);
   auto added = client.plugins.create("sample", placement, value);
   auto listed = client.plugins.list();
-  check(listed.entries_size() == 1 && listed.entries(0).name() == added.entry().name(), "Plugin Entry Was Lost");
+  check(listed.entries_size() == 1 && listed.entries(0).name() == added.name(), "Plugin Entry Was Lost");
   check(listed.entries(0).placement().remote().url() == placement.remote().url(), "Remote Placement Was Lost");
   check(listed.entries(0).state() == PLUGIN_STATE_CONNECTING, "Plugin State Was Lost");
 

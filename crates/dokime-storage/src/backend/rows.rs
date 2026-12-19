@@ -26,7 +26,6 @@ use std::{
 use arrow_array::{
     Array, ArrayRef, RecordBatch, StringArray, StructArray, TimestampNanosecondArray, UInt32Array, UInt64Array, new_null_array,
 };
-use arrow_ipc::writer::StreamWriter;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, params_from_iter, types::Value};
 use serde::de::DeserializeOwned;
 
@@ -34,7 +33,6 @@ use harmos_query::columnar::ColumnKind;
 use harmos_query::columnar::ColumnSource;
 use harmos_query::source;
 use harmos_storage::query::ObjectVersions;
-use sha2::{Digest, Sha256};
 
 use harmos_storage::DefinitionOutcome;
 use harmos_storage::DefinitionRefusal;
@@ -321,82 +319,6 @@ pub(super) fn append_records(state: &mut State, values: &[StoredRecord]) -> Resu
     let mut work = state.work();
     work.synchronous_commits += 1;
     let commit_ns = u64::try_from(commit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    work.synchronous_commit_ns += commit_ns;
-    work.maximum_synchronous_commit_ns = work.maximum_synchronous_commit_ns.max(commit_ns);
-    work.writing_ns += writing_ns;
-    work.maximum_writing_ns = work.maximum_writing_ns.max(writing_ns);
-    drop(work);
-    state.cursor()
-}
-
-pub(super) fn append_samples(state: &mut State, values: &[StoredRow]) -> Result<StorageCursor> {
-    let result = append_samples_in(state, values);
-    state.streams.settle(result.is_ok());
-    result
-}
-
-fn append_samples_in(state: &mut State, values: &[StoredRow]) -> Result<StorageCursor> {
-    state.check()?;
-    let through = values.last().ok_or_else(|| invalid("Append Samples: Supply a Nonempty Batch"))?.record.position.sequence;
-    let writing = Instant::now();
-    let tx = state.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
-    for chunk in values.chunks(state.settings.chunk_rows.get()) {
-        let mut groups = BTreeMap::<String, Vec<StoredRow>>::new();
-        for value in chunk {
-            state.history.check(&value.record.position.history)?;
-            groups.entry(text(&value.record.schema)?).or_default().push(value.clone());
-        }
-        for values in groups.values() {
-            let first = &values[0].record;
-            let last = values.last().unwrap().record.position.sequence;
-            let schema = schema(&tx, &first.schema, first.position.sequence)?;
-            let batch = source::stream(&schema, values)?;
-            let mut bytes = Vec::new();
-            let mut writer = StreamWriter::try_new(&mut bytes, &batch.schema())
-                .map_err(|source| Error::backend("Encode Sample Replay", BackendFailure::Corrupt, source))?;
-            writer
-                .write(&batch)
-                .and_then(|()| writer.finish())
-                .map_err(|source| Error::backend("Encode Sample Replay", BackendFailure::Corrupt, source))?;
-            drop(writer);
-            let digest = Sha256::digest(&bytes).to_vec();
-            let prior: Option<(u64, Vec<u8>)> = tx
-                .query_row("SELECT last,digest FROM storage_sample_appends WHERE first=?1", [integer(first.position.sequence)?], |row| {
-                    Ok((unsigned(row, 0)?, row.get(1)?))
-                })
-                .optional()
-                .map_err(db)?;
-            if let Some(prior) = prior {
-                if prior != (last, digest) {
-                    return Err(conflict("Append Samples: Replay the Original Batch"));
-                }
-                continue;
-            }
-            if first.position.sequence <= meta(&tx, "saved")? {
-                return Err(conflict("Append Samples: Advance the Committed Source Order"));
-            }
-            tx.execute(
-                "INSERT INTO storage_sample_appends VALUES(?1,?2,?3)",
-                params![integer(first.position.sequence)?, integer(last)?, digest],
-            )
-            .map_err(db)?;
-            let source = ColumnSource {
-                kind: ColumnKind::Stream,
-                schema: first.schema.clone(),
-            };
-            sample_ranges(&tx, &source, &batch)?;
-            columns::store(&tx, &mut state.streams, &source, &batch, state.settings)?;
-        }
-    }
-    save(&tx, through)?;
-    let writing_ns = u64::try_from(writing.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    let commit_started = Instant::now();
-    // Stream Bytes Are Durable Before the Catalog That Indexes Them Commits.
-    state.streams.sync(&tx)?;
-    tx.commit().map_err(db)?;
-    let commit_ns = u64::try_from(commit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    let mut work = state.work();
-    work.synchronous_commits += 1;
     work.synchronous_commit_ns += commit_ns;
     work.maximum_synchronous_commit_ns = work.maximum_synchronous_commit_ns.max(commit_ns);
     work.writing_ns += writing_ns;

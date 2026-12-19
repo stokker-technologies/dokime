@@ -74,11 +74,6 @@ class PluginsStub:
                 request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.SerializeToString,
                 response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.FromString,
                 _registered_method=True)
-        self.Replace = channel.unary_unary(
-                '/dokime.host.v1.Plugins/Replace',
-                request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.SerializeToString,
-                response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.FromString,
-                _registered_method=True)
 
 
 class PluginsServicer:
@@ -109,7 +104,7 @@ class PluginsServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Create(self, request, context):
-        """Create an entry; a remote placement whose name is already registered reuses that entry.
+        """Create an entry; a bundle installs or upgrades the managed entry of that name, and a remote placement whose name is already registered reuses that entry.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -131,13 +126,6 @@ class PluginsServicer:
 
     def Restart(self, request, context):
         """Restart an entry's activation.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def Replace(self, request, context):
-        """Replace a managed entry's installation.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -180,11 +168,6 @@ def add_PluginsServicer_to_server(servicer, server):
                     servicer.Restart,
                     request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.FromString,
                     response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.SerializeToString,
-            ),
-            'Replace': grpc.unary_unary_rpc_method_handler(
-                    servicer.Replace,
-                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.FromString,
-                    response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -379,33 +362,6 @@ class Plugins:
             '/dokime.host.v1.Plugins/Restart',
             harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.SerializeToString,
             harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def Replace(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/dokime.host.v1.Plugins/Replace',
-            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.SerializeToString,
-            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.FromString,
             options,
             channel_credentials,
             insecure,

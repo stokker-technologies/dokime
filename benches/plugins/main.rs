@@ -121,7 +121,6 @@ impl Plugin {
             let mut plugins = PluginsClient::new(channel);
             let response = plugins
                 .create(PluginsCreateRequest {
-                    request_id: format!("sdk-{language}-{}", child.id().unwrap_or_default()),
                     name: "thermal".into(),
                     placement: Some(PluginPlacement {
                         kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: format!("http://{address}") })),

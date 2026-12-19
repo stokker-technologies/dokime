@@ -12,7 +12,6 @@ using Harmos;
 using PluginManaged = Harmos.Clients.PluginManaged;
 using PluginPlacement = Harmos.Clients.PluginPlacement;
 using PluginValue = Harmos.Clients.PluginValue;
-using PluginsReplaceRequest = Harmos.Clients.PluginsReplaceRequest;
 
 namespace Stories.Integration;
 
@@ -27,7 +26,7 @@ public sealed class ClientInspectsABackend
     await using var client = new Client(backend, headers: headers);
     var options = client.Options();
 
-    // Create and Read the Managed Entry.
+    // Install an Uploaded Bundle and Read the Managed Entry.
     var digest = ByteString.CopyFrom(SHA256.HashData([1, 2, 3]));
     var content = new Harmos.FileReference
     {
@@ -35,53 +34,50 @@ public sealed class ClientInspectsABackend
       Length = 3,
       Sha256 = digest
     };
-    var placement = new PluginPlacement { Managed = new PluginManaged { Content = content, Sha256 = digest } };
-    var created = await client.Transport.Plugins.Create("example", placement, new PluginValue { Enabled = true }, "create-example", "capture", context: options);
-    var entry = (await client.Transport.Plugins.Get(created.Entry.Name, context: options)).Entry;
-    Assert.Equal(created.Entry, entry);
+    var placement = new PluginPlacement { Managed = new PluginManaged { Sha256 = digest } };
+    var created = await client.Transport.Plugins.Create("example", placement, new PluginValue { Enabled = true }, "capture", bundle: content, context: options);
+    var entry = (await client.Transport.Plugins.Get(created.Name, context: options)).Entry;
+    Assert.Equal(created, entry);
     Assert.Equal(entry, Assert.Single((await client.Transport.Plugins.List(context: options)).Entries));
 
     // Set the Entry and Restart Its Activation.
     var changed = await client.Transport.Plugins.Set(entry.Name, new PluginValue { Enabled = false }, entry.Revision, options);
-    Assert.False(changed.Entry.Value.Enabled);
+    Assert.False(changed.Value.Enabled);
     var restarted = await client.Transport.Plugins.Restart(entry.Name, entry.Revision, options);
     Assert.True(restarted.Activation > entry.Activation);
 
-    // Replace the Placement and Retain Its Origin.
-    var replacement = placement.Clone();
-    replacement.Managed.Content.Metadata.Id = "capture-replacement";
-    var replaced = await client.Transport.Plugins.Replace(entry.Name, replacement, entry.Revision, "replace-example", options);
-    Assert.Equal(replacement, replaced.Entry.Placement);
-    Assert.Equal(created.Entry.Origin, replaced.Entry.Origin);
+    // Upgrade the Entry by Installing Another Bundle Under Its Name.
+    var replacement = content.Clone();
+    replacement.Metadata.Id = "capture-replacement";
+    var upgraded = await client.Transport.Plugins.Create("example", placement, new PluginValue { Enabled = true }, "capture", bundle: replacement, context: options);
+    Assert.Equal(created.Origin, upgraded.Origin);
 
     // Round Trip the Whole Settings Value.
     var values = new Harmos.SettingValues { Values = { ["enabled"] = new Harmos.SettingValue { Flag = false } } };
     var settings = await client.Transport.Plugins.Settings.List(entry.Name, context: options);
-    var saved = await client.Transport.Plugins.Settings.Set(entry.Name, values, settings.Revision, "set-example", options);
+    var saved = await client.Transport.Plugins.Settings.Set(entry.Name, values, settings.Revision, options);
     Assert.Equal(values, saved.Value);
     Assert.Equal(values, (await client.Transport.Plugins.Settings.List(entry.Name, context: options)).Value);
 
     // Observe the Entry and Delete It.
     await foreach (var frame in client.Transport.Plugins.Watch(entry.Name, context: options))
-      Assert.Equal(replaced.Entry, Assert.Single(frame.Snapshot.Entries));
+      Assert.Equal(upgraded, Assert.Single(frame.Snapshot.Entries));
     await client.Transport.Plugins.Delete(entry.Name, entry.Revision, options);
     Assert.Empty((await client.Transport.Plugins.List(context: options)).Entries);
 
     // Verify Mutation Inputs and Product Routes.
-    var registration = Assert.Single(backend.Requests.OfType<PluginsCreateRequest>());
-    Assert.Equal("create-example", registration.RequestId);
-    Assert.Equal("capture", registration.Origin);
-    Assert.Equal(placement, registration.Placement);
-    var update = Assert.Single(backend.Requests.OfType<PluginsReplaceRequest>());
-    Assert.Equal("replace-example", update.RequestId);
-    Assert.Equal(entry.Revision, update.ExpectedRevision);
+    var installations = backend.Requests.OfType<PluginsCreateRequest>().ToList();
+    Assert.Equal(2, installations.Count);
+    Assert.Equal("capture", installations[0].Origin);
+    Assert.Equal(placement, installations[0].Placement);
+    Assert.Equal(content, installations[0].Bundle);
+    Assert.Equal(replacement, installations[1].Bundle);
     var setting = Assert.Single(backend.Requests.OfType<Harmos.Clients.SettingsSetRequest>());
-    Assert.Equal("set-example", setting.RequestId);
     Assert.Equal(settings.Revision, setting.ExpectedRevision);
     Assert.Equal(new[]
     {
       "/dokime.host.v1.Plugins/Create", "/dokime.host.v1.Plugins/Get", "/dokime.host.v1.Plugins/List",
-      "/dokime.host.v1.Plugins/Set", "/dokime.host.v1.Plugins/Restart", "/dokime.host.v1.Plugins/Replace",
+      "/dokime.host.v1.Plugins/Set", "/dokime.host.v1.Plugins/Restart", "/dokime.host.v1.Plugins/Create",
       "/dokime.host.v1.plugins.Settings/List", "/dokime.host.v1.plugins.Settings/Set", "/dokime.host.v1.plugins.Settings/List",
       "/dokime.host.v1.Plugins/Watch", "/dokime.host.v1.Plugins/Delete", "/dokime.host.v1.Plugins/List"
     }, backend.Calls);

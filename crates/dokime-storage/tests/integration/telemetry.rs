@@ -1210,7 +1210,7 @@ async fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn integer_document_medians_preserve_exact_values() -> Result<()> {
+async fn integer_document_medians_are_float64() -> Result<()> {
     let base = 1_152_921_504_606_847_975u64;
     for signed in [false, true] {
         let root = tempfile::tempdir()?;
@@ -1240,22 +1240,20 @@ async fn integer_document_medians_preserve_exact_values() -> Result<()> {
             ..Default::default()
         };
         let cut = store.cut("execution")?;
-        let expected = if signed { value::Kind::Integer(-((base + 1) as i64)) } else { value::Kind::UnsignedInteger(base + 1) };
+        let sign = if signed { -1.0 } else { 1.0 };
+        let expected = value::Kind::Number(sign * (base + 1) as f64);
         assert_eq!(store.document_value(&cut, &expression)?.kind, Some(expected));
 
-        // An Even Selection Keeps Its Fractional Midpoint Exact.
+        // An Even Selection Takes the Float64 Midpoint.
         let held = ExecutionCut { frontier: BASE + 2, ..cut };
-        let expected = value::Kind::Exact(ExactNumber {
-            negative: signed,
-            numerator: (u128::from(base) * 2 + 1).to_string(),
-            denominator: "2".into(),
-        });
+        let expected = value::Kind::Number(sign * (base as f64 + (base + 1) as f64) / 2.0);
         assert_eq!(store.document_value(&held, &expression)?.kind, Some(expected));
 
-        // Literal Expressions Use the Same Native Median.
-        let expected = if signed { value::Kind::Integer(-(base as i64)) } else { value::Kind::UnsignedInteger(base) };
+        // Literal Expressions Use the Same Float64 Median.
+        let literal = if signed { value::Kind::Integer(-(base as i64)) } else { value::Kind::UnsignedInteger(base) };
+        let expected = value::Kind::Number(sign * base as f64);
         let input = DataExpression {
-            kind: Some(data_expression::Kind::Literal(model::Value { kind: Some(expected.clone()) })),
+            kind: Some(data_expression::Kind::Literal(model::Value { kind: Some(literal) })),
             ..Default::default()
         };
         let expression = DataExpression {

@@ -18,9 +18,7 @@
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
 use super::support;
 use dokime_client_internal::Client;
-use harmos_protocol::host::plugin_placement;
-use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginValue};
-use sha2::{Digest, Sha256};
+use harmos_protocol::host::PluginValue;
 use std::error::Error;
 use std::io::ErrorKind;
 use tokio::{io::AsyncReadExt, net::TcpListener};
@@ -62,17 +60,11 @@ fn client_cancels_managed_installation() -> Result<(), Box<dyn Error>> {
             let process = HostProcess::start_with_clock(root.path(), &environment, false).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
-            let content = support::bundles::upload(&client, bytes.clone()).await?;
-            let placement = PluginPlacement {
-                kind: Some(plugin_placement::Kind::Managed(PluginManaged {
-                    content: Some(content),
-                    sha256: Sha256::digest(&bytes).to_vec(),
-                })),
-            };
+            let (placement, options) = support::bundles::installation(&client, bytes.clone()).await?;
             // The Install Answers Only Once the Plugin Is Ready, So the Client Gives Up on It While the Child Starts
             let installing = {
                 let client = client.clone();
-                tokio::spawn(async move { client.plugins.create("content", placement, PluginValue { enabled: true }).await })
+                tokio::spawn(async move { client.plugins.create_with("content", placement, PluginValue { enabled: true }, options).await })
             };
             let (mut child, _) = listener.accept().await?;
             assert_eq!(child.read_u8().await?, 1);

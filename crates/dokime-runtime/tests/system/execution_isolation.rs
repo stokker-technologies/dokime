@@ -558,7 +558,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
                     PluginValue { enabled: true },
                 )
                 .await?;
-            support::plugin_state(&client.plugins, created.entry.unwrap(), PluginState::Ready).await?;
+            support::plugin_state(&client.plugins, created, PluginState::Ready).await?;
             let cases = support::materialize(&client, "scope_fixture.suite", "scope_fixture.capture", Default::default()).await?;
             let origins = cases.into_iter().map(|case| case.origin.unwrap()).collect();
             let cycle = client

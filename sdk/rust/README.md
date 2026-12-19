@@ -213,11 +213,12 @@ conflicts require a fresh read and reapplication within the operation's policy.
 
 `dokime::templates::Source` selects files: `Source::plugin(path)` on the plugin's machine,
 `Source::host(path)` on the host's, and `Source::ftp(url)` or `Source::ssh(host, path)`
-reached from the host, with `.include(glob)`, `.exclude(glob)` and `.secret(identifier)`.
+reached from the host. The `include`, `exclude`, `secret` and `newest` fields refine it:
+`Source { include: vec!["*.log".into()], ..Source::plugin(path) }`.
 SSH sources need a host built with the library's `ssh` feature, which Dokime builds do not
 enable for now; other hosts refuse them. A path without includes is one file. An excluded
 file is never listed or read, even when an include matches it, and an exclude needs an
-include. `.newest()` keeps the newest file of each include. Template handlers capture a
+include. `newest: true` keeps the newest file of each include. Template handlers capture a
 source into execution artifacts:
 `ctx.copy` copies it once, `ctx.stream` appends each file's new bytes to one growing
 artifact, and `ctx.mirror` adds a complete artifact for every new or changed file.
@@ -234,7 +235,8 @@ use dokime::templates::{Context, Source};
 
 async fn soak(ctx: &Context) -> Result<()> {
     ctx.copy(Source::plugin("/etc/device/config.toml"), "config.toml").await?;
-    let capture = ctx.stream(Source::plugin("/var/log/device").include("*.log"), "logs", Duration::from_millis(500)).await?;
+    let logs = Source { include: vec!["*.log".into()], ..Source::plugin("/var/log/device") };
+    let capture = ctx.stream(logs, "logs", Duration::from_millis(500)).await?;
     ctx.sleep(Duration::from_secs(60)).await?;
     let result = capture.stop().await?;
     ctx.note(format!("Captured {} Logs With {} Gaps", result.artifacts.len(), result.gaps.len())).await?;
@@ -250,7 +252,7 @@ UTF-8 with invalid bytes replaced. A trailing partial line waits for its newline
 holds 1 MiB, then is emitted as a line. Override `sample(&mut self, ctx, lines)` to handle
 the `Line { path, text }` values yourself. A `BinaryObserver` registered with
 `PluginStream::binary_observer::<T>()` instead hands its `sample(&mut self, ctx, data)` the new `Bytes`
-of its one file, a path without includes or `.newest()` of one include.
+of its one file, a path without includes or `newest` with one include.
 
 ```rust
 use dokime::Plugin;
@@ -265,7 +267,7 @@ impl Sampling for DeviceLog {
 impl TextObserver for DeviceLog {
     const PATTERNS: &'static [(&'static str, &'static str)] = &[("fault", r"FAULT (?P<code>\w+)"), ("reboot", r"Booting")];
     fn source(&self) -> Source {
-        Source::plugin("/var/log/device").include("*.log")
+        Source { include: vec!["*.log".into()], ..Source::plugin("/var/log/device") }
     }
 }
 struct DevicePlugin;

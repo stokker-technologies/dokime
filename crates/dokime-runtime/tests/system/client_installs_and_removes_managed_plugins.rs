@@ -17,11 +17,9 @@
 
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
 use super::support;
-use super::support::bundles::{bundle, upload};
+use super::support::bundles::{bundle, installation};
 use dokime_client_internal::Client;
-use harmos_protocol::host::plugin_placement;
-use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginState, PluginValue};
-use sha2::{Digest, Sha256};
+use harmos_protocol::host::{PluginState, PluginValue};
 use std::error::Error;
 use tonic::transport::Endpoint;
 
@@ -58,47 +56,28 @@ fn client_installs_and_removes_managed_plugins() -> Result<(), Box<dyn Error>> {
             let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
-            let content = upload(&client, first_archive.clone()).await?;
-            let placement = PluginPlacement {
-                kind: Some(plugin_placement::Kind::Managed(PluginManaged {
-                    content: Some(content),
-                    sha256: Sha256::digest(&first_archive).to_vec(),
-                })),
-            };
-            let installed = client.plugins.create("thermal", placement, PluginValue { enabled: true }).await?.entry.unwrap();
+            let (placement, options) = installation(&client, first_archive).await?;
+            let installed = client.plugins.create_with("thermal", placement, PluginValue { enabled: true }, options).await?;
             let installed = super::support::plugin_state(&client.plugins, installed, harmos_protocol::host::PluginState::Ready).await?;
             assert_eq!(installed.state, PluginState::Ready as i32);
             assert!(installed.process.is_some());
             assert_eq!(client.plugins.get("thermal").await?.entry, Some(installed.clone()));
             assert_eq!(client.plugins.list().await?.entries, vec![installed.clone()]);
 
-            // Disabled Replacement Keeps Its Identity and Enablement
-            let disabled = client.plugins.set("thermal", PluginValue { enabled: false }, installed.revision).await?.entry.unwrap();
+            // An Upgrade of a Disabled Entry Keeps Its Identity and Enablement
+            let disabled = client.plugins.set("thermal", PluginValue { enabled: false }, installed.revision).await?;
             assert!(!disabled.value.as_ref().unwrap().enabled);
-            let second_archive = bundle(&executable, "thermal", "2.0.0")?;
-            let content = upload(&client, second_archive.clone()).await?;
-            let placement = PluginPlacement {
-                kind: Some(plugin_placement::Kind::Managed(PluginManaged {
-                    content: Some(content),
-                    sha256: Sha256::digest(&second_archive).to_vec(),
-                })),
-            };
-            let replacement = client.plugins.replace("thermal", placement, disabled.revision).await?.entry.unwrap();
+            let (placement, options) = installation(&client, bundle(&executable, "thermal", "2.0.0")?).await?;
+            let replacement = client.plugins.create_with("thermal", placement, PluginValue { enabled: false }, options).await?;
             assert_eq!(replacement.name, disabled.name);
             assert!(!replacement.value.as_ref().unwrap().enabled);
-            let enabled = client.plugins.set("thermal", PluginValue { enabled: true }, replacement.revision).await?.entry.unwrap();
+            let enabled = client.plugins.set("thermal", PluginValue { enabled: true }, replacement.revision).await?;
             let enabled = support::plugin_state(&client.plugins, enabled, PluginState::Ready).await?;
             assert_eq!(enabled.state, PluginState::Ready as i32);
 
             // A Bad Bundle Cannot Replace the Serving Entry
-            let content = upload(&client, b"invalid bundle".to_vec()).await?;
-            let invalid = PluginPlacement {
-                kind: Some(plugin_placement::Kind::Managed(PluginManaged {
-                    content: Some(content),
-                    sha256: Sha256::digest(b"invalid bundle").to_vec(),
-                })),
-            };
-            assert!(client.plugins.replace("thermal", invalid, enabled.revision.clone()).await.is_err());
+            let (invalid, options) = installation(&client, b"invalid bundle".to_vec()).await?;
+            assert!(client.plugins.create_with("thermal", invalid, PluginValue { enabled: true }, options).await.is_err());
             assert_eq!(client.plugins.get("thermal").await?.entry, Some(enabled));
             process.close().await?;
 

@@ -12,6 +12,7 @@ package dokime.host.v1;
 
 import "harmos/host/v1/plugins.proto";
 import "harmos/model/v1/callers.proto";
+import "harmos/model/v1/file.proto";
 
 // === Options === //
 
@@ -33,7 +34,7 @@ service Plugins {
   rpc Watch(.harmos.host.v1.PluginsWatchRequest) returns (stream .harmos.host.v1.PluginsWatchResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
   }
-  // Create an entry; a remote placement whose name is already registered reuses that entry.
+  // Create an entry; a bundle installs or upgrades the managed entry of that name, and a remote placement whose name is already registered reuses that entry.
   rpc Create(.dokime.host.v1.PluginsCreateRequest) returns (.harmos.host.v1.PluginsCreateResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
   }
@@ -49,18 +50,14 @@ service Plugins {
   rpc Restart(.harmos.host.v1.PluginsRestartRequest) returns (.harmos.host.v1.PluginsRestartResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
   }
-  // Replace a managed entry's installation.
-  rpc Replace(.harmos.host.v1.PluginsReplaceRequest) returns (.harmos.host.v1.PluginsReplaceResponse) {
-    option (harmos.model.v1.callers) = CLIENTS;
-  }
 }
 
 // === Requests and Responses === //
 
 // The Library Create Request, Field for Field, Plus the Product SDK Version a Registering Remote Plugin Was Built Against.
 message PluginsCreateRequest {
-  // Nonempty caller-chosen identity for Create replay. Identical input returns its original response; reuse with changed input refuses.
-  string request_id = 1;
+  reserved 1;
+  reserved "request_id";
   // Persisted management entry identity, distinct from an advertised plugin/declarations ID.
   string name = 2;
   harmos.host.v1.PluginPlacement placement = 3;
@@ -69,6 +66,8 @@ message PluginsCreateRequest {
   optional string origin = 5;
   // Product SDK version a registering remote plugin was built against; the host refuses a version it cannot serve.
   optional string sdk_version = 6;
+  // Uploaded bundle of a managed placement; the host keeps it in its plugins folder and releases the upload.
+  optional harmos.model.v1.FileReference bundle = 7;
 }
 
 // === Resources === //

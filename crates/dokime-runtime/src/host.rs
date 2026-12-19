@@ -260,7 +260,6 @@ impl Host {
                 name: name.clone(),
                 placement: Some(placement.clone()),
                 value: Some(PluginValue { enabled: true }),
-                request_id: Uuid::now_v7().to_string(),
                 origin,
             })
             .await?;
@@ -530,7 +529,6 @@ impl Host {
             name: name.into(),
             value: Some(value),
             expected_revision: current.revision,
-            request_id: Uuid::now_v7().to_string(),
         };
         context.operations.call_protobuf::<SettingsSet>(request).await?;
         Ok(())

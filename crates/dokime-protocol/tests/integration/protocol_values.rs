@@ -310,7 +310,6 @@ fn product_plugin_policy_owns_administration_payloads_and_preserves_origin() {
 
     // Preserve Optional Creation Provenance and SDK Compatibility Through Typed and Reflected Decoding.
     let request = PluginsCreateRequest {
-        request_id: "register-sample".into(),
         name: "sample".into(),
         placement: Some(PluginPlacement {
             kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: "http://127.0.0.1:7001".into() })),
@@ -318,6 +317,7 @@ fn product_plugin_policy_owns_administration_payloads_and_preserves_origin() {
         value: Some(PluginValue { enabled: true }),
         origin: Some("sample-registration".into()),
         sdk_version: Some(env!("CARGO_PKG_VERSION").into()),
+        bundle: None,
     };
     let method = pool.get_service_by_name("dokime.host.v1.Plugins").unwrap().methods().find(|method| method.name() == "Create").unwrap();
     assert_eq!(method.input(), request.descriptor());
