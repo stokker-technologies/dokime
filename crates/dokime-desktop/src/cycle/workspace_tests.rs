@@ -107,6 +107,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
                 .args(["--exact", "shell::workspace_tests::workspace_flow", "--ignored", "--nocapture"])
                 .env("DOKIME_WORKSPACE_TEST", root)
                 .env("DOKIME_APPLICATION_ROOT", root)
+                .env("DOKIME_CREDENTIAL_NAMESPACE", dokime_test_support::credentials::namespace().as_str())
                 .env_remove("DOKIME_REMOTE")
                 .env_remove("DOKIME_OUTPUT_ROOT")
                 .status()
