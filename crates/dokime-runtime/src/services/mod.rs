@@ -255,13 +255,18 @@ pub fn remove_credentials(root: &Path, namespace: &CredentialNamespace) -> Resul
 
 /// Serve on an Open Loopback Endpoint That Any Local Client May Call, Such as `dokime server`.
 pub async fn serve(endpoint: SocketAddr, root: &Path, host_settings: HostSettings, settings: ClientSettings) -> Result<Server> {
-    open(endpoint, root, host_settings, settings, None).await
+    // Erased So Callers' Futures Stay Shallow Enough for the Compiler to Prove Them Send.
+    let opening: std::pin::Pin<Box<dyn Future<Output = Result<Server>> + Send + '_>> =
+        Box::pin(open(endpoint, root, host_settings, settings, None));
+    opening.await
 }
 
 /// Serve on a Random Loopback Port That Admits Only Callers Holding [`Server::credential`].
 pub async fn serve_private(root: &Path, host_settings: HostSettings, settings: ClientSettings) -> Result<Server> {
     let credential = LocalCredential::random()?;
-    open(([127, 0, 0, 1], 0).into(), root, host_settings, settings, Some(credential)).await
+    let opening: std::pin::Pin<Box<dyn Future<Output = Result<Server>> + Send + '_>> =
+        Box::pin(open(([127, 0, 0, 1], 0).into(), root, host_settings, settings, Some(credential)));
+    opening.await
 }
 
 async fn open(
