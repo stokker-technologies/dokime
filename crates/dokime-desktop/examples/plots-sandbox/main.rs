@@ -166,7 +166,7 @@ impl Render for Sandbox {
             // Run PrintWindow off the UI thread so the window can answer the paint request.
             window.on_next_frame(move |_, cx| {
                 let capture = cx.background_executor().spawn(async move {
-                    std::process::Command::new("powershell.exe")
+                    dokime_runtime::process::command("powershell.exe")
                         .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("shot.ps1")])
                         .env("PLOT_PID", std::process::id().to_string())
                         .env("PLOT_SHOT", path)
