@@ -122,7 +122,7 @@ async fn stream(
             return Ok(());
         }
     }
-    Err(Status::unavailable("Plot Stream Ended"))
+    Ok(())
 }
 
 impl Panels {
@@ -218,7 +218,9 @@ impl Panels {
         self.watch = Some((worker, delivery));
     }
 
-    pub(crate) fn panel(&self, def: &DocumentPlotDefinition, choices: &[dokime_sdk::DataExpression], cx: &mut Context<Document>) -> Div {
+    pub(crate) fn panel(
+        &self, def: &DocumentPlotDefinition, choices: &std::sync::Arc<[dokime_sdk::DataExpression]>, cx: &mut Context<Document>,
+    ) -> Div {
         let Some(id) = def.request.as_ref().and_then(|r| r.plot_id.clone()) else { return div().child("Plot Unavailable") };
         let mut def = def.clone();
         if let Some(settings) = self.settings.get(&id)
@@ -248,7 +250,7 @@ impl Panels {
             panel = panel.child("Waiting for Samples")
         }
         let key = id.clone();
-        let choices = choices.to_vec();
+        let choices = choices.clone();
         let settings = Button::new(SharedString::from(format!("settings-{id}"))).small().label("Plot Settings").on_click(cx.listener(
             move |doc, _, window, cx| {
                 let weak = cx.weak_entity();
