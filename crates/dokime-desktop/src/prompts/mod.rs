@@ -28,6 +28,17 @@ pub(super) async fn load(host: host::Session, id: String, pending: bool) -> Resu
         let page = host.client().prompts.list_with("", pending, query.clone()).await?;
         views.extend(page.prompts);
         if page.next_page_token.is_empty() {
+            views.sort_by(|a, b| {
+                let key = |v: &api::PromptView| {
+                    let at = if pending {
+                        v.prompt.as_ref().and_then(|p| p.created_at)
+                    } else {
+                        v.response.as_ref().and_then(|r| r.submitted_at)
+                    };
+                    at.map(|t| (t.seconds, t.nanos)).unwrap_or((i64::MAX, 0))
+                };
+                key(a).cmp(&key(b)).then_with(|| a.prompt.as_ref().map(|p| &p.prompt_id).cmp(&b.prompt.as_ref().map(|p| &p.prompt_id)))
+            });
             return Ok(views);
         }
         if query.page.as_ref().is_some_and(|p| p.page_token == page.next_page_token) {
@@ -179,7 +190,7 @@ impl Render for Form {
             let Some(m) = &f.metadata else { continue };
             let key = &m.identifier;
             let items = self.items(i, cx);
-            body = body.child(div().text_sm().child(m.label.clone()));
+            body = body.child(div().text_sm().child(if m.label.is_empty() { "Value".to_owned() } else { m.label.clone() }));
             if Some(i) == decision {
                 continue;
             }
@@ -212,12 +223,15 @@ impl Render for Form {
                 for (j, input) in self.fields[i].iter().enumerate() {
                     let mut row = h_flex().gap_2();
                     if kind(f) == Field::Boolean {
-                        row = row.child(Checkbox::new(("boolean", input.entity_id())).checked(items[j] == "true").label("Yes").on_click(
-                            cx.listener(move |this, b: &bool, w, cx| {
-                                this.fields[i][j] = Self::input(b.to_string(), w, cx);
-                                cx.notify()
-                            }),
-                        ));
+                        row = row.child(
+                            Checkbox::new(("boolean", input.entity_id()))
+                                .checked(items[j] == "true")
+                                .label(if items[j] == "true" { "Yes" } else { "No" })
+                                .on_click(cx.listener(move |this, b: &bool, w, cx| {
+                                    this.fields[i][j] = Self::input(b.to_string(), w, cx);
+                                    cx.notify()
+                                })),
+                        );
                     } else {
                         row = row.child(Input::new(input).small())
                     }

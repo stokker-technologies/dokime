@@ -88,9 +88,9 @@ impl Render for Evidence {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .gap_6()
-            .child(self.notes.clone())
             .child(Self::section("Parameters", "Inputs and outputs for this case.", &self.parameters, cx))
             .children(self.steps.as_ref().map(|p| Self::section("Steps and Criteria", "Execution order, status and elapsed time.", p, cx)))
             .children(self.records.as_ref().map(|p| Self::section("Records", "Latest events, newest first.", p, cx)))
+            .child(self.notes.clone())
     }
 }

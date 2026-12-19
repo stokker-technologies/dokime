@@ -118,6 +118,20 @@ pub(super) fn parse(field: &PromptField, items: Vec<String>) -> Result<Option<Va
 mod tests {
     use super::*;
     #[test]
+    fn repeated_choices_preserve_types_and_reject_duplicates() {
+        let value = Value { kind: Some(Kind::Integer(7)) };
+        let f = PromptField {
+            kind: Field::Choice as i32,
+            multiple: true,
+            required: true,
+            choices: vec![value.clone()],
+            ..Default::default()
+        };
+        assert!(parse(&f, vec![]).is_err());
+        assert!(parse(&f, vec!["7".into(), "7".into()]).is_err());
+        assert_eq!(parse(&f, vec!["7".into()]).unwrap().unwrap().kind, Some(Kind::List(ValueList { values: vec![value] })));
+    }
+    #[test]
     fn exact_bounds_and_omitted_optional_answers() {
         let mut f = PromptField {
             kind: Field::Integer as i32,

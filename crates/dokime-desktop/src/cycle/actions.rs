@@ -54,8 +54,8 @@ impl Cycle {
                     actions.push((if summary.archived { "Unarchive" } else { "Archive" }, Action::Archive(!summary.archived)));
                 }
             }
-            let selected = |r: &Node| if self.marked.contains(n.key()) { self.marked.contains(r.key()) } else { r.key() == n.key() };
-            let cases: Vec<_> = plan.rows.iter().filter(|r| selected(r)).collect();
+            let cases: Vec<_> =
+                if self.marked.contains(n.key()) { plan.rows.iter().filter(|r| self.marked.contains(r.key())).collect() } else { vec![n] };
             if !plan.cycle.sealed && cases.iter().all(|r| r.newest && r.case.actions.as_ref().is_some_and(|a| a.delete)) {
                 actions.push((
                     if cases.len() == 1 { "Delete Case" } else { "Delete Selected Cases" },
