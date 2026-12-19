@@ -28,7 +28,12 @@ pub(crate) use unix::call;
 /* === Imports === */
 
 // Standard Library Imports
-use std::io;
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 // Third Party Imports
 use zeroize::Zeroizing;
@@ -37,28 +42,22 @@ use zeroize::Zeroizing;
 
 /* === Constants === */
 
+static FILE_ONLY: AtomicBool = AtomicBool::new(cfg!(test));
+
 /* === Macros === */
 
 /* === Type Aliases === */
 
 /* === Structs === */
 
-/// The Prefix of Every Native Credential Service the Host Owns, Such as `<namespace>.access`.
+/// A Native Service Prefix or an Absolute Credential Folder.
 ///
 /// One host configuration value, default [`CredentialNamespace::DEFAULT`]: a host only reads, writes and
 /// removes credentials inside its own namespace, so hosts in different namespaces never share an entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CredentialNamespace(String);
 
-/// A Native Slot Whose Calls Coordinate With Other Host Processes for This User.
-///
-/// Every native access, including diagnostic reads, must use this entry: Windows persistent credential
-/// reads can race writes to other slots and resurrect deleted entries. Calls run on the calling thread.
-pub struct Entry {
-    inner: keyring::Entry,
-}
-
-/// One Backend's Native Credentials: Each Name Is One Entry, Account `<backend-id>:<name>` in `<namespace>.vault`.
+/// One Backend's Credentials: Each Name Is One Entry, Account `<backend-id>:<name>` in `<namespace>.vault`.
 ///
 /// Names are fixed by what they hold (`secret:<identifier>`, `access:<revision>`), so a write replaces its entry in
 /// place and the catalog in `settings.toml` names every entry the backend owns; no slot journal is needed.
@@ -70,6 +69,11 @@ pub struct Vault {
 
 /* === Enums === */
 
+pub enum Entry {
+    Native(keyring::Entry),
+    File(PathBuf),
+}
+
 /* === Traits === */
 
 /* === Implementations === */
@@ -78,15 +82,14 @@ impl CredentialNamespace {
     /// The Namespace Every Released Host Has Used, So Existing Credentials Stay Readable.
     pub const DEFAULT: &str = "dokime";
 
-    /// A Namespace of ASCII Letters, Digits, Dots, Dashes and Underscores, up to 64 Bytes.
     pub fn new(namespace: impl Into<String>) -> Result<Self, String> {
         let namespace = namespace.into();
         let valid = !namespace.is_empty()
             && namespace.len() <= 64
             && namespace.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'));
-        if !valid {
+        if !valid && !namespace.strip_prefix("file:").is_some_and(|folder| Path::new(folder).is_absolute() && !folder.contains('\0')) {
             return Err(format!(
-                "Configure the Credential Namespace: Use 1 to 64 ASCII Letters, Digits, Dots, Dashes or Underscores, Not {namespace:?}"
+                "Configure the Credential Namespace: Use 1 to 64 ASCII Letters, Digits, Dots, Dashes or Underscores or file:<absolute folder>, Not {namespace:?}"
             ));
         }
         Ok(Self(namespace))
@@ -94,9 +97,15 @@ impl CredentialNamespace {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-    /// The Native Service Name of One Credential Owner Inside This Namespace.
+    pub fn folder(&self) -> Option<&Path> {
+        self.0.strip_prefix("file:").map(Path::new)
+    }
+
     pub fn service(&self, owner: &str) -> String {
-        format!("{}.{owner}", self.0)
+        match self.folder() {
+            Some(folder) => format!("file:{}", folder.join(owner).display()),
+            None => format!("{}.{owner}", self.0),
+        }
     }
 }
 
@@ -145,38 +154,106 @@ impl Vault {
 
 impl Entry {
     pub fn new(service: &str, account: &str) -> keyring::Result<Self> {
-        let inner = keyring::Entry::new(service, account)?;
-        Ok(Self { inner })
+        if let Some(folder) = service.strip_prefix("file:") {
+            // Escape uppercase too, so case-insensitive filesystems keep distinct accounts.
+            let mut name = String::from("_");
+            for byte in account.bytes() {
+                match byte {
+                    b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' => name.push(byte as char),
+                    _ => name.push_str(&format!("%{byte:02x}")),
+                }
+            }
+            return Ok(Self::File(Path::new(folder).join(name)));
+        }
+        if FILE_ONLY.load(Ordering::Relaxed) {
+            return Err(keyring::Error::PlatformFailure(Box::new(io::Error::other("Open Test Credential: Use a file: Namespace"))));
+        }
+        keyring::Entry::new(service, account).map(Self::Native)
     }
 
     pub fn get_password(&self) -> keyring::Result<String> {
-        call(&self.inner, |entry| entry.get_password())
+        match self {
+            Self::Native(inner) => call(inner, |entry| entry.get_password()),
+            Self::File(path) => fs::read_to_string(path).map_err(|error| file_error(path, "Read", error)),
+        }
     }
 
     pub fn get_secret(&self) -> keyring::Result<Vec<u8>> {
-        call(&self.inner, |entry| entry.get_secret())
+        match self {
+            Self::Native(inner) => call(inner, |entry| entry.get_secret()),
+            Self::File(path) => fs::read(path).map_err(|error| file_error(path, "Read", error)),
+        }
     }
 
     pub fn set_password(&self, value: &str) -> keyring::Result<()> {
-        call(&self.inner, |entry| entry.set_password(value))
+        match self {
+            Self::Native(inner) => call(inner, |entry| entry.set_password(value)),
+            Self::File(path) => {
+                let folder = path.parent().unwrap();
+                let save = || -> io::Result<()> {
+                    fs::create_dir_all(folder)?;
+                    let mut file = tempfile::NamedTempFile::new_in(folder)?;
+                    file.write_all(value.as_bytes())?;
+                    file.persist(path)?;
+                    Ok(())
+                };
+                save().map_err(|error| failure(path, "Save", error))
+            }
+        }
     }
 
     pub fn delete_credential(&self) -> keyring::Result<()> {
-        call(&self.inner, |entry| {
-            entry.delete_credential()?;
-            match entry.get_secret().map(Zeroizing::new) {
-                Err(keyring::Error::NoEntry) => Ok(()),
-                Err(error) => Err(error),
-                Ok(_) => Err(keyring::Error::PlatformFailure(Box::new(io::Error::other(
-                    "Remove Native Credential: Stop Other Credential Writers and Retry Removing This Root",
-                )))),
-            }
-        })
+        match self {
+            Self::File(path) => fs::remove_file(path).map_err(|error| file_error(path, "Remove", error)),
+            Self::Native(inner) => call(inner, |entry| {
+                entry.delete_credential()?;
+                match entry.get_secret().map(Zeroizing::new) {
+                    Err(keyring::Error::NoEntry) => Ok(()),
+                    Err(error) => Err(error),
+                    Ok(_) => Err(keyring::Error::PlatformFailure(Box::new(io::Error::other(
+                        "Remove Native Credential: Stop Other Credential Writers and Retry Removing This Root",
+                    )))),
+                }
+            }),
+        }
     }
 }
 
 /* === Public Functions === */
 
+/// Disable Native Credentials for the Lifetime of This Test Process.
+pub fn require_file_credentials() {
+    FILE_ONLY.store(true, Ordering::Relaxed);
+}
+
 /* === Private Functions === */
 
+fn file_error(path: &Path, action: &str, error: io::Error) -> keyring::Error {
+    if error.kind() == io::ErrorKind::NotFound {
+        return keyring::Error::NoEntry;
+    }
+    failure(path, action, error)
+}
+
+fn failure(path: &Path, action: &str, error: io::Error) -> keyring::Error {
+    keyring::Error::PlatformFailure(Box::new(io::Error::other(format!("{action} Credential at {}: {error}", path.display()))))
+}
+
 /* === Tests === */
+
+#[test]
+fn file_entries_replace_and_remove_independently() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let service = CredentialNamespace::new(format!("file:{}", root.path().display()))?.service("vault");
+    let first = Entry::new(&service, "a:b")?;
+    let second = Entry::new(&service, "a%3ab")?;
+    first.set_password("one")?;
+    second.set_password("two")?;
+    assert_eq!(first.get_password()?, "one");
+    first.set_password("three")?;
+    assert_eq!(first.get_secret()?, b"three");
+    first.delete_credential()?;
+    assert!(matches!(first.get_password(), Err(keyring::Error::NoEntry)));
+    assert_eq!(second.get_password()?, "two");
+    Ok(())
+}

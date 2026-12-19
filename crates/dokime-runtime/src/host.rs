@@ -121,6 +121,9 @@ impl Host {
     pub async fn open(root: &Path, settings: HostSettings, operations: ClientSettings) -> Result<Self> {
         // Every Host Entry Point Owns Its Descendants Before Any Plugin Starts.
         process::own_descendants()?;
+        if let Some(folder) = settings.credentials.folder() {
+            tracing::warn!("Credentials in {} Are Not Protected by the Operating System", folder.display());
+        }
         let started = std::time::Instant::now();
         let mut host = Self::open_store(root, settings)?;
         let stored = started.elapsed();

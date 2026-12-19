@@ -64,6 +64,7 @@ sha2 = { workspace = true }
 # Configuration
 
 # Filesystem
+tempfile = { workspace = true }
 
 # Parsing
 regex = { workspace = true }
@@ -108,7 +109,6 @@ zeroize = { workspace = true, features = ["serde"] }
 # Configuration
 
 # Filesystem
-tempfile = { workspace = true }
 
 # Parsing
 
