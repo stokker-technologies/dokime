@@ -506,7 +506,11 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
     let stream_buffer = NonZeroUsize::new(8).expect("desktop stream buffer");
 
     #[cfg(test)]
-    let clock = Arc::new(ControlledClock::new(0));
+    let clock: Arc<dyn dokime_runtime::SchedulerClock> = if std::env::var_os("DOKIME_WORKSPACE_TEST").is_some() {
+        Arc::new(dokime_runtime::services::WallClock)
+    } else {
+        Arc::new(ControlledClock::new(0))
+    };
 
     #[cfg(not(test))]
     let clock = Arc::new(WallClock);
