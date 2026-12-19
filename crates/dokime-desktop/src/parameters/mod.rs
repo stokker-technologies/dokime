@@ -55,7 +55,7 @@ impl Editor {
     pub fn values(&self, cx: &App) -> Result<Vec<RegisteredSelectionParametersEntry>, String> {
         let mut entries = vec![];
         for (p, input) in &self.0 {
-            let raw = input.read(cx).value(cx);
+            let raw = input.read(cx).value();
             if raw.trim().is_empty() {
                 if p.required && p.expression.is_none() {
                     return Err(format!("Enter {}.", label(p)));
