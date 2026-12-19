@@ -79,9 +79,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     let right = if has_right { gutter(&right_ticks) + 6.0 } else { 0.0 };
     let provisional = area(size, estimate.y, left, right, bottom);
     let hover_x = hover
-        .filter(|point| {
-            point[0] >= provisional.x && point[0] <= provisional.right() && point[1] >= provisional.y && point[1] <= provisional.bottom()
-        })
+        .filter(|point| point[0] >= provisional.x && point[0] <= provisional.right() && point[1] >= 0.0 && point[1] <= size[1])
         .map(|point| {
             Mapping {
                 area: provisional,

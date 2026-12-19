@@ -18,9 +18,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    App, Bounds, Context, Corners, DispatchPhase, Entity, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, PathBuilder, Pixels, Point, Render, RenderImage, Rgba, ScrollEvent, SharedString, Styled, TextAlign, TextRun, Window,
-    canvas, div, fill, point, px, size,
+    App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Entity, EventEmitter, Hitbox, HitboxBehavior, Hsla, IntoElement,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathBuilder, Pixels, Point, Render, RenderImage, Rgba,
+    ScrollEvent, SharedString, Styled, TextAlign, TextRun, Window, canvas, div, fill, point, px, size,
 };
 
 use dokime_plots::color::{Color, Theme};
@@ -28,7 +28,6 @@ use dokime_plots::model::Plot;
 use dokime_plots::raster::Raster;
 use dokime_plots::scene::{self, Align, Cache, Primitive, Rect, Scene};
 use dokime_plots::view::{Hidden, Lag, Range, Viewport};
-use gpui_kit::{CursorStyle, EventEmitter, Hitbox, HitboxBehavior};
 
 #[derive(Clone, Copy, Debug)]
 pub enum PlotEvent {
@@ -117,7 +116,9 @@ impl PlotView {
             self.playback = Default::default();
         }
         self.plot = plot;
-        cx.notify();
+        if self.playback.held.is_none() {
+            cx.notify();
+        }
     }
 
     /// Takes the latest report of how far the plot trails its sources, `None` while it keeps up.
@@ -137,7 +138,7 @@ impl PlotView {
     }
 
     pub fn plot(&self) -> &Plot {
-        &self.plot
+        self.playback.held.as_ref().unwrap_or(&self.plot)
     }
 
     pub fn viewport(&self) -> Viewport {
@@ -157,8 +158,7 @@ impl PlotView {
     fn prepare(&mut self, bounds: Bounds<Pixels>, scale: f32, cursor: Point<Pixels>) -> (Scene, Vec<Arc<RenderImage>>) {
         let started = Instant::now();
         let local = [f32::from(cursor.x - bounds.origin.x), f32::from(cursor.y - bounds.origin.y)];
-        let inside =
-            local[0] >= 0.0 && local[1] >= 0.0 && local[0] <= f32::from(bounds.size.width) && local[1] <= f32::from(bounds.size.height);
+        let inside = self.area.contains(&cursor);
         let scene = scene::build(scene::Frame {
             plot: self.playback.held.as_ref().unwrap_or(&self.plot),
             viewport: &mut self.viewport,
