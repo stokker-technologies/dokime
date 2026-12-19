@@ -405,7 +405,7 @@ impl Render for Document {
         let capture = self.capture.read(cx);
         let Some(data) = capture.value.clone() else {
             return match &capture.error {
-                Some(e) => notice(Some(e.message())),
+                Some(e) => notice(Some(e.message().rsplit(": ").next().unwrap_or("Unable to read the execution."))),
                 None => notice(None),
             };
         };
