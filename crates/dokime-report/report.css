@@ -1,4 +1,10 @@
 /* Dokime — SPDX-License-Identifier: Apache-2.0 */
+:root {
+  --brand-font-sans: "Roboto", "Segoe UI", system-ui, sans-serif;
+  --brand-font-heading: "Roboto Slab", var(--brand-font-sans);
+  --brand-font-mono: "Roboto Mono", "SFMono-Regular", Consolas, monospace;
+  --brand-radius: 0.125rem;
+}
 body { font: 14px/1.5 var(--brand-font-sans); font-variant-numeric: tabular-nums }
 code,pre { font-family: var(--brand-font-mono) }
 section>p { margin: -6px 0 12px }
