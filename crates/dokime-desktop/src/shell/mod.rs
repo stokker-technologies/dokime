@@ -400,12 +400,15 @@ impl Render for Shell {
             .gap_6()
             .when(!matches!(self.history.current, Route::Cycle { .. }), |p| p.child(header))
             .child(v_flex().flex_1().min_h_0().overflow_hidden().child(self.page.clone()));
+        use crate::settings_page::file::Density;
+        let touch = matches!(cx.try_global::<Density>(), Some(Density::Touch));
+        let sidebar = if touch && self.layout.sidebar == Layout::default().sidebar { 280. } else { self.layout.sidebar };
         let sidebar_width = if narrow {
             px(0.)
         } else if self.layout.collapsed {
             crate::settings_page::row_height(cx) + w.rem_size() + px(1.)
         } else {
-            px(self.layout.sidebar)
+            px(sidebar)
         };
         let page = v_flex()
             .flex_1()
@@ -420,10 +423,11 @@ impl Render for Shell {
             h_flex().items_stretch().size_full().child(self.sidebar(self.layout.collapsed, cx)).child(page).into_any_element()
         } else {
             let owner = cx.weak_entity();
-            h_resizable("frame")
+            h_resizable(if touch { "touch-frame" } else { "frame" })
                 .child(
                     resizable_panel()
-                        .size(px(self.layout.sidebar))
+                        .size(px(sidebar))
+                        .fixed()
                         .size_range(px(240.)..px(360.))
                         .child(self.sidebar(self.layout.collapsed, cx)),
                 )
@@ -432,7 +436,7 @@ impl Render for Shell {
                     if let Some(size) = state.read(cx).sizes().first().copied() {
                         let _ = owner.update(cx, |this, cx| {
                             let width = f32::from(size).clamp(240., 360.);
-                            if width != this.layout.sidebar {
+                            if width != sidebar {
                                 this.layout.sidebar = width;
                                 this.settings.update(cx, |settings, cx| settings.sidebar(width, this.layout.collapsed, cx));
                             }
@@ -461,7 +465,7 @@ impl Render for Shell {
                     .child(
                         div()
                             .h_full()
-                            .w(px(self.layout.sidebar).max(px(300.)))
+                            .w(px(sidebar).max(px(300.)))
                             .shadow_lg()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(self.sidebar(false, cx)),

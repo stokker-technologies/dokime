@@ -503,7 +503,7 @@ impl Shell {
                                 rows.push(Row {
                                     node: Some(node),
                                     attempt: node.ordinal,
-                                    only: attempts[&n.case.case_id].len() == 1,
+
                                     depth: depth + 2,
                                     ..row
                                 });
@@ -693,7 +693,7 @@ impl Shell {
                 }
                 row = row.child(div().w(step * levels as f32).flex_none());
                 if let Some(title) = &item.heading {
-                    return Some(row.child(div().ml_2().text_xs().text_color(muted).child((*title).to_owned())).into_any_element());
+                    return Some(row.child(div().ml(slot(cx)).text_xs().text_color(muted).child((*title).to_owned())).into_any_element());
                 }
                 let button = |action: &'static str, icon| {
                     Button::new((action, index)).ghost().xsmall().w(slot(cx)).h(row_height(cx)).icon(icon).on_click(cx.listener(
@@ -710,11 +710,6 @@ impl Shell {
                 };
                 let (name, icon, state, progress) = if let Some(n) = n {
                     if execution.is_some() {
-                        let title = active.and_then(|p| p.labels.get(n.key())).unwrap_or(&n.title);
-                        let title = title
-                            .rsplit_once(" #")
-                            .filter(|(_, suffix)| suffix.parse::<usize>().is_ok())
-                            .map_or(title.as_str(), |(name, _)| name);
                         let icon = match n.status() {
                             "Passed" => IconName::CircleCheck,
                             "Failed" | "Blocked" => IconName::CircleX,
@@ -723,10 +718,13 @@ impl Shell {
                             _ => IconName::Circle,
                         };
                         (
-                            title.to_owned(),
+                            String::new(),
                             icon,
                             n.status().into(),
-                            detail.and_then(|d| d.progress.as_ref()).map_or_else(String::new, |p| format!("{}/{}", p.completed, p.total)),
+                            detail
+                                .and_then(|d| d.progress.as_ref())
+                                .filter(|p| p.total > 0)
+                                .map_or_else(String::new, |p| format!("{}/{}", p.completed, p.total)),
                         )
                     } else {
                         (n.title.clone(), IconName::ListChecks, cycle::case_label(n.case.status()).into(), String::new())
@@ -767,20 +765,28 @@ impl Shell {
                         _ => muted,
                     }
                 };
-                let attempt = if item.attempt > 0 { format!("#{}", item.attempt) } else { String::new() };
+                let elapsed = detail.map(|e| cycle::progress(e, &[], Some(&std::time::SystemTime::now().into()))).unwrap_or_default();
+                let name =
+                    if execution.is_some() { format!("#{} {}", item.attempt, if waiting { "Waiting" } else { &state }) } else { name };
                 let tip = name.clone();
                 row = row
                     .tooltip(move |w, cx| component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
                     .aria_selected(selected)
-                    .aria_label(format!("{name} {attempt}").trim().to_owned())
+                    .aria_label(name.clone())
                     .cursor_pointer()
                     .hover(|d| d.bg(cx.theme().muted))
-                    .child(Icon::new(if waiting { IconName::CircleAlert } else { icon }).small().text_color(color).ml_1())
-                    .child(div().ml_1().flex_1().min_w_0().truncate().child(if !full && item.only { String::new() } else { name }));
+                    .child(Icon::new(if waiting { IconName::CircleAlert } else { icon }).small().text_color(color))
+                    .child(div().ml_1().flex_1().min_w_0().truncate().child(name));
                 if n.is_some_and(|n| execution.is_none() && n.can_create(item.cycle.unwrap())) {
                     row = row.child(button("new", IconName::Plus).tooltip("New Execution"));
                 }
-                let suffix = if !full && n.is_none() || item.cycle.is_none() { progress.clone() } else { attempt };
+                let suffix = if !full && n.is_none() || item.cycle.is_none() {
+                    progress.clone()
+                } else if !full {
+                    elapsed.clone()
+                } else {
+                    String::new()
+                };
                 if !suffix.is_empty() {
                     row = row.child(div().ml_1().flex_none().text_right().text_xs().text_color(muted).child(suffix));
                 }
@@ -805,7 +811,16 @@ impl Shell {
                         .or_else(|| if n.is_none() { item.cycle?.updated_at } else { None })
                         .and_then(|t| Local.timestamp_opt(t.seconds, 0).single())
                         .map_or_else(String::new, |d| d.format("%d %b %Y %H:%M").to_string());
-                    row = columns(row.child(check), wide, [&state, &progress, operator, &time]);
+                    row = columns(
+                        row.child(check),
+                        wide,
+                        [
+                            if execution.is_some() { "" } else { &state },
+                            &progress,
+                            operator,
+                            if execution.is_some() { &elapsed } else { &time },
+                        ],
+                    );
                 }
                 Some(
                     row.on_click(cx.listener(move |this, _, w, cx| this.activate(index, "enter", full, w, cx)))
@@ -823,7 +838,7 @@ struct Row<'a> {
     node: Option<&'a data::Node>,
     depth: usize,
     attempt: usize,
-    only: bool,
+
     heading: Option<&'a str>,
 }
 impl<'a> Row<'a> {
@@ -851,7 +866,8 @@ fn chevron(open: bool) -> IconName {
 fn columns<D: ParentElement>(mut row: D, wide: bool, values: [&str; 4]) -> D {
     for (i, value) in values.into_iter().enumerate() {
         if wide || i == 0 || i == 3 {
-            row = row.child(div().w(rems([7., 6., 9., 10.][i])).flex_none().truncate().child(value.to_owned()))
+            row = row
+                .child(div().w(rems([7., 6., 9., 10.][i])).flex_none().when(i == 3, |d| d.text_right()).truncate().child(value.to_owned()))
         }
     }
     row
