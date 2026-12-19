@@ -213,14 +213,13 @@ pub fn build(frame: Frame<'_>) -> Scene {
         Plot::TimeSeries(p) => lines::time_series(p, frame),
         Plot::FrequencySeries(p) => {
             let mut axes = p.axes.clone();
+            axes.x_label = "Frequency".into();
             if axes.x_unit.is_empty() {
                 axes.x_unit = "Hz".into();
             }
             lines::time_series(
                 &TimeSeries {
                     title: p.title.clone(),
-                    x_label: "Frequency".into(),
-                    y_label: p.y_label.clone(),
                     axes,
                     style: p.style,
                     y: p.y.clone(),
@@ -232,8 +231,6 @@ pub fn build(frame: Frame<'_>) -> Scene {
         Plot::XyInterval(p) => lines::time_series(
             &TimeSeries {
                 title: p.title.clone(),
-                x_label: p.x_label.clone(),
-                y_label: p.y_label.clone(),
                 axes: p.axes.clone(),
                 y: p.y.clone(),
                 ..Default::default()
@@ -327,12 +324,7 @@ mod tests {
             }),
             ..base
         };
-        let mut plot = Plot::from(Xy {
-            y: vec![trace],
-            x_label: "x".into(),
-            y_label: "y".into(),
-            ..Xy::default()
-        });
+        let mut plot = Plot::from(Xy { y: vec![trace], ..Xy::default() });
         let (theme, mut cache) = (Theme::dark(), Cache::default());
         let mut viewport = Viewport::new(Mode::Fit);
         let first = build(frame(&plot, &mut viewport, &theme, &mut cache, None));

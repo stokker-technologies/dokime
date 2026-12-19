@@ -36,7 +36,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         }
     }
     let plot = &projected;
-    let bottom = if plot.x_label.is_empty() && axes.x_unit.is_empty() { ROW + 4. } else { ROW * 2. + 4. };
+    let bottom = if plot.axes.x_label.is_empty() && axes.x_unit.is_empty() { ROW + 4. } else { ROW * 2. + 4. };
     let Frame { viewport, size, theme, hover, lag, .. } = frame;
     let mut scene = Scene::default();
     let x_extent = plot.y.iter().map(|trace| ends(&trace.x)).fold(None, union);
@@ -105,7 +105,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         &Header {
             title: plot.title.clone(),
             entries,
-            left_label: unit(&plot.y_label, &plot.axes.y_unit),
+            left_label: unit(&plot.axes.y_label, &plot.axes.y_unit),
             right_label: unit(&plot.right_label, &axes.right_unit),
         },
         size[0],
@@ -168,7 +168,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     }
     over.push(text(
         [area.x + area.w / 2., area.bottom() + ROW + 4.],
-        &unit(&plot.x_label, &axes.x_unit),
+        &unit(&plot.axes.x_label, &axes.x_unit),
         FONT,
         theme.muted,
         Align::Center,

@@ -91,7 +91,7 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
         &Header {
             title: plot.title.clone(),
             entries,
-            left_label: unit(&plot.y_label, &plot.axes.y_unit),
+            left_label: unit(&plot.axes.y_label, &plot.axes.y_unit),
             right_label,
         },
         size[0],
@@ -155,7 +155,7 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
     tick_labels(&x_ticks, |value| [mapping.sx(value), area.bottom() + 4.0], Align::Center, Align::Start, theme, &mut over);
     over.push(text(
         [area.x + area.w / 2.0, area.bottom() + ROW + 4.0],
-        &unit(&plot.x_label, &plot.axes.x_unit),
+        &unit(&plot.axes.x_label, &plot.axes.x_unit),
         FONT,
         theme.muted,
         Align::Center,
@@ -177,8 +177,8 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
             });
             let mut lines = vec![
                 trace.label.clone(),
-                format!("{} {}", plot.x_label, ticks::readout(x, viewport.x.span(), x_kind)),
-                format!("{} {}", plot.y_label, ticks::readout(y, viewport.y.span(), y_kind)),
+                format!("{} {}", plot.axes.x_label, ticks::readout(x, viewport.x.span(), x_kind)),
+                format!("{} {}", plot.axes.y_label, ticks::readout(y, viewport.y.span(), y_kind)),
             ];
             if let (Some(by), Some(coloring)) = (&trace.color_by, &colorings[trace_index]) {
                 lines.push(format!(

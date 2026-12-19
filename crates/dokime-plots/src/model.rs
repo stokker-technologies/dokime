@@ -76,10 +76,8 @@ pub struct Trace {
 pub struct TimeSeries {
     pub axes: Axes,
     pub style: LineStyle,
-    pub x_label: String,
     pub title: String,
     pub x_kind: AxisKind,
-    pub y_label: String,
     pub right_label: String,
     pub y: Vec<Trace>,
 }
@@ -103,8 +101,6 @@ pub struct Xy {
     /// Exclusive sample position in playback order.
     pub shown_until: Option<usize>,
     pub title: String,
-    pub x_label: String,
-    pub y_label: String,
     pub style: XyStyle,
     pub y: Vec<Trace>,
 }
@@ -172,6 +168,8 @@ pub struct Marker {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Axes {
+    pub x_label: String,
+    pub y_label: String,
     pub log_x: bool,
     pub log_y: bool,
     pub x_unit: String,
@@ -186,7 +184,6 @@ pub struct Axes {
 pub struct FrequencySeries {
     pub title: String,
     pub axes: Axes,
-    pub y_label: String,
     pub style: LineStyle,
     pub y: Vec<Trace>,
 }
@@ -196,8 +193,6 @@ pub struct FrequencySeries {
 pub struct XyInterval {
     pub title: String,
     pub axes: Axes,
-    pub x_label: String,
-    pub y_label: String,
     pub y: Vec<Trace>,
 }
 
