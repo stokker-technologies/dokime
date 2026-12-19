@@ -17,7 +17,7 @@ use tonic::Status;
 
 #[derive(Clone)]
 pub(super) enum Kind {
-    Records,
+    Records(std::sync::Arc<tokio::sync::OnceCell<records::Schemas>>),
     Files,
     Samples(Box<api::TelemetrySchema>),
 }
@@ -36,7 +36,7 @@ pub(super) fn open(
     session: &Entity<Session>, id: String, position: Position, kind: Kind, window: &mut Window, cx: &mut App,
 ) -> Entity<TableState<Evidence>> {
     let columns = match &kind {
-        Kind::Records => vec!["Sequence".into(), "Level".into(), "Message".into()],
+        Kind::Records(_) => vec!["Sequence".into(), "Level".into(), "Message".into(), "Fields".into()],
         Kind::Files => vec!["File".into(), "Size [B]".into(), "Content Type".into()],
         Kind::Samples(schema) => std::iter::once("Sequence".into())
             .chain(schema.columns.iter().map(|f| f.metadata.as_ref().map_or_else(|| "Value".into(), |m| m.label.clone())))
@@ -79,6 +79,7 @@ impl Evidence {
             let d = table.delegate_mut();
             d.task = None;
             match result {
+                Ok((_, next)) if !next.is_empty() && next == d.next => d.message = Some("Evidence page did not advance.".into()),
                 Ok((rows, next)) => {
                     d.rows.extend(rows);
                     d.next = next;
@@ -124,24 +125,41 @@ async fn read(
     };
     let client = host.client();
     let (rows, next, resolved) = match kind {
-        Kind::Records => {
+        Kind::Records(cache) => {
             let selection = Some(CapturedRecordSelection { scope: Some(scope), ..Default::default() });
-            let reply = client
-                .evidence
+            let schema = cache.get_or_try_init(|| schemas(&host, &id, &cut.positions[0]));
+            let records = client.evidence.records.list_with(
+                "",
+                api::EvidenceRecordsListOptions {
+                    selection,
+                    at,
+                    page,
+                    context,
+                    ..Default::default()
+                },
+            );
+            let (reply, schema) = tokio::try_join!(records, schema)?;
+            let rows = reply
                 .records
-                .list_with(
-                    "",
-                    api::EvidenceRecordsListOptions {
-                        selection,
-                        at,
-                        page,
-                        context,
-                        ..Default::default()
-                    },
-                )
-                .await?;
-            let rows =
-                reply.records.iter().map(|r| vec![r.sequence.to_string(), records::level(r).into(), records::message(r).into()]).collect();
+                .iter()
+                .map(|r| {
+                    let fields = if r.message.is_some() || r.payload.is_empty() {
+                        String::new()
+                    } else {
+                        schema
+                            .decode(r)
+                            .map(|m| {
+                                records::fields(&m)
+                                    .into_iter()
+                                    .map(|(k, v)| format!("{} {v}", format::title(&k)))
+                                    .collect::<Vec<_>>()
+                                    .join(" · ")
+                            })
+                            .unwrap_or_else(|_| "Fields Unavailable".into())
+                    };
+                    vec![r.sequence.to_string(), records::level(r).into(), records::message(r).into(), fields]
+                })
+                .collect();
             (rows, reply.next_page_token, reply.resolved_at)
         }
         Kind::Files => {
@@ -182,4 +200,30 @@ async fn read(
         return Err(Status::failed_precondition("Checkpoint changed. Reopen the execution."));
     }
     Ok((rows, next))
+}
+
+async fn schemas(host: &host::Session, id: &str, position: &Position) -> Result<records::Schemas, Status> {
+    let mut pages = vec![];
+    let mut token = String::new();
+    loop {
+        let options = api::ExecutionsSchemasGetOptions {
+            context: context(host)?,
+            at: Some(position.clone()),
+            page: Some(api::PageRequest {
+                page_token: token.clone(),
+                page_size: 128,
+                max_bytes: 4194304,
+            }),
+        };
+        let reply = host.client().executions.schemas.get_with(id, options).await?;
+        if reply.resolved_at.as_ref() != Some(position) || !token.is_empty() && token == reply.next_page_token {
+            return Err(Status::failed_precondition("Cannot read the checkpoint schema."));
+        }
+        token = reply.next_page_token.clone();
+        pages.push(reply);
+        if token.is_empty() {
+            break;
+        }
+    }
+    records::Schemas::new(&pages).map_err(Status::internal)
 }

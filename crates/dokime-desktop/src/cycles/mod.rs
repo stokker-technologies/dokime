@@ -288,6 +288,9 @@ impl Catalog {
                 let d = state.delegate_mut();
                 d.task = None;
                 match result {
+                    Ok((_, next, cut)) if cut.is_none() || more && (cut != d.cut || next == d.next) => {
+                        d.error = Some("The result set changed. Retry the search.".into())
+                    }
                     Ok((rows, next, cut)) => {
                         if !more {
                             d.rows.clear()

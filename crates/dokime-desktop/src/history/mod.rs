@@ -133,7 +133,8 @@ impl Render for History {
                         cx.notify()
                     }),
                 ));
-                let mut sources = vec![("Records".to_owned(), evidence::Kind::Records), ("Files".to_owned(), evidence::Kind::Files)];
+                let mut sources =
+                    vec![("Records".to_owned(), evidence::Kind::Records(Default::default())), ("Files".to_owned(), evidence::Kind::Files)];
                 if let Some(schemas) = &detail.schemas {
                     for stream in &schemas.streams {
                         let title = stream.metadata.as_ref().map_or_else(|| "Telemetry".into(), |m| m.label.clone());
