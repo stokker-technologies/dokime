@@ -109,6 +109,13 @@ impl Render for History {
             }
             let execution = id.clone();
             if self.document.is_none() {
+                if let Some(dokime_sdk::origin::Kind::PluginRun(run)) = detail.origin.as_ref().and_then(|o| o.kind.as_ref())
+                    && let Some(case) = &run.test_case
+                {
+                    for (label, value) in cycle::parameter_rows(&case.parameters, &[]) {
+                        panel = panel.child(crate::components::form_row(label, div().child(value)));
+                    }
+                }
                 panel = panel
                     .child(format!(
                         "{} Steps · {} Inputs · {} Outputs",
@@ -154,6 +161,9 @@ impl Render for History {
                 panel = panel.child(actions).children(self.message.clone());
             }
             columns = columns.child(panel);
+        }
+        if self.document.is_none() {
+            return div().id("compare-scroll").size_full().overflow_y_scroll().child(columns).into_any_element();
         }
         let mut body = v_flex().size_full().gap_3().child(columns);
         if let Some(table) = &self.evidence {
