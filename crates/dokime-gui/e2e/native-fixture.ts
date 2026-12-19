@@ -53,7 +53,7 @@ const obcExecutable = join(built, `fixtures/host/plugin-obc${executableSuffix}`)
 const credentialHost =
   process.env.DOKIME_HOST_FIXTURE ?? join(built, `${profile === "bench" ? "bin/" : "fixtures/host/"}dokime-host${executableSuffix}`);
 const windows = process.platform === "win32";
-// Every Host, Desktop and Cleanup of This Run Keeps Credentials in the Run's Own Namespace; Children Inherit It.
+// Hosts and desktop children share the fixture credential folder.
 let credentialNamespace: string;
 const syntheticKeys = process.env.DOKIME_E2E_SYNTHETIC_KEYS === "1";
 const WEBDRIVER_KEYS: Record<string, string> = {

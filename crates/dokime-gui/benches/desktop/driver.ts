@@ -12,7 +12,7 @@ import type { Session } from "../../e2e/native-fixture.ts";
 
 // The Harness Parses Its Own Arguments; Criterion Arguments Belong To The Rust Owner.
 process.argv = [process.execPath, fileURLToPath(import.meta.url), "--profile", "bench"];
-const { startSession, prepareNativeFixture, discardHostCredentials, terminate } = await import("../../e2e/native-fixture.ts");
+const { startSession, prepareNativeFixture, terminate } = await import("../../e2e/native-fixture.ts");
 type NativeProcess = ChildProcess & { failure?: Error };
 type Fixture = {
   shutdown_ms: number;
@@ -232,9 +232,6 @@ async function startNative(mode: string) {
   await closeNative();
   if (nativeRoot && seedRoot && !seedRoot.startsWith(`${nativeRoot}${sep}`)) {
     assert.ok(nativeRoot.startsWith(`${work}${sep}`), "Owned native profile stays inside its fixture directory");
-    // Reopened Histories Share The Seed's Credential Slots Until Final Cleanup.
-    if (backendMode === "active") await discardHostCredentials(nativeRoot);
-    else await discardHostCredentials(join(nativeRoot, "shell"));
     await rm(nativeRoot, { recursive: true, force: true });
   }
   nativeRoot = await realpath(await mkdtemp(join(work, "native-")));
@@ -500,14 +497,7 @@ try {
   await desktop?.screenshot("failure").catch(() => {});
 } finally {
   const errors = [];
-  let credentialsRemoved = !cleanup;
-  for (const close of [
-    closeNative,
-    async () => {
-      await cleanup?.();
-      credentialsRemoved = true;
-    },
-  ]) {
+  for (const close of [closeNative, async () => cleanup?.()]) {
     try {
       await close();
     } catch (error) {
@@ -522,9 +512,9 @@ try {
     }
   }
   // Reclaim Fixtures On Success And Failure After All Owned Children Stop.
-  for (const directory of keepEvidence || !credentialsRemoved ? [] : [work]) {
+  if (!keepEvidence) {
     try {
-      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      await rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     } catch (error) {
       errors.push(String(error));
     }
@@ -539,7 +529,7 @@ try {
       errors,
       failure: (failure as Error | undefined)?.stack ?? null,
       measuring,
-      keptEvidence: keepEvidence || !credentialsRemoved ? [work] : [],
+      keptEvidence: keepEvidence ? [work] : [],
     }),
   );
 }
