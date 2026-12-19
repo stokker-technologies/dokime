@@ -27,7 +27,7 @@ use tokio::runtime::Runtime;
 use tonic::transport::Channel;
 
 // Local Imports
-use super::{aggregate, boundary, publication, reports};
+use super::{aggregate, boundary, reports};
 use dokime_client_internal::ExecutionOutcome;
 use dokime_protocol::documents::{HeatStrip, Histogram, TimeSeries, Trace, Xy};
 use dokime_protocol::host::cycles_client::CyclesClient;
@@ -254,7 +254,6 @@ async fn freeze(root: &TempDir, index: usize, seconds: usize, samples: usize, ti
         println!("Seal Freeze Stages | run {index} | {case} | {line}");
     }
     clients.server.close().await.unwrap();
-    services::remove_credentials(root.path(), &publication::credentials()).unwrap();
 }
 
 async fn serve(root: &TempDir) -> Clients {

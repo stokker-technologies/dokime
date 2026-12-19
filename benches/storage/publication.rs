@@ -22,13 +22,11 @@ use std::{
     hint::black_box,
     io::{Read, Seek, Write},
     num::NonZeroUsize,
-    path::PathBuf,
-    process,
     sync::{
-        Arc, OnceLock,
+        Arc,
         atomic::{AtomicU64, Ordering},
     },
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 // Third Party Imports
@@ -44,7 +42,7 @@ use dokime_protocol::host::PromptsCreateRequest;
 use dokime_protocol::host::evidence_client::EvidenceClient;
 use dokime_protocol::host::files_client::FilesClient;
 use dokime_protocol::host::{EvidenceArchiveRequest, EvidenceSubject, FilesReadRequest, PromptsCreateResponse, evidence_subject};
-use dokime_runtime::{ControlledClock, CredentialNamespace, Cycle, Host, HostSettings, PlacementSettings, PluginProcess, services};
+use dokime_runtime::{ControlledClock, Cycle, Host, HostSettings, PlacementSettings, PluginProcess, services};
 use dokime_storage::storage_defaults;
 
 use dokime_protocol::model::Value;
@@ -104,7 +102,7 @@ struct SpectrumObserver;
 
 pub(super) struct Fixture {
     pub host: Host,
-    pub root: PathBuf,
+    pub root: tempfile::TempDir,
     pub cycle: Cycle,
     pub execution: String,
     template: String,
@@ -161,7 +159,7 @@ impl Observer for SpectrumObserver {
 
 impl Fixture {
     pub(super) async fn new(settings: HostSettings, endpoint: &str, template: &str, rows: usize) -> Self {
-        let root = tempfile::tempdir().unwrap().keep();
+        let root = tempfile::tempdir().unwrap();
         let operations = services::ClientSettings {
             read_timeout: OPERATION_TIMEOUT,
             mutation_timeout: OPERATION_TIMEOUT,
@@ -171,7 +169,7 @@ impl Fixture {
             message_bytes: settings.placement.message_bytes.get(),
             stream_buffer: settings.placement.stream_window.get(),
         };
-        let host = Host::open(root.as_path(), settings, operations).await.unwrap();
+        let host = Host::open(root.path(), settings, operations).await.unwrap();
         let plugin = host.add_remote("storage.benchmark", endpoint).await.unwrap();
         let parameters = HashMap::from([(
             "rows".into(),
@@ -301,7 +299,6 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
                     let completed = fixture.cycle.wait().await.unwrap();
                     assert_eq!(completed.executions[0].samples.len(), 1024, "Prepare Runtime Publication: Retain Every Sample");
                     fixture.host.shutdown().await.unwrap();
-                    services::remove_credentials(fixture.root.as_path(), &credentials()).unwrap();
                 }
                 super::report(elapsed, iterations)
             })
@@ -327,7 +324,6 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
                     let completed = fixture.cycle.wait().await.unwrap();
                     fixture.host.shutdown().await.unwrap();
                     elapsed += started.elapsed();
-                    services::remove_credentials(fixture.root.as_path(), &credentials()).unwrap();
                     assert_eq!(completed.executions[0].samples.len(), 65536, "Prepare Runtime Shutdown: Retain Every Sample");
                 }
                 super::report(elapsed, iterations)
@@ -362,7 +358,7 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
                     message_bytes: 4 * 1024 * 1024,
                     stream_buffer: 8,
                 };
-                let server = services::serve(([127, 0, 0, 1], 0).into(), root.as_path(), settings(), bounds).await.unwrap();
+                let server = services::serve(([127, 0, 0, 1], 0).into(), root.path(), settings(), bounds).await.unwrap();
                 let endpoint = format!("http://{}", server.endpoint());
                 let evidence = EvidenceClient::connect(endpoint.clone()).await.unwrap();
                 let files = FilesClient::connect(endpoint).await.unwrap();
@@ -418,9 +414,8 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
             })
         });
     });
-    if let Some((server, root, _, _, _)) = export {
+    if let Some((server, _root, _, _, _)) = export {
         executor.block_on(server.close()).unwrap();
-        services::remove_credentials(root.as_path(), &credentials()).unwrap();
     }
     group.finish();
     if let Some(mut plugin) = plugin {
@@ -438,21 +433,10 @@ fn observed(ctx: &operations::Context) -> Result<u64> {
     Ok(ctx.get::<Observed>()?.count.fetch_add(1, Ordering::SeqCst))
 }
 
-/// This Bench Process's Own Credential Namespace, So Benches Never Touch the Operator's Credentials.
-pub(super) fn credentials() -> CredentialNamespace {
-    static NAMESPACE: OnceLock<CredentialNamespace> = OnceLock::new();
-    NAMESPACE
-        .get_or_init(|| {
-            let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-            CredentialNamespace::new(format!("dokime-bench-{}-{unique}", process::id())).expect("Name the Bench Credential Namespace")
-        })
-        .clone()
-}
-
 pub(super) fn settings() -> HostSettings {
     HostSettings {
         installation: None,
-        credentials: credentials(),
+        credentials: dokime_test_support::credentials::namespace(),
         clock: Arc::new(ControlledClock::new(1_788_220_800_000_000_000)),
         storage: storage_defaults(),
         placement: PlacementSettings {

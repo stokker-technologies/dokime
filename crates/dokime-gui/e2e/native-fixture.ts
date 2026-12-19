@@ -6,11 +6,10 @@ import { once } from "node:events";
 
 import { existsSync } from "node:fs";
 
-import { type FileHandle, appendFile, cp, mkdir, mkdtemp, open, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { type FileHandle, appendFile, cp, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } from "node:fs/promises";
 
 import type { AddressInfo } from "node:net";
 import net from "node:net";
-import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 
 import { basename, dirname, join, resolve } from "node:path";
@@ -55,8 +54,7 @@ const credentialHost =
   process.env.DOKIME_HOST_FIXTURE ?? join(built, `${profile === "bench" ? "bin/" : "fixtures/host/"}dokime-host${executableSuffix}`);
 const windows = process.platform === "win32";
 // Every Host, Desktop and Cleanup of This Run Keeps Credentials in the Run's Own Namespace; Children Inherit It.
-const credentialNamespace = process.env.DOKIME_CREDENTIAL_NAMESPACE ?? `dokime-story-${randomUUID().replaceAll("-", "")}`;
-process.env.DOKIME_CREDENTIAL_NAMESPACE = credentialNamespace;
+let credentialNamespace: string;
 const syntheticKeys = process.env.DOKIME_E2E_SYNTHETIC_KEYS === "1";
 const WEBDRIVER_KEYS: Record<string, string> = {
   Enter: "\uE007",
@@ -81,8 +79,7 @@ let nativePickerWorker: NativePickerWorker | undefined;
 let driverProcess: ChildProcess;
 let backend: Backend | undefined;
 let nativeScratch: string;
-let secretBus: ChildProcess | undefined;
-let secretKeyring: ChildProcess | undefined;
+let sessionBus: ChildProcess | undefined;
 let scratchEnvironment = {};
 /* === Types === */
 
@@ -294,7 +291,7 @@ async function startBackendMeasured(
     await writeFile(join(evidence, `${label}-readiness.json`), JSON.stringify({ ...readiness, elapsedMs: Date.now() - readyStarted }));
   }
   for (const executable of launchPlugin ? plugins : []) {
-    const plugin = spawn(credentialHost, ["--launch-plugin", executable], {
+    const plugin = spawn(credentialHost, ["--credential-namespace", credentialNamespace, "--launch-plugin", executable], {
       cwd: work,
       env: { ...process.env, ...scratchEnvironment },
       windowsHide: true,
@@ -311,7 +308,7 @@ async function startBackendMeasured(
     ]);
     assert.equal(new URL(announced).protocol, "http:", "The native launch owner returns the plugin endpoint");
     lines.on("line", () => {});
-    await executeFile(cliBinary, ["--endpoint", backend.endpoint, "plugin", "register", announced], {
+    await executeFile(cliBinary, ["--credential-namespace", credentialNamespace, "--endpoint", backend.endpoint, "plugin", "register", announced], {
       windowsHide: true,
       timeout: WAIT_MS,
     });
@@ -1475,7 +1472,6 @@ async function stopBackendMeasured() {
       timer.abort();
     }
   }
-  await discardHostCredentials(owned.root);
   backend = undefined;
 }
 
@@ -1786,28 +1782,28 @@ for index in range(desktop.get_child_count()):
   return outcome === "closed";
 }
 
-async function startSecretService() {
+async function startAccessibilityBus() {
   if (windows) return;
-  const home = join(work, "secret-service");
+  const home = join(work, "accessibility");
   await mkdir(home, { recursive: true, mode: 0o700 });
   process.env.XDG_RUNTIME_DIR = home;
   delete process.env.AT_SPI_BUS_ADDRESS;
-  secretBus = spawn("dbus-daemon", ["--session", "--nofork", "--print-address=1"], {
+  sessionBus = spawn("dbus-daemon", ["--session", "--nofork", "--print-address=1"], {
     detached: !windows,
     windowsHide: true,
     stdio: ["ignore", "pipe", "inherit"],
   });
   let address = "";
   let startupError: Error | undefined;
-  secretBus.on("error", (error) => {
+  sessionBus.on("error", (error) => {
     startupError = error;
   });
-  secretBus.stdout!.on("data", (data) => {
+  sessionBus.stdout!.on("data", (data) => {
     address += data.toString();
   });
-  await until("isolated secret-service bus", () => {
+  await until("isolated accessibility bus", () => {
     if (startupError) throw startupError;
-    if (secretBus!.exitCode !== null) throw new Error("The private D-Bus exited before startup");
+    if (sessionBus!.exitCode !== null) throw new Error("The private D-Bus exited before startup");
     return address.includes("\n");
   });
   process.env.DBUS_SESSION_BUS_ADDRESS = address.trim();
@@ -1838,33 +1834,6 @@ async function startSecretService() {
     ],
     { windowsHide: true, timeout: WAIT_MS },
   );
-  secretKeyring = spawn("gnome-keyring-daemon", ["--foreground", "--components=secrets", "--unlock", "--control-directory", home], {
-    env: { ...process.env, HOME: home, XDG_DATA_HOME: home, XDG_RUNTIME_DIR: home },
-    detached: !windows,
-    windowsHide: true,
-    stdio: ["pipe", "ignore", "inherit"],
-  });
-  secretKeyring.on("error", (error) => {
-    startupError = error;
-  });
-  secretKeyring.stdin!.end("native-fixture-keyring-password");
-  await until("isolated unlocked OS keyring", async () => {
-    if (startupError) throw startupError;
-    if (secretKeyring!.exitCode !== null) throw new Error("The private keyring exited before startup");
-    const result = await executeFile(
-      "dbus-send",
-      [
-        "--session",
-        "--print-reply",
-        "--dest=org.freedesktop.DBus",
-        "/org/freedesktop/DBus",
-        "org.freedesktop.DBus.NameHasOwner",
-        "string:org.freedesktop.secrets",
-      ],
-      { windowsHide: true, timeout: WAIT_MS },
-    );
-    return result.stdout.includes("boolean true");
-  });
 }
 
 async function openNativeReport(path: string) {
@@ -1880,27 +1849,13 @@ async function openNativeReport(path: string) {
   return reader;
 }
 
-async function discardHostCredentials(root: string) {
-  const pending = [root];
-  while (pending.length) {
-    const directory = pending.pop()!;
-    if (existsSync(join(directory, "backend-id"))) {
-      await executeFile(credentialHost, ["--credential-namespace", credentialNamespace, "--storage", directory, "--remove-credentials"], {
-        windowsHide: true,
-        timeout: WAIT_MS,
-      });
-    }
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (entry.isDirectory()) pending.push(join(directory, entry.name));
-    }
-  }
-}
-
 async function prepareNativeFixture(root: string, output: string) {
   work = root;
+  credentialNamespace = "file:" + resolve(root, "credentials");
+  process.env.DOKIME_CREDENTIAL_NAMESPACE = credentialNamespace;
   evidence = output;
   reportBrowser = await ReportBrowser.start(work, WAIT_MS);
-  await startSecretService();
+  await startAccessibilityBus();
   nativeScratch = await mkdtemp(join(tmpdir(), "dokime-native-scratch-"));
   scratchEnvironment = { TEMP: nativeScratch, TMP: nativeScratch, TMPDIR: nativeScratch };
   return async () => {
@@ -1909,9 +1864,7 @@ async function prepareNativeFixture(root: string, output: string) {
       () => reportBrowser.close(),
       stopNativePicker,
       () => terminate(driverProcess),
-      () => discardHostCredentials(root),
-      () => terminate(secretKeyring),
-      () => terminate(secretBus),
+      () => terminate(sessionBus),
       async () => {
         if (process.env.DOKIME_KEEP_EVIDENCE === "1") await cp(nativeScratch, join(evidence, "native-scratch"), { recursive: true });
         await rm(nativeScratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -1944,5 +1897,4 @@ export {
   answerPendingPrompts,
   prepareNativeFixture,
   openNativeReport,
-  discardHostCredentials,
 };
