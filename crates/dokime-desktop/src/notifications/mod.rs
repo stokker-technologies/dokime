@@ -42,7 +42,7 @@ impl Notice {
                 v_flex()
                     .id("details")
                     .max_h(px(400.))
-                    .overflow_y_scroll()
+                    .h_full()
                     .gap_3()
                     .child(notice.message.clone())
                     .children(notice.details.clone().map(|text| crate::components::path_pill(text, cx))),
@@ -99,7 +99,8 @@ impl Inbox {
         );
         let sequence = self.entries.front().map_or(1, |entry| entry.sequence + 1);
         let now = time::OffsetDateTime::now_utc();
-        let time = format!("{} {:02}:{:02}:{:02} UTC", now.date(), now.hour(), now.minute(), now.second());
+        let now = now.to_offset(crate::document::local_offset(now.unix_timestamp()));
+        let time = format!("{} {:02}:{:02}:{:02}", now.date(), now.hour(), now.minute(), now.second());
         self.entries.push_front(Entry { sequence, notice, unread: true, time });
         self.entries.truncate(250);
         self.save(cx);
@@ -129,57 +130,88 @@ impl Render for Notifications {
             .id("notifications")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .h_full()
             .gap_2()
             .child(
                 h_flex()
                     .gap_2()
-                    .child(Button::new("read").small().label("Mark All as Read").on_click(move |_, _, cx| {
-                        inbox.update(cx, |this, cx| {
-                            for entry in &mut this.entries {
-                                entry.unread = false;
-                            }
-                            this.save(cx);
-                        })
-                    }))
-                    .child(Button::new("clear").small().ghost().label("Clear All").on_click(cx.listener(|this, _, _, cx| {
-                        this.inbox.update(cx, |this, cx| {
-                            this.entries.clear();
-                            this.save(cx);
-                        })
-                    }))),
-            )
-            .children(entries.iter().map(|entry| {
-                let sequence = entry.sequence;
-                let inbox = self.inbox.clone();
-                h_flex()
-                    .gap_3()
-                    .p_3()
-                    .bg(cx.theme().group_box)
-                    .rounded_md()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .font_weight(if entry.unread { FontWeight::BOLD } else { FontWeight::NORMAL })
-                                    .child(entry.notice.title.clone()),
-                            )
-                            .child(div().text_sm().truncate().child(entry.notice.message.clone()))
-                            .child(div().text_xs().text_color(cx.theme().muted_foreground).child(entry.time.clone())),
-                    )
-                    .child(Button::new(("details", sequence)).small().label("Details").on_click(move |_, window, cx| {
-                        inbox.update(cx, |this, cx| {
-                            if let Some(entry) = this.entries.iter_mut().find(|entry| entry.sequence == sequence) {
-                                entry.unread = false;
-                                entry.notice.show(window, cx);
+                    .child(Button::new("read").min_h(crate::settings_page::control_height(cx)).small().label("Mark All as Read").on_click(
+                        move |_, _, cx| {
+                            inbox.update(cx, |this, cx| {
+                                for entry in &mut this.entries {
+                                    entry.unread = false;
+                                }
                                 this.save(cx);
-                            }
-                        })
-                    }))
-            }))
+                            })
+                        },
+                    ))
+                    .child(
+                        Button::new("clear").min_h(crate::settings_page::control_height(cx)).small().ghost().label("Clear All").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.inbox.update(cx, |this, cx| {
+                                    this.entries.clear();
+                                    this.save(cx);
+                                })
+                            }),
+                        ),
+                    ),
+            )
+            .child(
+                uniform_list(
+                    "inbox",
+                    entries.len(),
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        let entries = &this.inbox.read(cx).entries;
+                        range
+                            .filter_map(|index| entries.get(index))
+                            .map(|entry| {
+                                let sequence = entry.sequence;
+                                let inbox = this.inbox.clone();
+                                h_flex()
+                                    .w_full()
+                                    .border_1()
+                                    .border_color(cx.theme().border)
+                                    .gap_3()
+                                    .p_3()
+                                    .bg(cx.theme().group_box)
+                                    .rounded_md()
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .font_weight(if entry.unread { FontWeight::BOLD } else { FontWeight::NORMAL })
+                                                    .truncate()
+                                                    .child(entry.notice.title.clone()),
+                                            )
+                                            .child(div().text_sm().truncate().child(entry.notice.message.clone()))
+                                            .child(div().text_xs().text_color(cx.theme().muted_foreground).child(entry.time.clone())),
+                                    )
+                                    .child(
+                                        Button::new(("details", sequence))
+                                            .min_h(crate::settings_page::control_height(cx))
+                                            .small()
+                                            .label("Details")
+                                            .on_click(move |_, window, cx| {
+                                                inbox.update(cx, |this, cx| {
+                                                    if let Some(entry) = this.entries.iter_mut().find(|entry| entry.sequence == sequence) {
+                                                        entry.unread = false;
+                                                        entry.notice.show(window, cx);
+                                                        this.save(cx);
+                                                    }
+                                                })
+                                            }),
+                                    )
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .flex_1()
+                .min_h_0()
+                .w_full(),
+            )
             .into_any_element()
     }
 }

@@ -489,17 +489,22 @@ impl Render for Viewer {
                     .px_3()
                     .pb_2()
                     .when(narrow, |d| d.flex_wrap())
-                    .child(div().flex_1().min_w(px(100.)).child(Input::new(&self.query).id("find-text").large().min_h(px(48.))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(100.))
+                            .child(Input::new(&self.query).id("find-text").large().min_h(crate::settings_page::control_height(cx))),
+                    )
                     .child(div().text_sm().text_color(theme.muted_foreground).child(count.clone()).test_text(count))
                     .child(
-                        tool("previous", "Previous Match (Shift+Enter)", IconName::ChevronUp)
+                        tool(cx, "previous", "Previous Match (Shift+Enter)", IconName::ChevronUp)
                             .on_click(cx.listener(|this, _, _, cx| this.find(true, cx))),
                     )
                     .child(
-                        tool("find", "Next Match (Enter)", IconName::ChevronDown)
+                        tool(cx, "find", "Next Match (Enter)", IconName::ChevronDown)
                             .on_click(cx.listener(|this, _, _, cx| this.find(false, cx))),
                     )
-                    .child(tool("case", "Match Case", IconName::CaseSensitive).selected(self.case).on_click(cx.listener(
+                    .child(tool(cx, "case", "Match Case", IconName::CaseSensitive).selected(self.case).on_click(cx.listener(
                         |this, _, _, cx| {
                             this.case = !this.case;
                             this.reset_search(cx)
@@ -507,7 +512,7 @@ impl Render for Viewer {
                     )))
                     .child(
                         Button::new("follow")
-                            .h(px(48.))
+                            .h(crate::settings_page::control_height(cx))
                             .icon(if follow { IconName::Check } else { IconName::ArrowDown })
                             .label("Follow")
                             .selected(follow)
@@ -520,12 +525,14 @@ impl Render for Viewer {
                                 cx.notify()
                             })),
                     )
-                    .child(tool("wrap", "Wrap Lines", IconName::TextWrap).selected(self.wrap).on_click(cx.listener(|this, _, _, cx| {
-                        this.wrap = !this.wrap;
-                        this.scroll.remeasure();
-                        cx.notify()
-                    })))
-                    .child(tool("copy", "Copy", IconName::Copy).on_click(cx.listener(|this, _, w, cx| {
+                    .child(tool(cx, "wrap", "Wrap Lines", IconName::TextWrap).selected(self.wrap).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.wrap = !this.wrap;
+                            this.scroll.remeasure();
+                            cx.notify()
+                        },
+                    )))
+                    .child(tool(cx, "copy", "Copy", IconName::Copy).on_click(cx.listener(|this, _, w, cx| {
                         let mut text = TextSelection::selected_text(w, cx);
                         if text.is_empty() {
                             let mut blocks = this

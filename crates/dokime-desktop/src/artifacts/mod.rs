@@ -49,6 +49,7 @@ pub struct Artifacts {
     closed: HashSet<String>,
     selected: Option<String>,
     focus: FocusHandle,
+    scroll: UniformListScrollHandle,
     window: AnyWindowHandle,
     opened: Vec<tempfile::TempDir>,
     thumbnails: std::collections::HashMap<String, Entity<Picture>>,
@@ -87,6 +88,7 @@ impl Artifacts {
             closed: HashSet::new(),
             selected: None,
             focus: cx.focus_handle().tab_stop(true),
+            scroll: Default::default(),
             window: window.window_handle(),
             opened: vec![],
             thumbnails: Default::default(),
@@ -191,7 +193,7 @@ impl Artifacts {
 
     fn panel(owner: WeakEntity<Self>, file: ArtifactMetadata, viewer: AnyView, window: &mut Window, cx: &mut App) {
         let title = artifacts::display_path(&file.filename);
-        window.open_dialog(cx, move |d, window, _| {
+        window.open_dialog(cx, move |d, window, cx| {
             let size = window.viewport_size();
             let scale = if size.width <= px(850.) { 1. } else { 0.9 };
             let owner = owner.clone();
@@ -206,10 +208,10 @@ impl Artifacts {
                             .gap_1()
                             .flex_shrink_0()
                             .child(div().flex_1().truncate().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
-                            .child(tool("save-view", "Download", IconName::Download).on_click(move |_, _, cx| {
+                            .child(tool(cx, "save-view", "Download", IconName::Download).on_click(move |_, _, cx| {
                                 let _ = owner.update(cx, |this, cx| this.save(&file, cx));
                             }))
-                            .child(tool("close-view", "Close", IconName::X).on_click(|_, w, cx| w.close_dialog(cx))),
+                            .child(tool(cx, "close-view", "Close", IconName::X).on_click(|_, w, cx| w.close_dialog(cx))),
                     )
                     .child(div().flex_1().min_h_0().child(viewer.clone())),
             )
@@ -255,8 +257,8 @@ fn external_extension(file: &ArtifactMetadata) -> Option<String> {
     SAFE.contains(&ext.as_str()).then_some(ext)
 }
 
-fn tool(id: &'static str, label: &'static str, icon: IconName) -> Button {
-    Button::new(id).ghost().size(px(48.)).icon(icon).accessibility_label(label).tooltip(label)
+fn tool(cx: &App, id: &'static str, label: &'static str, icon: IconName) -> Button {
+    Button::new(id).ghost().size(crate::settings_page::control_height(cx)).icon(icon).accessibility_label(label).tooltip(label)
 }
 
 struct Picture {
@@ -316,11 +318,13 @@ impl Render for Picture {
                     .px_3()
                     .pb_2()
                     .flex_shrink_0()
-                    .child(tool("fit", "Fit", IconName::Maximize2).selected(self.zoom.is_none()).on_click(cx.listener(|this, _, _, cx| {
-                        this.zoom = None;
-                        cx.notify()
-                    })))
-                    .child(tool("actual", "Actual Size", IconName::Scan).selected(self.zoom == Some(1.)).on_click(cx.listener(
+                    .child(tool(cx, "fit", "Fit", IconName::Maximize2).selected(self.zoom.is_none()).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.zoom = None;
+                            cx.notify()
+                        },
+                    )))
+                    .child(tool(cx, "actual", "Actual Size", IconName::Scan).selected(self.zoom == Some(1.)).on_click(cx.listener(
                         |this, _, _, cx| {
                             this.zoom = Some(1.);
                             cx.notify()
@@ -328,7 +332,7 @@ impl Render for Picture {
                     )))
                     .children([("minus", "Zoom Out", IconName::ZoomOut, 0.8), ("plus", "Zoom In", IconName::ZoomIn, 1.25)].into_iter().map(
                         |(id, label, icon, factor)| {
-                            tool(id, label, icon).on_click(cx.listener(move |this, _, _, cx| {
+                            tool(cx, id, label, icon).on_click(cx.listener(move |this, _, _, cx| {
                                 this.zoom = Some((this.zoom.unwrap_or(1.) * factor).clamp(0.05, 16.));
                                 cx.notify()
                             }))
@@ -336,7 +340,7 @@ impl Render for Picture {
                     ))
                     .child(self.zoom.map_or("Fit".to_owned(), |z| format!("{:.0}%", z * 100.)))
                     .child(div().flex_1())
-                    .child(tool("background", "Switch Background", if self.dark { IconName::Sun } else { IconName::Moon }).on_click(
+                    .child(tool(cx, "background", "Switch Background", if self.dark { IconName::Sun } else { IconName::Moon }).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.dark = !this.dark;
                             cx.notify()
