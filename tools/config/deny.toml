@@ -21,6 +21,8 @@ allow = [
   "Apache-2.0 WITH LLVM-exception",
   # Permissive Data License for the webpki Certificate Root Collections.
   "CDLA-Permissive-2.0",
+  # Permissive Boost Software License for xxhash-rust, Which notify 9 Uses Through harmos-storage.
+  "BSL-1.0",
 ]
 confidence-threshold = 0.93
 

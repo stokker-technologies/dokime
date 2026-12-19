@@ -148,7 +148,7 @@ internal sealed class FakeBackend : CallInvoker
     if (method == "/dokime.host.v1.Plugins/Delete" && request is PluginsDeleteRequest deletedPlugin)
     {
       plugins.Remove(deletedPlugin.Name);
-      return new PluginsDeleteResponse { Receipt = new Receipt() };
+      return new PluginsDeleteResponse();
     }
     throw new RpcException(new Grpc.Core.Status(StatusCode.Unimplemented, $"Call {method}: Add the Fixture Operation"));
   }
