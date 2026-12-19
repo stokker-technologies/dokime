@@ -509,12 +509,16 @@ fn clusters() -> Plot {
         .collect();
     let mut noise = Noise(0xd1b5_4a32_d192_ed03);
     let (x, y): (Vec<f64>, Vec<f64>) = (0..20_000).map(|_| (noise.next() * 12.0 - 6.0, noise.next() * 9.0 - 2.0)).unzip();
-    traces.push(Trace {
-        label: "Background".into(),
-        x: column(x),
-        y: column(y),
-        ..Trace::default()
-    });
+    traces.insert(
+        0,
+        Trace {
+            label: "Background".into(),
+            color: Some(Theme::dark().muted.with_alpha(0.45)),
+            x: column(x),
+            y: column(y),
+            ..Trace::default()
+        },
+    );
     Xy {
         axes: labels("Feature A", "Feature B"),
         title: "Clusters".into(),

@@ -88,8 +88,12 @@ pub(super) fn bar(p: &Bar, f: Frame<'_>) -> Scene {
         }
     }
     if !points.is_empty() {
+        for percent in [0, 25, 50, 75, 100] {
+            let y = m.area.bottom() - m.area.h * percent as f32 / 100.;
+            scene.over.push(text([m.area.right() + 6., y], &percent.to_string(), FONT, f.theme.muted, Align::Start, Align::Center));
+        }
         for &center in &points {
-            scene.data.push(Primitive::Dot {
+            scene.over.push(Primitive::Dot {
                 center,
                 radius: 3.,
                 color: f.theme.foreground,

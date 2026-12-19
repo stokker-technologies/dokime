@@ -199,7 +199,7 @@ impl Render for Sandbox {
         let stats = self.views.first().map(|view| {
             let stats = view.read(cx).stats();
             format!(
-                "{} points · layout p95 {:.1} ms · paint p95 {:.1} ms",
+                "{} points · layout p95 {:.1} [ms] · paint p95 {:.1} [ms]",
                 self.points,
                 stats.build.quantile(0.95).as_secs_f64() * 1000.0,
                 stats.paint.quantile(0.95).as_secs_f64() * 1000.0
@@ -271,6 +271,7 @@ fn main() {
     };
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
+        gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
         let bounds = Bounds::centered(None, size(px(1440.0), px(900.0)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),

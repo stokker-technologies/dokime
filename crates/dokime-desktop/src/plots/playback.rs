@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use dokime_plots::{Plot, Xy};
 use gpui_kit::component::{
     Disableable, Sizable,
-    button::{Button, ButtonVariants},
+    button::Button,
     slider::{Slider, SliderEvent, SliderState},
 };
 use gpui_kit::{AppContext, Context, Entity, IntoElement, ParentElement, Styled, Task, Window, div};

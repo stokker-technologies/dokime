@@ -63,13 +63,15 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
     let x_extent = extents.iter().map(|(x, _)| *x).fold(None, union);
     let y_extent = extents.iter().map(|(_, y)| *y).fold(None, union);
     viewport.fit(x_extent.map(|range| range.padded(0.03)), y_extent.map(|range| range.padded(0.05)));
+    let color_range =
+        plot.y.iter().filter_map(|t| t.color_by.as_ref()).map(|by| cache.extent(&by.values)).fold(None, union).unwrap_or(Range::UNIT);
     let colorings: Vec<Option<Coloring>> = plot
         .y
         .iter()
         .map(|trace| {
             trace.color_by.as_ref().map(|by| Coloring {
                 values: &by.values,
-                range: cache.extent(&by.values).unwrap_or(Range::UNIT),
+                range: color_range,
                 table: by.scale.table(256),
             })
         })

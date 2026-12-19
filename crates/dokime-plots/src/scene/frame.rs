@@ -281,7 +281,7 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes) {
                 color: line.color,
                 width: 1.,
             });
-            scene.data.push(text([a.right() - 4., y], &line.label, FONT, line.color, Align::End, Align::End));
+            scene.data.push(text([a.x + 4., y], &line.label, FONT, line.color, Align::Start, Align::End));
         }
     }
     for marker in &axes.markers {
@@ -315,7 +315,8 @@ pub(super) fn cartesian(
     let top = header_height(&header, frame.size[0], theme, &mut scene, frame.viewport);
     let yt = ticks::ticks(y, (frame.size[1] / 50.) as usize, kind(axes.log_y));
     let bottom = if x_label.is_empty() && axes.x_unit.is_empty() { ROW + 4. } else { ROW * 2. + 4. };
-    let a = area(frame.size, top, gutter(&yt) + 6., PAD, bottom);
+    let right = if header.right_label.is_empty() { PAD } else { text_width("100", FONT) + 6. };
+    let a = area(frame.size, top, gutter(&yt) + 6., right, bottom);
     scene.area = a;
     let map = Mapping { area: a, x, y };
     let xt = if categories.is_empty() {

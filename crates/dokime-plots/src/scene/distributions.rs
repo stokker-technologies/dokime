@@ -22,6 +22,7 @@ pub(super) fn histogram(p: &Histogram, f: Frame<'_>) -> Scene {
     let (x, y) = (x.map(|v| v.padded(0.)), y.map(|v| v.padded(0.04)));
     f.viewport.fit(x, y);
     let (mut scene, m) = cartesian(&f, h, &p.axes, &p.x_label, &[], f.viewport.x, f.viewport.y);
+    let mut readings = Vec::new();
     for (i, b) in bins() {
         let left = m.sx(project(b.lower, p.axes.log_x));
         let right = m.sx(project(b.upper, p.axes.log_x));
@@ -35,9 +36,18 @@ pub(super) fn histogram(p: &Histogram, f: Frame<'_>) -> Scene {
             w: (right - left - 1.).max(1.),
             h: if p.axes.log_y { m.area.bottom() } else { m.sy(0.) } - top,
         };
-        cell(&mut scene, &f, rect, f.theme.trace(i).with_alpha(0.65), || {
-            format!("{} · {}–{} · {}", p.series[i].label, b.lower, b.upper, b.count)
+        scene.data.push(Primitive::Rect {
+            rect,
+            color: f.theme.trace(i).with_alpha(0.65),
         });
+        if f.hover.is_some_and(|point| m.area.contains(point) && point[0] >= rect.x && point[0] < rect.right()) {
+            readings.push(format!("{} · {}–{} · {}", p.series[i].label, b.lower, b.upper, b.count));
+        }
+    }
+    if let Some(cursor) = f.hover
+        && !readings.is_empty()
+    {
+        tooltip(&readings, cursor, m.area, f.theme, &mut scene.over);
     }
     guides(&mut scene, m, &p.axes);
     scene
