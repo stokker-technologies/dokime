@@ -33,7 +33,9 @@ pub struct Cycles {
     table: Entity<TableState<Catalog>>,
     history: bool,
 }
+type Pick = std::rc::Rc<dyn Fn(String, &mut Window, &mut App)>;
 struct Catalog {
+    pick: Option<Pick>,
     archived: bool,
     session: Entity<Session>,
     executions: bool,
@@ -54,11 +56,19 @@ struct Row {
 }
 impl Cycles {
     pub fn new(session: Entity<Session>, route: Route, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let history = route == Route::History;
+        Self::catalog(session, route == Route::History, None, window, cx)
+    }
+    pub(crate) fn picker(
+        session: Entity<Session>, pick: impl Fn(String, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut Context<Self>,
+    ) -> Self {
+        Self::catalog(session, false, Some(std::rc::Rc::new(pick)), window, cx)
+    }
+    fn catalog(session: Entity<Session>, history: bool, pick: Option<Pick>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let table = cx.new(|cx| {
             TableState::new(
                 Catalog {
+                    pick,
                     archived: false,
                     session: session.clone(),
                     executions: history,
@@ -106,7 +116,7 @@ impl Render for Cycles {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let d = self.table.read(cx).delegate();
         let mut bar = h_flex().gap_2().child(div().flex_1().child(Input::new(&self.search)));
-        if !d.executions {
+        if !d.executions && d.pick.is_none() {
             bar = bar.child(Button::new("archive").label(if d.archived { "Show Current" } else { "Show Archived" }).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.table.update(cx, |s, cx| {
@@ -135,7 +145,7 @@ impl Render for Cycles {
                     },
                 )))
             }
-        } else {
+        } else if d.pick.is_none() {
             bar = bar.child(
                 Button::new("new")
                     .primary()
@@ -195,6 +205,7 @@ impl Catalog {
         let at = if more { self.cut.clone() } else { None };
         let text = self.query.clone();
         let executions = self.executions;
+        let sealed = self.pick.is_some().then_some(false);
         let archive = if self.archived { api::ArchiveScope::Archived } else { api::ArchiveScope::Unarchived };
         self.task = Some(client::unary(
             cx,
@@ -211,7 +222,10 @@ impl Catalog {
                                 ..Default::default()
                             },
                             api::ExecutionFilter { text, ..Default::default() },
-                            api::ExecutionOrder { descending: true, ..Default::default() },
+                            api::ExecutionOrder {
+                                descending: true,
+                                key: api::ExecutionOrderKey::StartedAt as i32,
+                            },
                             api::ExecutionsListOptions { at, page, context },
                         )
                         .await?;
@@ -234,7 +248,7 @@ impl Catalog {
                     let result = client
                         .cycles
                         .list_with(
-                            Default::default(),
+                            api::CycleSelection { sealed, ..Default::default() },
                             api::CycleFilter {
                                 text,
                                 archive: Some(archive as i32),
@@ -291,12 +305,15 @@ impl Catalog {
 }
 impl TableDelegate for Catalog {
     fn columns_count(&self, _: &App) -> usize {
-        5
+        if self.pick.is_some() { 2 } else { 5 }
     }
     fn rows_count(&self, _: &App) -> usize {
         self.rows.len()
     }
     fn column(&self, i: usize, _: &App) -> Column {
+        if self.pick.is_some() && i == 1 {
+            return Column::new("append", "Actions").width(px(112.));
+        }
         let (name, width) = [("Name", 230.), ("Details", 160.), ("Status", 165.), ("Progress", 100.), ("Actions", 185.)][i];
         Column::new(name, name).width(px(width))
     }
@@ -310,6 +327,17 @@ impl TableDelegate for Catalog {
     }
     fn render_td(&mut self, index: usize, col: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
         let row = &self.rows[index];
+        if col == 1
+            && let Some(pick) = self.pick.clone()
+            && let Route::Cycle { cycle, .. } = &row.route
+        {
+            let id = cycle.clone();
+            return Button::new("append")
+                .small()
+                .label("Append")
+                .on_click(move |_, window, cx| pick(id.clone(), window, cx))
+                .into_any_element();
+        }
         if col < 4 {
             return div().truncate().child([&row.title, &row.subtitle, &row.status, &row.progress][col].clone()).into_any_element();
         }

@@ -173,10 +173,11 @@ fn parse(p: &Parameter, raw: &str) -> Option<Vec<Value>> {
                 _ => return None,
             };
             let v = Value { kind: Some(kind) };
-            if let Some(n) = format::numeric(&v)
-                && (!n.is_finite() || p.min.is_some_and(|m| n < m) || p.max.is_some_and(|m| n > m))
-            {
-                return None;
+            if numeric {
+                let n = format::numeric(&v)?;
+                if p.min.is_some_and(|m| n < m) || p.max.is_some_and(|m| n > m) {
+                    return None;
+                }
             }
             (p.choices.is_empty() || p.choices.contains(&v)).then_some(v)
         })

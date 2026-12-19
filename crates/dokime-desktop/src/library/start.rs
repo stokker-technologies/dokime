@@ -11,7 +11,7 @@ use crate::{
     client,
     parameters::Editor,
     route::Route,
-    state::{Change, Projection, Session},
+    state::{Change, Session},
 };
 use component::{
     ActiveTheme, Disableable, WindowExt,
@@ -34,29 +34,19 @@ pub(crate) fn new_cycle(session: Entity<Session>, window: &mut Window, cx: &mut 
 pub(super) fn open(session: Entity<Session>, template: Option<Rc<Template>>, window: &mut Window, cx: &mut App) {
     let title = template.as_ref().map_or_else(|| "New Cycle".into(), |t| t.name());
     let form = cx.new(|cx: &mut Context<Form>| {
-        let active = Projection::load(
-            &session,
-            &[Change::Runtime],
-            |host| async move {
-                host.client()
-                    .cycles
-                    .list_with(
-                        api::CycleSelection {
-                            sealed: Some(false),
-                            ..Default::default()
-                        },
-                        Default::default(),
-                        Default::default(),
-                        api::CyclesListOptions {
-                            context: context(&host)?,
-                            ..Default::default()
-                        },
-                    )
-                    .await
-            },
-            cx,
-        );
-        cx.observe(&active, |_, _, cx| cx.notify()).detach();
+        let active = template.as_ref().map(|_| {
+            let view = cx.weak_entity();
+            cx.new(|cx| {
+                crate::cycles::Cycles::picker(
+                    session.clone(),
+                    move |id, window, cx| {
+                        let _ = view.update(cx, |form, cx| form.submit(Some(id), window, cx));
+                    },
+                    window,
+                    cx,
+                )
+            })
+        });
         let label = cx.new(|cx| InputState::new(window, cx).placeholder("Cycle Name"));
         let editor = Editor::new(template.as_ref().map_or(&[], |t| t.template.parameters.as_slice()), window, cx);
         let description = cx.new(|cx| InputState::new(window, cx).placeholder("Description (Optional)"));
@@ -98,6 +88,7 @@ pub(super) fn open(session: Entity<Session>, template: Option<Rc<Template>>, win
             description,
             files,
             automatic: true,
+            review: None,
             store: None,
             session,
             template,
@@ -113,13 +104,14 @@ pub(super) fn open(session: Entity<Session>, template: Option<Rc<Template>>, win
 struct Form {
     files: Vec<Entity<InputState>>,
     automatic: bool,
+    review: Option<(Option<String>, Vec<api::RegisteredSelection>, Vec<String>)>,
     description: Entity<InputState>,
     store: Option<std::sync::Arc<crate::settings::Store>>,
     session: Entity<Session>,
     template: Option<Rc<Template>>,
     label: Entity<InputState>,
     editor: Editor,
-    active: Entity<Projection<api::CyclesListResponse>>,
+    active: Option<Entity<crate::cycles::Cycles>>,
     error: Option<String>,
     busy: bool,
 }
@@ -179,6 +171,83 @@ impl Form {
         self.error = None;
         cx.notify();
         let handle = window.window_handle();
+        if let Some(t) = &self.template
+            && self.review.is_none()
+        {
+            let parameters = t.template.parameters.clone();
+            let plan = api::SelectionPlan {
+                cycle_id: target.clone().unwrap_or_default(),
+                selections: selections.clone(),
+                max_cases: 1000,
+                ..Default::default()
+            };
+            client::unary(
+                cx,
+                async move {
+                    let cases = host
+                        .client()
+                        .cases
+                        .create_with(
+                            plan,
+                            true,
+                            api::CasesCreateOptions {
+                                context: context(&host)?,
+                                ..Default::default()
+                            },
+                        )
+                        .await?
+                        .cases;
+                    if cases.is_empty() {
+                        return Err(Status::invalid_argument("No cases matched the selection."));
+                    }
+                    Ok(cases
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, c)| {
+                            let mut line = format!("Case {}", i + 1);
+                            if let Some(dokime_sdk::origin::Kind::PluginRun(run)) = c.origin.and_then(|o| o.kind)
+                                && let Some(case) = run.test_case
+                            {
+                                for (name, value) in dokime_presentation::cycle::parameter_rows(&case.parameters, &parameters) {
+                                    line.push_str(&format!(" · {name} {value}"));
+                                }
+                            }
+                            line
+                        })
+                        .collect::<Vec<_>>())
+                },
+                move |this, result, cx| {
+                    this.busy = false;
+                    match result {
+                        Ok(lines) => {
+                            let direct = lines.len() == 1 && selections.iter().all(|s| s.parameters.is_empty() && s.files.is_empty());
+                            this.review = Some((target.clone(), selections, lines));
+                            if direct {
+                                let view = cx.weak_entity();
+                                let _ = handle.update(cx, |_, window, app| {
+                                    window.defer(app, move |w, cx| {
+                                        let _ = view.update(cx, |this, cx| this.submit(target, w, cx));
+                                    });
+                                });
+                            }
+                        }
+                        Err(e) => this.error = Some(e.message().into()),
+                    }
+                    cx.notify()
+                },
+            )
+            .detach();
+            return;
+        }
+        if let Some((_, reviewed, _)) = &self.review
+            && *reviewed != selections
+        {
+            self.busy = false;
+            self.review = None;
+            self.error = Some("Inputs changed. Review the cases again.".into());
+            cx.notify();
+            return;
+        }
         if let (Some(store), Some(selection)) = (self.store.clone(), selections.first()) {
             let id = selection.template_id.clone();
             let values = self.editor.overrides(cx);
@@ -232,6 +301,39 @@ impl Form {
 }
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((target, _, lines)) = &self.review {
+            let target = target.clone();
+            let action = if target.is_some() {
+                "Append Cases"
+            } else if self.automatic {
+                "Start Cycle"
+            } else {
+                "Create Cycle"
+            };
+            let actions = h_flex()
+                .gap_2()
+                .child(Button::new("back").label("Edit Parameters").disabled(self.busy).on_click(cx.listener(|this, _, _, cx| {
+                    this.review = None;
+                    cx.notify()
+                })))
+                .child(
+                    Button::new("finish")
+                        .primary()
+                        .label(action)
+                        .disabled(self.busy)
+                        .on_click(cx.listener(move |this, _, w, cx| this.submit(target.clone(), w, cx))),
+                );
+            return div()
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .child(format!("Review Cases ({})", lines.len()))
+                        .child(v_flex().id("review").gap_2().max_h(rems(22.)).overflow_y_scroll().children(lines.clone()))
+                        .children(self.error.clone())
+                        .child(actions),
+                )
+                .into_any_element();
+        }
         let mut body = v_flex().gap_3();
         if let Some(t) = &self.template {
             if let Some(meta) = &t.template.metadata {
@@ -289,28 +391,18 @@ impl Render for Form {
                 Button::new("create")
                     .primary()
                     .disabled(self.busy)
-                    .label(if self.template.is_some() { "Start New Cycle" } else { "Create Cycle" })
+                    .label(if self.template.is_some() && self.automatic { "Start New Cycle" } else { "Create Cycle" })
                     .on_click(cx.listener(|this, _, w, cx| this.submit(None, w, cx))),
             );
-        if self.template.is_some()
-            && let Some(page) = &self.active.read(cx).value
-        {
-            for cycle in &page.cycles {
-                let id = cycle.cycle_id.clone();
-                let name = cycle.metadata.as_ref().map_or("Untitled", |m| &m.label);
-                body = body.child(
-                    Button::new(SharedString::from(id.clone()))
-                        .label(format!("Append to {name}"))
-                        .disabled(self.busy)
-                        .on_click(cx.listener(move |this, _, w, cx| this.submit(Some(id.clone()), w, cx))),
-                );
-            }
+        if let Some(active) = &self.active {
+            body = body.child("Append to Active Cycle").child(div().h_48().child(active.clone()));
         }
         div()
             .id("cycle-form")
             .max_h(rems(30.))
             .overflow_y_scroll()
             .child(body.children(self.error.clone().map(|e| div().text_color(cx.theme().danger).child(e))))
+            .into_any_element()
     }
 }
 
