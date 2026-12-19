@@ -170,7 +170,16 @@ pub async fn materialize(
         selections: vec![selection],
         ..Default::default()
     };
-    Ok(client.cases.create(plan, true).await?.cases)
+    // A Plugin Reports Ready Before the Latest Durable Plugin List Carries Its Suites, So Retry the Preview Until It Does.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        match client.cases.create(plan.clone(), true).await {
+            Err(status) if status.code() == tonic::Code::InvalidArgument && tokio::time::Instant::now() < deadline => {
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            reply => return Ok(reply?.cases),
+        }
+    }
 }
 
 pub async fn admit(client: &Client, cases: Vec<PlannedCase>) -> Result<Vec<String>, Box<dyn Error>> {
