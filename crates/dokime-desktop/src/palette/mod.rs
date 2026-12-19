@@ -87,6 +87,7 @@ impl Shell {
 
     pub(super) fn open_palette(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.close_drawer(w, cx);
+        self.session.update(cx, |_, cx| cx.emit(crate::state::Change::Library));
         let previous = w.focused(cx);
         let state = cx.new(|cx| CommandState::new(w, cx));
         state.focus_handle(cx).focus(w, cx);

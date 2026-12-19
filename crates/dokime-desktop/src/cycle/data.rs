@@ -23,6 +23,7 @@ pub(crate) struct Node {
     pub case: api::CaseSummary,
     pub execution: Option<api::ExecutionDetail>,
     pub newest: bool,
+    pub ordinal: usize,
     pub title: String,
 }
 impl Node {
@@ -97,6 +98,7 @@ pub(crate) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
     // Equal ordinals keep admission order, including when the host omits them.
     let summaries: Vec<_> = executions.iter().filter_map(|e| e.summary.clone()).collect();
     let mut details: HashMap<_, _> = executions.into_iter().filter_map(|e| Some((e.summary.as_ref()?.execution_id.clone(), e))).collect();
+    let mut attempts = HashMap::new();
     let rows = model::rows(&cases.cases, &summaries)
         .into_iter()
         .map(|row| {
@@ -110,7 +112,10 @@ pub(crate) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
                 .map(|m| m.label.clone())
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| format!("Case {}", row.ordinal));
+            let ordinal = attempts.entry(&row.case.case_id).or_insert(0);
+            *ordinal += 1;
             Node {
+                ordinal: *ordinal,
                 case: row.case.clone(),
                 execution,
                 newest: row.newest,

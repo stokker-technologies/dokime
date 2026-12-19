@@ -433,7 +433,7 @@ impl Shell {
                 ))
                 .when(!loading && *f != Default::default(), |d| {
                     d.child(Button::new("clear-filters").label("Clear Filters").on_click(cx.listener(move |this, _, w, cx| {
-                        this.tree.open_ids.clear();
+                        this.tree.filter = Default::default();
                         this.tree.date = DATES[0];
                         search.update(cx, |s, cx| s.set_value("", w, cx));
                         this.reset(cx)
@@ -489,10 +489,10 @@ impl Shell {
                         let case = Row { node: Some(n), depth: depth + 1, ..row };
                         rows.push(case);
                         if n.id().is_some() && !t.folded.contains(&n.case.case_id) {
-                            for (i, node) in attempts[&n.case.case_id].iter().enumerate() {
+                            for node in &attempts[&n.case.case_id] {
                                 rows.push(Row {
                                     node: Some(node),
-                                    attempt: i + 1,
+                                    attempt: node.ordinal,
                                     depth: depth + 2,
                                     ..row
                                 });
@@ -556,6 +556,7 @@ impl Shell {
                             && let Some(case) = case
                             && let Some(page) = self.cycle_page(&id)
                         {
+                            self.tree.folded.remove(&case);
                             page.update(cx, |p, cx| p.create(case, w, cx));
                         }
                     }
@@ -662,7 +663,7 @@ impl Shell {
                     |p| p.selected.as_deref() == key || key.is_some_and(|k| p.marked.contains(k)),
                 );
                 let expanded = item.expanded(t);
-                let step = cx.theme().font_size;
+                let step = cx.theme().font_size * 0.875;
                 let mut row = h_flex()
                     .id((if full { "page-row" } else { "cycle-row" }, index))
                     .h(row_height(cx))
@@ -763,7 +764,7 @@ impl Shell {
                     row = row.child(button("new", IconName::Plus).tooltip("New Execution"));
                 }
                 let suffix = if !full && n.is_none() || item.cycle.is_none() { progress.clone() } else { attempt };
-                row = row.child(div().w_12().flex_none().text_right().text_xs().text_color(muted).child(suffix));
+                row = row.child(div().w_8().flex_none().text_right().text_xs().text_color(muted).child(suffix));
                 if full && item.cycle.is_some() {
                     let id = execution.and_then(|n| n.id()).map(str::to_owned);
                     let check = h_flex().justify_center().w(row_height(cx)).h_full().flex_none().when_some(id, |d, id| {
@@ -819,10 +820,11 @@ impl<'a> Row<'a> {
 }
 const DATES: [&str; 5] = ["Any Time", "Today", "Last 7 Days", "Last 30 Days", "Custom Range"];
 fn status(s: api::CycleStatus) -> String {
-    format::title(s.as_str_name().trim_start_matches("CYCLE_STATUS_"))
+    format::title(&s.as_str_name().trim_start_matches("CYCLE_STATUS_").to_lowercase())
 }
 pub(super) fn slot(cx: &App) -> Pixels {
-    row_height(cx)
+    let height = row_height(cx);
+    if height >= px(48.) { height } else { px(22.) }
 }
 fn chevron(open: bool) -> IconName {
     if open { IconName::ChevronDown } else { IconName::ChevronRight }

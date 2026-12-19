@@ -26,7 +26,9 @@ use actions::Action;
 use component::{
     ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
-    h_flex, v_flex,
+    h_flex,
+    menu::{DropdownMenu, PopupMenuItem},
+    v_flex,
 };
 use data::{Node, Plan};
 use dokime_client_internal as api;
@@ -509,34 +511,44 @@ impl Render for Cycle {
             && let Some(detail) = node.and_then(|n| n.execution.as_ref())
             && let Some(position) = detail.resolved_at.clone()
         {
-            let streams = detail.schemas.iter().flat_map(|s| &s.streams).map(|s| {
-                (
-                    s.metadata.as_ref().map_or("Telemetry", |m| m.label.as_str()),
-                    IconName::ChartLine,
-                    Some(tables::Kind::Samples(Box::new(s.clone()))),
-                )
-            });
+            let owner = cx.weak_entity();
+            let id = id.unwrap();
+            let show = move |kind: Option<tables::Kind>, w: &mut Window, cx: &mut App| {
+                let _ = owner.update(cx, |this, cx| {
+                    this.table = kind.map(|kind| {
+                        let table = tables::open(&this.session, id.clone(), position.clone(), kind, w, cx);
+                        cx.observe(&table, |_, _, cx| cx.notify()).detach();
+                        table
+                    });
+                    cx.notify()
+                });
+            };
             for (index, (label, icon, kind)) in [
                 ("Document", IconName::FileText, None),
                 ("Records", IconName::List, Some(tables::Kind::Records(Default::default()))),
                 ("Files", IconName::Folder, Some(tables::Kind::Files)),
             ]
             .into_iter()
-            .chain(streams)
             .enumerate()
             {
-                let position = position.clone();
-                let id = id.clone().unwrap();
-                actions = actions.child(Button::new(("evidence", index)).icon(icon).label(label.to_owned()).on_click(cx.listener(
-                    move |this, _, w, cx| {
-                        this.table = kind.clone().map(|kind| {
-                            let table = tables::open(&this.session, id.clone(), position.clone(), kind, w, cx);
-                            cx.observe(&table, |_, _, cx| cx.notify()).detach();
-                            table
-                        });
-                        cx.notify()
+                let show = show.clone();
+                actions = actions
+                    .child(Button::new(("evidence", index)).icon(icon).label(label).on_click(move |_, w, cx| show(kind.clone(), w, cx)));
+            }
+            let streams: Vec<_> = detail.schemas.iter().flat_map(|s| &s.streams).cloned().collect();
+            if !streams.is_empty() {
+                actions = actions.child(Button::new("streams").icon(IconName::ChartLine).label("Streams").dropdown_menu(
+                    move |mut menu, _, _| {
+                        for (index, stream) in streams.iter().enumerate() {
+                            let name = stream.metadata.as_ref().map_or("Telemetry", |m| m.label.as_str());
+                            let label = format!("{} · {name}", index + 1);
+                            let kind = tables::Kind::Samples(Box::new(stream.clone()));
+                            let show = show.clone();
+                            menu = menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| show(Some(kind.clone()), w, cx)));
+                        }
+                        menu
                     },
-                )));
+                ));
             }
         }
         actions = actions
@@ -643,6 +655,7 @@ mod tests {
             case: Default::default(),
             execution: None,
             newest: true,
+            ordinal: 1,
             title: String::new(),
         };
         assert!(node.can_create(&cycle));
