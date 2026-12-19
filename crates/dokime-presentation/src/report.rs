@@ -313,7 +313,7 @@ impl<'a> Subject<'a> {
         if r.capture.records.iter().any(|p| !p.records.is_empty()) {
             sections.insert(Records);
         }
-        if self.executions(r).iter().any(|e| e.traceability.iter().any(|p| !p.snapshots.is_empty())) {
+        if self.execution.is_some() || self.executions(r).iter().any(|e| e.traceability.iter().any(|p| !p.snapshots.is_empty())) {
             sections.insert(Traceability);
         }
         sections
@@ -588,6 +588,16 @@ mod tests {
         d.schemas.get_or_insert_default().digest = Sha256::digest([]).to_vec();
         capture.executions.push(execution);
         capture
+    }
+
+    #[test]
+    fn empty_traceability_belongs_to_the_execution() {
+        let capture = fixture();
+        let report = Report::open(&capture).unwrap();
+        let execution = report.subjects[report.selected];
+        assert!(trace(execution.executions(&report)).is_empty());
+        assert!(execution.sections(&report).contains(&cycle::Section::Traceability));
+        assert!(!report.subjects[0].sections(&report).contains(&cycle::Section::Traceability));
     }
 
     #[test]
