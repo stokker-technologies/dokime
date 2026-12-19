@@ -110,7 +110,7 @@ test("Cartesian Columns Reject Mismatched Lengths and Nonfinite Coordinates", ()
   }
 });
 
-test("Independent Columns Preserve Categorical Axes and Z Values", () => {
+test("Independent Columns Preserve Categorical Axes", () => {
   const wire = create(WatchFrameSchema, {
     updates: [
       {
@@ -125,7 +125,7 @@ test("Independent Columns Preserve Categorical Axes and Z Values", () => {
             xKey: "category",
             maxPoints: 100n,
             series: [{ key: "value", label: "Value" }],
-            frame: { series: [{ x: [jsonToNativeValue("Category")], y: [{ value: 2 }], z: [{ value: 7 }] }] },
+            frame: { series: [{ x: [jsonToNativeValue("Category")], y: [{ value: 2 }] }] },
           },
         },
       },
@@ -133,6 +133,6 @@ test("Independent Columns Preserve Categorical Axes and Z Values", () => {
   });
   const decoded = mapNativePlotWatchPage(wire).updates[0];
   assert.ok(decoded.kind !== "pending");
-  assert.deepEqual(decoded.payload.series[0].points, [{ x: "Category", y: 2, z: 7, instant: null }]);
+  assert.deepEqual(decoded.payload.series[0].points, [{ x: "Category", y: 2, instant: null }]);
   assert.equal(decoded.payload.cartesian, null);
 });

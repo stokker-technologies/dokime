@@ -90,8 +90,6 @@ export type PlotCardSpec = {
   pointColors?: Record<string, PointColor>;
   /** The x column's label, where the plot declares one. */
   xLabel?: string;
-  /** The z column's label when a trace plots depth; such a trajectory draws in 3D. */
-  depthLabel?: string;
   /** Keys of the series drawn against the right y axis. */
   rightSeries?: string[];
   /** Lets the viewer choose the plotted values in the trace table. */

@@ -69,10 +69,8 @@ export function documentPlotSpec({
         : [];
     }),
   );
-  const depth = (plot.traces ?? []).map((trace) => (trace.z ? traceField(trace.z) : null)).find((field) => field !== null);
   const spec: PlotCardSpec = {
     ...(rightSeries.length ? { rightSeries } : {}),
-    ...(depth ? { depthLabel: columnLabel(depth) } : {}),
     ...(plot.x ? { xLabel: columnLabel(plot.x) } : {}),
     ...(Object.keys(pointColors).length ? { pointColors } : {}),
     key: plot.plot_id,

@@ -137,7 +137,6 @@ export function mapNativePlotPayload(payload: NativePlotPayload, plotType?: Docu
           x: plotType === "bar" || plotType === "pie" ? categoryValue(x) : (nativeValueToJson(x) ?? null),
           y: column?.y[row]?.value ?? null,
           ...(column?.totals[row] ? { exact_y: statisticValue(column.totals[row]) } : {}),
-          z: column?.z[row]?.value ?? null,
           ...(column?.color.length ? { color: column.color[row]?.value ?? null } : {}),
           instant: column?.instants[row] ?? null,
         })),

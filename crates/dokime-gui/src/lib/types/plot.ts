@@ -33,7 +33,6 @@ export type DocumentPlotAxisKind = { kind: "wall_time" } | { kind: "elapsed"; un
 // Renderer points may contain derived statistics and non-wire axis values.
 export type PlotPoint = {
   y: number | null;
-  z?: number | null;
   /** The value that colours the point, when its trace colours by one. */
   color?: number | null;
   x: unknown;

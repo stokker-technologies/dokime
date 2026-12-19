@@ -476,7 +476,7 @@ fn document(count: usize) -> Document {
                 x: Some(field(if index <= count - 9 { "timestamp" } else { "y0" })),
                 traces: vec![dokime_protocol::model::Trace {
                     y: Some(if kind == PlotKind::Pie { field("y1").mean() } else { field("y1") }),
-                    z: Some(field("y2")),
+                    z: (kind == PlotKind::Contour).then(|| field("y2")),
                     ..Default::default()
                 }],
                 reduction: Some(Reduction::Mean as i32),

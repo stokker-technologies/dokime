@@ -65,12 +65,7 @@ export function plotRequestForDocumentPlot(
     pareto: plot.pareto ?? false,
     hole: plot.hole ?? undefined,
     xyInterval: plot.xy_interval ? XyInterval.SIGMA : undefined,
-    render: {
-      cells: ContourRender.CELLS,
-      bands: ContourRender.BANDS,
-      surface: ContourRender.SURFACE,
-      waterfall: ContourRender.WATERFALL,
-    }[plot.render ?? "cells"],
+    render: plot.render === "bands" ? ContourRender.BANDS : ContourRender.CELLS,
     reduction: plot.reduction
       ? { mean: Reduction.MEAN, min: Reduction.MIN, max: Reduction.MAX, last: Reduction.LAST, count: Reduction.COUNT }[plot.reduction]
       : undefined,

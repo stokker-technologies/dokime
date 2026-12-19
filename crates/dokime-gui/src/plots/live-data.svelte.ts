@@ -715,7 +715,7 @@ function documentPlotRequestKey(plot: DocumentViewPlot): string {
 
 /** The plot's request key with its traces left out: equal keys differ only in which traces they plot. */
 function documentPlotShapeKey(plot: DocumentViewPlot): string {
-  return documentPlotRequestKey({ ...plot, y: [], y_expressions: [], color_expressions: [], z_expression: null });
+  return documentPlotRequestKey({ ...plot, y: [], y_expressions: [], color_expressions: [] });
 }
 
 /** The retained frame narrowed to the series `plot` still shows, so a removed trace leaves at once. */

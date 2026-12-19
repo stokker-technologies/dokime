@@ -75,14 +75,11 @@ export type DocumentViewMetricGroup = {
 
 export type DocumentColorScale = "thermal" | "viridis" | "cividis" | "inferno";
 
-/** One plotted value; the plot owns x, the axes and the window. */
-/** How a contour plot draws its bins: flat cells or bands, or a 3D surface or waterfall. */
-export type DocumentContourRender = "cells" | "bands" | "surface" | "waterfall";
+export type DocumentContourRender = "cells" | "bands";
 
+/** One plotted value; the plot owns x, the axes and the window. */
 export type DocumentTrace = {
   y: DocumentDataExpression;
-  /** Depth: a trajectory whose trace plots z draws in 3D. */
-  z?: DocumentDataExpression | null;
   axis: "left" | "right";
   /** The value that colours each point, on `color_scale`. */
   color?: DocumentDataExpression | null;
