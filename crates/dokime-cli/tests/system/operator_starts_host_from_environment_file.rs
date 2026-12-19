@@ -48,12 +48,10 @@ fn operator_starts_host_from_environment_file() -> Result<(), Box<dyn std::error
     super::credentials::run(Box::pin(async {
         tokio::time::timeout(super::HANG_GUARD, async {
             let directory = super::credentials::tempdir()?;
-            let credentials = super::credentials::CredentialStore::start(directory.path()).await?;
             let storage = directory.path().join("storage");
             let server = |file: Option<&std::path::Path>, logging: Option<&str>| {
                 let mut command = super::command();
                 command
-                    .envs(credentials.environment.iter().cloned())
                     .env_remove("RUST_LOG")
                     .current_dir(directory.path())
                     .args(["--endpoint", "127.0.0.1:0", "server", "--controlled-clock", "--storage"])

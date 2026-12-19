@@ -120,10 +120,8 @@ fn plugin_secret_requirements_follow_secret_storage() -> Result<(), Box<dyn erro
         time::timeout(support::SYSTEM_HANG_GUARD, async {
             // A Declared Identifier Is Missing Until Secret Storage Holds It
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
             let mut plugin = PluginProcess::start(&support::secrets_fixture()?, true, &support::settings().placement).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let placement = PluginPlacement {
@@ -170,7 +168,7 @@ fn plugin_secret_requirements_follow_secret_storage() -> Result<(), Box<dyn erro
             process.close().await?;
 
             // Availability Is Derived Again After a Restart
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let entry = client.plugins.get("secret_reader").await?.entry.unwrap();
@@ -208,8 +206,6 @@ fn declared_defaults_seed_only_missing_secrets() -> Result<(), Box<dyn error::Er
         time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // The Owner Stores a Password Before the Plugin Registers Its Factory Defaults
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
             let settings = super::support::settings();
             let mut plugin = PluginProcess::start_with_environment(
                 &super::support::secrets_fixture()?,
@@ -218,9 +214,7 @@ fn declared_defaults_seed_only_missing_secrets() -> Result<(), Box<dyn error::Er
                 &[("DOKIME_SECRET_FIXTURE_DEFAULTS".into(), "1".into())],
             )
             .await?;
-            let process =
-                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &credentials.environment)
-                    .await?;
+            let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, super::support::client_settings())?;
             let initial = client.secrets.list().await?;
@@ -291,8 +285,6 @@ fn plugin_reads_only_declared_secrets() -> Result<(), Box<dyn error::Error>> {
         time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Connect Two Plugins with Different Secret Declarations
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
             let settings = super::support::settings();
             let executable = super::support::secrets_fixture()?;
             let mut reader = PluginProcess::start(&executable, true, &settings.placement).await?;
@@ -303,9 +295,7 @@ fn plugin_reads_only_declared_secrets() -> Result<(), Box<dyn error::Error>> {
                 &[("DOKIME_SECRET_FIXTURE_OWNER".into(), "1".into())],
             )
             .await?;
-            let process =
-                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &credentials.environment)
-                    .await?;
+            let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel.clone(), super::support::client_settings())?;
             let reader_entry = client

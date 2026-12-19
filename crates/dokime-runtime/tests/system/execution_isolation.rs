@@ -377,9 +377,7 @@ fn clients_cannot_call_plugin_operations_over_typed_or_encoded_grpc() -> Result<
     support::run(Box::pin(async {
         time::timeout(support::SYSTEM_HANG_GUARD, async {
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel.clone(), support::client_settings())?;
             let operation = "dokime.host.v1.evidence.Logs/Append";

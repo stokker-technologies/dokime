@@ -94,9 +94,7 @@ fn client_upgrades_managed_plugin_with_streams() -> Result<(), Box<dyn Error>> {
             // Record an Execution With the First Bundle
             let executable = std::fs::read(support::thermal_fixture()?)?;
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let (first, options) = installation(&client, bundle(&executable, "thermal", "1.0.0")?).await?;

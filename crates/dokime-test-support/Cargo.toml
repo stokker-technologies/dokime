@@ -29,6 +29,10 @@ publish = false
 # Local
 dokime-runtime = { workspace = true }
 
+# Utilities
+ctor = "1.0.15"
+libc = { workspace = true }
+
 # Filesystem
 tempfile = { workspace = true }
 

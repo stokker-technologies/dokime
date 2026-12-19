@@ -92,7 +92,7 @@ fn native_archive_preserves_file_bytes_and_history() -> Result<(), Box<dyn Error
             cycle.wait().await?;
             host.shutdown().await?;
             drop(host);
-            let process = HostProcess::start_with_environment(root.path(), &[]).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel.clone(), super::support::client_settings())?;
             let scope = ArtifactScope {
@@ -193,11 +193,9 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
         time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Prepare Registered Files and an Independent Execution
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
             // Admit Two Plugin Runs and Keep Their Operator Prompts Open
             let mut plugin = PluginProcess::start(&super::support::content_fixture()?, true, &super::support::settings().placement).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel.clone(), super::support::client_settings())?;
             let entry = client
@@ -377,7 +375,7 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                 .await?;
             assert!(archived.file.unwrap().length > bytes.len() as u64);
             process.close().await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let artifacts =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .content
@@ -414,9 +412,7 @@ fn native_file_upload_recovery_preserves_history() -> Result<(), Box<dyn Error>>
         time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Exercise Native File Production Independently of Execution Evidence Admission.
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let bytes = vec![42; 140003];
             // Replay Upload Creation and a Lost Chunk Reply Without Appending Twice
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
@@ -482,7 +478,7 @@ fn native_file_upload_recovery_preserves_history() -> Result<(), Box<dyn Error>>
             process.close().await?;
 
             // Reopen the Backend, Resume the Upload and Fence Its Previous Writer
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel.clone(), super::support::client_settings())?;
             let uploads = client.files.uploads.clone();

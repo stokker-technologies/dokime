@@ -7,7 +7,7 @@
  * ***
  */
 
-// Discarded Story Roots Remove Their Protected Credentials
+// Discarded Story Roots Remove Their Credentials
 
 /* === Modules === */
 
@@ -59,15 +59,15 @@ struct AccessPointer {
 /* === Private Functions === */
 
 /// The Vault Entry Holding the Root's Current Access Key.
-fn access_key(store: &Store) -> (Vault, String) {
+fn access_key(store: &Store, namespace: &dokime_runtime::CredentialNamespace) -> (Vault, String) {
     let pointer: AccessPointer = store.host_settings().get("access").unwrap().unwrap();
-    (Vault::new(&super::support::namespace(), store.identity()), format!("access:{}", pointer.revision))
+    (Vault::new(namespace, store.identity()), format!("access:{}", pointer.revision))
 }
 
 /* === Tests === */
 
 #[test]
-fn concurrent_hosts_remove_native_credentials_across_processes() {
+fn concurrent_hosts_remove_credentials_across_processes() {
     let barrier = Arc::new(Barrier::new(2));
     let names = thread::scope(|scope| {
         let workers: Vec<_> = (0..2)
@@ -76,17 +76,15 @@ fn concurrent_hosts_remove_native_credentials_across_processes() {
                 scope.spawn(move || {
                     super::support::run(Box::pin(async move {
                         let root = super::support::tempdir().unwrap();
-                        let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &[])
-                            .await
-                            .unwrap();
+                        let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(root.path()).await.unwrap();
                         let store = Store::open(root.path()).unwrap();
-                        let (vault, name) = access_key(&store);
+                        let (vault, name) = access_key(&store, &super::support::under(root.path()));
                         assert!(!vault.get(&name).unwrap().is_empty());
                         tokio::task::spawn_blocking(move || barrier.wait()).await.unwrap();
                         process.close().await.unwrap();
                         drop(store);
                         drop(root);
-                        // Read the Native Store on This Thread After the Child Process Exits.
+                        // Read the Store on This Thread After the Child Process Exits.
                         assert!(matches!(vault.get(&name), Err(keyring::Error::NoEntry)));
                         (vault, name)
                     }))
@@ -107,9 +105,9 @@ fn failed_live_story_removes_its_access_credential() {
     let failure = panic::catch_unwind(move || {
         super::support::run(Box::pin(async {
             let root = super::support::tempdir().unwrap();
-            let _process = super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &[]).await.unwrap();
+            let _process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(root.path()).await.unwrap();
             let store = Store::open(root.path()).unwrap();
-            let (vault, name) = access_key(&store);
+            let (vault, name) = access_key(&store, &super::support::under(root.path()));
             assert!(!vault.get(&name).unwrap().is_empty());
             *recorded.lock().unwrap() = Some((vault, name, root.path().to_owned()));
             panic!("Simulated Failure With a Live Host");
@@ -128,7 +126,7 @@ fn credentials_leave_with_discarded_roots() -> Result<(), Box<dyn Error>> {
             for fails in [false, true] {
                 // Start Through the Product Journey and Read Its Published Credential by Name
                 let root = super::support::tempdir()?;
-                let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &[]).await?;
+                let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(root.path()).await?;
                 let secrets =
                     Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                         .secrets
@@ -155,17 +153,19 @@ fn credentials_leave_with_discarded_roots() -> Result<(), Box<dyn Error>> {
                     .await?;
                 let store = Store::open(root.path())?;
                 let host_id = store.identity().to_owned();
-                let (vault, access) = access_key(&store);
+                let namespace = super::support::under(root.path());
+                let (vault, access) = access_key(&store, &namespace);
                 assert!(!vault.get(&access)?.is_empty());
                 assert_eq!(vault.get("secret:story.access")?.as_str(), value);
                 drop(store);
 
                 // A Disposable Root Can Also Own a Nested Backend Root.
                 let nested = root.path().join("nested");
-                let child = super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(&nested, &[]).await?;
+                let child = super::client_runs_thermal_suite_over_grpc::HostProcess::start(&nested).await?;
                 let store = Store::open(&nested)?;
                 let nested_host_id = store.identity().to_owned();
-                let (nested_vault, nested_access) = access_key(&store);
+                let nested_namespace = super::support::under(&nested);
+                let (nested_vault, nested_access) = access_key(&store, &nested_namespace);
                 assert!(!nested_vault.get(&nested_access)?.is_empty());
                 drop(store);
                 child.close().await?;
@@ -183,12 +183,12 @@ fn credentials_leave_with_discarded_roots() -> Result<(), Box<dyn Error>> {
                     drop(root);
                 }
 
-                // Fresh Native Reads Confirm Every Created Name Is Gone, Including Root Claims.
+                // Fresh Reads Confirm Every Created Name Is Gone, Including Root Claims.
                 for (vault, name) in [(&vault, access.as_str()), (&vault, "secret:story.access"), (&nested_vault, nested_access.as_str())] {
                     assert!(matches!(vault.get(name), Err(keyring::Error::NoEntry)), "Remove Test Credential {name}");
                 }
-                for account in [host_id, nested_host_id] {
-                    let claim = Entry::new(&super::support::namespace().service("root"), &account)?;
+                for (namespace, account) in [(namespace, host_id), (nested_namespace, nested_host_id)] {
+                    let claim = Entry::new(&namespace.service("root"), &account)?;
                     assert!(matches!(claim.get_password(), Err(keyring::Error::NoEntry)), "Remove Root Claim {account}");
                 }
             }
@@ -248,7 +248,7 @@ fn copied_roots_never_remove_the_original_credentials() -> Result<(), Box<dyn Er
             server.close().await?;
             let store = Store::open(root.path())?;
             let host_id = store.identity().to_owned();
-            let (vault, access) = access_key(&store);
+            let (vault, access) = access_key(&store, &super::support::namespace());
             let secret = "secret:story.copy";
             drop(store);
 

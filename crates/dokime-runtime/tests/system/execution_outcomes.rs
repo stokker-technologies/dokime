@@ -63,8 +63,6 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Materialize an Evaluated and a Criterion-Free Execution
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
             let settings = super::support::settings();
             let executable = super::support::execution_fixture()?;
             let host = Host::open(root.path(), settings.clone(), super::support::service_settings()).await?;
@@ -182,9 +180,7 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
             host.shutdown().await?;
 
             // Read Mixed Attributions and Counts Through the Client Services Once the Root Is Released
-            let process =
-                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &credentials.environment)
-                    .await?;
+            let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(root.path()).await?;
 
             let page =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?

@@ -29,7 +29,6 @@ use uuid::Uuid;
 
 // Local Imports
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
-use super::support::CredentialStore;
 use dokime::CapturedRecordSelection;
 use dokime::EvidenceScope;
 use dokime::MapValue;
@@ -85,8 +84,6 @@ fn client_browses_sealed_history() -> Result<(), Box<dyn Error>> {
         time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Prepare an Isolated Storage Root for Sealed History
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = CredentialStore::start(credential_root.path()).await?;
             // Complete a Real Execution Through the In-Process Host
             let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
             let entry = host.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
@@ -100,7 +97,7 @@ fn client_browses_sealed_history() -> Result<(), Box<dyn Error>> {
             drop(host);
 
             // Read the Saved Seal at Its Retained Position
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel.clone(), super::support::client_settings())?;
             let executions = &client.executions;
@@ -398,7 +395,7 @@ fn client_browses_sealed_history() -> Result<(), Box<dyn Error>> {
                     .is_err()
             );
             process.close().await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let executions =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .executions
