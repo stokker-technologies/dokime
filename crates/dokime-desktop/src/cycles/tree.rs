@@ -411,7 +411,7 @@ impl Shell {
             }));
         }
         if t.date == "Custom Range" {
-            pills = pills.child(div().w_64().child(DatePicker::new(&page.range).small()))
+            pills = pills.child(div().w_64().child(DatePicker::new(&page.range).small().min_h(crate::settings_page::control_height(cx))))
         }
         let mut body = v_flex().size_full().gap_3().child(bar).child(pills);
         let open = self.cycles.read(cx);

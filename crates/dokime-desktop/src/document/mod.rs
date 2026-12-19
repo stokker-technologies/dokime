@@ -298,6 +298,7 @@ impl Document {
                     let closed = *collapsed ^ self.toggled.contains(&key);
                     let toggle = key.clone();
                     let title = section_title::section_title(&metadata.label, closed)
+                        .min_h(crate::settings_page::row_height(cx))
                         .id(SharedString::from(key.clone()))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {

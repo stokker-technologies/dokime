@@ -12,7 +12,7 @@ use dokime_client_internal as api;
 use dokime_presentation::{format, records};
 use dokime_sdk::{ArtifactScope, CapturedRecordSelection, EvidenceScope};
 use gpui_kit::*;
-use harmos_protocol::model::{Position, ReadCut};
+use harmos_protocol::model::ReadCut;
 use tonic::Status;
 
 #[derive(Clone)]
@@ -24,7 +24,7 @@ pub(crate) enum Kind {
 pub(crate) struct Evidence {
     session: Entity<Session>,
     id: String,
-    position: Position,
+    cut: Option<ReadCut>,
     kind: Kind,
     columns: Vec<String>,
     rows: Vec<Vec<String>>,
@@ -32,9 +32,7 @@ pub(crate) struct Evidence {
     task: Option<Task<()>>,
     pub message: Option<String>,
 }
-pub(crate) fn open(
-    session: &Entity<Session>, id: String, position: Position, kind: Kind, window: &mut Window, cx: &mut App,
-) -> Entity<TableState<Evidence>> {
+pub(crate) fn open(session: &Entity<Session>, id: String, kind: Kind, window: &mut Window, cx: &mut App) -> Entity<TableState<Evidence>> {
     let columns = match &kind {
         Kind::Records(_) => vec!["Sequence".into(), "Level".into(), "Message".into(), "Fields".into()],
         Kind::Files => vec!["File".into(), "Size [B]".into(), "Content Type".into()],
@@ -47,7 +45,7 @@ pub(crate) fn open(
             Evidence {
                 session: session.clone(),
                 id,
-                position,
+                cut: None,
                 kind,
                 columns,
                 rows: vec![],
@@ -66,10 +64,7 @@ impl Evidence {
     fn fetch(&mut self, cx: &mut Context<TableState<Self>>) {
         let Some(host) = self.session.read(cx).client.clone() else { return };
         self.message = Some("Loading…".into());
-        let cut = ReadCut {
-            positions: vec![self.position.clone()],
-            ..Default::default()
-        };
+        let cut = self.cut.clone();
         let page = api::PageRequest {
             page_token: self.next.clone(),
             page_size: 128,
@@ -79,13 +74,14 @@ impl Evidence {
             let d = table.delegate_mut();
             d.task = None;
             match result {
-                Ok((_, next)) if !next.is_empty() && next == d.next => d.message = Some("Evidence page did not advance.".into()),
-                Ok((rows, next)) => {
+                Ok((_, next, _)) if !next.is_empty() && next == d.next => d.message = Some("Evidence page did not advance.".into()),
+                Ok((rows, next, cut)) => {
+                    d.cut = cut;
                     d.rows.extend(rows);
                     d.next = next;
                     d.message = d.rows.is_empty().then(|| "No Evidence".into())
                 }
-                Err(e) => d.message = Some(e.message().to_owned()),
+                Err(_) => d.message = Some("Evidence unavailable. Reopen the table to retry.".into()),
             }
             cx.notify()
         }))
@@ -99,7 +95,12 @@ impl TableDelegate for Evidence {
         self.rows.len()
     }
     fn column(&self, i: usize, _: &App) -> Column {
-        Column::new(i.to_string(), self.columns[i].clone()).width(px(if i == 2 { 360. } else { 170. }))
+        let width = match self.kind {
+            Kind::Records(_) => [104., 96., 220., 250.][i],
+            Kind::Files => [310., 110., 250.][i],
+            Kind::Samples(_) => 150.,
+        };
+        Column::new(i.to_string(), self.columns[i].clone()).width(px(width))
     }
     fn has_more(&self, _: &App) -> bool {
         self.task.is_none() && self.message.is_none() && !self.next.is_empty()
@@ -110,13 +111,20 @@ impl TableDelegate for Evidence {
         }
     }
     fn render_td(&mut self, r: usize, c: usize, _: &mut Window, _: &mut Context<TableState<Self>>) -> impl IntoElement {
-        div().truncate().child(self.rows[r][c].clone())
+        use gpui_kit::base::TestTextExt;
+        let value = self.rows[r][c].clone();
+        div()
+            .id(("cell", c))
+            .truncate()
+            .child(value.clone())
+            .test_text(value.clone())
+            .tooltip(move |w, cx| component::tooltip::Tooltip::new(value.clone()).build(w, cx))
     }
 }
 async fn read(
-    host: host::Session, id: String, kind: Kind, cut: ReadCut, page: api::PageRequest,
-) -> Result<(Vec<Vec<String>>, String), Status> {
-    let at = Some(cut.clone());
+    host: host::Session, id: String, kind: Kind, cut: Option<ReadCut>, page: api::PageRequest,
+) -> Result<(Vec<Vec<String>>, String, Option<ReadCut>), Status> {
+    let at = cut.clone();
     let page = Some(page);
     let context = context(&host)?;
     let scope = EvidenceScope {
@@ -127,7 +135,7 @@ async fn read(
     let (rows, next, resolved) = match kind {
         Kind::Records(cache) => {
             let selection = Some(CapturedRecordSelection { scope: Some(scope), ..Default::default() });
-            let schema = cache.get_or_try_init(|| schemas(&host, &id, &cut.positions[0]));
+            let schema = cache.get_or_try_init(|| schemas(&host, &id));
             let records = client.evidence.records.list_with(
                 "",
                 api::EvidenceRecordsListOptions {
@@ -196,19 +204,20 @@ async fn read(
             (rows, reply.next_page_token, reply.resolved_at)
         }
     };
-    if resolved.as_ref() != Some(&cut) {
+    if cut.is_some() && resolved != cut || !next.is_empty() && resolved.is_none() {
         return Err(Status::failed_precondition("Checkpoint changed. Reopen the execution."));
     }
-    Ok((rows, next))
+    Ok((rows, next, resolved))
 }
 
-async fn schemas(host: &host::Session, id: &str, position: &Position) -> Result<records::Schemas, Status> {
+async fn schemas(host: &host::Session, id: &str) -> Result<records::Schemas, Status> {
     let mut pages = vec![];
     let mut token = String::new();
+    let mut at = None;
     loop {
         let options = api::ExecutionsSchemasGetOptions {
             context: context(host)?,
-            at: Some(position.clone()),
+            at,
             page: Some(api::PageRequest {
                 page_token: token.clone(),
                 page_size: 128,
@@ -216,7 +225,8 @@ async fn schemas(host: &host::Session, id: &str, position: &Position) -> Result<
             }),
         };
         let reply = host.client().executions.schemas.get_with(id, options).await?;
-        if reply.resolved_at.as_ref() != Some(position) || !token.is_empty() && token == reply.next_page_token {
+        at = reply.resolved_at.clone();
+        if !token.is_empty() && token == reply.next_page_token {
             return Err(Status::failed_precondition("Cannot read the checkpoint schema."));
         }
         token = reply.next_page_token.clone();

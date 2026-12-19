@@ -336,6 +336,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
         w.click("Resume", cx);
     });
     wait(handle, cx, |w, _| w.try_find("Pause").is_some());
+    cx.update(|cx| cx.set_global(crate::settings_page::file::Density::Touch));
     cx.simulate_window_resize(handle.into(), size(px(800.), px(1280.)));
     act(handle, cx, |w, cx| {
         let offset = px(650.) - w.find("save-note").bounds().top();
@@ -540,6 +541,9 @@ fn workspace_flow(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| {
         w.click(("evidence", 1usize), cx);
         assert!(w.try_find("inline-report").is_none());
+    });
+    wait(handle, cx, |w, _| gpui_kit::base::test_support::texts(w).iter().any(|s| s.text() == "Info"));
+    act(handle, cx, |w, cx| {
         w.click(("evidence", 2usize), cx);
         w.click(("evidence", 0usize), cx);
         assert!(w.find("inline-report").visible() || w.find("inline-report").bounds().size.height > px(0.));

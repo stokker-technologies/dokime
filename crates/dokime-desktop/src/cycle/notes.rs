@@ -209,12 +209,12 @@ impl Notes {
                             }
                         }))
                     })
-                    .child(Textarea::new(&editor.input).min_h(px(48.)).readonly(editor.saving)),
+                    .child(Textarea::new(&editor.input).min_h(crate::settings_page::control_height(cx)).readonly(editor.saving)),
             )
             .when(editing, |row| {
                 row.child(
                     Button::new("cancel-note")
-                        .h(px(48.))
+                        .h(crate::settings_page::control_height(cx))
                         .icon(IconName::X)
                         .label("Cancel")
                         .disabled(editor.saving)
@@ -223,7 +223,7 @@ impl Notes {
             })
             .child(
                 Button::new(if editing { "save-edit" } else { "save-note" })
-                    .h(px(48.))
+                    .h(crate::settings_page::control_height(cx))
                     .primary()
                     .icon(IconName::Check)
                     .label("Save")
@@ -286,7 +286,7 @@ impl Render for Notes {
                         .child(
                             Button::new("edit-note")
                                 .flex_none()
-                                .size(px(48.))
+                                .size(crate::settings_page::control_height(cx))
                                 .ghost()
                                 .icon(IconName::Pencil)
                                 .tooltip("Edit Note")

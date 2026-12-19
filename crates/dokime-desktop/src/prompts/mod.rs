@@ -208,6 +208,7 @@ impl Render for Form {
                     let selected = items.iter().position(|v| v == &value);
                     choices = choices.child(
                         Button::new(SharedString::from(format!("{key}-{value}")))
+                            .min_h(crate::settings_page::control_height(cx))
                             .small()
                             .label(value.clone())
                             .selected(selected.is_some())
@@ -239,25 +240,34 @@ impl Render for Form {
                                 })),
                         );
                     } else {
-                        row = row.child(Input::new(input).small())
+                        row = row.child(Input::new(input).min_h(crate::settings_page::control_height(cx)).small())
                     }
                     if f.multiple {
-                        row = row.child(Button::new(("remove", input.entity_id())).ghost().small().label("Remove").on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                this.fields[i].remove(j);
-                                cx.notify()
-                            },
-                        )));
+                        row = row.child(
+                            Button::new(("remove", input.entity_id()))
+                                .min_h(crate::settings_page::control_height(cx))
+                                .ghost()
+                                .small()
+                                .label("Remove")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.fields[i].remove(j);
+                                    cx.notify()
+                                })),
+                        );
                     }
                     body = body.child(row)
                 }
                 if f.multiple {
-                    body = body.child(Button::new(SharedString::from(format!("add-{key}"))).small().label("Add Value").on_click(
-                        cx.listener(move |this, _, w, cx| {
-                            this.fields[i].push(Self::input(String::new(), w, cx));
-                            cx.notify()
-                        }),
-                    ));
+                    body = body.child(
+                        Button::new(SharedString::from(format!("add-{key}")))
+                            .min_h(crate::settings_page::control_height(cx))
+                            .small()
+                            .label("Add Value")
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.fields[i].push(Self::input(String::new(), w, cx));
+                                cx.notify()
+                            })),
+                    );
                 }
             }
             if let Err(error) = parse(f, items) {
@@ -275,6 +285,7 @@ impl Render for Form {
                     let action = id.clone();
                     actions = actions.child(
                         Button::new(label)
+                            .min_h(crate::settings_page::control_height(cx))
                             .label(label)
                             .when(b, |b| b.primary())
                             .disabled(invalid || self.sending)
@@ -284,6 +295,7 @@ impl Render for Form {
             } else {
                 actions = actions.child(
                     Button::new(SharedString::from(id.clone()))
+                        .min_h(crate::settings_page::control_height(cx))
                         .label(a.label.clone())
                         .when(a.emphasis() == Emphasis::Primary, |b| b.primary())
                         .when(a.emphasis() == Emphasis::Danger, |b| b.danger())
