@@ -23,6 +23,7 @@ pub(super) struct Node {
     pub case: api::CaseSummary,
     pub execution: Option<api::ExecutionDetail>,
     pub newest: bool,
+    pub ordinal: usize,
     pub title: String,
 }
 impl Node {
@@ -40,7 +41,7 @@ impl Node {
 pub(super) async fn plan(host: host::Session, id: String) -> Result<Plan, Status> {
     let client = host.client();
     let context = options(&host)?;
-    let (cycle, cases, mut details) = tokio::try_join!(
+    let (cycle, cases, executions) = tokio::try_join!(
         client.cycles.get_with(
             &id,
             api::CyclesGetOptions {
@@ -58,7 +59,7 @@ pub(super) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
         async {
             let mut at = None;
             let mut token = String::new();
-            let mut details = std::collections::HashMap::new();
+            let mut details = Vec::new();
             loop {
                 let page = client
                     .executions
@@ -78,11 +79,7 @@ pub(super) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
                         },
                     )
                     .await?;
-                for e in page.executions {
-                    if let Some(s) = &e.summary {
-                        details.insert(s.execution_id.clone(), e);
-                    }
-                }
+                details.extend(page.executions);
                 if page.next_page_token.is_empty() {
                     break;
                 }
@@ -95,7 +92,9 @@ pub(super) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
             Ok(details)
         }
     )?;
-    let summaries: Vec<_> = details.values().filter_map(|e| e.summary.clone()).collect();
+    // Equal ordinals keep admission order, including when the host omits them.
+    let summaries: Vec<_> = executions.iter().filter_map(|e| e.summary.clone()).collect();
+    let mut details: HashMap<_, _> = executions.into_iter().filter_map(|e| Some((e.summary.as_ref()?.execution_id.clone(), e))).collect();
     let rows = model::rows(&cases.cases, &summaries)
         .into_iter()
         .map(|row| {
@@ -106,11 +105,12 @@ pub(super) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
                 .or(row.case.metadata.as_ref())
                 .map(|m| m.label.clone())
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| format!("Case {}", row.case.ordinal));
+                .unwrap_or_else(|| format!("Case {}", row.ordinal));
             Node {
                 case: row.case.clone(),
                 execution,
                 newest: row.newest,
+                ordinal: row.ordinal,
                 title,
             }
         })

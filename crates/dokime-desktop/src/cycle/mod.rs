@@ -266,13 +266,11 @@ impl Cycle {
                                     .flex_1()
                                     .min_w_0()
                                     .child(div().truncate().child(this.labels.get(&key).unwrap_or(&r.title).clone()))
-                                    .child(div().text_sm().text_color(cx.theme().muted_foreground).child(
-                                        if let Some(summary) = r.execution.as_ref().and_then(|e| e.summary.as_ref()) {
-                                            format!("Execution {} · {}", summary.ordinal, r.status())
-                                        } else {
-                                            r.status().to_owned()
-                                        },
-                                    )),
+                                    .child(div().text_sm().text_color(cx.theme().muted_foreground).child(if r.execution.is_some() {
+                                        format!("Execution {} · {}", r.ordinal, r.status())
+                                    } else {
+                                        r.status().to_owned()
+                                    })),
                             )
                             .child(this.menu(plan, Some(r), cx))
                             .on_click(cx.listener(move |this, _, w, cx| {
