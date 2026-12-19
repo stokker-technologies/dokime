@@ -6,11 +6,13 @@
 //
 // ***
 
-use gpui_kit::{App, KeyBinding, Menu, MenuItem, component::GlobalState};
+use crate::settings_page::file::{Density, Theme};
+use gpui_kit::{Action, App, KeyBinding, Menu, MenuItem, component::GlobalState};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Route {
     Library,
+    Test(String),
     #[default]
     Cycles,
     Cycle {
@@ -95,56 +97,92 @@ impl History {
     }
 }
 
-gpui_kit::actions!(
-    dokime,
-    [
-        Back,
-        Forward,
-        ToggleSidebar,
-        ToggleConsole,
-        ToggleFocus,
-        OpenCycles,
-        OpenLibrary,
-        OpenHistory,
-        OpenNotifications,
-        OpenSettings,
-        CheckUpdates,
-        Quit
-    ]
-);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Action)]
+#[action(namespace = dokime, no_json)]
+pub(crate) enum Command {
+    Back,
+    Forward,
+    ToggleSidebar,
+    ToggleConsole,
+    ToggleFocus,
+    OpenCycles,
+    OpenLibrary,
+    OpenHistory,
+    OpenNotifications,
+    Settings(Option<Section>),
+    CheckUpdates,
+    Search,
+    Shortcuts,
+    Zoom(i16),
+    SetTheme(Theme),
+    SetDensity(Density),
+    Quit,
+}
+
+pub(crate) const MENUS: [&str; 4] = ["File", "View", "Go", "Help"];
+
+pub(crate) struct Entry {
+    pub menu: &'static str,
+    pub title: &'static str,
+    pub icon: &'static str,
+    pub keys: &'static [&'static str],
+    pub command: Command,
+}
+
+pub(crate) fn commands() -> impl Iterator<Item = Entry> {
+    use Command::*;
+    type Spec = (&'static str, &'static str, &'static str, &'static [&'static str], Command);
+    const ENTRIES: &[Spec] = &[
+        ("File", "Settings", "settings", &["ctrl-,"], Settings(None)),
+        ("File", "Quit", "log-out", &["ctrl-q"], Quit),
+        ("View", "Command Palette", "search", &["ctrl-k", "ctrl-p"], Search),
+        ("View", "Toggle Sidebar", "panel-left", &["ctrl-b"], ToggleSidebar),
+        ("View", "Toggle Console", "terminal", &["ctrl-`"], ToggleConsole),
+        ("View", "Focus Mode", "maximize", &["f11"], ToggleFocus),
+        ("View", "Increase Text Size", "zoom-in", &["ctrl-+", "ctrl-="], Zoom(10)),
+        ("View", "Decrease Text Size", "zoom-out", &["ctrl--"], Zoom(-10)),
+        ("View", "Reset Text Size", "rotate-ccw", &["ctrl-0"], Zoom(0)),
+        ("Go", "Back", "chevron-left", &["alt-left"], Back),
+        ("Go", "Forward", "chevron-right", &["alt-right"], Forward),
+        ("Go", "Cycles", "list-checks", &["ctrl-1"], OpenCycles),
+        ("Go", "Library", "library", &["ctrl-2"], OpenLibrary),
+        ("Go", "History", "clock", &["ctrl-3"], OpenHistory),
+        ("Go", "Notifications", "bell", &["ctrl-4"], OpenNotifications),
+        ("Help", "Keyboard Shortcuts", "keyboard", &[], Shortcuts),
+        ("Help", "Check for Updates…", "refresh-cw", &[], CheckUpdates),
+        ("", "System Theme", "monitor", &[], SetTheme(Theme::System)),
+        ("", "Light Theme", "sun", &[], SetTheme(Theme::Light)),
+        ("", "Dark Theme", "moon", &[], SetTheme(Theme::Dark)),
+        ("", "Compact Density", "list", &[], SetDensity(Density::Compact)),
+        ("", "Comfortable Density", "layout-grid", &[], SetDensity(Density::Comfortable)),
+        ("", "Touch Density", "hand", &[], SetDensity(Density::Touch)),
+    ];
+    ENTRIES.iter().map(|&(menu, title, icon, keys, command)| Entry { menu, title, icon, keys, command }).chain(SECTIONS.into_iter().map(
+        |(section, title)| Entry {
+            menu: "",
+            title,
+            icon: "settings",
+            keys: &[],
+            command: Settings(Some(section)),
+        },
+    ))
+}
 
 pub fn install(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("alt-left", Back, None),
-        KeyBinding::new("alt-right", Forward, None),
-        KeyBinding::new("ctrl-b", ToggleSidebar, None),
-        KeyBinding::new("ctrl-`", ToggleConsole, None),
-        KeyBinding::new("f11", ToggleFocus, None),
-        KeyBinding::new("ctrl-,", OpenSettings, None),
-        KeyBinding::new("ctrl-1", OpenCycles, None),
-        KeyBinding::new("ctrl-2", OpenLibrary, None),
-        KeyBinding::new("ctrl-3", OpenHistory, None),
-        KeyBinding::new("ctrl-4", OpenNotifications, None),
-        KeyBinding::new("ctrl-q", Quit, None),
-    ]);
-    let menus = vec![
-        Menu::new("File").items([MenuItem::action("Settings", OpenSettings), MenuItem::separator(), MenuItem::action("Quit", Quit)]),
-        Menu::new("View").items([
-            MenuItem::action("Toggle Sidebar", ToggleSidebar),
-            MenuItem::action("Toggle Console", ToggleConsole),
-            MenuItem::action("Focus Mode", ToggleFocus),
-        ]),
-        Menu::new("Go").items([
-            MenuItem::action("Back", Back),
-            MenuItem::action("Forward", Forward),
-            MenuItem::separator(),
-            MenuItem::action("Cycles", OpenCycles),
-            MenuItem::action("Library", OpenLibrary),
-            MenuItem::action("History", OpenHistory),
-            MenuItem::action("Notifications", OpenNotifications),
-        ]),
-        Menu::new("Help").items([MenuItem::action("Check for Updates…", CheckUpdates)]),
-    ];
+    cx.bind_keys(commands().flat_map(|entry| entry.keys.iter().map(move |key| KeyBinding::new(key, entry.command, None))));
+    let menus: Vec<_> = MENUS
+        .into_iter()
+        .map(|name| {
+            let mut items = vec![];
+            for entry in commands().filter(|e| e.menu == name) {
+                if matches!(entry.command, Command::Quit | Command::OpenCycles | Command::Zoom(10)) {
+                    items.push(MenuItem::separator());
+                }
+                items.push(MenuItem::action(entry.title, entry.command));
+            }
+            Menu::new(name).items(items)
+        })
+        .collect();
     if cfg!(target_os = "macos") {
         cx.set_menus(menus);
     } else {

@@ -26,7 +26,7 @@ pub(super) fn open(route: Route, session: Entity<Session>, window: &mut Window, 
     let (title, subtitle) = match &route {
         Route::Cycles => ("Cycles", "Plan and monitor test cycles."),
         Route::Cycle { .. } => ("Cycle", "Cases and executions"),
-        Route::Library => ("Library", "Test suites and cases"),
+        Route::Library | Route::Test(_) => ("Library", "Test suites and cases"),
         Route::History => ("History", "Review completed executions."),
         Route::Detail { .. } => ("Execution", "Results and evidence"),
         Route::Comparison { .. } => ("Comparison", "Compare execution results."),
@@ -37,7 +37,7 @@ pub(super) fn open(route: Route, session: Entity<Session>, window: &mut Window, 
         Route::Notifications => ("Notifications", "Recent messages and failures"),
     };
     let view = match route {
-        Route::Library => cx.new(|cx| library::Library::new(session, route, window, cx)).into(),
+        Route::Library | Route::Test(_) => cx.new(|cx| library::Library::new(session, route, window, cx)).into(),
         Route::Cycles => cx.new(|cx| cycles::Cycles::new(session, route, window, cx)).into(),
         Route::Cycle { .. } => cx.new(|cx| cycle::Cycle::new(session, route, window, cx)).into(),
         Route::History | Route::Detail { .. } | Route::Comparison { .. } => {

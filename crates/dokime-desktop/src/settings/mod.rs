@@ -40,18 +40,35 @@ use gpui_kit::{
 use rows::*;
 use std::{rc::Rc, time::Duration};
 
+impl Global for Density {}
+
+pub fn control_height(cx: &App) -> Pixels {
+    let rem = cx.theme().font_size;
+    match cx.try_global::<Density>() {
+        Some(Density::Touch) => px(48.).max(rem * 2.8),
+        _ => rem * 2.,
+    }
+}
+
+pub fn row_height(cx: &App) -> Pixels {
+    match cx.try_global::<Density>() {
+        Some(Density::Touch) => px(48.).max(cx.theme().font_size * 2.8),
+        _ => cx.theme().font_size * 1.875,
+    }
+}
+
 pub(crate) struct Settings {
     session: Entity<Session>,
     paths: ApplicationPaths,
     transport: ConnectionSession,
     state: Entity<SettingsState>,
-    personal: Personal,
+    pub(crate) personal: Personal,
     updates: Entity<Updates>,
     error: Option<String>,
     notice: Option<String>,
     profiles: Vec<registry::Profile>,
     plugins: Entity<Projection<Vec<plugins::Plugin>>>,
-    sources: Entity<Projection<dokime_client_internal::SourcesGetResponse>>,
+    pub(crate) sources: Entity<Projection<dokime_client_internal::SourcesGetResponse>>,
     secrets: Entity<Projection<secrets::Secrets>>,
     remote: Entity<Projection<remote::Remote>>,
     host: Entity<Projection<dokime_client_internal::host::SettingsGetResponse>>,
@@ -135,7 +152,14 @@ impl Settings {
             }
             crate::theme::install(cx);
         }
-        component::Theme::update(cx, |theme| theme.font_size = px(if value.density == Density::Compact { 13. } else { 15. }));
+        let base = match value.density {
+            Density::Compact => 13.,
+            Density::Comfortable => 15.,
+            Density::Touch => 17.,
+        };
+        cx.set_global(value.density);
+        // Root sets the window rem from the component theme every frame.
+        component::Theme::update(cx, |theme| theme.font_size = px(base * f32::from(value.text_size) / 100.));
         if value.updates != self.personal.updates {
             self.updates.update(cx, |u, cx| u.configure(&value.updates, cx));
         }
@@ -146,11 +170,21 @@ impl Settings {
         cx.refresh_windows();
         cx.notify();
     }
-    fn save(&mut self, change: impl FnOnce(&mut Personal), cx: &mut Context<Self>) {
+    pub(crate) fn zoom(&mut self, step: i16, cx: &mut Context<Self>) {
+        let size = if step == 0 { 100 } else { self.personal.text_size.saturating_add_signed(step).clamp(80, 200) };
+        if size != self.personal.text_size {
+            self.save(|p| p.text_size = size, cx);
+        }
+    }
+    pub(crate) fn save(&mut self, change: impl FnOnce(&mut Personal), cx: &mut Context<Self>) {
         match file::save(&self.paths.root, change) {
             Ok(v) => {
-                self.error = None;
-                self.apply(v, cx);
+                let cleared = self.error.take().is_some();
+                if v != self.personal {
+                    self.apply(v, cx);
+                } else if cleared {
+                    cx.notify();
+                }
             }
             Err(error) => {
                 self.error = Some(error.to_string());
@@ -192,11 +226,15 @@ impl Settings {
         window.open_dialog(cx, move |dialog, w, _| {
             let size = w.viewport_size();
             dialog
-                .title("Settings")
-                .w(px(980.).min(size.width - px(48.)))
+                .title(div().font_family("Roboto Slab").text_xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                .entrance(component::dialog::DialogEntrance::None)
+                .overlay_closable(true)
+                .w((w.rem_size() * (860. / 15.)).min(size.width - px(48.)))
                 .overlay(true)
                 .keyboard(true)
-                .child(div().h(px(670.).min(size.height - px(164.))).w_full().child(owner.clone()))
+                .child(
+                    div().h((w.rem_size() * (560. / 15.)).min(size.height - px(192.).max(w.rem_size() * 7.))).w_full().child(owner.clone()),
+                )
         });
     }
     fn profiles(&mut self, result: Result<registry::Document, crate::connection::ConnectionError>, cx: &mut Context<Self>) {
@@ -240,39 +278,33 @@ impl Settings {
             })
             .detach();
         });
-        row(title, help, reset, move || {
+        row(title, help, reset, move |cx| {
             let edit = edit.clone();
-            component::button::Button::new(title).label(value.to_string()).on_click(move |_, w, cx| edit(w, cx))
+            component::button::Button::new(title).min_h(control_height(cx)).label(value.to_string()).on_click(move |_, w, cx| edit(w, cx))
         })
     }
     fn appearance(&self, cx: &Context<Self>) -> Vec<SettingItem> {
-        let owner = cx.entity();
-        let theme = choice(
-            "Theme",
-            "Choose how Dokime looks.",
-            self.personal.theme.clone() as usize,
-            0,
-            &["System", "Light", "Dark"],
-            move |index| {
+        let owner = cx.weak_entity();
+        let theme =
+            choice("Theme", "Choose how Dokime looks.", self.personal.theme as usize, 0, &["System", "Light", "Dark"], move |index| {
                 let owner = owner.clone();
                 Rc::new(move |_, cx| {
-                    owner.update(cx, |this, cx| this.save(|p| p.theme = [Theme::System, Theme::Light, Theme::Dark][index].clone(), cx))
+                    let _ = owner.update(cx, |this, cx| this.save(|p| p.theme = [Theme::System, Theme::Light, Theme::Dark][index], cx));
                 })
-            },
-        );
-        let owner = cx.entity();
+            });
+        let owner = cx.weak_entity();
         let density = choice(
             "Density",
             "Adjust the spacing and text size.",
-            self.personal.density.clone() as usize,
-            1,
-            &["Compact", "Comfortable"],
+            self.personal.density as usize,
+            Density::default() as usize,
+            &["Compact", "Comfortable", "Touch"],
             move |index| {
                 let owner = owner.clone();
                 Rc::new(move |_, cx| {
-                    owner.update(cx, |this, cx| {
-                        this.save(|p| p.density = if index == 0 { Density::Compact } else { Density::Comfortable }, cx)
-                    })
+                    let _ = owner.update(cx, |this, cx| {
+                        this.save(|p| p.density = [Density::Compact, Density::Comfortable, Density::Touch][index], cx)
+                    });
                 })
             },
         );
@@ -287,11 +319,51 @@ impl Settings {
         });
         vec![
             theme,
+            self.text_size(cx),
             density,
-            row("Personal Settings", "Changes to settings.toml are applied automatically.", None, move || {
-                button("Open Settings File", open.clone())
+            row("Personal Settings", "Changes to settings.toml are applied automatically.", None, move |cx| {
+                button(cx, "Open Settings File", open.clone())
             }),
         ]
+    }
+    fn text_size(&self, cx: &Context<Self>) -> SettingItem {
+        use component::{
+            Disableable, Icon, Sizable,
+            button::{Button, ButtonVariants},
+            h_flex,
+        };
+        let size = self.personal.text_size;
+        let step = |by| Self::action(cx, move |this, _, cx| this.zoom(by, cx));
+        let (minus, plus) = (step(-10), step(10));
+        row("Text Size", "Scales all text in the app.", (size != 100).then(|| step(0)), move |cx| {
+            let button = |id: &'static str, icon: &'static str, label: &'static str, disabled, action: RowAction| {
+                Button::new(id)
+                    .ghost()
+                    .small()
+                    .size(control_height(cx))
+                    .icon(Icon::empty().path(icon))
+                    .tooltip(label)
+                    .disabled(disabled)
+                    .on_click(move |_, w, cx| action(w, cx))
+            };
+            h_flex()
+                .gap_1()
+                .border_1()
+                .border_color(cx.theme().border)
+                .rounded(cx.theme().radius)
+                .child(button("zoom-out", "icons/minus.svg", "Decrease Text Size", size == 80, minus.clone()))
+                .child(
+                    div()
+                        .w(rems(3.2))
+                        .flex()
+                        .justify_center()
+                        .font_family("Roboto Mono")
+                        .text_size(rems(13. / 15.))
+                        .child(format!("{size}%")),
+                )
+                .child(button("zoom-in", "icons/plus.svg", "Increase Text Size", size == 200, plus.clone()))
+        })
+        .keywords(["Text Size", "Scales all text in the app.", "zoom", "font"])
     }
     fn update_rows(&self, cx: &Context<Self>) -> Vec<SettingItem> {
         use component::Disableable;
@@ -312,13 +384,17 @@ impl Settings {
                     .into()
                 }),
                 (!managed && !checked).then(|| toggle.clone()),
-                move || {
+                move |cx| {
                     let toggle = toggle.clone();
-                    Switch::new("automatic").checked(checked).disabled(managed).on_click(move |_, w, cx| toggle(w, cx))
+                    Switch::new("automatic")
+                        .min_h(control_height(cx))
+                        .checked(checked)
+                        .disabled(managed)
+                        .on_click(move |_, w, cx| toggle(w, cx))
                 },
             ),
-            row("Running Version", env!("CARGO_PKG_VERSION"), None, move || button("Check Now", check.clone())),
-            row("Release Source", policy.feed.clone(), None, div),
+            row("Running Version", env!("CARGO_PKG_VERSION"), None, move |cx| button(cx, "Check Now", check.clone())),
+            row("Release Source", policy.feed.clone(), None, |_| div()),
         ]
     }
 }
@@ -326,7 +402,7 @@ impl Render for Settings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = component::setting::Settings::new("settings")
             .state(&self.state)
-            .sidebar_width(px(204.))
+            .sidebar_width((cx.theme().font_size * (200. / 15.)).min(px(250.)))
             .with_group_variant(GroupBoxVariant::Outline);
         for (heading, range) in [("General", 0..3), ("Connections", 3..5), ("Data", 5..8), ("Plugins", 8..10), ("System", 10..12)] {
             let mut group = SettingSection::new(heading);
@@ -336,7 +412,7 @@ impl Render for Settings {
                     Section::Updates => self.update_rows(cx),
                     Section::Backends => self.backends(cx),
                     Section::Reports | Section::Telemetry | Section::Sync => self.preferences(section, cx),
-                    Section::About => vec![row("Dokime", format!("Version {}", env!("CARGO_PKG_VERSION")), None, div)],
+                    Section::About => vec![row("Dokime", format!("Version {}", env!("CARGO_PKG_VERSION")), None, |_| div())],
                     Section::Diagnostics => [
                         ("Application Root", self.paths.root.clone()),
                         ("Logs", self.paths.logs()),
@@ -344,7 +420,7 @@ impl Render for Settings {
                         ("Plugins", self.paths.plugins()),
                     ]
                     .into_iter()
-                    .map(|(label, path)| row(label, path.display().to_string(), None, div))
+                    .map(|(label, path)| row(label, path.display().to_string(), None, |_| div()))
                     .chain([self.support(cx)])
                     .collect(),
                     Section::Storage => self.storage(cx),
@@ -362,6 +438,13 @@ impl Render for Settings {
             body = body.section(group);
         }
         v_flex()
+            .on_action(cx.listener(|this, command: &crate::route::Command, _, cx| {
+                if let crate::route::Command::Zoom(step) = command {
+                    this.zoom(*step, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .size_full()
             .children(self.error.iter().chain(&self.notice).map(|error| {
                 let message = div().text_color(cx.theme().danger).child(error.clone());

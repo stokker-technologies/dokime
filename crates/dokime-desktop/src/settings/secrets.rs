@@ -81,17 +81,17 @@ impl Settings {
             Ok(())
         });
         let title = if entries.is_empty() { "No Stored Secrets" } else { "Stored Secrets" };
-        let mut items = vec![row(title, "Import keeps existing secrets. Store exported archives securely.", None, move || {
+        let mut items = vec![row(title, "Import keeps existing secrets. Store exported archives securely.", None, move |cx| {
             h_flex()
                 .gap_1()
-                .child(button("Add Secret", add.clone()))
-                .child(button("Import", import.clone()))
-                .children((title == "Stored Secrets").then(|| button("Export", export.clone())))
+                .child(button(cx, "Add Secret", add.clone()))
+                .child(button(cx, "Import", import.clone()))
+                .children((title == "Stored Secrets").then(|| button(cx, "Export", export.clone())))
         })];
         for metadata in entries {
             let m = metadata.clone();
             let edit = Self::action(cx, move |this, w, cx| this.edit_secret(Some(m.clone()), generation, w, cx));
-            items.push(row(metadata.label.clone(), "Stored securely on the backend.", None, move || button("Edit", edit.clone())));
+            items.push(row(metadata.label.clone(), "Stored securely on the backend.", None, move |cx| button(cx, "Edit", edit.clone())));
         }
         items
     }
@@ -105,11 +105,12 @@ impl Settings {
         }
         let owner = cx.weak_entity();
         let generation_id = self.session.read(cx).status.connection.generation.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let body = v_flex().gap_3().child(Input::new(&name).id("secret-name")).child(Input::new(&value).id("secret-value"));
             let (owner, name, value, metadata, host, id) =
                 (owner.clone(), name.clone(), value.clone(), metadata.clone(), host.clone(), generation_id.clone());
             dialog.title(if metadata.is_some() { "Edit Secret" } else { "Add Secret" }).child(body).child(button(
+                cx,
                 "Store Secret",
                 Rc::new(move |w, cx| {
                     let label = name.read(cx).value().trim().to_owned();

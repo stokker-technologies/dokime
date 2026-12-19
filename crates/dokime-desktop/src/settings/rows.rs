@@ -6,6 +6,7 @@
 //
 // ***
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, Sizable,
@@ -28,14 +29,14 @@ pub(super) fn page(title: impl Into<SharedString>, rows: Vec<SettingItem>) -> Se
 }
 
 pub(super) fn row<E: IntoElement + 'static>(
-    title: impl Into<SharedString>, description: impl Into<SharedString>, reset: Option<RowAction>, control: impl Fn() -> E + 'static,
+    title: impl Into<SharedString>, description: impl Into<SharedString>, reset: Option<RowAction>, control: impl Fn(&App) -> E + 'static,
 ) -> SettingItem {
     let title = title.into();
     let description = description.into();
     let keywords = vec![title.clone(), description.clone()];
     SettingItem::render(move |options, window, cx| {
         let dot = || {
-            let dot = div().size(px(6.)).rounded_full().bg(cx.theme().primary);
+            let dot = div().size(rems(0.4)).flex_shrink_0().rounded_full().bg(cx.theme().primary);
             #[cfg(test)]
             let dot = {
                 use gpui_kit::test::TestSupportExt;
@@ -43,51 +44,59 @@ pub(super) fn row<E: IntoElement + 'static>(
             };
             dot
         };
-        let heading = h_flex().gap_2().child(title.clone()).children(reset.as_ref().map(|_| dot()));
+        let heading = h_flex().gap(rems(0.4)).text_size(rems(14. / 15.)).child(title.clone()).children(reset.as_ref().map(|_| dot()));
         #[cfg(test)]
         let heading = {
             use gpui_kit::test::TestSupportExt;
             heading.id(SharedString::from(format!("row-{title}"))).test_support()
         };
-        let stacked = options.layout() == Axis::Vertical || window.viewport_size().width < px(920.);
+        let stacked = options.layout() == Axis::Vertical || window.viewport_size().width < px(920.) || window.rem_size() > px(18.);
         let label = if stacked { v_flex().w_full() } else { v_flex().flex_1() };
         let label = label
             .min_w_0()
-            .gap_1()
+            .gap(rems(2. / 15.))
             .child(heading)
-            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(description.clone()));
+            .child(div().text_size(rems(13. / 15.)).text_color(cx.theme().muted_foreground).child(description.clone()));
         let reset = reset.clone().map(|action| {
             Button::new(SharedString::from(format!("reset-{title}")))
                 .ghost()
-                .small()
+                .xsmall()
+                .size(super::control_height(cx))
                 .icon(Icon::empty().path("icons/undo-2.svg"))
                 .tooltip("Reset to Default")
                 .on_click(move |_, w, cx| action(w, cx))
         });
         let body = if stacked { v_flex().items_start().gap_2() } else { h_flex().justify_between().gap_4() };
-        body.w_full().child(label).child(h_flex().gap_1().children(reset).child(control()))
+        body.w_full()
+            .min_h(super::row_height(cx))
+            .when(options.item_ix() > 0, |row| row.border_t_1().border_color(cx.theme().border).pt_4())
+            .child(label)
+            .child(h_flex().flex_shrink_0().gap_1().children(reset).child(control(cx)))
     })
     .keywords(keywords)
 }
 
-pub(super) fn button(label: &'static str, action: RowAction) -> Button {
-    Button::new(label).small().outline().label(label).on_click(move |_, w, cx| action(w, cx))
+pub(super) fn button(cx: &App, label: &'static str, action: RowAction) -> Button {
+    Button::new(label).small().min_h(super::control_height(cx)).outline().label(label).on_click(move |_, w, cx| action(w, cx))
 }
 
 pub(super) fn choice(
     title: &'static str, description: &'static str, current: usize, default: usize, values: &'static [&'static str],
     select: impl Fn(usize) -> RowAction + 'static,
 ) -> SettingItem {
-    row(title, description, (current != default).then(|| select(default)), move || {
+    row(title, description, (current != default).then(|| select(default)), move |cx| {
         let options = values.iter().enumerate().map(|(i, name)| (*name, i == current, select(i))).collect::<Vec<_>>();
-        Button::new(title).small().outline().label(values[current]).dropdown_caret(true).dropdown_menu_with_anchor(
-            Anchor::TopRight,
-            move |menu, _, _| {
+        Button::new(title)
+            .small()
+            .min_h(super::control_height(cx))
+            .outline()
+            .label(values[current])
+            .dropdown_caret(true)
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 options.iter().fold(menu, |menu, (name, checked, pick)| {
                     let pick = pick.clone();
                     menu.item(PopupMenuItem::new(*name).checked(*checked).on_click(move |_, w, cx| pick(w, cx)))
                 })
-            },
-        )
+            })
     })
 }

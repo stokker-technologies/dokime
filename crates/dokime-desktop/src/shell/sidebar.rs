@@ -12,15 +12,18 @@ use crate::cycle::{
     data::{self, Plan},
     prompts,
 };
+use crate::settings_page::{control_height, row_height};
 use crate::{
     connection::host,
-    route::{Route, Section},
+    route::{Command, Route},
+    settings_page::file::Theme,
 };
-use component::sidebar::{Sidebar, SidebarCollapsible, SidebarMenu, SidebarMenuItem};
 use component::{
-    ActiveTheme, Icon, Sizable,
+    ActiveTheme, Icon, Selectable, Sizable,
     button::{Button, ButtonVariants},
-    h_flex, v_flex,
+    h_flex,
+    menu::{DropdownMenu, PopupMenuItem},
+    v_flex,
 };
 use dokime_client_internal::{CycleSummary, CyclesListOptions, PageRequest};
 use gpui_kit::assets::IconName;
@@ -59,52 +62,91 @@ pub fn label(cycle: &CycleSummary) -> String {
 }
 
 impl Shell {
-    pub(super) fn sidebar(&self, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn sidebar(&self, collapsed: bool, cx: &Context<Self>) -> impl IntoElement {
         let current = &self.history.current;
-        let mut items = vec![];
         let unread = self.session.read(cx).inbox.read(cx).unread();
-        for (name, icon, route) in [
-            ("Cycles", IconName::ListChecks, Route::Cycles),
-            ("Library", IconName::Library, Route::Library),
-            ("History", IconName::Clock, Route::History),
-            ("Notifications", IconName::Bell, Route::Notifications),
-            ("Settings", IconName::Settings, Route::Settings(Section::Backends)),
-        ] {
-            let active = match route {
-                Route::Settings(_) => matches!(current, Route::Settings(_) | Route::Plugin { .. }),
-                Route::History => matches!(current, Route::History | Route::Detail { .. } | Route::Comparison { .. }),
-                _ => current == &route,
-            };
-            let title = if route == Route::Notifications && unread > 0 { format!("{name} ({unread})") } else { name.to_owned() };
-            let parent =
-                SidebarMenuItem::new(title).id(name).icon(icon).active(active).on_click(cx.listener(move |this, _, window, cx| {
-                    if name == "Settings" {
-                        this.settings.update(cx, |s, cx| s.open(None, window, cx))
-                    } else {
-                        this.visit(route.clone(), window, cx)
-                    }
-                }));
-            // The Cycle Tree Carries Its Own Cycles Row.
-            if self.layout.collapsed || name != "Cycles" {
-                items.push(parent);
-            }
-        }
-        let sidebar = Sidebar::new("sidebar")
-            .w_full()
-            .collapsible(SidebarCollapsible::Icon)
-            .collapsed(self.layout.collapsed)
-            .child(SidebarMenu::new().children(items));
-        if self.layout.collapsed { sidebar } else { sidebar.header(self.cycle_tree(cx)) }
+        let theme = self.settings.read(cx).personal.theme;
+        let choices = [(Theme::System, "System"), (Theme::Light, "Light"), (Theme::Dark, "Dark")];
+        let row = |id: &'static str, name: &'static str, icon: Icon| {
+            Button::new(id)
+                .ghost()
+                .small()
+                .w_full()
+                .h(row_height(cx))
+                .px_2()
+                .accessibility_label(id)
+                .child(icon.small().text_color(cx.theme().muted_foreground))
+                .when(collapsed, |b| b.tooltip(id))
+                .when(!collapsed, |b| b.child(div().ml_1().flex_1().text_sm().child(name)))
+        };
+        let nav = |name, icon, command, active| {
+            row(name, name, Icon::new(icon)).selected(active).on_click(cx.listener(move |this, _, w, cx| {
+                this.close_drawer(w, cx);
+                this.run_command(&command, w, cx);
+            }))
+        };
+        let owner = cx.weak_entity();
+        let theme_row = row("Theme", choices[theme as usize].1, Icon::empty().path("icons/sun-moon.svg"))
+            .when(!collapsed, |b| b.child(div().text_xs().text_color(cx.theme().muted_foreground).child("Theme")))
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                choices.into_iter().fold(menu, |menu, (choice, name)| {
+                    let owner = owner.clone();
+                    menu.item(PopupMenuItem::new(name).checked(choice == theme).on_click(move |_, w, cx| {
+                        let _ = owner.update(cx, |this, cx| this.run_command(&Command::SetTheme(choice), w, cx));
+                    }))
+                })
+            });
+        let top = v_flex()
+            .id("sidebar-pages")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p_2()
+            .gap_1()
+            .when(collapsed, |top| top.child(nav("Cycles", IconName::ListChecks, Command::OpenCycles, *current == Route::Cycles)))
+            .when(!collapsed, |top| top.child(self.cycle_tree(cx)))
+            .child(nav("Library", IconName::Library, Command::OpenLibrary, matches!(current, Route::Library | Route::Test(_))))
+            .child(nav(
+                "History",
+                IconName::Clock,
+                Command::OpenHistory,
+                matches!(current, Route::History | Route::Detail { .. } | Route::Comparison { .. }),
+            ));
+        let footer = v_flex()
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .p_2()
+            .gap_1()
+            .child(
+                nav("Notifications", IconName::Bell, Command::OpenNotifications, *current == Route::Notifications)
+                    .when(unread > 0 && !collapsed, |b| {
+                        b.child(div().px_1p5().rounded_full().bg(cx.theme().muted).text_xs().child(unread.to_string()))
+                    }),
+            )
+            .child(theme_row)
+            .child(nav("Settings", IconName::Settings, Command::Settings(None), false));
+        v_flex()
+            .h_full()
+            .flex_shrink_0()
+            .bg(cx.theme().sidebar)
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .when(collapsed, |s| s.w(row_height(cx) + cx.theme().font_size + px(1.)))
+            .when(!collapsed, |s| s.w_full())
+            .child(top)
+            .child(footer)
     }
 }
 
 pub(super) struct Tree {
     closed: bool,
     expanded: HashMap<String, Entity<Projection<Plan>>>,
+    pub(super) live: HashMap<String, Entity<Projection<Plan>>>,
     cursor: usize,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
-    prompts: Entity<Projection<Vec<dokime_client_internal::PromptView>>>,
+    pub(super) prompts: Entity<Projection<Vec<dokime_client_internal::PromptView>>>,
 }
 
 impl Tree {
@@ -114,6 +156,7 @@ impl Tree {
         cx.subscribe(session, |this, _, event: &Change, cx| {
             if *event == Change::Connection {
                 this.tree.expanded.clear();
+                this.tree.live.clear();
                 this.tree.cursor = 0;
                 cx.notify()
             }
@@ -122,6 +165,7 @@ impl Tree {
         Self {
             closed: false,
             expanded: HashMap::new(),
+            live: HashMap::new(),
             cursor: 0,
             focus: cx.focus_handle().tab_stop(true),
             scroll: UniformListScrollHandle::new(),
@@ -145,22 +189,41 @@ impl Shell {
             self.tree.closed = false;
             let plan = page.read(cx).plan.clone();
             cx.observe(&plan, |_, _, cx| cx.notify()).detach();
+            if let Some(live) = self.tree.live.get_mut(cycle) {
+                *live = plan.clone();
+            }
             self.tree.expanded.insert(cycle.clone(), plan);
             cx.observe(&page, |_, _, cx| cx.notify()).detach();
         }
     }
 
+    fn plan(&self, id: &str, cx: &mut Context<Self>) -> Entity<Projection<Plan>> {
+        if let Some(page) = self.cycle_page(id) {
+            return page.read(cx).plan.clone();
+        }
+        if let Some(plan) = self.tree.live.get(id).or_else(|| self.tree.expanded.get(id)) {
+            return plan.clone();
+        }
+        let id = id.to_owned();
+        let plan = Projection::load(&self.session, &[Change::Runtime], move |h| data::plan(h, id.clone()), cx);
+        cx.observe(&plan, |_, _, cx| cx.notify()).detach();
+        plan
+    }
+
+    pub(super) fn watch_runs(&mut self, cx: &mut Context<Self>) {
+        let live: Vec<_> = self.live_cycles(cx).map(|c| c.cycle_id.clone()).collect();
+        self.tree.live.retain(|id, _| live.contains(id));
+        for id in live {
+            if !self.tree.live.contains_key(&id) {
+                let plan = self.plan(&id, cx);
+                self.tree.live.insert(id, plan);
+            }
+        }
+    }
+
     fn fold(&mut self, id: String, cx: &mut Context<Self>) {
         if self.tree.expanded.remove(&id).is_none() {
-            let key = id.clone();
-            let plan = if let Some(page) = self.cycle_page(&id) {
-                page.read(cx).plan.clone()
-            } else {
-                Projection::load(&self.session, &[Change::Runtime], move |h| data::plan(h, key.clone()), cx)
-            };
-            if self.cycle_page(&id).is_none() {
-                cx.observe(&plan, |_, _, cx| cx.notify()).detach();
-            }
+            let plan = self.plan(&id, cx);
             self.tree.expanded.insert(id, plan);
         }
         cx.notify()
@@ -212,6 +275,7 @@ impl Shell {
                     execution,
                     focus: false,
                 };
+                self.close_drawer(w, cx);
                 if let Some(page) = self.cycle_page(&id) {
                     self.history.visit(route);
                     page.update(cx, |p, cx| p.select(target, w, cx));
@@ -229,7 +293,9 @@ impl Shell {
             }
             _ => return,
         };
-        w.focus(&self.tree.focus, cx);
+        if !matches!(key, "enter" | "space" | "new") || w.viewport_size().width >= px(1000.) {
+            w.focus(&self.tree.focus, cx);
+        }
         if !matches!(key, "fold" | "enter" | "new") {
             self.tree.scroll.scroll_to_item(self.tree.cursor, ScrollStrategy::Center)
         }
@@ -242,13 +308,19 @@ impl Shell {
         let toggle = if self.tree.closed { IconName::ChevronRight } else { IconName::ChevronDown };
         let root = h_flex()
             .gap_1()
-            .h_8()
-            .child(Button::new("toggle-cycles").ghost().xsmall().icon(toggle).tooltip("Toggle Cycles").on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.tree.closed = !this.tree.closed;
-                    cx.notify()
-                },
-            )))
+            .h(row_height(cx))
+            .child(
+                Button::new("toggle-cycles")
+                    .ghost()
+                    .xsmall()
+                    .size(control_height(cx).min(row_height(cx)))
+                    .icon(toggle)
+                    .tooltip("Toggle Cycles")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.tree.closed = !this.tree.closed;
+                        cx.notify()
+                    })),
+            )
             .child(
                 h_flex()
                     .id("cycles")
@@ -288,7 +360,7 @@ impl Shell {
                         uniform_list("cycle-tree", count, cx.processor(Self::tree_rows))
                             .track_scroll(&self.tree.scroll)
                             .w_full()
-                            .h(rems(1.75 * count.min(11) as f32)),
+                            .h(row_height(cx) * count.min(11) as f32),
                     ),
             )
         })
@@ -320,7 +392,7 @@ impl Shell {
                 let mut row = h_flex()
                     .id(("cycle-row", index))
                     .w_full()
-                    .h_7()
+                    .h(row_height(cx))
                     .gap_1()
                     .pr_1()
                     .rounded_sm()
@@ -343,6 +415,7 @@ impl Shell {
                     row = row.aria_expanded(open.is_some()).font_weight(FontWeight::MEDIUM).child(
                         Button::new(("fold", index))
                             .xsmall()
+                            .size(control_height(cx).min(row_height(cx)))
                             .ghost()
                             .icon(if open.is_some() { IconName::ChevronDown } else { IconName::ChevronRight })
                             .on_click(cx.listener(move |this, _, w, cx| {
@@ -385,12 +458,18 @@ impl Shell {
                     .child(Icon::new(glyph).small().text_color(color))
                     .child(div().flex_1().min_w_0().truncate().child(title));
                 if node.is_some_and(|n| n.can_create(c)) {
-                    row = row.child(Button::new(("add", index)).ghost().xsmall().icon(IconName::Plus).tooltip("New Execution").on_click(
-                        cx.listener(move |this, _, w, cx| {
-                            cx.stop_propagation();
-                            this.activate(index, "new", w, cx)
-                        }),
-                    ));
+                    row = row.child(
+                        Button::new(("add", index))
+                            .ghost()
+                            .xsmall()
+                            .size(control_height(cx).min(row_height(cx)))
+                            .icon(IconName::Plus)
+                            .tooltip("New Execution")
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                cx.stop_propagation();
+                                this.activate(index, "new", w, cx)
+                            })),
+                    );
                 }
                 rows.push(
                     row.child(div().text_xs().text_color(cx.theme().muted_foreground).child(suffix))

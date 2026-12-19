@@ -102,6 +102,20 @@ impl Settings {
     pub(super) fn plugin_pages<'a>(&self, cx: &'a App) -> Vec<&'a Plugin> {
         self.plugins.read(cx).value.iter().flatten().filter(|p| p.visible()).collect()
     }
+    pub(crate) fn failures(&self, cx: &App) -> impl Iterator<Item = (String, Route)> {
+        self.plugins
+            .read(cx)
+            .value
+            .iter()
+            .flatten()
+            .filter(|p| p.entry.failure.is_some() || p.entry.state() == PluginState::Unavailable)
+            .map(|p| (p.title(), Route::Plugin { plugin: p.entry.name.clone() }))
+    }
+
+    pub(crate) fn plugin_routes(&self, cx: &App) -> impl Iterator<Item = (String, Route)> {
+        self.plugin_pages(cx).into_iter().map(|p| (p.title(), Route::Plugin { plugin: p.entry.name.clone() }))
+    }
+
     pub(super) fn plugin_index(&self, name: &str, cx: &App) -> usize {
         self.plugin_pages(cx)
             .iter()
@@ -115,7 +129,7 @@ impl Settings {
         let choose = Self::choose(cx, None, super::install::install);
         let owner = cx.weak_entity();
         let title = if entries.is_empty() { "No Plugins Installed" } else { "Install or Update" };
-        let mut rows = vec![row(title, "Drop a .dokime archive here or choose one.", None, move || {
+        let mut rows = vec![row(title, "Drop a .dokime archive here or choose one.", None, move |cx| {
             let owner = owner.clone();
             div()
                 .id("plugin-drop")
@@ -128,20 +142,8 @@ impl Settings {
                         });
                     }
                 })
-                .child(button("Choose Archive", choose.clone()))
+                .child(button(cx, "Choose Archive", choose.clone()))
         })];
-        if !entries.is_empty() {
-            rows.push(SettingItem::render(|_, _, cx| {
-                h_flex()
-                    .w_full()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(div().flex_1().child("Plugin"))
-                    .child(div().w(px(82.)).child("Status"))
-                    .child(div().w(px(72.)).child("Enabled"))
-                    .child(div().w(px(218.)).text_right().child("Actions"))
-            }));
-        }
         for p in entries {
             let action = |remove: bool| {
                 let (name, revision, host) = (p.entry.name.clone(), p.entry.revision.clone(), host.clone());
@@ -206,39 +208,27 @@ impl Settings {
                 })
             });
             let title = p.title();
-            let keywords = vec![SharedString::from(title.clone()), status.into(), placement.into()];
-            rows.push(
-                SettingItem::render(move |_, _, cx| {
-                    let toggle = toggle.clone();
-                    h_flex()
-                        .w_full()
-                        .child(
-                            v_flex()
-                                .min_w_0()
-                                .flex_1()
-                                .child(div().truncate().child(title.clone()))
-                                .child(div().text_sm().text_color(cx.theme().muted_foreground).child(source.clone())),
-                        )
-                        .child(div().w(px(82.)).child(status))
-                        .child(div().w(px(72.)).child(Switch::new("enabled").checked(enabled).on_click(move |_, w, cx| toggle(w, cx))))
-                        .child(
-                            h_flex()
-                                .w(px(218.))
-                                .justify_end()
-                                .gap_1()
-                                .children(settings.clone().map(|action| button("Settings", action)))
-                                .child(button("Reload", reload.clone()))
-                                .child(button("Remove", remove.clone())),
-                        )
-                })
-                .keywords(keywords),
-            );
+            rows.push(row(title, format!("{status} · {source}"), None, move |cx| {
+                let toggle = toggle.clone();
+                h_flex()
+                    .gap_1()
+                    .child(
+                        Switch::new("enabled")
+                            .accessibility_label("Enabled")
+                            .min_h(super::control_height(cx))
+                            .checked(enabled)
+                            .on_click(move |_, w, cx| toggle(w, cx)),
+                    )
+                    .children(settings.clone().map(|action| button(cx, "Settings", action)))
+                    .child(button(cx, "Reload", reload.clone()))
+                    .child(button(cx, "Remove", remove.clone()))
+            }));
         }
         rows.push(row(
             "Organization Releases",
             "The host does not publish its target yet. Choose a verified archive to update.",
             None,
-            div,
+            |_| div(),
         ));
         rows
     }
@@ -256,7 +246,7 @@ impl Settings {
                         m.label.clone(),
                         reply.statuses.get(index).map(|status| status.summary.clone()).unwrap_or_default(),
                         None,
-                        div,
+                        |_| div(),
                     ));
                 }
                 for action in &section.actions {
@@ -272,7 +262,7 @@ impl Settings {
                             cx,
                         );
                     });
-                    rows.push(row(m.label.clone(), "", None, move || button("Run", run.clone())));
+                    rows.push(row(m.label.clone(), "", None, move |cx| button(cx, "Run", run.clone())));
                 }
             }
         }
@@ -324,9 +314,12 @@ impl Settings {
             let title =
                 if matches!(current.value, Some(Value::Duration(_))) { format!("{} [s]", field.title) } else { field.title.clone() };
             let id = SharedString::from(title.clone());
-            rows.push(row(title, field.description.clone(), reset, move || {
+            rows.push(row(title, field.description.clone(), reset, move |cx| {
                 let edit = edit.clone();
-                component::button::Button::new(id.clone()).label(label.clone()).on_click(move |_, w, cx| edit(w, cx))
+                component::button::Button::new(id.clone())
+                    .min_h(super::control_height(cx))
+                    .label(label.clone())
+                    .on_click(move |_, w, cx| edit(w, cx))
             }));
         }
         for secret in &plugin.secrets {
@@ -338,8 +331,8 @@ impl Settings {
                     this.edit_secret(Some(metadata.clone()), generation, w, cx);
                 }
             });
-            rows.push(row(title, if secret.available { "Stored" } else { "Secret required" }, None, move || {
-                button("Edit Secret", edit.clone())
+            rows.push(row(title, if secret.available { "Stored" } else { "Secret required" }, None, move |cx| {
+                button(cx, "Edit Secret", edit.clone())
             }));
         }
         rows

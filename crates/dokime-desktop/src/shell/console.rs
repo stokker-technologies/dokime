@@ -9,6 +9,7 @@
 use crate::{
     client,
     connection::host,
+    settings_page::{control_height, row_height},
     state::{Change, Session},
 };
 use component::{
@@ -113,6 +114,8 @@ async fn snapshot(host: host::Session) -> Result<(Lines, Position), tonic::Statu
 }
 
 pub struct Console {
+    pub(super) visible: bool,
+    pub(super) unseen: usize,
     session: Entity<Session>,
     lines: Lines,
     filter: Entity<InputState>,
@@ -135,6 +138,7 @@ impl Console {
         cx.subscribe(&session, |this, _, change: &Change, cx| {
             if *change == Change::Connection {
                 this.stream = None;
+                this.unseen = 0;
                 this.search = None;
                 this.lines = Lines::default();
                 this.open(cx);
@@ -142,6 +146,8 @@ impl Console {
         })
         .detach();
         let mut this = Self {
+            visible: false,
+            unseen: 0,
             session,
             lines: Lines::default(),
             filter,
@@ -179,12 +185,14 @@ impl Console {
     }
 
     fn retry(&mut self, error: tonic::Status, cx: &mut Context<Self>) {
-        self.error = Some(error.message().into());
+        if self.error.as_deref() != Some(error.message()) {
+            self.error = Some(error.message().into());
+            cx.notify();
+        }
         self.stream = Some(cx.spawn(async |this, cx| {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             let _ = this.update(cx, |this, cx| this.open(cx));
         }));
-        cx.notify();
     }
 
     fn open(&mut self, cx: &mut Context<Self>) {
@@ -215,7 +223,11 @@ impl Console {
                         .await
                 },
                 |this, result, cx| match result {
+                    Ok(batch) if batch.events.is_empty() => {}
                     Ok(batch) => {
+                        if !this.visible {
+                            this.unseen += batch.events.len();
+                        }
                         this.lines.append(batch.events);
                         this.changed(cx);
                     }
@@ -229,6 +241,7 @@ impl Console {
 impl Render for Console {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.lines.visible.len();
+        let height = control_height(cx);
         v_flex()
             .h(px(260.))
             .flex_shrink_0()
@@ -240,17 +253,19 @@ impl Render for Console {
                 h_flex()
                     .gap_2()
                     .child("Console")
-                    .child(div().w(px(240.)).child(Input::new(&self.filter).small()))
+                    .child(div().flex_1().min_w_0().child(Input::new(&self.filter).small().min_h(height)))
                     .child(
-                        div().text_xs().flex_1().truncate().text_color(cx.theme().muted_foreground).child(
+                        div().text_xs().min_w_0().max_w(rems(10.)).truncate().text_color(cx.theme().muted_foreground).child(
                             self.error.clone().unwrap_or_else(|| if count == 1 { "1 Line".into() } else { format!("{count} Lines") }),
                         ),
                     )
-                    .child(Button::new("follow").small().label("Follow").selected(self.follow).on_click(cx.listener(|this, _, _, cx| {
-                        this.follow = !this.follow;
-                        this.changed(cx);
-                    })))
-                    .child(Button::new("clear").small().ghost().label("Clear").on_click(cx.listener(|this, _, _, cx| {
+                    .child(Button::new("follow").small().min_h(height).label("Follow").selected(self.follow).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.follow = !this.follow;
+                            this.changed(cx);
+                        },
+                    )))
+                    .child(Button::new("clear").small().min_h(height).ghost().label("Clear").on_click(cx.listener(|this, _, _, cx| {
                         this.search = None;
                         this.lines.filter = this.filter.read(cx).value().to_lowercase();
                         this.lines.rows.clear();
@@ -262,11 +277,11 @@ impl Render for Console {
                 uniform_list(
                     "log",
                     count,
-                    cx.processor(|this, range: std::ops::Range<usize>, _, _| {
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
                         range
                             .map(|i| {
                                 div()
-                                    .h(px(20.))
+                                    .h(row_height(cx))
                                     .text_xs()
                                     .font_family("Roboto Mono")
                                     .truncate()
