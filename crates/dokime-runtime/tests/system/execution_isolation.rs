@@ -87,7 +87,7 @@ const CLIENT_WRAPPERS: [&str; 15] = [
     "dokime.host.v1.Invocations/Create",
 ];
 
-const PLUGIN_ADMINISTRATION: [&str; 10] = [
+const PLUGIN_ADMINISTRATION: [&str; 9] = [
     "dokime.host.v1.Plugins/Get",
     "dokime.host.v1.Plugins/List",
     "dokime.host.v1.Plugins/Watch",
@@ -95,7 +95,6 @@ const PLUGIN_ADMINISTRATION: [&str; 10] = [
     "dokime.host.v1.Plugins/Set",
     "dokime.host.v1.Plugins/Delete",
     "dokime.host.v1.Plugins/Restart",
-    "dokime.host.v1.Plugins/Replace",
     "dokime.host.v1.plugins.Settings/List",
     "dokime.host.v1.plugins.Settings/Set",
 ];

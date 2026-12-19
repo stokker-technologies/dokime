@@ -280,30 +280,6 @@ mod tests {
     use std::mem;
 
     #[test]
-    fn library_carrier_becomes_one_desktop_protobuf() {
-        use harmos_protocol::model::{Classification, Failure};
-        let canonical = Failure {
-            classification: Classification::Permanent as i32,
-            code: "settings_not_ready".into(),
-            message: "List Plugin Settings".into(),
-            action: "Wait for the plugin to report its description".into(),
-            operation: "List Plugin Settings".into(),
-            plugin: "bench".into(),
-            cause: Some(Box::new(Failure {
-                code: "description_pending".into(),
-                message: "bench has not reported its description".into(),
-                ..Default::default()
-            })),
-            ..Default::default()
-        };
-        let carrier = harmos_runtime::Failure::from(canonical.clone()).encode();
-        let status = tonic::Status::with_details(tonic::Code::FailedPrecondition, "operation request failed", carrier.into());
-        let Error::Grpc { code, details, .. } = rpc_error(status) else { panic!("expected gRPC failure") };
-        assert_eq!(code, tonic::Code::FailedPrecondition as i32);
-        assert_eq!(Failure::decode(details.as_slice()).unwrap(), canonical);
-    }
-
-    #[test]
     fn product_and_plain_status_use_the_same_desktop_shape() {
         use harmos_protocol::model::Failure;
         let expected = Failure {

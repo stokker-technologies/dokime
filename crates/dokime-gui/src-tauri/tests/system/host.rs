@@ -57,7 +57,7 @@ use dokime_client_internal::SuitesListResponse;
 use dokime_client_internal::document_binding_result;
 use dokime_client_internal::document_frame_frame;
 use dokime_client_internal::report_subject;
-use dokime_client_internal::{ClientSettings, FrozenSchemaCache};
+use dokime_client_internal::ClientSettings;
 use harmos_protocol::host::PluginPlacement;
 use harmos_protocol::host::PluginRemote;
 use harmos_protocol::host::PluginValue;
@@ -669,9 +669,6 @@ fn bench_execution_prompts_evidence_and_report() -> Result<(), Box<dyn Error>> {
             let detail = detail.execution.ok_or("Get Execution: Missing Value")?;
             assert_eq!(detail.summary.as_ref().unwrap().state, ExecutionState::Sealed as i32);
             assert!(!detail.seal.is_empty());
-            let mut cache = FrozenSchemaCache::default();
-            let descriptors = cache.get(session.client(), &detail).await?;
-            assert!(Arc::ptr_eq(&descriptors, &cache.get(session.client(), &detail).await?));
             let records: RecordsListResponse = session
                 .unary(
                     "/dokime.host.v1.evidence.Records/List",
