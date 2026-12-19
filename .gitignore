@@ -4,6 +4,8 @@
 .stkr-cargo-*.pending
 /target/
 **/*.rs.bk
+# Starters Require the Released SDK, Which a Lock Can Only Name After It Is Published
+/sdk/rust/examples/starter/Cargo.lock
 
 # Runtime outputs from dev stacks, exercises, and e2e runs
 /.run/
