@@ -106,7 +106,7 @@ class ClientStory(unittest.IsolatedAsyncioTestCase):
                 if request.expected_revision != owner.entries[request.name].revision:
                     await context.abort(StatusCode.ABORTED, "Revision Changed")
                 del owner.entries[request.name]
-                return harmos_plugins_pb2.PluginsDeleteResponse(receipt={})
+                return harmos_plugins_pb2.PluginsDeleteResponse()
 
         self.host = server()
         add_PluginsServicer_to_server(Plugins(), self.host)
