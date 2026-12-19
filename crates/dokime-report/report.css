@@ -21,7 +21,8 @@ h3 { font-size: 16px }
 h4:empty,h3:empty { display: none }
 small,p,th,header span { color: var(--muted-foreground) }
 small { display: block; font-size: 12px }
-.heading b { margin-left: auto; border-radius: var(--brand-radius); padding: 4px 12px; background: var(--muted); font-size: 13px }
+.heading { flex-wrap: nowrap }
+.heading b { flex: none; margin-left: auto; border-radius: var(--brand-radius); padding: 4px 12px; background: var(--muted); font-size: 13px }
 [data-status=Passed] { color: var(--success) }
 [data-status=Failed] { color: var(--destructive) }
 button,input,select { font: inherit; color: inherit; padding: 0 12px; height: 34px; border: 1px solid var(--border); border-radius: var(--brand-radius); background: var(--card) }
@@ -30,7 +31,7 @@ button:hover,summary:hover,tr:hover,.active { background: var(--muted) }
 button:disabled { opacity: .5; cursor: default }
 nav { resize: horizontal; max-width: 45vw }
 nav>button { width: 100%; text-align: left; padding: 10px; height: auto; border: none; background: transparent }
-.active { color: var(--primary) }
+.active { color: var(--primary); font-weight: 600; box-shadow: inset 3px 0 var(--primary) }
 aside,#status { padding: 16px; margin: 12px 0; color: var(--warning); background: var(--muted); border-radius: var(--brand-radius) }
 .card,article,.file { border: 1px solid var(--border); background: var(--card); border-radius: var(--brand-radius); overflow: auto; margin: 0 0 12px }
 article,.file { padding: 16px }
