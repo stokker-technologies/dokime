@@ -1002,7 +1002,7 @@ void Plugin::serve() {
     auto registered = client.plugins().register_owned(shared_ptr<Plugin>(this,
                                                                          [](Plugin *) {
                                                                          }),
-                                                      {}, {});
+                                                      {});
     registered.wait();
     client.close();
   };
