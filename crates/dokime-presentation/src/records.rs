@@ -75,7 +75,10 @@ fn display_value(value: &Value) -> String {
         Value::Message(m) => fields(m)
             .into_iter()
             .filter(|(key, _)| visible(key))
-            .map(|(key, v)| format!("{} {}", format::title(&key), display_value(&v)))
+            .map(|(key, v)| {
+                let (label, unit) = format::field(&key, "");
+                format!("{} {}", format::unit(&label, &unit), display_value(&v))
+            })
             .collect::<Vec<_>>()
             .join(" · "),
         Value::List(items) => items.iter().map(display_value).collect::<Vec<_>>().join(", "),
@@ -87,6 +90,13 @@ fn display_value(value: &Value) -> String {
         }
         _ => value.to_string(),
     }
+}
+
+pub(crate) fn field(name: &str, meta: Option<&dokime_protocol::model::Metadata>) -> (String, String) {
+    let unit = meta.and_then(|f| f.attributes.get("unit")).map(|v| format::value(v, None)).unwrap_or_default();
+    let (derived, unit) = format::field(name, &unit);
+    let label = meta.map(|f| &f.label).filter(|s| !s.is_empty() && *s != name).cloned().unwrap_or(derived);
+    (label, unit)
 }
 
 pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, mut values: Vec<(String, Value)>) -> DisplayRecord {
@@ -110,11 +120,11 @@ pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, mut values: Ve
             continue;
         }
         let meta = metadata.iter().find(|f| f.identifier == name);
-        let label = meta.map(|f| &f.label).filter(|s| !s.is_empty() && **s != name).cloned().unwrap_or_else(|| format::title(&name));
+        let (label, unit) = field(&name, meta.copied());
         let mut text = display_value(&value);
-        if let Some(unit) = meta.and_then(|f| f.attributes.get("unit")) {
+        if !unit.is_empty() {
             text.push(' ');
-            text.push_str(&format::value(unit, None));
+            text.push_str(&unit);
         }
         rows.push((label, text));
     }

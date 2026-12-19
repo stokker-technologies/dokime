@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 use dokime_plots::{Plot, Xy};
 use gpui_kit::component::{
     Disableable, Sizable,
-    button::Button,
+    button::{Button, ButtonVariants},
     slider::{Slider, SliderEvent, SliderState},
 };
-use gpui_kit::{AppContext, Context, Entity, IntoElement, ParentElement, Styled, Task, Window, div};
+use gpui_kit::{AppContext, Context, Entity, IntoElement, ParentElement, Styled, Task, Window, assets::IconName, div};
 
 use super::PlotView;
 
@@ -126,21 +126,24 @@ impl PlotView {
         });
         let playing = self.playback.clock.is_some();
         let disabled = count < 2;
-        let button = |id: &'static str, label: &'static str, disabled| {
-            Button::new(id).min_h(crate::settings_page::control_height(cx)).outline().xsmall().label(label).disabled(disabled)
+        let button = |id: &'static str, label: &'static str, icon, disabled| {
+            Button::new(id).small().ghost().icon(icon).tooltip(label).accessibility_label(label).disabled(disabled)
         };
-        let play =
-            button("play", "Play", disabled || playing || index == last).on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)));
-        let pause = button("pause", "Pause", !playing).on_click(cx.listener(move |this, _, _, cx| this.seek(index, false, cx)));
-        let replay = button("replay", "Replay", disabled).on_click(cx.listener(|this, _, _, cx| this.play(0, cx)));
-        let latest =
-            button("latest", "Latest", self.playback.held.is_none()).on_click(cx.listener(move |this, _, _, cx| this.seek(last, true, cx)));
+        let toggle = if playing {
+            button("play", "Pause", IconName::Pause, false).on_click(cx.listener(move |this, _, _, cx| this.seek(index, false, cx)))
+        } else {
+            button("play", "Play", IconName::Play, disabled)
+                .on_click(cx.listener(move |this, _, _, cx| this.play(if index == last { 0 } else { index }, cx)))
+        };
+        let replay = button("replay", "Replay", IconName::RotateCcw, disabled).on_click(cx.listener(|this, _, _, cx| this.play(0, cx)));
+        let latest = button("latest", "Latest", IconName::SkipForward, self.playback.held.is_none())
+            .on_click(cx.listener(move |this, _, _, cx| this.seek(last, true, cx)));
         let speed = Button::new("speed")
-            .min_h(crate::settings_page::control_height(cx))
-            .outline()
-            .xsmall()
+            .small()
+            .ghost()
             .disabled(disabled)
-            .label(format!("Speed {}×", SPEEDS[self.playback.speed]))
+            .tooltip("Playback Speed")
+            .label(format!("{}×", SPEEDS[self.playback.speed]))
             .on_click(cx.listener(|this, _, _, cx| {
                 let p = &mut this.playback;
                 if let Some((wall, start)) = &mut p.clock {
@@ -150,24 +153,20 @@ impl PlotView {
                 p.speed = (p.speed + 1) % SPEEDS.len();
                 cx.notify();
             }));
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_xs()
-            .text_color(super::hsla(self.theme.foreground))
-            .children([play, pause, replay, latest, speed])
-            .child(label);
         Some(
             div()
                 .flex()
-                .flex_col()
-                .gap_1()
+                .items_center()
+                .gap_2()
                 .px_3()
                 .pb_2()
                 .flex_shrink_0()
-                .child(Slider::new(slider).accessibility_label("Playback Position").disabled(disabled))
-                .child(actions),
+                .text_xs()
+                .text_color(super::hsla(self.theme.foreground))
+                .children([toggle, replay, latest])
+                .child(div().flex_1().min_w_0().child(Slider::new(slider).accessibility_label("Playback Position").disabled(disabled)))
+                .child(label)
+                .child(speed),
         )
     }
 }

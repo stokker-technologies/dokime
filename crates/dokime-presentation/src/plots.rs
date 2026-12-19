@@ -8,7 +8,7 @@
 
 //! Project plot descriptors and host columns without renderer dependencies.
 
-use crate::format::{number, numeric, seconds, title as human, value};
+use crate::format::{self, number, numeric, seconds, value};
 use dokime_plots as p;
 use dokime_protocol::{
     host::{
@@ -140,6 +140,17 @@ fn coordinate(v: &Value) -> f64 {
         _ => numeric(v).unwrap_or(f64::NAN),
     }
 }
+fn axis(expr: Option<&DataExpression>, fallback: &str, unit: &str) -> (String, String) {
+    if let Some(e) = expr.filter(|e| !e.label.is_empty()) {
+        let key = match &e.kind {
+            Some(Kind::Stream(r) | Kind::Record(r)) => &r.field,
+            _ => fallback,
+        };
+        return (e.label.clone(), format::field(key, unit).1);
+    }
+    format::field(expr.and_then(trace_key).unwrap_or(fallback), unit)
+}
+
 fn name(plot: &Plot, s: &PlotSeries) -> String {
     if plot.series_by.is_some() || plot.facet.is_some() || plot.kind() == PlotKind::HeatStrip {
         return s.label.clone();
@@ -155,7 +166,7 @@ fn name(plot: &Plot, s: &PlotSeries) -> String {
     {
         return m.label.clone();
     }
-    if s.label.is_empty() || s.label == s.key { human(&s.key) } else { s.label.clone() }
+    if s.label.is_empty() || s.label == s.key { format::field(&s.key, s.unit.as_deref().unwrap_or_default()).0 } else { s.label.clone() }
 }
 fn category(v: &Value) -> String {
     match v.kind {
@@ -303,6 +314,37 @@ fn bin_label(lower: f64, upper: f64, unit: &str, format: Option<&dokime_protocol
     label
 }
 
+fn instant(s: &str) -> Option<f64> {
+    Some(OffsetDateTime::parse(s, &Rfc3339).ok()?.unix_timestamp_nanos() as f64 / 1e9)
+}
+
+fn capture_origin(data: &PlotPayload, start: Option<f64>) -> Option<f64> {
+    let bounds = data
+        .frame
+        .as_ref()
+        .and_then(|f| {
+            if let (Some(&from), Some(&to)) = (f.time.first(), f.time.last()) {
+                return Some((from, to));
+            }
+            f.series
+                .iter()
+                .filter_map(|s| Some((coordinate(s.x.first()?), coordinate(s.x.last()?))))
+                .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
+        })
+        .or_else(|| data.bucket_window.map(|w| (w.from, w.to)));
+    let (from, to) = bounds?;
+    Some(start.filter(|t| (from..=to).contains(t)).unwrap_or(from))
+}
+
+fn scan_label(s: &str, summary: &str, origin: Option<f64>) -> p::GridLabel {
+    let Some(t) = instant(s) else { return p::GridLabel::Text(if s.is_empty() { summary } else { s }.into()) };
+    if let Some(zero) = origin.filter(|&v| v <= t) {
+        p::GridLabel::Text(format!("{} s", p::ticks::number(t - zero)))
+    } else {
+        p::GridLabel::Local((t * 1000.).round() as i64)
+    }
+}
+
 /// Resolve parameters with an empty stream name and telemetry with its stream and field.
 pub fn project(
     plot: &Plot, envelope: &PlotEnvelope, x_format: Option<&dokime_protocol::host::ValueFormat>, append_id: Option<u64>, theme: &p::Theme,
@@ -314,42 +356,50 @@ pub fn project(
         return Err(e.message.clone());
     }
     let title = plot.metadata.as_ref().map_or_else(String::new, |m| m.label.clone());
-    let time_origin = matches!(plot.kind(), PlotKind::TimeSeries | PlotKind::Trajectory | PlotKind::Xy | PlotKind::Contour)
-        .then(|| {
-            let start = data
-                .run_started_at
-                .as_deref()
-                .and_then(|t| OffsetDateTime::parse(t, &Rfc3339).ok())
-                .map(|t| t.unix_timestamp_nanos() as f64 / 1e9);
-            match data.x_key.as_str() {
-                "timestamp" => Some(p::TimeAxis {
-                    zero: start
-                        .or_else(|| data.bucket_window.map(|w| w.from))
-                        .or_else(|| {
-                            data.frame
-                                .as_ref()
-                                .and_then(|f| f.time.first().copied().or_else(|| f.series.first()?.x.first().map(coordinate)))
-                        })
-                        .unwrap_or_default(),
-                    epoch_offset: 0.,
-                }),
-                "elapsed_s" => Some(p::TimeAxis { zero: 0., epoch_offset: start? }),
-                _ => None,
-            }
-        })
-        .flatten();
-    let x_label = if time_origin.is_some() {
-        "Time".into()
+    let start = data.run_started_at.as_deref().and_then(instant);
+    let time_origin = match data.x_key.as_str() {
+        "timestamp" => Some(p::TimeAxis {
+            zero: capture_origin(data, start).unwrap_or_default(),
+            epoch_offset: 0.,
+        }),
+        "elapsed_s" => start.map(|epoch_offset| p::TimeAxis { zero: 0., epoch_offset }),
+        _ => None,
+    };
+    let time_origin =
+        time_origin.filter(|_| matches!(plot.kind(), PlotKind::TimeSeries | PlotKind::Trajectory | PlotKind::Xy | PlotKind::Contour));
+    let (x_label, x_unit) = if time_origin.is_some() {
+        ("Time".into(), "s".into())
+    } else if plot.kind() == PlotKind::FrequencySeries {
+        ("Frequency".into(), "Hz".into())
     } else {
-        plot.x.as_ref().and_then(trace_key).map(human).unwrap_or_else(|| human(&data.x_key))
+        axis(plot.x.as_ref(), &data.x_key, "")
     };
     let field = plot.traces.first().and_then(|t| t.y.as_ref());
+    let trace = |i: usize| {
+        let key = data.series.get(i).map(|s| s.key.as_str());
+        plot.traces.iter().find(|t| t.y.as_ref().and_then(trace_key) == key).or_else(|| plot.traces.get(i)).or_else(|| plot.traces.first())
+    };
+    let right = |i| trace(i).is_some_and(|t| t.axis() == TraceAxis::Right);
+    let common = |axis| {
+        let mut units =
+            data.series.iter().enumerate().filter(|(i, _)| right(*i) == axis).map(|(_, s)| s.unit.as_deref().unwrap_or_default());
+        let u = units.next().unwrap_or_default();
+        if units.all(|v| v == u) { u.to_owned() } else { String::new() }
+    };
+    let y_unit = if plot.kind() == PlotKind::Contour {
+        String::new()
+    } else if plot.unit.is_empty() {
+        common(false)
+    } else {
+        plot.unit.clone()
+    };
+    let (derived, y_unit) = axis(field, "", &y_unit);
     let count_y = plot.reduction() == Reduction::Count
         || matches!(field.and_then(|f|f.kind.as_ref()),Some(Kind::Aggregate(a)) if a.kind()==Aggregate::Count);
     let y_label = if count_y {
         "Count".into()
     } else if plot.traces.len() <= 1 {
-        field.and_then(trace_key).map(human).filter(|label| label != &title && label != "Value").unwrap_or_default()
+        if derived == title || derived == "Value" { String::new() } else { derived }
     } else {
         String::new()
     };
@@ -398,22 +448,16 @@ pub fn project(
             let x = coordinate(m.x.as_ref()?);
             x.is_finite().then(|| p::Marker {
                 x,
-                label: m.label.clone(),
+                label: match m.label.strip_prefix(&m.record_type) {
+                    Some(suffix) if !m.record_type.is_empty() && (suffix.is_empty() || suffix.starts_with(" (")) => {
+                        format!("{}{suffix}", format::title(m.record_type.rsplit('.').next().unwrap_or_default()))
+                    }
+                    _ => m.label.clone(),
+                },
                 color: color(&m.color, theme.reference(i)),
             })
         })
         .collect();
-    let trace = |i: usize| {
-        let key = data.series.get(i).map(|s| s.key.as_str());
-        plot.traces.iter().find(|t| t.y.as_ref().and_then(trace_key) == key).or_else(|| plot.traces.get(i)).or_else(|| plot.traces.first())
-    };
-    let right = |i| trace(i).is_some_and(|t| t.axis() == TraceAxis::Right);
-    let common = |axis| {
-        let mut units =
-            data.series.iter().enumerate().filter(|(i, _)| right(*i) == axis).map(|(_, s)| s.unit.as_deref().unwrap_or_default());
-        let u = units.next().unwrap_or_default();
-        if units.all(|v| v == u) { u.to_owned() } else { String::new() }
-    };
     let mut axes = p::Axes {
         time_origin,
         count_y,
@@ -424,14 +468,8 @@ pub fn project(
         markers,
         log_x: plot.x_scale() == AxisScale::Log,
         log_y: plot.y_scale() == AxisScale::Log,
-        x_unit: if time_origin.is_some() {
-            "s".into()
-        } else if plot.kind() == PlotKind::FrequencySeries {
-            "Hz".into()
-        } else {
-            String::new()
-        },
-        y_unit: if plot.unit.is_empty() { common(false) } else { plot.unit.clone() },
+        x_unit,
+        y_unit,
         right_unit: common(true),
     };
     let style = match plot.style() {
@@ -442,7 +480,7 @@ pub fn project(
     };
     let scale_for = |i| scale(trace(i).map_or(ColorScale::Thermal, Trace::color_scale));
     let scale = scale_for(0);
-    let label = |key: &str| data.series.iter().find(|s| s.key == key).map_or_else(|| human(key), |s| name(plot, s));
+    let label = |key: &str| data.series.iter().find(|s| s.key == key).map_or_else(|| format::field(key, &plot.unit).0, |s| name(plot, s));
     let frame = || data.frame.as_ref().ok_or("Waiting for Samples".to_owned());
     let traces = || -> Result<Vec<p::Trace>, String> {
         let f = frame()?;
@@ -460,7 +498,7 @@ pub fn project(
                     return Err("Mismatched coordinates".into());
                 }
                 let color_by = trace(i).and_then(|t| t.color.as_ref()).filter(|_| c.color.len() == x.len()).map(|e| p::ColorBy {
-                    label: trace_key(e).map(human).unwrap_or_default(),
+                    label: axis(Some(e), "", "").0,
                     values: numbers(&c.color),
                     scale: scale_for(i),
                 });
@@ -542,7 +580,8 @@ pub fn project(
                 y: g.y_edges.clone().into(),
                 z: masked(&g.values, &g.valid),
             };
-            let z_label = plot.traces.iter().find_map(|t| trace_key(t.z.as_ref()?)).map(human).unwrap_or_default();
+            let (z_label, z_unit) = axis(plot.traces.iter().find_map(|t| t.z.as_ref()), "", &plot.unit);
+            let z_label = format::unit(&z_label, &z_unit);
             p::Contour {
                 title,
                 axes,
@@ -558,14 +597,9 @@ pub fn project(
         Histogram => {
             let Some(Analysis::Histogram(a)) = analysis else { return Err("Missing histogram".into()) };
             axes.x_unit = std::mem::take(&mut axes.y_unit);
-            let x_label = plot
-                .x
-                .as_ref()
-                .and_then(trace_key)
-                .filter(|k| *k != "timestamp")
-                .map(human)
-                .or_else(|| field.and_then(trace_key).map(human))
-                .unwrap_or_else(|| human(&data.x_key));
+            let x = plot.x.as_ref().filter(|e| trace_key(e) != Some("timestamp")).or(field);
+            let (x_label, unit) = axis(x, &data.x_key, &axes.x_unit);
+            axes.x_unit = unit;
             axes.x_label = x_label.clone();
             axes.y_label = "Count".into();
             let series: Vec<_> = a
@@ -612,7 +646,7 @@ pub fn project(
                     .series
                     .iter()
                     .map(|s| p::BoxSummary {
-                        label: if s.label.is_empty() { label(&s.key) } else { s.label.clone() },
+                        label: if s.label.is_empty() || s.label == s.key { label(&s.key) } else { s.label.clone() },
                         lower: s.lower_whisker,
                         upper: s.upper_whisker,
                         q1: quantile(&s.q1),
@@ -663,12 +697,14 @@ pub fn project(
         }
         GridChart => {
             let Some(Analysis::GridChart(a)) = analysis else { return Err("Missing grid frames".into()) };
+            // Numeric frame keys are stored as seconds from the Unix epoch.
+            let origin = if plot.grid.as_ref().is_some_and(|g| g.frame.is_some()) { Some(0.) } else { start };
             let labels = |v: &[GridAxisEntry]| v.iter().map(|e| e.label.clone()).collect();
             let frames = a
                 .frames
                 .iter()
                 .map(|f| p::GridFrame {
-                    label: if f.instant.is_empty() { a.summary_label.clone() } else { f.instant.clone() },
+                    label: scan_label(&f.instant, &a.summary_label, origin),
                     values: masked(&f.values, &f.valid),
                     highlights: f
                         .highlights
@@ -823,6 +859,33 @@ mod tests {
     fn histogram_labels_follow_bin_precision() {
         assert_eq!(bin_label(48.62172054839438, 48.64410842394867, "m", None), "48.62 – 48.64 m");
         assert_eq!(bin_label(42., 42., "m", None), "42 m");
+    }
+
+    #[test]
+    fn capture_clocks_and_scan_labels() {
+        let data = PlotPayload {
+            frame: Some(PlotFrame { time: vec![1., 8.], ..Default::default() }),
+            ..Default::default()
+        };
+        for origin in [0., 1.8e9] {
+            assert_eq!(capture_origin(&data, Some(origin)), Some(1.));
+        }
+        assert_eq!(capture_origin(&data, Some(2.)), Some(2.));
+        let scan = "1970-01-01T00:00:07Z";
+        assert_eq!(scan_label(scan, "", Some(0.)), p::GridLabel::Text("7 s".into()));
+        assert_eq!(scan_label(scan, "", None), p::GridLabel::Local(7000));
+    }
+
+    #[test]
+    fn field_names_and_units_preserve_authored_labels() {
+        assert_eq!(format::field("ac_voltage_rms_v", "V"), ("AC Voltage RMS".into(), "V".into()));
+        assert_eq!(format::field("dc_current_a", ""), ("DC Current".into(), "A".into()));
+        assert_eq!(format::field("phase_a", "V").0, "Phase A");
+        let y = DataExpression {
+            label: "ac at A".into(),
+            ..Default::default()
+        };
+        assert_eq!(axis(Some(&y), "", "V").0, "ac at A");
     }
 
     #[test]

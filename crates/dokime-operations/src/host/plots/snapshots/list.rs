@@ -321,8 +321,16 @@ async fn batch(
         .collect()
 }
 
-fn default_histogram_bins(samples: u64) -> usize {
+fn default_bins(samples: u64) -> usize {
     ((samples as f64).sqrt().ceil() as usize).clamp(5, 30)
+}
+
+fn contour_bins(request: &PlotRequest, limit: usize, samples: u64) -> (usize, usize) {
+    // Reserve the axes and colour bar, using the standard panel height for frozen reports.
+    let bins = default_bins(samples).min((limit as f64).sqrt() as usize);
+    let columns = (request.panel_width.unwrap_or(420).saturating_sub(120) as usize / 10).clamp(1, bins);
+    let rows = (request.panel_height.unwrap_or(300).saturating_sub(100) as usize / 10).clamp(1, bins);
+    (columns, rows)
 }
 
 fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEnvelope> {
@@ -615,7 +623,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             }
             // Large streams need only one read, including the incremental live fold.
             let series = read(30)?;
-            let bins = default_histogram_bins(series.count);
+            let bins = default_bins(series.count);
             if bins == 30 || series.count == 0 { Ok(series) } else { read(bins) }
         };
         let mut column_groups = None;
@@ -694,11 +702,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 z: z.as_deref(),
                 color: colors.get(&field).map(String::as_str),
                 group: group.as_deref(),
-                limit: if kind == PlotKind::Contour {
-                    display.min(bins.get().saturating_mul(request.panel_height.unwrap_or(display as u32) as usize))
-                } else {
-                    display
-                },
+                limit: display,
             };
             if request.xy_interval.is_some() {
                 let options = request.interval.unwrap_or(PlotIntervalOptions {
@@ -717,14 +721,29 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 if z.is_none() {
                     return Err(Error::Invalid("Query Contour: Select a Numeric Z Column".into()));
                 }
-                let (grid, count) = store.contour_scaled_window(
-                    settings,
-                    request.viewport.as_ref(),
-                    request.y_viewport.as_ref(),
-                    request.reduction.and_then(|value| Reduction::try_from(value).ok()).unwrap_or(Reduction::Mean),
-                    request.x_scale == AxisScale::Log as i32,
-                    request.y_scale == AxisScale::Log as i32,
-                )?;
+                let read = |(columns, rows)| {
+                    store.contour_scaled_window(
+                        KindWindow {
+                            window: NumericWindow {
+                                bins: NonZeroUsize::new(columns).unwrap(),
+                                ..window
+                            },
+                            limit: columns * rows,
+                            ..settings
+                        },
+                        request.viewport.as_ref(),
+                        request.y_viewport.as_ref(),
+                        request.reduction.and_then(|value| Reduction::try_from(value).ok()).unwrap_or(Reduction::Mean),
+                        request.x_scale == AxisScale::Log as i32,
+                        request.y_scale == AxisScale::Log as i32,
+                    )
+                };
+                let maximum = contour_bins(request, display, u64::MAX);
+                let (mut grid, count) = read(maximum)?;
+                let bins = contour_bins(request, display, count);
+                if count > 0 && bins != maximum {
+                    grid = read(bins)?.0;
+                }
                 payload.analysis = Some(PlotAnalysis {
                     result: Some(PlotAnalysisResult {
                         kind: Some(plot_analysis_result::Kind::Contour(grid)),
@@ -873,7 +892,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             payload.series.push(PlotSeries {
                 key: field.clone(),
                 label: field,
-                unit: request.unit.clone(),
+                unit: if kind == PlotKind::Contour { None } else { request.unit.clone() },
                 raw_points: count,
                 downsampled: count > served,
                 ..Default::default()
@@ -1123,8 +1142,15 @@ fn ns(seconds: f64) -> Result<i64> {
 /* === Tests === */
 
 #[test]
-fn histogram_defaults_follow_sample_count() {
-    assert_eq!([1, 6, 100000].map(default_histogram_bins), [5, 5, 30]);
+fn bins_follow_sample_count_and_available_space() {
+    let mut request = PlotRequest::default();
+    assert_eq!(contour_bins(&request, 4096, 250), (16, 16));
+    request.panel_width = Some(640);
+    request.panel_height = Some(300);
+    assert_eq!(contour_bins(&request, 4096, 250), (16, 16));
+    request.panel_width = Some(240);
+    assert_eq!(contour_bins(&request, 4096, 10000), (12, 20));
+    assert_eq!([1, 6, 100000].map(default_bins), [5, 5, 30]);
 }
 
 #[cfg(test)]
