@@ -871,10 +871,13 @@ mod tests {
                 // Start the Shipped Plugin With the Product Launcher on Fresh Storage.
                 let root = credentials::tempdir()?;
                 let installation = credentials::tempdir()?;
-                let executable = env::current_exe()?.parent().unwrap().parent().unwrap().join(format!("plugin-host{EXE_SUFFIX}"));
-                if !executable.is_file() {
+                // Cargo's Build Directory Layout Nests Test Binaries at Varying Depths Below the Profile Directory.
+                let test = env::current_exe()?;
+                let Some(executable) =
+                    test.ancestors().map(|directory| directory.join(format!("plugin-host{EXE_SUFFIX}"))).find(|path| path.is_file())
+                else {
                     return Err("Build the Shipped Plugin With mise run build -- --package plugin-host".into());
-                }
+                };
                 let message_bytes = NonZeroUsize::new(4 * 1024 * 1024).unwrap();
                 let stream_window = NonZeroUsize::new(8).unwrap();
                 let settings = HostSettings {
