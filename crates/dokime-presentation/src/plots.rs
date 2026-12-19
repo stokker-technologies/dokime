@@ -415,18 +415,19 @@ pub fn project(
         }
         Xy | Trajectory => {
             let style = match (plot.kind(), style) {
-                (Trajectory, _) | (_, p::LineStyle::Line) if plot.style() != PlotStyle::Unspecified || plot.kind() == Trajectory => {
-                    p::XyStyle::Trajectory
-                }
+                (Trajectory, _) | (_, p::LineStyle::Line) => p::XyStyle::Trajectory,
                 (_, p::LineStyle::Step) => p::XyStyle::Step,
                 (_, p::LineStyle::LinePoints) => p::XyStyle::LinePoints,
                 _ => p::XyStyle::Points,
             };
+            let frame = frame()?;
+            let reduced = envelope.diagnostics.as_ref().is_some_and(|d| d.downsampled)
+                || data.series.iter().zip(&frame.series).any(|(s, c)| s.raw_points > c.y.len() as u64);
             p::Xy {
-                title,
+                title: if reduced { format!("{title} · Reduced Data") } else { title },
                 axes,
                 style,
-                times: frame()?.time.clone().into(),
+                times: frame.time.clone().into(),
                 append_id,
                 y: traces()?,
                 shown_until: None,
@@ -751,5 +752,64 @@ mod tests {
         assert_eq!(t.axes.right_unit, "W");
         assert_eq!(t.y[0].axis, p::TraceAxis::Right);
         assert!(t.y[0].y[1].is_nan());
+    }
+
+    #[test]
+    fn reduced_xy_connects_default_samples_but_respects_explicit_points() {
+        let samples = 1500;
+        let times = (0..samples).map(|i| i as f64 * 0.256);
+        let envelope = PlotEnvelope {
+            payload: Some(PlotPayload {
+                series: vec![PlotSeries {
+                    raw_points: samples * 256,
+                    ..Default::default()
+                }],
+                frame: Some(PlotFrame {
+                    mode: Some(PlotCartesianMode::Faceted as i32),
+                    series: vec![PlotColumn {
+                        x: times.clone().map(|x| Value { kind: Some(value::Kind::Number(x)) }).collect(),
+                        y: times
+                            .map(|x| NullableNumber {
+                                value: Some((std::f64::consts::TAU * 50. * x).sin()),
+                            })
+                            .collect(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let theme = p::Theme::light();
+        for style in [PlotStyle::Unspecified, PlotStyle::Points] {
+            let descriptor = Plot {
+                kind: PlotKind::Xy as i32,
+                style: style as i32,
+                ..Default::default()
+            };
+            let model = project(&descriptor, &envelope, None, &theme, |_, _| None).unwrap();
+            let scene = p::scene::build(p::scene::Frame {
+                plot: &model,
+                theme: &theme,
+                viewport: &mut p::Viewport::new(p::Mode::Fit),
+                size: [480., 260.],
+                scale: 1.,
+                hover: None,
+                lag: None,
+                cache: &mut Default::default(),
+            });
+            let image = scene
+                .data
+                .iter()
+                .find_map(|item| match item {
+                    p::scene::Primitive::Image { raster, .. } => Some(raster),
+                    _ => None,
+                })
+                .unwrap();
+            let painted = image.rgba.as_chunks::<4>().0.iter().filter(|pixel| pixel[3] > 0).count();
+            assert_eq!(painted > image.rgba.len() / 8, style == PlotStyle::Unspecified);
+            assert!(model.title().contains("Reduced Data"));
+        }
     }
 }
