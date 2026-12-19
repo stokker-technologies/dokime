@@ -101,10 +101,16 @@ pub(super) fn open(session: Entity<Session>, template: Option<Rc<Template>>, win
     });
     window.open_dialog(cx, move |dialog, _, _| dialog.centered().title(title.clone()).child(form.clone()));
 }
+struct Review {
+    target: Option<String>,
+    selections: Vec<api::RegisteredSelection>,
+    lines: Vec<String>,
+    origins: Vec<dokime_sdk::Origin>,
+}
 struct Form {
     files: Vec<Entity<InputState>>,
     automatic: bool,
-    review: Option<(Option<String>, Vec<api::RegisteredSelection>, Vec<String>)>,
+    review: Option<Review>,
     description: Entity<InputState>,
     store: Option<std::sync::Arc<crate::settings::Store>>,
     session: Entity<Session>,
@@ -200,13 +206,13 @@ impl Form {
                     if cases.is_empty() {
                         return Err(Status::invalid_argument("No cases matched the selection."));
                     }
-                    Ok(cases
-                        .into_iter()
+                    let lines = cases
+                        .iter()
                         .enumerate()
                         .map(|(i, c)| {
                             let mut line = format!("Case {}", i + 1);
-                            if let Some(dokime_sdk::origin::Kind::PluginRun(run)) = c.origin.and_then(|o| o.kind)
-                                && let Some(case) = run.test_case
+                            if let Some(dokime_sdk::origin::Kind::PluginRun(run)) = c.origin.as_ref().and_then(|o| o.kind.as_ref())
+                                && let Some(case) = &run.test_case
                             {
                                 for (name, value) in dokime_presentation::cycle::parameter_rows(&case.parameters, &parameters) {
                                     line.push_str(&format!(" · {name} {value}"));
@@ -214,14 +220,24 @@ impl Form {
                             }
                             line
                         })
-                        .collect::<Vec<_>>())
+                        .collect::<Vec<_>>();
+                    let origins = cases
+                        .into_iter()
+                        .map(|c| c.origin.ok_or_else(|| Status::internal("Missing case origin.")))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Ok((lines, origins))
                 },
                 move |this, result, cx| {
                     this.busy = false;
                     match result {
-                        Ok(lines) => {
+                        Ok((lines, origins)) => {
                             let direct = lines.len() == 1 && selections.iter().all(|s| s.parameters.is_empty() && s.files.is_empty());
-                            this.review = Some((target.clone(), selections, lines));
+                            this.review = Some(Review {
+                                target: target.clone(),
+                                selections,
+                                lines,
+                                origins,
+                            });
                             if direct {
                                 let view = cx.weak_entity();
                                 let _ = handle.update(cx, |_, window, app| {
@@ -239,8 +255,8 @@ impl Form {
             .detach();
             return;
         }
-        if let Some((_, reviewed, _)) = &self.review
-            && *reviewed != selections
+        if let Some(review) = &self.review
+            && review.selections != selections
         {
             self.busy = false;
             self.review = None;
@@ -274,7 +290,8 @@ impl Form {
             description: self.description.read(cx).value().to_string(),
             ..Default::default()
         };
-        client::unary(cx, submit(host, metadata, self.automatic, target, selections), move |this, result, cx| {
+        let origins = self.review.as_ref().map_or_else(Vec::new, |review| review.origins.clone());
+        client::unary(cx, submit(host, metadata, self.automatic, target, selections, origins), move |this, result, cx| {
             this.busy = false;
             match result {
                 Ok(cycle) => {
@@ -301,7 +318,7 @@ impl Form {
 }
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some((target, _, lines)) = &self.review {
+        if let Some(Review { target, lines, .. }) = &self.review {
             let target = target.clone();
             let action = if target.is_some() {
                 "Append Cases"
@@ -408,22 +425,21 @@ impl Render for Form {
 
 async fn submit(
     host: crate::connection::host::Session, metadata: Metadata, automatic: bool, target: Option<String>,
-    selections: Vec<api::RegisteredSelection>,
+    selections: Vec<api::RegisteredSelection>, origins: Vec<dokime_sdk::Origin>,
 ) -> Result<String, Status> {
     let client = host.client();
-    let mut cases = vec![];
-    if !selections.is_empty() {
+    if let Some(id) = target {
         let plan = api::SelectionPlan {
-            cycle_id: target.clone().unwrap_or_default(),
+            cycle_id: id.clone(),
             selections,
             max_cases: 1000,
             ..Default::default()
         };
-        cases = client
+        let cases = client
             .cases
             .create_with(
                 plan,
-                target.is_none(),
+                false,
                 api::CasesCreateOptions {
                     context: context(&host)?,
                     ..Default::default()
@@ -434,8 +450,6 @@ async fn submit(
         if cases.is_empty() {
             return Err(Status::invalid_argument("No cases matched the selection."));
         }
-    }
-    if let Some(id) = target {
         let mut executions = vec![];
         for case in cases {
             executions.push(api::ExecutionBinding {
@@ -456,9 +470,6 @@ async fn submit(
             .await?;
         return Ok(id);
     }
-    let origins =
-        cases.into_iter().map(|c| c.origin.ok_or_else(|| Status::internal("Missing case origin."))).collect::<Result<Vec<_>, _>>()?;
-
     let created = client
         .cycles
         .create_with(
