@@ -96,19 +96,13 @@ pub enum Error {
 
 /* === Public Functions === */
 
-/// The One Failure a Host or Plugin Status Carries, Whichever Encoding Its Details Use; a Status Without One Becomes Its Own.
+/// The One Failure a Host or Plugin Status Carries in Its Details; a Status Without One Becomes Its Own.
 pub fn status_failure(status: &tonic::Status) -> Failure {
     use base64::{Engine, engine::general_purpose::STANDARD};
     use prost::Message;
 
     let bytes = status.details();
-    let decoded = if bytes.first() == Some(&1) {
-        harmos_runtime::Failure::decode(bytes).ok().map(|failure| Failure::from(&failure))
-    } else if bytes.is_empty() {
-        None
-    } else {
-        Failure::decode(bytes).ok()
-    };
+    let decoded = if bytes.is_empty() { None } else { Failure::decode(bytes).ok() };
     decoded.unwrap_or_else(|| Failure {
         code: status.code().to_string(),
         message: if bytes.is_empty() { status.message().into() } else { format!("gRPC {}: {}", status.code() as i32, status.message()) },

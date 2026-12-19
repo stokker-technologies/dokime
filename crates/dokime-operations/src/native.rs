@@ -249,7 +249,6 @@ pub(crate) fn transient(error: &(dyn std::error::Error + 'static)) -> bool {
 }
 
 pub fn failure(source: Error) -> ServingError {
-    tracing::warn!(error = %source, "Host Operation Failed");
     let carried = match &source {
         Error::Caller(failure) => Some(failure),
         Error::Native { source, .. } => source.failure(),
