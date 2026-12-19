@@ -109,7 +109,8 @@ fn frames(cx: &mut TestAppContext) {
                         g.offset = if scrolling { frame * 9 } else { 0 };
                         for view in &g.plots[g.offset / 240 * 3..(g.offset + 900).div_ceil(240) * 3] {
                             let plot =
-                                project(&descriptor, &PlotEnvelope::decode(data.as_slice()).unwrap(), None, &theme, |_, _| None).unwrap();
+                                project(&descriptor, &PlotEnvelope::decode(data.as_slice()).unwrap(), None, None, &theme, |_, _| None)
+                                    .unwrap();
                             view.update(cx, |v, cx| v.set_plot(plot, cx));
                         }
                         cx.notify();

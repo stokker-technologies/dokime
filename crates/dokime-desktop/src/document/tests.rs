@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 use std::time::{Duration, Instant};
 
-fn open(cx: &mut TestAppContext, execution: String, width: f32) -> (WindowHandle<Root>, Entity<Document>) {
+pub(crate) fn open(cx: &mut TestAppContext, execution: String, width: f32) -> (WindowHandle<Root>, Entity<Document>) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::install(cx);
@@ -38,7 +38,7 @@ fn open(cx: &mut TestAppContext, execution: String, width: f32) -> (WindowHandle
     (window, document.unwrap())
 }
 
-fn act(window: WindowHandle<Root>, cx: &mut TestAppContext, action: impl FnOnce(&mut Window, &mut App)) {
+pub(crate) fn act(window: WindowHandle<Root>, cx: &mut TestAppContext, action: impl FnOnce(&mut Window, &mut App)) {
     cx.update_window(window.into(), |_, w, cx| {
         w.simulate_next_frame(cx);
         w.render_frame(cx);

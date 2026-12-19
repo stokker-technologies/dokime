@@ -83,6 +83,7 @@ struct SceneKey {
 /// viewer holds.
 pub struct PlotView {
     plot: Plot,
+    card: bool,
     playback: playback::Playback,
     viewport: Viewport,
     theme: Theme,
@@ -107,6 +108,7 @@ pub struct PlotView {
 impl PlotView {
     pub fn new(plot: Plot, viewport: Viewport, theme: Theme) -> PlotView {
         PlotView {
+            card: false,
             plot,
             playback: Default::default(),
             viewport,
@@ -189,7 +191,10 @@ impl PlotView {
         };
         if !self.building && self.prepared.as_ref().is_none_or(|(previous, _)| previous != &key) {
             self.building = true;
-            let plot = self.plot().clone();
+            let mut plot = self.plot().clone();
+            if self.card {
+                plot.title_mut().clear();
+            }
             let theme = self.theme.clone();
             let mut cache = std::mem::take(&mut self.cache);
             let work = cx.background_spawn(async move {
@@ -273,6 +278,66 @@ impl PlotView {
         }
     }
 
+    fn reset(&mut self, cx: &mut Context<Self>) {
+        let old = self.viewport;
+        self.viewport.reset();
+        self.report(old, cx);
+        self.engaged = false;
+        self.drag = None;
+        cx.notify();
+    }
+
+    fn export(&self, save: bool, title: String, cx: &mut Context<Self>) {
+        let Some((key, _)) = &self.prepared else { return };
+        let size = key.size;
+        let scale = key.scale * 2.;
+        let mut viewport = self.viewport;
+        let mut plot = self.plot().clone();
+        let theme = self.theme.clone();
+        if !title.is_empty() {
+            *plot.title_mut() = title;
+        }
+        let name = plot.title().replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+        let name = if name.is_empty() { "Plot" } else { &name };
+        let dialog = save.then(|| cx.prompt_for_new_path(std::path::Path::new("."), Some(&format!("{name}.png"))));
+        cx.spawn(async move |_, cx| {
+            let path = if let Some(dialog) = dialog {
+                let Ok(Ok(Some(path))) = dialog.await else { return };
+                Some(path)
+            } else {
+                None
+            };
+            let work = cx.background_spawn(async move {
+                let scene = scene::build(scene::Frame {
+                    plot: &plot,
+                    viewport: &mut viewport,
+                    size,
+                    scale,
+                    theme: &theme,
+                    hover: None,
+                    lag: None,
+                    cache: &mut Cache::default(),
+                });
+                let bytes = dokime_plots::export::png(&scene, size, scale, theme.background, include_bytes!("../../fonts/roboto.ttf"))
+                    .ok_or_else(|| std::io::Error::other("Could not render plot"))?;
+                if let Some(path) = path {
+                    std::fs::write(path, bytes)?;
+                    Ok::<_, std::io::Error>(None)
+                } else {
+                    Ok(Some(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes)))
+                }
+            });
+            match work.await {
+                Ok(Some(image)) => {
+                    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image)));
+                }
+                Err(error) => eprintln!("Image export failed: {error}"),
+                Ok(None) => {}
+            }
+        })
+        .detach();
+    }
+
     fn navigable(&self) -> bool {
         matches!(
             self.plot,
@@ -297,11 +362,7 @@ impl PlotView {
         } else if self.navigable() && self.area.contains(&event.position) && matches!(event.button, MouseButton::Left | MouseButton::Middle)
         {
             if event.click_count == 2 && event.button == MouseButton::Left {
-                let old = self.viewport;
-                self.viewport.reset();
-                self.report(old, cx);
-                self.engaged = false;
-                self.drag = None;
+                self.reset(cx);
             } else {
                 self.engaged = true;
                 self.drag = Some(Drag {
@@ -417,7 +478,7 @@ impl Render for PlotView {
                             // A texture already gone is fine to skip.
                             let _ = window.drop_image(image);
                         }
-                        paint(&scene, &images, bounds, &painter.read(cx).theme.clone(), window, cx);
+                        paint(&scene, &images, bounds, painter.read(cx).theme.background, window, cx);
                         let plot = painter.read(cx);
                         let cursor = window.mouse_position();
                         if let Some(selection) = plot.drag.and_then(|d| d.selection(cursor, plot.area)) {
@@ -474,14 +535,14 @@ fn listen(view: &Entity<PlotView>, hitbox: Hitbox, window: &mut Window) {
     });
 }
 
-fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, theme: &Theme, window: &mut Window, cx: &mut App) {
+fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, background: Color, window: &mut Window, cx: &mut App) {
     let origin = bounds.origin;
     let at = |point: [f32; 2]| origin + gpui_kit::point(px(point[0]), px(point[1]));
     let rect = |rect: &Rect| Bounds {
         origin: at([rect.x, rect.y]),
         size: size(px(rect.w), px(rect.h)),
     };
-    window.paint_quad(fill(bounds, hsla(theme.background)));
+    window.paint_quad(fill(bounds, hsla(background)));
     let mut images = images.iter();
     let mut draw = |primitive: &Primitive, window: &mut Window, cx: &mut App| match primitive {
         Primitive::Line { points, color, width } => {
@@ -507,7 +568,7 @@ fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, the
                 window.paint_path(path, hsla(*color));
             }
         }
-        Primitive::Rect { rect: area, color } => window.paint_quad(fill(rect(area), hsla(*color)).corner_radii(px(3.0))),
+        Primitive::Rect { rect: area, color } => window.paint_quad(fill(rect(area), hsla(*color))),
         Primitive::Dot { center, radius, color } => {
             let bounds = Bounds {
                 origin: at([center[0] - radius, center[1] - radius]),
@@ -561,7 +622,7 @@ fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, the
     }
 }
 
-fn hsla(color: Color) -> Hsla {
+pub(crate) fn hsla(color: Color) -> Hsla {
     Rgba {
         r: color.r,
         g: color.g,

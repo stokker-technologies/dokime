@@ -6,10 +6,12 @@
 //
 // ***
 
+#[path = "../components/section_title.rs"]
+mod section_title;
 mod timeline;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{
     artifacts::Artifacts,
@@ -85,16 +87,28 @@ async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>
     let owner = dokime_sdk::AnnotationOwnerOwner {
         kind: Some(dokime_sdk::annotation_owner_owner::Kind::Execution(execution)),
     };
-    let notes = client.evidence.notes.list_with(
-        api::AnnotationSelection {
+    let notes = async {
+        let selection = api::AnnotationSelection {
             owner: Some(dokime_sdk::AnnotationOwner { owner: Some(owner) }),
             include_context: true,
-        },
-        api::EvidenceNotesListOptions {
+        };
+        let mut query = api::EvidenceNotesListOptions {
             context: context(&host)?,
             ..Default::default()
-        },
-    );
+        };
+        let mut page = client.evidence.notes.list_with(selection.clone(), query.clone()).await?;
+        while !page.next_page_token.is_empty() {
+            query.at = page.resolved_at.clone();
+            query.page = Some(api::PageRequest {
+                page_token: page.next_page_token,
+                ..Default::default()
+            });
+            let next = client.evidence.notes.list_with(selection.clone(), query.clone()).await?;
+            page.notes.extend(next.notes);
+            page.next_page_token = next.next_page_token;
+        }
+        Ok::<_, Status>(page)
+    };
     let trace = client.evidence.traceability.get_with(api::EvidenceTraceabilityGetOptions {
         scope: detail.scope.clone(),
         context: context(&host)?,
@@ -173,8 +187,16 @@ impl Document {
         let id = source.execution.clone();
         let capture = Projection::load(&session, &[Change::Runtime], move |host| read(host, id.clone()), cx);
         cx.observe(&capture, |this, capture, cx| {
-            let scope = capture.read(cx).value.as_ref().map(|data| data.scope.clone());
-            if let Some(scope) = scope {
+            if let Some(data) = capture.read(cx).value.clone() {
+                let scope = data.scope.clone();
+                let notes = data
+                    .notes
+                    .iter()
+                    .flat_map(|page| &page.notes)
+                    .filter(|n| n.scope.as_ref().and_then(|s| s.execution_id.as_ref()) == Some(&scope.execution_id))
+                    .cloned()
+                    .collect();
+                this.panels.annotations(&data.prompts, notes);
                 if this.watch.is_none()
                     && let Some(host) = this.session.read(cx).client.clone()
                 {
@@ -275,15 +297,9 @@ impl Document {
                 } => {
                     let closed = *collapsed ^ self.toggled.contains(&key);
                     let toggle = key.clone();
-                    let title = div()
+                    let title = section_title::section_title(&metadata.label, closed)
                         .id(SharedString::from(key.clone()))
                         .cursor_pointer()
-                        .text_xl()
-                        .child(format!(
-                            "{}  {}",
-                            if closed { "›" } else { "⌄" },
-                            if metadata.label.is_empty() { "Overview" } else { &metadata.label }
-                        ))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !this.toggled.remove(&toggle) {
                                 this.toggled.insert(toggle.clone());
@@ -310,11 +326,17 @@ impl Document {
                 Node::Grid { children, .. } => self.grid(children, data, &key, w, cx),
                 Node::Card { source, binding, rows, groups, .. } => {
                     let mut body = v_flex().gap_2();
-                    if let Some(m) = binding.metadata.as_ref().or(source.metadata.as_ref()).filter(|m| !m.label.is_empty()) {
+                    let heading = binding.metadata.as_ref().or(source.metadata.as_ref()).filter(|m| !m.label.is_empty());
+                    let result = binding.result.as_ref().and_then(|r| r.kind.as_ref());
+                    if !matches!(result, Some(Binding::Plot(_)))
+                        && let Some(m) = heading
+                    {
                         body = body.child(div().text_lg().child(m.label.clone()).test_text(m.label.clone()));
                     }
-                    match binding.result.as_ref().and_then(|r| r.kind.as_ref()) {
-                        Some(Binding::Plot(def)) => body = body.child(self.panels.panel(def, &data.choices, cx)),
+                    match result {
+                        Some(Binding::Plot(def)) => {
+                            body = body.child(self.panels.panel(def, heading.map(|m| m.label.as_str()), &data.choices, cx))
+                        }
                         Some(Binding::Failure(e)) => body = body.child(e.message.clone()),
                         Some(Binding::Pending(_)) => body = body.child("Waiting for Data"),
                         _ => {
@@ -415,7 +437,15 @@ impl Document {
                 let body = match &data.notes {
                     Ok(page) if page.notes.is_empty() => return div().into_any_element(),
                     Ok(page) => v_flex().gap_2().children(page.notes.iter().map(|note| {
-                        v_flex().gap_1().children(note.author.clone()).child(note.message.clone().test_text(note.message.clone()))
+                        v_flex()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(dokime_presentation::report::note_heading(note)),
+                            )
+                            .child(note.message.clone().test_text(note.message.clone()))
                     })),
                     Err(e) => div().child(e.message().to_owned()),
                 };
@@ -429,7 +459,6 @@ impl Document {
             }
             Section::Report => {
                 self.panels.begin(self.session.read(cx).client.clone(), window, cx);
-                self.panels.prompts.clone_from(&data.prompts);
                 if self.pages.is_empty() {
                     return notice(self.error.as_deref());
                 }

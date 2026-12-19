@@ -46,6 +46,10 @@ pub fn label(meta: &Option<Metadata>) -> &str {
     meta.as_ref().map_or("", |m| m.label.as_str())
 }
 
+pub fn note_heading(n: &evidence::OperatorNote) -> String {
+    [date(n.created_at), n.author.clone().unwrap_or_default()].into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
 pub fn date(t: Option<prost_types::Timestamp>) -> String {
     t.map_or_else(String::new, |t| format::timestamp(&t, None, None, None, time::UtcOffset::UTC))
 }
@@ -315,16 +319,12 @@ impl<'a> Subject<'a> {
         sections
     }
 
-    fn notes(self, r: &Report<'a>) -> impl Iterator<Item = &'a evidence::OperatorNote> + use<'a> {
+    pub fn notes(self, r: &Report<'a>) -> impl Iterator<Item = &'a evidence::OperatorNote> + use<'a> {
         r.capture
             .notes
             .iter()
             .flat_map(|p| &p.notes)
             .filter(move |n| self.includes(n.scope.as_ref().and_then(|v| v.execution_id.as_deref())))
-    }
-
-    pub fn note_rows(self, r: &Report<'a>) -> Vec<Vec<String>> {
-        self.notes(r).map(|n| vec![date(n.created_at), n.author.clone().unwrap_or_default(), n.message.clone()]).collect()
     }
 
     pub fn steps(self, r: &Report<'a>) -> Vec<Vec<String>> {
@@ -443,8 +443,9 @@ pub struct Chart {
     pub statistics: Vec<Vec<String>>,
 }
 
-pub fn chart(
-    e: Option<&ReportExecution>, definition: &DocumentPlotDefinition, id: Option<&str>, theme: &dokime_plots::Theme,
+pub fn chart<'a>(
+    notes: impl Iterator<Item = &'a evidence::OperatorNote>, e: Option<&ReportExecution>, definition: &DocumentPlotDefinition,
+    id: Option<&str>, theme: &dokime_plots::Theme,
 ) -> Result<Chart, String> {
     use crate::plots;
     let descriptor = plots::descriptor(definition).ok_or("Plot Unavailable · Data was not saved with the report.")?;
@@ -457,32 +458,18 @@ pub fn chart(
     if let Some((_, reason)) = plots::placeholder(data) {
         return Err(format!("Plot Unavailable · {reason}"));
     }
-    let mut plot = plots::project(&descriptor, envelope, None, theme, |_, _| None)?;
+    let mut plot =
+        plots::project(&descriptor, envelope, definition.presentation.as_ref().and_then(|p| p.x_format.as_ref()), None, theme, |_, _| {
+            None
+        })?;
     if let Some(frame) = &data.frame {
         play_samples(&mut plot, frame);
     }
-    if let dokime_plots::Plot::TimeSeries(series) = &mut plot {
-        for page in e.into_iter().flat_map(|e| &e.prompts) {
-            series.axes.markers.extend(plots::prompt_markers(&page.prompts, theme.trace(0)));
-        }
+    let mut markers = plots::note_markers(notes, theme);
+    for page in e.into_iter().flat_map(|e| &e.prompts) {
+        markers.extend(plots::prompt_markers(&page.prompts, theme));
     }
-    if let dokime_plots::Plot::TimeSeries(series) = &mut plot
-        && series.axes.x_label.eq_ignore_ascii_case("Timestamp")
-        && let Some(start) = e.and_then(detail).and_then(|d| d.started_at)
-    {
-        let start = format::seconds(&start);
-        for trace in &mut series.y {
-            for x in std::sync::Arc::make_mut(&mut trace.x) {
-                *x -= start
-            }
-        }
-        for marker in &mut series.axes.markers {
-            marker.x -= start
-        }
-        series.x_kind = dokime_plots::AxisKind::Elapsed;
-        series.axes.x_label = "Elapsed Time".into();
-        series.axes.x_unit = "s".into();
-    }
+    plots::add_markers(&mut plot, &markers);
     if let dokime_plots::Plot::Xy(xy) = &mut plot
         && xy.axes.x_label == "Elapsed S"
     {
@@ -680,7 +667,7 @@ mod tests {
         def.request.get_or_insert_default().plot_id = Some("sample".into());
         let mut execution = ReportExecution::default();
         let theme = Theme::light();
-        assert!(chart(Some(&execution), &def, None, &theme).is_err());
+        assert!(chart(std::iter::empty(), Some(&execution), &def, None, &theme).is_err());
         let exact = 1_152_921_504_606_847_975;
         let mut data = PlotPayload {
             series: vec![PlotSeries {
@@ -703,6 +690,29 @@ mod tests {
             }),
             ..Default::default()
         };
+        let note = evidence::OperatorNote {
+            created_at: Some(prost_types::Timestamp { seconds: 12, nanos: 500000000 }),
+            message: "Check".into(),
+            ..Default::default()
+        };
+        let mut timed = data.clone();
+        timed.x_key = "timestamp".into();
+        timed.frame.as_mut().unwrap().series[0].x = [10., 15.].map(|x| Value { kind: Some(Kind::Number(x)) }).into();
+        def.request.as_mut().unwrap().plot_type = PlotKind::TimeSeries as i32;
+        execution.plots.get_or_insert_default().envelopes = vec![PlotEnvelope {
+            plot_id: "sample".into(),
+            payload: Some(timed),
+            ..Default::default()
+        }];
+        let expected = crate::plots::note_markers(std::iter::once(&note), &theme);
+        let envelope = &execution.plots.as_ref().unwrap().envelopes[0];
+        let descriptor = crate::plots::descriptor(&def).unwrap();
+        let mut live = crate::plots::project(&descriptor, envelope, None, None, &theme, |_, _| None).unwrap();
+        crate::plots::add_markers(&mut live, &expected);
+        let Plot::TimeSeries(live) = live else { unreachable!() };
+        assert_eq!(live.axes.markers[0].x, 12.5);
+        let Plot::TimeSeries(series) = chart(std::iter::once(&note), Some(&execution), &def, None, &theme).unwrap().plot else { panic!() };
+        assert_eq!(series.axes.markers, live.axes.markers);
         for kind in [PlotKind::Bar, PlotKind::Pie, PlotKind::HeatStrip, PlotKind::Xy, PlotKind::Trajectory] {
             def.request.as_mut().unwrap().plot_type = kind as i32;
             let x = if matches!(kind, PlotKind::Xy | PlotKind::Trajectory) { Kind::Number(2.) } else { Kind::Text("Category".into()) };
@@ -712,7 +722,7 @@ mod tests {
                 payload: Some(data.clone()),
                 ..Default::default()
             }];
-            let chart = chart(Some(&execution), &def, None, &theme).unwrap();
+            let chart = chart(std::iter::empty(), Some(&execution), &def, None, &theme).unwrap();
             assert_eq!(chart.statistics[0][2], exact.to_string());
             assert_eq!(format::compact_decimal(&chart.statistics[0][2]), "1.15292e+18");
             match chart.plot {
