@@ -147,6 +147,6 @@ impl Render for Comparison {
             rows,
         }
         .render(cx);
-        div().id("compare-scroll").size_full().pr_3().overflow_y_scrollbar().child(table)
+        div().id("compare-scroll").size_full().pr(crate::components::SCROLL_GUTTER).overflow_y_scrollbar().child(table)
     }
 }

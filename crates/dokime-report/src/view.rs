@@ -162,7 +162,18 @@ fn page(r: Saved, index: usize) -> AnyView {
                 if groups.is_empty() {
                     return view! {<div class="card"><p class="state" data-tone="empty">"No Traceability Recorded"</p></div>}.into_any();
                 }
-                groups.into_iter().map(|(name, values)| view! {<h3>{name}</h3>{pairs(values)}}).collect_view().into_any()
+                // Masonry: each authored section is its own table, flowing into balanced columns.
+                let cards = groups
+                    .into_iter()
+                    .map(|(name, rows)| {
+                        let body = rows
+                            .into_iter()
+                            .map(|(label, unit, value)| view! {<tr><td>{label}" "<small>{unit}</small></td><td>{value}</td></tr>})
+                            .collect_view();
+                        view! {<div class="card"><table><thead><tr><th>{name}</th><th>"Value"</th></tr></thead><tbody>{body}</tbody></table></div>}
+                    })
+                    .collect_view();
+                view! {<div class="masonry">{cards}</div>}.into_any()
             }));
         }
     }

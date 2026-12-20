@@ -636,7 +636,7 @@ impl Cycle {
             .child(content.flex_none().pb_6())
             .test_support()
             // A gutter for the scrollbar, so cards and row actions never sit under it.
-            .pr_3()
+            .pr(components::SCROLL_GUTTER)
             .overflow_y_scrollbar()
             .into_any_element()
     }

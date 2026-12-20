@@ -744,6 +744,7 @@ pub struct FilesReadResponse {
     pub data: ::prost::alloc::vec::Vec<u8>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod files_client {
     #![allow(
         unused_variables,
@@ -862,6 +863,7 @@ pub mod files_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod files_server {
     #![allow(
         unused_variables,
@@ -2453,6 +2455,7 @@ pub struct TraceabilityReadResponse {
     pub entries: ::prost::alloc::vec::Vec<super::super::model::v1::TraceabilityEntry>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod traceability_client {
     #![allow(
         unused_variables,
@@ -2571,6 +2574,7 @@ pub mod traceability_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod traceability_server {
     #![allow(
         unused_variables,

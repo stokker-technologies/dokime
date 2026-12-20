@@ -124,11 +124,17 @@ pub(super) fn layout(
 }
 
 pub(super) fn text(at: [f32; 2], content: &str, size: f32, color: Color, horizontal: Align, vertical: Align) -> Primitive {
+    // An axis title carries its unit after a separator: the unit is drawn fainter, unbracketed.
+    let (content, unit) = match content.split_once(UNIT) {
+        Some((label, unit)) => (label, Some((unit.to_owned(), color.with_alpha(color.a * 0.6)))),
+        None => (content, None),
+    };
     Primitive::Text(Text {
         at,
         text: content.to_owned(),
         size,
         color,
+        unit,
         horizontal,
         vertical,
     })
@@ -168,7 +174,7 @@ pub(super) fn crosshair(area: Rect, hover: Option<[f32; 2]>, theme: &Theme, over
 }
 
 pub(super) fn x_title(label: &str, axes: &Axes) -> String {
-    if axes.time_origin.is_some() { "Elapsed Time [s]".into() } else { unit(label, &axes.x_unit) }
+    if axes.time_origin.is_some() { unit("Elapsed Time", "s") } else { unit(label, &axes.x_unit) }
 }
 
 pub(super) fn x_labels(ticks: &[Tick], map: &Mapping, theme: &Theme, over: &mut Vec<Primitive>) {
@@ -223,7 +229,7 @@ pub(super) fn tooltip(lines: &[String], anchor: [f32; 2], bounds: Rect, theme: &
 /// The steady falling-behind notice in the area's top-right corner.
 pub(super) fn lag_notice(lag: Option<u64>, area: Rect, theme: &Theme, over: &mut Vec<Primitive>) {
     let Some(seconds) = lag else { return };
-    let label = format!("Falling Behind · {seconds} [s]");
+    let label = format!("Falling Behind · {seconds} s");
     let width = text_width(&label, FONT) + 16.0;
     let rect = Rect {
         x: area.right() - width - 6.0,
@@ -316,8 +322,11 @@ pub(super) fn vertical_kind(axes: &Axes) -> AxisKind {
 pub(super) fn kind(log: bool) -> AxisKind {
     if log { AxisKind::Log } else { AxisKind::Value }
 }
+/// Separates an axis title from its unit until `text` draws them.
+pub(super) const UNIT: char = '\u{1f}';
+
 pub(super) fn unit(label: &str, unit: &str) -> String {
-    if unit.is_empty() { label.into() } else { format!("{label} [{unit}]").trim().into() }
+    if unit.is_empty() { label.into() } else { format!("{}{UNIT}{unit}", label.trim()) }
 }
 
 impl Primitive {

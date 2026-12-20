@@ -139,6 +139,8 @@ pub enum LineStyle {
     Points,
     LinePoints,
     Step,
+    /// A bar from zero to each value: a spectrum's bins.
+    Bars,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
