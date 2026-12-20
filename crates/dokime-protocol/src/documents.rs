@@ -49,6 +49,8 @@ macro_rules! plot_kinds {
             pub label: String,
             /// A stable identifier; left empty, it derives from the label.
             pub id: String,
+            /// One sentence on what the plot shows, under its title.
+            pub description: String,
             /// The plotted values, one trace each; an expression converts into a left-axis trace.
             pub y: Vec<Trace>,
             pub unit: String,
@@ -65,6 +67,7 @@ macro_rules! plot_kinds {
                 Self {
                     label: String::new(),
                     id: String::new(),
+                    description: String::new(),
                     y: Vec::new(),
                     unit: String::new(),
                     columns: None,
@@ -95,7 +98,9 @@ macro_rules! plot_kinds {
                 } else {
                     plot.label
                 };
-                message.metadata = Some(identified(label, plot.id));
+                let mut metadata = identified(label, plot.id);
+                metadata.description = plot.description;
+                message.metadata = Some(metadata);
                 message
             }
         }

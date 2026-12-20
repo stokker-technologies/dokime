@@ -209,6 +209,7 @@ pub fn document() -> Document {
     let voltage = TimeSeries {
         label: "AC Voltage".into(),
         id: format!("{TEMPLATE}.signals"),
+        description: "Instantaneous and RMS AC voltage with start and completion markers and the nominal ±23 V band.".into(),
         y: vec![Trace::from(field("voltage_v")), Trace::from(field("voltage_rms_v"))],
         unit: "V".into(),
         style: PlotStyle::LinePoints,
@@ -224,6 +225,7 @@ pub fn document() -> Document {
     let current = TimeSeries {
         label: "AC Current and Input Power".into(),
         id: format!("{TEMPLATE}.current"),
+        description: "Instantaneous and RMS AC current against the current limit, with AC input power on the right axis.".into(),
         y: vec![
             Trace::from(field("current_a")),
             Trace::from(field("current_rms_a")),
@@ -239,6 +241,7 @@ pub fn document() -> Document {
     let by_phase = TimeSeries {
         label: "RMS Voltage by Phase".into(),
         id: format!("{TEMPLATE}.voltage_by_phase_series"),
+        description: "RMS voltage as a step line per charging phase, thinned to 500 displayed points.".into(),
         y: vec![Trace::from(field("voltage_rms_v"))],
         unit: "V".into(),
         style: PlotStyle::Step,
@@ -249,6 +252,7 @@ pub fn document() -> Document {
     let deviation = TimeSeries {
         label: "Deviation From Median".into(),
         id: format!("{TEMPLATE}.deviation"),
+        description: "How far the RMS voltage sits from its whole-run median at each sample.".into(),
         y: vec![Trace::from((field("voltage_rms_v") - field("voltage_rms_v").median()).label("RMS Voltage − Median"))],
         unit: "V".into(),
         ..Default::default()
@@ -256,6 +260,7 @@ pub fn document() -> Document {
     let apparent = TimeSeries {
         label: "Apparent Power".into(),
         id: format!("{TEMPLATE}.apparent_power"),
+        description: "Apparent power, RMS voltage times RMS current, on a logarithmic axis.".into(),
         y: vec![Trace::from(apparent_power.clone())],
         unit: "VA".into(),
         style: PlotStyle::Points,
@@ -272,6 +277,7 @@ pub fn document() -> Document {
     let spectrum = FrequencySeries {
         label: "Voltage Spectrum".into(),
         id: format!("{TEMPLATE}.spectrum"),
+        description: "Frequency content of the instantaneous AC voltage.".into(),
         y: vec![Trace::from(field("voltage_v"))],
         unit: "V".into(),
         sample_rate_hz: Some(1000.0),
@@ -280,6 +286,7 @@ pub fn document() -> Document {
     let harmonics = FrequencySeries {
         label: "Current Harmonics".into(),
         id: format!("{TEMPLATE}.harmonics"),
+        description: "Frequency content of the AC current on log-log axes, with the supply frequency marked.".into(),
         y: vec![Trace::from(field("current_a"))],
         unit: "A".into(),
         style: PlotStyle::Step,
@@ -304,6 +311,7 @@ pub fn document() -> Document {
     let correlation = Xy {
         label: "Signal Correlation".into(),
         id: format!("{TEMPLATE}.signal_correlation"),
+        description: "Instantaneous current against voltage per charging phase, with a one-sigma interval.".into(),
         x: Some(field("voltage_v")),
         y: vec![Trace::from(field("current_a"))],
         unit: "A".into(),
@@ -315,6 +323,7 @@ pub fn document() -> Document {
     let conversion = Xy {
         label: "Conversion".into(),
         id: format!("{TEMPLATE}.conversion"),
+        description: "DC output power against AC input power, coloured by elapsed time.".into(),
         x: Some(field("input_power_w")),
         y: vec![Trace {
             color: Some(field("elapsed_s")),
@@ -329,6 +338,7 @@ pub fn document() -> Document {
     let trajectory = Trajectory {
         label: "Electrical Trajectory".into(),
         id: format!("{TEMPLATE}.trajectory"),
+        description: "The path the instantaneous voltage and current trace through each AC cycle.".into(),
         x: Some(field("voltage_v")),
         y: vec![Trace::from(field("current_a"))],
         unit: "A".into(),
@@ -338,6 +348,7 @@ pub fn document() -> Document {
     let phase_trajectory = Trajectory {
         label: "Trajectory by Phase".into(),
         id: format!("{TEMPLATE}.phase_trajectory"),
+        description: "RMS current against RMS voltage per charging phase, with a band around the current limit.".into(),
         x: Some(field("voltage_rms_v")),
         y: vec![Trace::from(field("current_rms_a"))],
         unit: "A".into(),
@@ -362,6 +373,7 @@ pub fn document() -> Document {
     let surface = Contour {
         label: "Input Power Map".into(),
         id: format!("{TEMPLATE}.power_map"),
+        description: "Mean AC input power over the voltage and current plane, drawn as bands.".into(),
         x: Some(field("voltage_v")),
         y: vec![Trace {
             z: Some(field("input_power_w")),
@@ -376,6 +388,7 @@ pub fn document() -> Document {
     let peaks = Contour {
         label: "Peak DC Output Map".into(),
         id: format!("{TEMPLATE}.dc_map"),
+        description: "Peak DC output power over the RMS voltage and current plane, drawn as cells.".into(),
         x: Some(field("voltage_rms_v")),
         y: vec![Trace {
             z: Some(dc_power),
@@ -391,6 +404,7 @@ pub fn document() -> Document {
     let latest = HeatStrip {
         label: "Latest Rise by Sensor".into(),
         id: format!("{TEMPLATE}.latest_rise"),
+        description: "Latest temperature rise of each sensor, one strip per module.".into(),
         y: vec![Trace::from(survey("rise_k"))],
         unit: "K".into(),
         cells: Some(survey("sensor")),
@@ -401,6 +415,7 @@ pub fn document() -> Document {
     let peak = HeatStrip {
         label: "Peak Rise by Module".into(),
         id: format!("{TEMPLATE}.peak_rise"),
+        description: "Highest temperature rise each module reached in the survey.".into(),
         y: vec![Trace {
             color_scale: ColorScale::Cividis,
             ..Trace::from(survey("rise_k"))
@@ -423,6 +438,7 @@ pub fn document() -> Document {
     let grid = GridChart {
         label: "Channel Survey".into(),
         id: format!("{TEMPLATE}.channel_survey"),
+        description: "Mean temperature rise per module and sensor, one frame per survey sweep.".into(),
         y: vec![Trace::from(survey("rise_k"))],
         unit: "K".into(),
         columns: Some(12),
@@ -440,6 +456,7 @@ pub fn document() -> Document {
     let voltages = Histogram {
         label: "Voltage Distribution".into(),
         id: format!("{TEMPLATE}.voltage_distribution"),
+        description: "How often each instantaneous AC voltage occurred.".into(),
         y: vec![Trace::from(field("voltage_v"))],
         unit: "V".into(),
         ..Default::default()
@@ -447,6 +464,7 @@ pub fn document() -> Document {
     let currents = Histogram {
         label: "RMS Current by Phase".into(),
         id: format!("{TEMPLATE}.current_distribution"),
+        description: "How often each RMS current occurred, split by charging phase in 40 bins.".into(),
         y: vec![Trace::from(field("current_rms_a"))],
         unit: "A".into(),
         series_by: Some(field("phase")),
@@ -456,6 +474,7 @@ pub fn document() -> Document {
     let spread = BoxPlot {
         label: "Voltage by Phase".into(),
         id: format!("{TEMPLATE}.voltage_by_phase"),
+        description: "Spread of the instantaneous AC voltage in each charging phase.".into(),
         y: vec![Trace::from(field("voltage_v"))],
         unit: "V".into(),
         series_by: Some(field("phase")),
@@ -464,6 +483,7 @@ pub fn document() -> Document {
     let outputs = BoxPlot {
         label: "Power Spread".into(),
         id: format!("{TEMPLATE}.power_spread"),
+        description: "Spread of AC input power next to apparent power.".into(),
         y: vec![Trace::from(field("input_power_w")), Trace::from(apparent_power.clone())],
         unit: "W".into(),
         ..Default::default()
@@ -478,6 +498,7 @@ pub fn document() -> Document {
     let means = Bar {
         label: "Mean Signal by Phase".into(),
         id: format!("{TEMPLATE}.mean_signal_by_phase"),
+        description: "Mean instantaneous and RMS voltage in each charging phase, side by side.".into(),
         x: Some(field("phase")),
         y: vec![Trace::from(field("voltage_v").mean()), Trace::from(field("voltage_rms_v").mean())],
         unit: "V".into(),
@@ -487,6 +508,7 @@ pub fn document() -> Document {
     let statistics = Bar {
         label: "RMS Voltage Statistics by Phase".into(),
         id: format!("{TEMPLATE}.voltage_statistics"),
+        description: "Minimum, median, 95th percentile and maximum RMS voltage in each charging phase.".into(),
         x: Some(field("phase")),
         y: vec![
             Trace::from(field("voltage_rms_v").min()),
@@ -500,6 +522,7 @@ pub fn document() -> Document {
     let energy = Bar {
         label: "Power Share by Phase".into(),
         id: format!("{TEMPLATE}.power_share"),
+        description: "Summed input and apparent power in each charging phase, stacked.".into(),
         x: Some(field("phase")),
         y: vec![Trace::from(field("input_power_w").sum()), Trace::from(apparent_power.clone().sum())],
         unit: "W".into(),
@@ -509,6 +532,7 @@ pub fn document() -> Document {
     let totals = Bar {
         label: "Phase Sample Totals".into(),
         id: format!("{TEMPLATE}.phase_totals"),
+        description: "Samples captured in each charging phase, largest first.".into(),
         x: Some(field("phase")),
         y: vec![Trace::from(field("sample_index").count())],
         unit: "samples".into(),
@@ -518,6 +542,7 @@ pub fn document() -> Document {
     let spread_by_phase = Bar {
         label: "Current Spread by Phase".into(),
         id: format!("{TEMPLATE}.current_spread"),
+        description: "Standard deviation and RMS of the AC current in each charging phase.".into(),
         x: Some(field("phase")),
         y: vec![Trace::from(field("current_a").std()), Trace::from(field("current_a").rms())],
         unit: "A".into(),
@@ -526,6 +551,7 @@ pub fn document() -> Document {
     let share = Pie {
         label: "Samples by Phase".into(),
         id: format!("{TEMPLATE}.phase_share"),
+        description: "Share of samples captured in each charging phase.".into(),
         x: Some(field("phase")),
         y: vec![Trace::from(field("sample_index").count())],
         unit: "samples".into(),
@@ -535,6 +561,7 @@ pub fn document() -> Document {
     let power = Pie {
         label: "Input Energy by Phase".into(),
         id: format!("{TEMPLATE}.energy_share"),
+        description: "Share of summed AC input power drawn in each charging phase.".into(),
         x: Some(field("phase")),
         y: vec![Trace::from(field("input_power_w").sum())],
         unit: "W".into(),
@@ -560,6 +587,7 @@ pub fn document() -> Document {
         TimeSeries {
             label: format!("Signal {}", index + 1),
             id: format!("{TEMPLATE}.signal_{index}"),
+            description: "One of one hundred identical voltage plots that load the renderer.".into(),
             y: vec![Trace::from(field("voltage_v"))],
             unit: "V".into(),
             ..Default::default()
