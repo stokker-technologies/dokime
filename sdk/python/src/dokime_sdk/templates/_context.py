@@ -23,18 +23,17 @@ from harmos import plugin
 
 # Local Imports
 from .. import operations
-from .._authoring import PromptDeclaration, Record, _Template, prompt
+from .._authoring import PromptDeclaration, Record, TraceabilityEntry, _Template, prompt
 from .._client import create_note
 from .._evidence import RecordsQuery
 from .._generated.proto.model.v1.documents_pb2 import Card
 from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
 from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue
 from .._generated.proto.model.v1.prompts_pb2 import Prompt
-from .._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry
 from .._parameters import Parameters
 from .._payloads import Payload, pack
 from .._transfers import publish_artifact
-from .._values import Artifact, Note, Scalar, Statistics, Termination, decode, encode
+from .._values import Artifact, Note, Scalar, Statistics, Termination, decode
 from ._captures import Capture, CaptureResult, Environment, Source
 from ._documents import Document, Section
 
@@ -161,11 +160,17 @@ class Context(operations.Context):
         )
 
     async def traceability(
-        self, identifier: str, value: Scalar, *, label: str = "", source: str = "", unit: str = "", request_id: str | None = None
+        self,
+        identifier: str,
+        value: Scalar,
+        *,
+        label: str = "",
+        source: str = "",
+        unit: str = "",
+        section: str = "",
+        request_id: str | None = None,
     ) -> None:
-        entry = TraceabilityEntry(
-            metadata={"identifier": identifier, "label": label or identifier}, value=encode(value), source=source, unit=unit
-        )
+        entry = TraceabilityEntry(identifier, value=value, label=label, unit=unit, section=section)._definition(source=source)
         current = await self._host.evidence.traceability.get(entry=identifier)
         await self._host.evidence.traceability.set(entry, current.revision, identifier, request_id=request_id)
 

@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT_EXPORTS = {
     "_archive": ["Evidence"],
-    "_authoring": ["Suite"],
+    "_authoring": ["Suite", "TraceabilityEntry"],
     "_plugin": ["Lane", "Plugin"],
     "_client": ["Case", "Cases", "Client", "Cycle", "Cycles", "Execution", "Executions", "Plugins", "RegisteredPlugin"],
     "_connection": ["connect"],
