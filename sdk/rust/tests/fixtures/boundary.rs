@@ -246,8 +246,14 @@ fn main() -> Result<()> {
     };
     Plugin {
         id: "execution".into(),
+        label: "Execution".into(),
         settings: vec![
-            window("overflow_window", "Overflow Window", "Sampling time one window of the overflow stream covers", Duration::from_secs(3600)),
+            window(
+                "overflow_window",
+                "Overflow Window",
+                "Sampling time one window of the overflow stream covers",
+                Duration::from_secs(3600),
+            ),
             window("sample_window", "Sample Window", "Sampling time one window of the setting stream covers", Duration::from_millis(10)),
         ],
         suites: vec![suite],
