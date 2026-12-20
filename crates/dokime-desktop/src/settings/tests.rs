@@ -93,13 +93,14 @@ fn dialog(cx: &mut TestAppContext) {
     });
     let titles = [
         "Theme",
+        "Operator",
         "Report Points",
         "Update Automatically",
         "Saved Backends",
         "Remote Listener",
         "Local Storage",
         "Shared Store",
-        "Telemetry Interval [ms]",
+        "Telemetry Interval",
         "No Plugins Installed",
         "No Stored Secrets",
         "Application Root",
@@ -111,16 +112,15 @@ fn dialog(cx: &mut TestAppContext) {
             assert_eq!(settings.read(cx).state.read(cx).selected_index().page_ix, index);
             let title = gpui_kit::SharedString::from(format!("row-{}", titles[index]));
             assert!(w.find(title).visible());
-            if index == 3 {
+            if index == 4 {
                 w.scroll("Import Pairing", gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-400.))), cx);
             }
             w.close_dialog(cx);
         });
     }
     act(handle, cx, |w, cx| settings.update(cx, |s, cx| s.present(Some(Route::Settings(Section::Reports)), w, cx)));
-    act(handle, cx, |w, cx| w.click("Report Points", cx));
     act(handle, cx, |w, cx| {
-        w.click("setting-number", cx);
+        w.click("Report Points", cx);
         w.press("secondary-a", cx);
         w.input("2048", cx);
         w.press("enter", cx);
@@ -130,7 +130,7 @@ fn dialog(cx: &mut TestAppContext) {
     });
     act(handle, cx, |w, cx| {
         assert!(w.has_active_dialog(cx), "report editor closed settings");
-        assert_eq!(w.find("Report Points").label(), Some("2048"));
+        assert_eq!(w.find("Report Points").value(), Some("2048"));
         w.close_dialog(cx);
     });
     act(handle, cx, |w, cx| settings.update(cx, |s, cx| s.present(Some(Route::Settings(Section::Secrets)), w, cx)));

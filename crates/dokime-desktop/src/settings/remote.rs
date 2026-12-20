@@ -68,34 +68,31 @@ impl Settings {
                 );
             }
         });
-        let edit = Self::action(cx, {
+        let address = {
             let host = host.clone();
-            let endpoint = endpoint.clone();
-            move |_, window, cx| {
-                let (host, mut next, revision) = (host.clone(), value.clone(), revision.clone());
-                Self::text("Listener Address", &endpoint, window, cx, move |this, address, cx| {
-                    next.endpoint = address;
-                    let (host, next, revision) = (host.clone(), next.clone(), revision.clone());
-                    this.run(
-                        async move {
-                            host.client()
-                                .access
-                                .listener
-                                .set_with(next, revision, AccessListenerSetOptions { context: context(&host)? })
-                                .await?;
-                            Ok(())
-                        },
-                        cx,
-                    );
-                });
-            }
-        });
+            self.inline("Listener Address", endpoint.clone(), "", move |this, address, cx| {
+                let mut next = value.clone();
+                next.endpoint = address;
+                let (host, revision) = (host.clone(), revision.clone());
+                this.run(
+                    async move {
+                        host.client()
+                            .access
+                            .listener
+                            .set_with(next, revision, AccessListenerSetOptions { context: context(&host)? })
+                            .await?;
+                        Ok(())
+                    },
+                    cx,
+                );
+            })
+        };
         let mut rows = vec![
             row("Remote Listener", "Allow connections from paired devices.", enabled.then(|| toggle.clone()), move |_| {
                 let toggle = toggle.clone();
                 Switch::new("remote-enabled").checked(enabled).on_click(move |_, w, cx| toggle(w, cx))
             }),
-            row("Listener Address", endpoint, None, move |cx| button(cx, "Edit", edit.clone())),
+            row("Listener Address", "Where paired devices reach this computer.", None, address),
         ];
         let rotate = Self::action(cx, {
             let host = host.clone();
@@ -198,25 +195,5 @@ impl Settings {
             }));
         }
         rows
-    }
-    pub(super) fn text(
-        title: &'static str, value: &str, window: &mut Window, cx: &mut Context<Self>,
-        edit: impl FnMut(&mut Self, String, &mut Context<Self>) + 'static,
-    ) {
-        let input = cx.new(|cx| InputState::new(window, cx));
-        input.update(cx, |s, cx| s.set_value(value.to_owned(), window, cx));
-        let mut edit = edit;
-        let editor = input.clone();
-        let dialog_id = window.open_dialog(cx, move |dialog, _, cx| {
-            dialog.title(title).child(Input::new(&editor).min_h(control_height(cx))).child(Self::apply_button(editor.clone(), cx))
-        });
-        cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, w, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                let text = input.read(cx).value().trim().to_owned();
-                w.close_dialog_by_id(dialog_id, cx);
-                edit(this, text, cx);
-            }
-        })
-        .detach();
     }
 }

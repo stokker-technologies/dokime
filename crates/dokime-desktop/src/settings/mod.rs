@@ -9,6 +9,7 @@
 pub(crate) mod file;
 mod firewall;
 mod host;
+mod inline;
 mod install;
 mod operations;
 mod plugins;
@@ -30,7 +31,7 @@ use gpui_kit::{
     component::{
         ActiveTheme, ThemeMode, WindowExt,
         group_box::GroupBoxVariant,
-        input::{Input, InputEvent, InputState},
+        input::{Input, InputState},
         setting::{SelectIndex, SettingItem, SettingSection, SettingsState},
         switch::Switch,
         v_flex,
@@ -81,6 +82,7 @@ pub(crate) struct Settings {
     host: Entity<Projection<dokime_client_internal::host::SettingsGetResponse>>,
     /// The plugin whose settings the Installed Plugins page shows in place of the list.
     plugin: Option<String>,
+    inline: std::cell::RefCell<inline::Inline>,
 }
 
 impl EventEmitter<crate::shell::Layout> for Settings {}
@@ -145,6 +147,7 @@ impl Settings {
             profiles: vec![],
             host,
             plugin: None,
+            inline: Default::default(),
         };
         this.apply(personal, cx);
         this
@@ -258,48 +261,26 @@ impl Settings {
             let _ = owner.update(cx, |this, cx| run(this, w, cx));
         })
     }
-    fn apply_button(input: Entity<InputState>, cx: &App) -> component::button::Button {
-        component::button::Button::new("apply")
-            .min_h(control_height(cx))
-            .label("Apply")
-            .on_click(move |_, _, cx| input.update(cx, |_, cx| cx.emit(InputEvent::PressEnter { secondary: false, shift: false })))
-    }
+    /// A whole-number setting edited in place, shown in `unit`; `scale` converts the stored value to
+    /// it (1000 shows milliseconds as seconds).
     fn number(
-        title: &'static str, help: &'static str, value: u64, default: u64, change: impl Fn(&mut Self, u64, &mut Context<Self>) + 'static,
-        cx: &Context<Self>,
+        &self, (title, help): (&'static str, &'static str), value: u64, default: u64, (unit, scale): (&'static str, u64),
+        change: impl Fn(&mut Self, u64, &mut Context<Self>) + 'static, cx: &Context<Self>,
     ) -> SettingItem {
         let change = Rc::new(change);
         let reset = (value != default).then(|| {
             let change = change.clone();
             Self::action(cx, move |this, _, cx| change(this, default, cx))
         });
-        let edit = Self::action(cx, move |_, window, cx| {
-            let input = cx.new(|cx| InputState::new(window, cx));
-            input.update(cx, |input, cx| input.set_value(value.to_string(), window, cx));
-            let change = change.clone();
-            let editor = input.clone();
-            let dialog_id = window.open_dialog(cx, move |dialog, _, cx| {
-                dialog
-                    .title(title)
-                    .child(Input::new(&editor).min_h(control_height(cx)).id("setting-number"))
-                    .child("Enter a positive whole number.")
-                    .child(Self::apply_button(editor.clone(), cx))
-            });
-            cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, w, cx| {
-                if matches!(event, InputEvent::PressEnter { .. })
-                    && let Ok(n) = input.read(cx).value().parse::<u64>()
-                    && n > 0
-                {
-                    w.close_dialog_by_id(dialog_id, cx);
-                    change(this, n, cx);
-                }
-            })
-            .detach();
+        let shown = dokime_presentation::format::decimal(value as f64 / scale as f64, 3);
+        let control = self.inline(title, shown, unit, move |this, text, cx| match text.parse::<f64>() {
+            Ok(n) if n > 0. && (n * scale as f64).round() >= 1. => change(this, (n * scale as f64).round() as u64, cx),
+            _ => {
+                this.notice = Some(format!("Enter a positive number for {title}."));
+                cx.notify()
+            }
         });
-        row(title, help, reset, move |cx| {
-            let edit = edit.clone();
-            component::button::Button::new(title).min_h(control_height(cx)).label(value.to_string()).on_click(move |_, w, cx| edit(w, cx))
-        })
+        row(title, help, reset, control)
     }
     fn appearance(&self, cx: &Context<Self>) -> Vec<SettingItem> {
         let owner = cx.weak_entity();
@@ -413,19 +394,19 @@ impl Settings {
     }
 }
 impl Render for Settings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = component::setting::Settings::new("settings")
             .state(&self.state)
             .sidebar_width((cx.theme().font_size * (200. / 15.)).min(px(250.)))
             .with_group_variant(GroupBoxVariant::Outline);
-        for (heading, range) in [("General", 0..3), ("Connections", 3..5), ("Data", 5..8), ("Plugins", 8..10), ("System", 10..12)] {
+        for (heading, range) in [("General", 0..4), ("Connections", 4..6), ("Data", 6..9), ("Plugins", 9..11), ("System", 11..13)] {
             let mut group = SettingSection::new(heading);
             for &(section, title) in &SECTIONS[range] {
                 let items = match section {
                     Section::Appearance => self.appearance(cx),
                     Section::Updates => self.update_rows(cx),
                     Section::Backends => self.backends(cx),
-                    Section::Reports | Section::Telemetry | Section::Sync => self.preferences(section, cx),
+                    Section::Identity | Section::Reports | Section::Telemetry | Section::Sync => self.preferences(section, cx),
                     Section::About => vec![row("Dokime", format!("Version {}", env!("CARGO_PKG_VERSION")), None, |_| div())],
                     Section::Diagnostics => [
                         ("Application Root", self.paths.root.clone()),
@@ -445,6 +426,9 @@ impl Render for Settings {
                 group = group.page(page(title, items));
             }
             body = body.section(group);
+        }
+        if self.reconcile(window, cx) {
+            cx.notify()
         }
         v_flex()
             .on_action(cx.listener(|this, command: &crate::route::Command, _, cx| {
