@@ -163,7 +163,7 @@ impl<'a> Report<'a> {
             .map(|l| l.data_uri.as_str())
     }
 
-    pub fn parameters(&self, subject: Subject) -> Vec<(String, String)> {
+    pub fn parameters(&self, subject: Subject) -> Vec<cycle::ParameterRow> {
         let Some(case) = subject.case else { return vec![] };
         let summary = case.detail.as_ref().and_then(|d| d.value.as_ref()).and_then(|d| d.summary.as_ref()).unwrap();
         let defs = self

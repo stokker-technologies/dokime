@@ -130,7 +130,7 @@ pub(crate) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
     })
 }
 
-pub(super) type Lines = Vec<(String, String)>;
+pub(super) type Lines = Vec<model::ParameterRow>;
 pub(super) async fn parameters(
     host: host::Session, cycle: String, case: String, id: Option<String>, defs: &[dokime_sdk::Parameter],
 ) -> Result<Lines, Status> {
@@ -170,7 +170,11 @@ pub(super) async fn parameters(
                 .filter(|u| !u.is_empty())
                 .or_else(|| def.map(|d| d.unit.as_str()))
                 .unwrap_or_default();
-            Some((format::unit(&label, symbol), format::value(&p.value?, None)))
+            Some(model::ParameterRow {
+                label,
+                unit: format::symbol(symbol),
+                value: format::value(&p.value?, None),
+            })
         })
         .collect())
 }

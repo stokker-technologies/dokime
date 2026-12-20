@@ -98,7 +98,7 @@ pub(super) async fn preview(
                     Some(_) if !selection.parameters.iter().any(|entry| &entry.key == name) => return None,
                     _ => {}
                 }
-                Some(format!("{} {}", parameters::label(p), format::value(actual, None)))
+                Some(format!("{} {} {}", parameters::label(p), format::value(actual, None), format::symbol(&p.unit)).trim_end().to_owned())
             })
             .collect();
         lines.push(changes);

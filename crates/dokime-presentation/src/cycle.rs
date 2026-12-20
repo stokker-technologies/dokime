@@ -319,7 +319,15 @@ pub fn sections(cards: impl IntoIterator<Item = DocumentCardKind>) -> BTreeSet<S
         })
         .collect()
 }
-pub fn parameter_rows(values: &HashMap<String, Value>, defs: &[Parameter]) -> Vec<(String, String)> {
+/// One parameter as a table row: its name, its unit symbol (shown muted beside the name) and its value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ParameterRow {
+    pub label: String,
+    pub unit: String,
+    pub value: String,
+}
+
+pub fn parameter_rows(values: &HashMap<String, Value>, defs: &[Parameter]) -> Vec<ParameterRow> {
     let mut remaining: BTreeSet<_> = values.keys().collect();
     let mut rows = vec![];
     for p in defs {
@@ -334,7 +342,7 @@ pub fn parameter_rows(values: &HashMap<String, Value>, defs: &[Parameter]) -> Ve
     }
     rows
 }
-fn parameter(key: &str, label: &str, u: &str, v: &Value) -> (String, String) {
+fn parameter(key: &str, label: &str, u: &str, v: &Value) -> ParameterRow {
     let fallback = format::title(key);
     let label = if label.trim().is_empty() { &fallback } else { label };
     let scale = match u.trim() {
@@ -361,15 +369,28 @@ fn parameter(key: &str, label: &str, u: &str, v: &Value) -> (String, String) {
         && let Some((_, unit)) = parts.first().and_then(|s| s.rsplit_once(' '))
     {
         let figures = parts.iter().map(|s| s.rsplit_once(' ').filter(|(_, u)| *u == unit).map(|(v, _)| v)).collect::<Option<Vec<_>>>();
-        return if let Some(f) = figures { (format::unit(label, unit), f.join(", ")) } else { (label.into(), parts.join(", ")) };
+        return if let Some(f) = figures {
+            ParameterRow {
+                label: label.into(),
+                unit: format::symbol(unit),
+                value: f.join(", "),
+            }
+        } else {
+            ParameterRow {
+                label: label.into(),
+                unit: String::new(),
+                value: parts.join(", "),
+            }
+        };
     }
-    (
-        format::unit(label, u),
-        match v.kind {
+    ParameterRow {
+        label: label.into(),
+        unit: format::symbol(u),
+        value: match v.kind {
             Some(Kind::Boolean(b)) => if b { "True" } else { "False" }.into(),
             _ => format::value(v, None),
         },
-    )
+    }
 }
 
 #[cfg(test)]

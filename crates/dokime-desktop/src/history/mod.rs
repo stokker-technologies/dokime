@@ -66,7 +66,11 @@ fn facts(detail: &api::ExecutionDetail) -> Vec<(String, String)> {
     if let Some(dokime_sdk::origin::Kind::PluginRun(run)) = detail.origin.as_ref().and_then(|o| o.kind.as_ref())
         && let Some(case) = &run.test_case
     {
-        rows.extend(cycle::parameter_rows(&case.parameters, &[]).into_iter().map(|(label, value)| (label.to_string(), value.to_string())));
+        rows.extend(
+            cycle::parameter_rows(&case.parameters, &[])
+                .into_iter()
+                .map(|p| (dokime_presentation::format::unit(&p.label, &p.unit), p.value)),
+        );
     }
     rows.push(("Steps".into(), detail.step_count.to_string()));
     rows.push(("Inputs".into(), detail.input_parameter_count.to_string()));
