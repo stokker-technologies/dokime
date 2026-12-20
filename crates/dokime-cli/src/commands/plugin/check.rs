@@ -383,7 +383,8 @@ fn owned(plugin: &str, identifier: &str) -> bool {
 /// Readers See Labels, Never Raw Identifiers.
 fn label(findings: &mut Vec<Finding>, kind: &str, metadata: &Metadata) {
     if metadata.label.trim().is_empty() {
-        findings.push(warning_at(&metadata.identifier, &format!("Give the {kind} a Label")));
+        let finding = if kind == "Plugin" { error_at } else { warning_at };
+        findings.push(finding(&metadata.identifier, &format!("Give the {kind} a Label")));
     } else if metadata.label == metadata.identifier && metadata.identifier.contains(['.', '_']) {
         findings.push(warning_at(&metadata.identifier, &format!("Give the {kind} a Readable Label Instead of Its Identifier")));
     }
@@ -509,7 +510,7 @@ mod tests {
         section.payload = Metadata::new("other", " ").encode_to_vec();
         let found = findings("demo", Some(&declarations));
         assert!(found.contains(&super::error_at("demo", "Use the Plugin Identifier in Its Metadata")));
-        assert!(found.contains(&super::warning_at("other", "Give the Plugin a Label")));
+        assert!(found.contains(&super::error_at("other", "Give the Plugin a Label")));
     }
 
     #[test]

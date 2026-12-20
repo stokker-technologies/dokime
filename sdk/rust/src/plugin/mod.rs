@@ -228,6 +228,10 @@ impl Assembled {
     }
 
     fn new(metadata: Metadata, version: String) -> Self {
+        let mut errors = Vec::new();
+        if metadata.label.trim().is_empty() {
+            errors.push(format!("Declare Plugin {}: Give It a Label", metadata.identifier));
+        }
         Self {
             assembly: Assembly {
                 identifier: metadata.identifier.clone(),
@@ -248,7 +252,7 @@ impl Assembled {
                 secrets: Vec::new(),
                 lanes: Vec::new(),
                 registrations: Vec::new(),
-                errors: Vec::new(),
+                errors,
                 initialize: lifecycle("initialize", async |_| Ok(())),
                 finalize: lifecycle("finalize", async |_| Ok(())),
             },
@@ -467,9 +471,6 @@ impl Assembled {
         } = self.assembly;
         if !errors.is_empty() {
             return Err(Error::Invalid(errors.join("; ")));
-        }
-        if metadata.label.trim().is_empty() {
-            return Err(Error::Invalid(format!("Declare Plugin {identifier}: Give It a Label")));
         }
         let mut inner = native::Plugin::new(&identifier, version).register(|registrar| {
             for dependency in dependencies {
@@ -872,11 +873,14 @@ mod tests {
         assert_eq!(metadata.tags, ["bench"]);
         assert_eq!(metadata.attributes["bus"], bus);
 
-        let unlabelled = Plugin {
+        let unlabelled = || Plugin {
             label: " ".into(),
             ..Plugin::of::<ObcPlugin>("1.0.0")
         };
-        assert!(unlabelled.declarations().is_err());
+        assert!(unlabelled().declarations().is_err());
+        assert!(
+            matches!(unlabelled().assemble().into_testing("case"), Err(Error::Invalid(message)) if message == "Declare Plugin obc: Give It a Label")
+        );
         Ok(())
     }
 
