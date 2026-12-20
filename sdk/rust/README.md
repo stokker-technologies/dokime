@@ -68,8 +68,9 @@ This declares template `capture.confirmation`, step `capture.confirmation.confir
 criterion `capture.confirmation.confirmed` and record `capture.confirmation.confirmation`.
 `Plugin::of::<T>`, `Suite::of::<T>()` and `Template::of::<T>()` derive identifiers and
 labels from marker names, removing `Plugin`, `Suite` and `TestTemplate` suffixes.
-Set `id` and `label` in the struct literal to override them. Steps and criteria
-use their function names; anonymous handlers require an explicit `id`.
+Set `id` and `label` in the struct literal to override them. A plugin requires a
+nonblank label and can also declare `description`, `tags` and `attributes`.
+Steps and criteria use their function names. Anonymous handlers require an explicit `id`.
 Every declaration is a struct with public fields, composed by value; data alone uses derives.
 
 Operation handlers receive `dokime::operations::Context`; template handlers receive
