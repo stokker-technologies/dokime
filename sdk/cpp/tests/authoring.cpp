@@ -11,6 +11,7 @@
 
 #include "dokime/plugin.hpp"
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <chrono>
 #include <limits>
 
@@ -128,6 +129,16 @@ TEST_CASE("Author Classes Describe Explicit Suite and Template Membership") {
   REQUIRE(value.suites.at(0).templates.at(0).label == "HTTP Accuracy");
   REQUIRE(value.suites.at(0).templates.at(0).steps.at(0).identifier == "example.accuracy.http_accuracy.read_voltage");
   REQUIRE(value.records.at(0).identifier == "example.accuracy.http_accuracy.accepted_reading");
+}
+
+TEST_CASE("Plugin Metadata Requires a Label and Derives It Only When Absent") {
+  auto plugin = Plugin::from<ExamplePlugin>(
+      "1.0.0", {.description = "Reads voltage.", .tags = {"bench"}, .attributes = {{"bus", dokime::Scalar{string("can")}}}}, "meter");
+  const Plugin moved(std::move(plugin));
+  REQUIRE(moved.describe().label == "Example");
+  REQUIRE(Plugin("power_meter", "1.0.0").describe().label == "Power Meter");
+  REQUIRE(Plugin::from<ExamplePlugin>("1.0.0", {.label = "Bench Meter"}).describe().label == "Bench Meter");
+  REQUIRE_THROWS_WITH(Plugin("meter", "1.0.0", {.label = " "}), "Declare Plugin meter: Give It a Label");
 }
 
 TEST_CASE("Member Spelling Variants Produce the Same Operation Identity") {
