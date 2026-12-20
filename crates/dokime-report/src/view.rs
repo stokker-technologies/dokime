@@ -66,8 +66,9 @@ pub fn app(r: Saved) -> impl IntoView {
         <style>{r.appearance.and_then(|a|a.stylesheet.as_deref()).unwrap_or_default()}</style>
         <header>
             {(r.selected==0).then(||view!{
-                <button aria-label="Toggle Sidebar" on:click=move|_|collapsed.update(|v|*v = !*v)>"☰"</button>
-                {move||(selected.get()!=0).then(||view!{<button on:click=move|_|select(0)>"← Back"</button>})}
+                <button class="icon" title="Toggle Sidebar" aria-label="Toggle Sidebar" on:click=move|_|collapsed.update(|v|*v = !*v)>
+                    <svg viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+                </button>
             })}
             {r.logo(dark).map(|src|view!{<img src=src alt=""/>})}<strong>{r.brand}" Report"</strong><span>{report::date(r.metadata.generated_at)}</span></header>
         <div class="shell">{navigation}<main>

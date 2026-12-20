@@ -14,6 +14,9 @@ body { background: var(--background); color: var(--foreground); margin: 0; overf
 header, .heading, .tabs, .pager, .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
 header { height: 54px; padding: 0 24px; border-bottom: 1px solid var(--border); background: var(--card) }
 header img { max-height: 30px; max-width: 120px }
+header button.icon { display: grid; place-items: center; width: 34px; padding: 0; border: none; background: transparent; color: var(--muted-foreground) }
+header button.icon:hover { background: var(--muted); color: var(--foreground) }
+header button.icon svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round }
 header span { margin-left: auto }
 .shell { display: flex }
 nav { width: 256px; flex: none; position: sticky; top: 0; padding: 12px; height: 100vh; overflow: auto; border-right: 1px solid var(--border) }
