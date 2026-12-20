@@ -30,6 +30,10 @@ dokime plugin dev .
 
 ## Plugin Declarations
 
+The plugin class name supplies `Identifier` and `Label`. Override these properties
+to customize them, and override `Description`, `Tags` and `Attributes` to add details.
+The label cannot be blank.
+
 ```csharp
 using Dokime.Templates;
 

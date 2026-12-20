@@ -14,6 +14,33 @@ namespace Stories.Integration;
 public sealed class AuthorDeclaresQualifiedMembers
 {
   [Fact]
+  public void PluginMetadataIsContributedAndALabelIsRequired()
+  {
+    var declarations = new MeterPlugin().Adapter.Build().Declarations();
+    var section = Assert.Single(declarations.Sections, item => item.Type == Metadata.Descriptor.FullName);
+    var metadata = Metadata.Parser.ParseFrom(section.Payload);
+    Assert.Equal("meter", metadata.Identifier);
+    Assert.Equal("Meter", metadata.Label);
+    Assert.Equal("Reads voltage.", metadata.Description);
+    Assert.Equal("bench", Assert.Single(metadata.Tags));
+    Assert.Equal("can", metadata.Attributes["bus"].Text);
+    var error = Assert.Throws<ArgumentException>(() => new UnlabelledPlugin().Describe());
+    Assert.Equal("Declare Plugin unlabelled: Give It a Label", error.Message);
+  }
+
+  private sealed class MeterPlugin : Dokime.Plugin
+  {
+    public override string Description => "Reads voltage.";
+    public override IReadOnlyList<string> Tags => ["bench"];
+    public override IReadOnlyDictionary<string, object?> Attributes => new Dictionary<string, object?> { ["bus"] = "can" };
+  }
+
+  private sealed class UnlabelledPlugin : Dokime.Plugin
+  {
+    public override string Label => " ";
+  }
+
+  [Fact]
   public async Task UntypedOperationUsesTheLibraryChildCarrierWithoutAPeerContract()
   {
     var plugin = new CallerPlugin();
