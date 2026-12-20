@@ -148,25 +148,27 @@ impl Progress {
 
 impl Render for Progress {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut parts = vec![];
+        let mut row = h_flex().gap_2().items_center().text_sm().text_color(cx.theme().muted_foreground);
         if let Some(e) = self.execution(cx) {
-            let status = if e.controls.as_ref().is_some_and(|c| c.stop_requested) {
-                "Stopping"
+            let status = model::execution_status(e);
+            let (label, tone) = if e.controls.as_ref().is_some_and(|c| c.stop_requested) {
+                ("Stopping", model::Tone::Warning)
             } else if e.controls.as_ref().is_some_and(|c| c.paused) {
-                "Paused"
+                ("Paused", model::Tone::Warning)
             } else {
-                model::execution_status(e).label()
+                (status.label(), status.tone())
             };
-            parts.push(status.to_owned());
-            parts.push(model::progress(e, &[], Some(&std::time::SystemTime::now().into())));
+            row = row.child(crate::components::tone_pill(label, tone, cx));
+            let mut parts = vec![model::progress(e, &[], Some(&std::time::SystemTime::now().into()))];
             if let Some(p) = self.frame.as_ref().and_then(|f| f.value.as_ref()).or(e.progress.as_ref())
                 && e.finished_at.is_none()
                 && p.total > 0
             {
                 parts.push(format!("{}/{}", p.completed, p.total))
             }
+            parts.retain(|p| !p.is_empty());
+            row = row.child(parts.join(" · "));
         }
-        parts.retain(|p| !p.is_empty());
-        div().text_sm().text_color(cx.theme().muted_foreground).child(parts.join(" · "))
+        row
     }
 }

@@ -730,13 +730,14 @@ pub fn project(
         Unspecified => return Err("Unknown plot kind".into()),
     })
 }
-pub struct Statistics<'a> {
-    pub series: &'a PlotSeries,
+pub struct Statistics {
     pub label: String,
     pub cells: [String; 7],
 }
-pub fn statistics<'a>(plot: &Plot, data: &'a PlotPayload) -> Vec<Statistics<'a>> {
-    let summaries: HashMap<_, _> = data.summaries.iter().map(|s| (&s.series_id, s)).collect();
+/// One row per plotted series. Histograms and box plots summarise their source values, which
+/// their own analysis carries, so their rows read from it rather than from the drawn bins.
+pub fn statistics(plot: &Plot, data: &PlotPayload) -> Vec<Statistics> {
+    let summaries: HashMap<_, _> = data.summaries.iter().map(|s| (s.series_id.as_str(), s)).collect();
     let number = |n: Option<f64>| {
         n.filter(|v| v.is_finite()).map_or_else(|| "-".into(), |v| format!("{v:.d$}", d = if v.abs() >= 100. { 0 } else { 2 }))
     };
@@ -747,14 +748,49 @@ pub fn statistics<'a>(plot: &Plot, data: &'a PlotPayload) -> Vec<Statistics<'a>>
         },
         None => "-".into(),
     };
+    let mut analysed: HashMap<&str, [String; 7]> = HashMap::new();
+    match data.analysis.as_ref().and_then(|a| a.result.as_ref()).and_then(|r| r.kind.as_ref()) {
+        Some(Analysis::Histogram(h)) => {
+            for s in &h.series {
+                let t = s.statistics.clone().unwrap_or_default();
+                analysed.insert(
+                    &s.key,
+                    [
+                        s.count.to_string(),
+                        stat(&t.min),
+                        stat(&t.max),
+                        stat(&t.mean),
+                        stat(&t.median),
+                        number(Some(t.std)),
+                        number(Some(t.rms)),
+                    ],
+                );
+            }
+        }
+        Some(Analysis::BoxPlot(b)) => {
+            for s in &b.series {
+                analysed
+                    .insert(&s.key, [s.count.to_string(), stat(&s.min), stat(&s.max), "-".into(), stat(&s.median), "-".into(), "-".into()]);
+            }
+        }
+        _ => {}
+    }
+    let cells = |key: &str| {
+        summaries.get(key).map_or_else(
+            || analysed.get(key).cloned().unwrap_or_else(|| std::array::from_fn(|_| "-".into())),
+            |v| [v.count.to_string(), stat(&v.min), stat(&v.max), stat(&v.mean), stat(&v.median), number(v.std), number(v.rms)],
+        )
+    };
+    if data.series.is_empty() {
+        let mut keys: Vec<_> = analysed.keys().copied().collect();
+        keys.sort_unstable();
+        return keys.into_iter().map(|k| Statistics { label: k.to_owned(), cells: cells(k) }).collect();
+    }
     data.series
         .iter()
-        .map(|s| {
-            let cells = summaries.get(&s.key).map_or_else(
-                || std::array::from_fn(|_| "-".into()),
-                |v| [v.count.to_string(), stat(&v.min), stat(&v.max), stat(&v.mean), stat(&v.median), number(v.std), number(v.rms)],
-            );
-            Statistics { series: s, label: name(plot, s), cells }
+        .map(|s| Statistics {
+            label: name(plot, s),
+            cells: cells(&s.key),
         })
         .collect()
 }

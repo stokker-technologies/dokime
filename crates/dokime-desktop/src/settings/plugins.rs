@@ -116,16 +116,21 @@ impl Settings {
         self.plugin_pages(cx).into_iter().map(|p| (p.title(), Route::Plugin { plugin: p.entry.name.clone() }))
     }
 
-    pub(super) fn plugin_index(&self, name: &str, cx: &App) -> usize {
-        self.plugin_pages(cx)
-            .iter()
-            .position(|p| p.entry.name == name || p.entry.description.as_ref().is_some_and(|d| d.id == name))
-            .map_or(8, |i| 9 + i)
-    }
     pub(super) fn plugins(&self, cx: &Context<Self>) -> Vec<SettingItem> {
         let data = self.plugins.read(cx);
         let Some(entries) = &data.value else { return unavailable(data) };
         let Some(host) = self.session.read(cx).client.clone() else { return unavailable(data) };
+        if let Some(plugin) = self.plugin.as_ref().and_then(|name| {
+            entries.iter().find(|p| p.visible() && (&p.entry.name == name || p.entry.description.as_ref().is_some_and(|d| &d.id == name)))
+        }) {
+            let back = Self::action(cx, |this, _, cx| {
+                this.plugin = None;
+                cx.notify()
+            });
+            let mut rows = vec![row(plugin.title(), "Plugin Settings", None, move |cx| button(cx, "All Plugins", back.clone()))];
+            rows.extend(self.plugin(plugin, cx));
+            return rows;
+        }
         let choose = Self::choose(cx, None, super::install::install);
         let owner = cx.weak_entity();
         let title = if entries.is_empty() { "No Plugins Installed" } else { "Install or Update" };
@@ -199,37 +204,23 @@ impl Settings {
             });
             let settings = p.visible().then(|| {
                 let name = p.entry.name.clone();
-                Self::action(cx, move |this, w, cx| {
-                    let page_ix = this.plugin_index(&name, cx);
-                    this.state.update(cx, |state, cx| {
-                        state.set_query("", w, cx);
-                        state.set_selected_index(SelectIndex { page_ix, group_ix: None }, cx);
-                    });
+                Self::action(cx, move |this, _, cx| {
+                    this.plugin = Some(name.clone());
+                    cx.notify()
                 })
             });
             let title = p.title();
             rows.push(row(title, format!("{status} · {source}"), None, move |cx| {
                 let toggle = toggle.clone();
                 h_flex()
-                    .gap_1()
-                    .child(
-                        Switch::new("enabled")
-                            .accessibility_label("Enabled")
-                            .min_h(super::control_height(cx))
-                            .checked(enabled)
-                            .on_click(move |_, w, cx| toggle(w, cx)),
-                    )
+                    .items_center()
+                    .gap_2()
+                    .child(Switch::new("enabled").accessibility_label("Enabled").checked(enabled).on_click(move |_, w, cx| toggle(w, cx)))
                     .children(settings.clone().map(|action| button(cx, "Settings", action)))
                     .child(button(cx, "Reload", reload.clone()))
                     .child(button(cx, "Remove", remove.clone()))
             }));
         }
-        rows.push(row(
-            "Organization Releases",
-            "The host does not publish its target yet. Choose a verified archive to update.",
-            None,
-            |_| div(),
-        ));
         rows
     }
 
