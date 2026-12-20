@@ -57,7 +57,7 @@ pub async fn handle(context: &Context, request: ExecutionsStartRequest) -> Resul
                 return Err(Error::Conflict("Start Execution: Resolve the Existing Run Mode".into()));
             }
         } else {
-            context.host.start_existing(&request.name, mode).await?;
+            context.host.start_existing(&request.name, mode, &request.operator).await?;
         }
         Ok(ExecutionsStartResponse {
             execution: Some(crate::host::execution_state::detail(context, &request.name).await?),

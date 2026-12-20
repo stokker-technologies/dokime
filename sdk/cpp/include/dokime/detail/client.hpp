@@ -46,6 +46,7 @@ struct ClientState {
   std::shared_ptr<grpc::Channel> channel;
   std::optional<Transport> transport;
   std::string access_key;
+  std::string operator_name;
   std::atomic<bool> closed = false;
   mutable std::mutex contexts_mutex;
   mutable std::vector<std::weak_ptr<grpc::ClientContext>> contexts;
@@ -81,6 +82,7 @@ struct ExecutionState {
   std::shared_ptr<CaseState> test_case;
   static std::shared_ptr<ExecutionState> bind(std::shared_ptr<ClientState> client, client::ExecutionDetail detail,
                                               std::shared_ptr<CycleState> cycle = {}, std::shared_ptr<CaseState> test_case = {});
+  void start(std::string request_id);
   void observe(client::ExecutionDetail detail);
 };
 struct RegistrationState {

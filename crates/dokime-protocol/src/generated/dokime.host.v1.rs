@@ -104,6 +104,8 @@ pub struct CyclesCreateRequest {
     pub source_cycle: ::prost::alloc::string::String,
     #[prost(string, tag = "5")]
     pub request_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub operator: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2358,6 +2360,8 @@ pub struct ExecutionsCreateRequest {
     pub executions: ::prost::alloc::vec::Vec<ExecutionBinding>,
     #[prost(string, tag = "3")]
     pub request_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub operator: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2376,6 +2380,8 @@ pub struct ExecutionsStartRequest {
     pub request_id: ::prost::alloc::string::String,
     #[prost(enumeration = "ExecutionMode", tag = "3")]
     pub mode: i32,
+    #[prost(string, tag = "4")]
+    pub operator: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -12378,8 +12384,6 @@ pub struct ApplicationSettings {
     pub telemetry: ::core::option::Option<TelemetryPreferences>,
     #[prost(message, optional, tag = "7")]
     pub sync: ::core::option::Option<SyncSettings>,
-    #[prost(message, optional, tag = "8")]
-    pub workstation: ::core::option::Option<WorkstationSettings>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -12605,14 +12609,6 @@ pub struct SyncSettings {
 pub struct TelemetryPreferences {
     #[prost(uint64, tag = "1")]
     pub interval_ms: u64,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct WorkstationSettings {
-    #[prost(string, tag = "1")]
-    pub operator: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub machine: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

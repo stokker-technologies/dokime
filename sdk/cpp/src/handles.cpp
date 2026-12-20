@@ -283,6 +283,14 @@ shared_ptr<ExecutionState> ExecutionState::bind(shared_ptr<ClientState> client, 
   }
   return make_shared<ExecutionState>(ExecutionState{move(client), move(detail), move(cycle), move(test_case)});
 }
+void ExecutionState::start(string request_id) {
+  client::ExecutionsStartOptions options;
+  options.request_id = move(request_id);
+  options.context = client->context();
+  observe(
+      client->transport->executions.start(detail.summary().execution_id(), client::EXECUTION_MODE_AUTOMATIC, client->operator_name, options)
+          .execution());
+}
 void ExecutionState::observe(client::ExecutionDetail observed) {
   if (observed.summary().execution_id() != detail.summary().execution_id() || observed.cycle_id() != cycle->summary.cycle_id() ||
       observed.summary().case_id() != test_case->identifier)
@@ -441,7 +449,7 @@ Cycle Client::cycle(const string &label, optional<string> request_id) {
   client::CyclesCreateOptions options;
   options.request_id = detail::mutation_identity(move(request_id));
   options.context = state_->context();
-  const auto result = state_->transport->cycles.create({}, metadata, false, "", options);
+  const auto result = state_->transport->cycles.create({}, metadata, false, "", state_->operator_name, options);
   if (!result.has_cycle() || result.cycle().cycle_id().empty())
     throw runtime_error("Create Cycle: Read the Host-Assigned Cycle Identity");
   return Cycle(make_shared<detail::CycleState>(detail::CycleState{state_, result.cycle(), {}}));
@@ -628,7 +636,7 @@ Execution Cycle::execution(const Case &test_case, optional<string> request_id) {
   client::ExecutionsCreateOptions options;
   options.request_id = identity;
   options.context = state_->client->context();
-  const auto result = state_->client->transport->executions.create(identifier(), {binding}, options);
+  const auto result = state_->client->transport->executions.create(identifier(), {binding}, state_->client->operator_name, options);
   if (result.executions_size() != 1)
     throw runtime_error("Create Execution: Read Exactly One Bound Execution");
   return Execution(detail::ExecutionState::bind(state_->client, result.executions(0), state_, test_case.state_));
@@ -718,10 +726,7 @@ Execution &Execution::refresh() {
   return *this;
 }
 void Execution::start(optional<string> request_id) {
-  client::ExecutionsStartOptions options;
-  options.request_id = detail::mutation_identity(move(request_id));
-  options.context = state_->client->context();
-  state_->observe(state_->client->transport->executions.start(identifier(), client::EXECUTION_MODE_AUTOMATIC, options).execution());
+  state_->start(detail::mutation_identity(move(request_id)));
 }
 void Execution::stop(optional<string> request_id) {
   client::ExecutionsStopOptions options;
@@ -777,14 +782,8 @@ optional<Progress> ProgressStream::next() try {
     return {};
   const auto execution = state_->execution;
   if (state_->start) {
-    const auto identity = move(*state_->start);
+    execution->start(move(*state_->start));
     state_->start.reset();
-    client::ExecutionsStartOptions options;
-    options.context = execution->client->context();
-    options.request_id = identity;
-    execution->observe(execution->client->transport->executions
-                           .start(execution->detail.summary().execution_id(), client::EXECUTION_MODE_AUTOMATIC, options)
-                           .execution());
   }
   if (!state_->watch) {
     client::ExecutionsProgressWatchOptions options;

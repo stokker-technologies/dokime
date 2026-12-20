@@ -52,19 +52,19 @@ fn execution_capabilities() -> Result<(), Box<dyn Error>> {
             let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
             let entry = host.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let origin = host.materialize(&entry, "execution.execution.capture", super::support::parameters(29.0, 0, true)).await?;
-            let cycle = host.start_cycle(vec![origin]).await?;
+            let cycle = host.start_cycle(vec![origin], "").await?;
             let execution = cycle.executions[0].clone();
             host.next_prompt(&execution).await?;
             let active = host.capabilities(&execution)?;
             assert!(active.running && active.inspect);
             assert!(!active.start && !active.export);
-            assert!(host.start_execution(&execution).await.is_err());
+            assert!(host.start_execution(&execution, "").await.is_err());
             host.stop_execution(&execution)?;
             cycle.wait().await?;
             let sealed = host.capabilities(&execution)?;
             assert!(sealed.inspect && sealed.export);
             assert!(!sealed.start && !sealed.running);
-            assert!(host.start_execution(&execution).await.is_err());
+            assert!(host.start_execution(&execution, "").await.is_err());
             assert!(host.stop_execution(&execution).unwrap_err().to_string().to_lowercase().contains("stop"));
             let mut bytes = Vec::new();
             host.store().write_execution_archive(&execution, &mut bytes, Default::default())?;
@@ -89,7 +89,7 @@ fn execution_capabilities() -> Result<(), Box<dyn Error>> {
             // Running the Same Origin Again Creates New Evidence and Preserves the Earlier Execution
             let before = host.execution(&execution)?;
             let origin = before.execution.origin.clone().expect("plugin runs freeze their origin");
-            let cycle = host.start_cycle(vec![origin]).await?;
+            let cycle = host.start_cycle(vec![origin], "").await?;
             assert_ne!(cycle.executions[0], execution);
             let prompt = host.next_prompt(&cycle.executions[0]).await?;
             super::support::answer(&host, &cycle.executions[0], prompt)?;

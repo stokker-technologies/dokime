@@ -2081,6 +2081,7 @@ class CyclesResource:
         metadata: dokime_sdk._generated.proto.model.v1.metadata_pb2.Metadata,
         continue_automatically: bool,
         source_cycle: str,
+        operator: str,
         *,
         request_id: str | None = None,
         call_metadata: Metadata | None = None,
@@ -2093,6 +2094,7 @@ class CyclesResource:
             continue_automatically=continue_automatically,
             source_cycle=source_cycle,
             request_id=request_id if request_id is not None else str(uuid4()),
+            operator=operator,
         )
         response = await unary(
             self._channel,
@@ -2423,6 +2425,7 @@ class ExecutionsResource:
         self,
         parent: str,
         executions: Sequence[ExecutionBinding],
+        operator: str,
         *,
         request_id: str | None = None,
         call_metadata: Metadata | None = None,
@@ -2430,7 +2433,7 @@ class ExecutionsResource:
         credentials: CallCredentials | None = None,
     ) -> ExecutionsCreateResponse:
         request = ExecutionsCreateRequest(
-            parent=parent, executions=executions, request_id=request_id if request_id is not None else str(uuid4())
+            parent=parent, executions=executions, request_id=request_id if request_id is not None else str(uuid4()), operator=operator
         )
         response = await unary(
             self._channel,
@@ -2448,13 +2451,16 @@ class ExecutionsResource:
         self,
         name: str,
         mode: ExecutionMode,
+        operator: str,
         *,
         request_id: str | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> ExecutionsStartResponse:
-        request = ExecutionsStartRequest(name=name, request_id=request_id if request_id is not None else str(uuid4()), mode=mode)
+        request = ExecutionsStartRequest(
+            name=name, request_id=request_id if request_id is not None else str(uuid4()), mode=mode, operator=operator
+        )
         response = await unary(
             self._channel,
             "/dokime.host.v1.Executions/Start",

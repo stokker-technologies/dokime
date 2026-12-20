@@ -68,7 +68,7 @@ fn window_setting_overrides_host_window() -> Result<(), Box<dyn Error>> {
             },
         )]);
         let origin = host.materialize(&entry, "execution.execution.windows", rows).await?;
-        let cycle = host.start_cycle(vec![origin]).await?.wait().await?;
+        let cycle = host.start_cycle(vec![origin], "").await?.wait().await?;
         let mut granted = HashMap::<String, Vec<f64>>::new();
         for sample in &cycle.executions[0].samples {
             let reading = <support::Reading as prost::Message>::decode(sample.row.as_slice())?;

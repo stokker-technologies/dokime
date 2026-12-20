@@ -63,7 +63,7 @@ fn window_lag_recovers() -> Result<(), Box<dyn Error>> {
         let host = Host::open(root.path(), settings, support::service_settings()).await?;
         let entry = host.add_managed("boundary", &support::boundary_fixture()?, &[]).await?;
         let origin = host.materialize(&entry, "execution.execution.lag", HashMap::new()).await?;
-        let cycle = host.start_cycle(vec![origin]).await?.wait().await?;
+        let cycle = host.start_cycle(vec![origin], "").await?.wait().await?;
         let execution = &cycle.executions[0];
 
         // Intentional Holes Retain Their Extent Without Interrupting the Execution or Losing Later Samples.

@@ -61,7 +61,8 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
         let mut identifiers = HashSet::new();
         let plugins = context.host.plugins().await?;
         let suites = context.host.suites()?;
-        let (operator, machine) = crate::host::settings::preferences::workstation(context).await?;
+        let operator = operator(&request.operator)?;
+        let machine = context.host.identity().display_name;
         let mut prepared = Vec::new();
         for binding in &request.executions {
             if Uuid::parse_str(&binding.execution_id).is_err() || !identifiers.insert(&binding.execution_id) {
@@ -116,7 +117,7 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
         drop(administration);
         if cycle.continue_automatically && cycle.status != CycleStatus::Paused as i32 {
             for binding in &request.executions {
-                context.host.start_existing(&binding.execution_id, ExecutionMode::Automatic).await?;
+                context.host.start_existing(&binding.execution_id, ExecutionMode::Automatic, &operator).await?;
             }
         }
         let mut executions = Vec::with_capacity(request.executions.len());
@@ -131,7 +132,24 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
     .await
 }
 
-/* === Private Functions === */
+/// Resolve the application-supplied display name before recording an execution.
+pub fn operator(name: &str) -> Result<String> {
+    let name = name.trim();
+    let name = if name.is_empty() {
+        ["USERNAME", "USER"]
+            .into_iter()
+            .filter_map(|key| std::env::var(key).ok())
+            .map(|value| value.trim().to_owned())
+            .find(|value| !value.is_empty())
+            .unwrap_or_else(|| "Operator".into())
+    } else {
+        name.to_owned()
+    };
+    if name.chars().count() > 80 {
+        return Err(Error::Invalid("Name the Operator: Supply at Most 80 Characters".into()));
+    }
+    Ok(name)
+}
 
 /* === Tests === */
 

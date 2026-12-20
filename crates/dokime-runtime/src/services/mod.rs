@@ -395,7 +395,6 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
             seconds: host.now_ns().div_euclid(1_000_000_000),
             nanos: host.now_ns().rem_euclid(1_000_000_000) as i32,
         }),
-        // Executions Record the Computer's Name as Where They Ran Unless Settings Name the Machine.
         display_name: sysinfo::System::host_name().ok().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "This Computer".into()),
     };
     let binding = Arc::new(Binding::default());

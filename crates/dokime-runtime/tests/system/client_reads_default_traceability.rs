@@ -61,7 +61,7 @@ fn client_reads_default_traceability() -> Result<(), Box<dyn Error>> {
             },
         )]);
         let origin = host.materialize(&plugin, "execution.execution.boundary", parameters).await?;
-        let cycle = host.start_cycle(vec![origin]).await?.wait().await?;
+        let cycle = host.start_cycle(vec![origin], "  Ada  ").await?.wait().await?;
         let execution = &cycle.executions[0].execution;
         assert_eq!(Termination::try_from(execution.termination)?, Termination::Completed);
 
@@ -83,6 +83,11 @@ fn client_reads_default_traceability() -> Result<(), Box<dyn Error>> {
         assert!(!application.is_empty());
         assert_eq!(&entries["dokime.operator"].section, application);
         assert_eq!(&entries["dokime.machine"].section, application);
+        assert_eq!(execution.operator, "Ada");
+        assert_eq!(execution.machine, sysinfo::System::host_name()?);
+        for (key, expected) in [("dokime.operator", &execution.operator), ("dokime.machine", &execution.machine)] {
+            assert_eq!(entries[key].value.as_ref().unwrap().kind, Some(value::Kind::Text(expected.clone())));
+        }
         let instrument = entries["execution.model"];
         assert_eq!(instrument.section, "Instrument");
         assert_eq!(instrument.source, "execution");

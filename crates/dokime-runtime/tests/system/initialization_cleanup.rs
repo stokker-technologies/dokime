@@ -60,7 +60,7 @@ fn initialization_failure_and_cancellation_clean_partial_resources_once() -> Res
                 let mut parameters = super::support::parameters(17.0, 0, true);
                 parameters.insert(parameter.into(), Value { kind: Some(value::Kind::Boolean(true)) });
                 let origin = host.materialize(&entry, "execution.execution.capture", parameters).await?;
-                let cycle = host.start_cycle(vec![origin]).await?;
+                let cycle = host.start_cycle(vec![origin], "").await?;
                 let execution = cycle.executions[0].clone();
                 if cancelled {
                     host.next_prompt(&execution).await?;

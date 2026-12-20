@@ -146,7 +146,7 @@ public sealed class Cycle
       throw new ArgumentException("Create Execution: Select a Case from This Client");
     var identity = Client.Identity(requestId);
     var reply = await client.Transport.Executions.Create(Identifier,
-      [new ExecutionBinding { CaseId = testCase.Identifier, ExecutionId = MutationIdentity.Execution(Identifier, identity) }], identity, client.Options(cancellationToken));
+      [new ExecutionBinding { CaseId = testCase.Identifier, ExecutionId = MutationIdentity.Execution(Identifier, identity) }], client.Operator, identity, client.Options(cancellationToken));
     if (reply.Executions.Count != 1)
       throw new InvalidDataException("Create Execution: Request Exactly One Bound Execution");
     return new Execution(client, reply.Executions[0], this, testCase);
@@ -247,7 +247,7 @@ public sealed class Execution
   }
   public async Task StartAsync(string? requestId = null, CancellationToken cancellationToken = default)
   {
-    var reply = await client.Transport.Executions.Start(Identifier, ExecutionMode.Automatic, Client.Identity(requestId), client.Options(cancellationToken));
+    var reply = await client.Transport.Executions.Start(Identifier, ExecutionMode.Automatic, client.Operator, Client.Identity(requestId), client.Options(cancellationToken));
     Observe(reply.Execution);
   }
   public async IAsyncEnumerable<Progress> WatchAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)

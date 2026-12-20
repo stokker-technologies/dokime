@@ -28,6 +28,7 @@ public sealed class Client : IAsyncDisposable
   private readonly CancellationTokenSource promptCancellation = new();
   private Func<PromptQuestion, Task<PromptAnswer>>? promptHandler;
   private Task? promptTask;
+  internal string Operator { get; init; } = "";
   internal Transport.Client Transport
   {
     get;
@@ -103,7 +104,7 @@ public sealed class Client : IAsyncDisposable
           throw new ArgumentException("Connect: HTTP Cannot Carry a Certificate");
         channel = GrpcChannel.ForAddress(uri, new GrpcChannelOptions { HttpHandler = handler });
         var headers = token is null ? null : new Grpc.Core.Metadata { { "authorization", $"Bearer {token}" } };
-        var client = new Client(channel.CreateCallInvoker(), channel, headers);
+        var client = new Client(channel.CreateCallInvoker(), channel, headers) { Operator = settings.Operator };
         var options = new CallOptions(headers, DateTime.UtcNow.Add(settings.ConnectTimeout), cancellationToken);
         var status = await client.Transport.Status.Get(options);
         if (expectedHost is not null && status.Status.Identity.HostId != expectedHost)
@@ -151,7 +152,7 @@ public sealed class Client : IAsyncDisposable
 
   public async Task<Cycle> CycleAsync(string label, string? requestId = null, CancellationToken cancellationToken = default)
   {
-    var result = await Transport.Cycles.Create([], new Metadata { Label = label }, false, "", Identity(requestId), Options(cancellationToken));
+    var result = await Transport.Cycles.Create([], new Metadata { Label = label }, false, "", Operator, Identity(requestId), Options(cancellationToken));
     return new Cycle(this, result.Cycle);
   }
 

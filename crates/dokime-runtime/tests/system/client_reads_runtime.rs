@@ -158,6 +158,7 @@ fn client_reads_runtime() -> Result<(), Box<dyn Error>> {
             let client = Client::from_channel(channel, super::support::client_settings())?;
             let status = client.status.get().await?;
             let identity = status.status.as_ref().unwrap().identity.as_ref().unwrap();
+            assert_eq!(identity.application_version, env!("CARGO_PKG_VERSION"));
             let build = status.build.as_ref().unwrap();
             assert_eq!(build.source_revision, env!("DOKIME_SOURCE_REVISION"));
             assert_eq!(build.channel, env!("DOKIME_BUILD_CHANNEL"));

@@ -474,6 +474,22 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
+    /// Record Who Started an Open Execution When It Differs From Who Created It.
+    pub fn record_operator(&self, execution: &str, operator: &str) -> Result<()> {
+        let connection = self.lock()?;
+        require_open(&connection, execution)?;
+        let payload: Vec<u8> = connection.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
+        let mut value = Execution::decode(payload.as_slice())?;
+        if !matches!(value.origin.as_ref().and_then(|origin| origin.kind.as_ref()), Some(origin::Kind::PluginRun(_)))
+            || self.readable_position(&connection, execution)? != 0
+        {
+            return Err(Error::Invalid("Name the Operator: Select an Unstarted Plugin Execution".into()));
+        }
+        value.operator = operator.into();
+        connection.execute("UPDATE executions SET payload=?2 WHERE id=?1", params![execution, value.encode_to_vec()])?;
+        self.evidence_changed();
+        Ok(())
+    }
     pub fn cycle_is_sealed(&self, cycle: &str) -> Result<bool> {
         Ok(self.reader()?.query_row(
             "SELECT EXISTS(SELECT 1 FROM executions WHERE cycle=?1) AND NOT EXISTS(SELECT 1 FROM executions WHERE cycle=?1 AND state!=2)",

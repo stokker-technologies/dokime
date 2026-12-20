@@ -36,6 +36,9 @@ pub(crate) struct Args {
     #[arg(long, help = "Reuse This Identity When Retrying the Same Mutation")]
     request_id: Option<String>,
 
+    #[arg(long, default_value = "", help = "Operator Name Recorded on the Execution")]
+    operator: String,
+
     #[arg(help = "Cycle to Rerun")]
     cycle: String,
 
@@ -66,7 +69,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
         label: args.cycle.clone(),
         ..Default::default()
     });
-    let value = client.cycles.create_with(Vec::new(), metadata, true, args.cycle, options).await?;
+    let value = client.cycles.create_with(Vec::new(), metadata, true, args.cycle, args.operator, options).await?;
     if let Some(file) = id_file {
         file.write(value.cycle.iter().map(|cycle| &cycle.cycle_id))?;
     }

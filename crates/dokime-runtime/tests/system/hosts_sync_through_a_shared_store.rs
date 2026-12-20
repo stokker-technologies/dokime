@@ -83,7 +83,7 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
             // The Bench Seals an Execution
             let runner = bench.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let origin = bench.materialize(&runner, "execution.execution.capture", super::support::parameters(21.0, 0, true)).await?;
-            let cycle = bench.start_cycle(vec![origin]).await?;
+            let cycle = bench.start_cycle(vec![origin], "").await?;
             let cycle_id = cycle.identifier.clone();
             let execution = cycle.executions[0].clone();
             let prompt = bench.next_prompt(&execution).await?;
@@ -99,7 +99,7 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
             // The Desk Is Running an Execution of Its Own, Waiting at a Prompt
             let tester = desk.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let origin = desk.materialize(&tester, "execution.execution.capture", super::support::parameters(7.0, 0, true)).await?;
-            let running = desk.start_cycle(vec![origin]).await?;
+            let running = desk.start_cycle(vec![origin], "").await?;
             let own = running.executions[0].clone();
             let prompt = desk.next_prompt(&own).await?;
 

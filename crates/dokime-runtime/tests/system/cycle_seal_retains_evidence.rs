@@ -79,14 +79,14 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             let cases = support::materialize(&client, "thermal.thermal", "thermal.thermal.cycle", HashMap::new()).await?;
             let origin = cases[0].origin.clone().unwrap();
-            let cycle = client.cycles.create(vec![origin.clone(), origin], Metadata { label: "Final Evidence".into(), ..Default::default() }, false, "").await?.cycle.unwrap();
+            let cycle = client.cycles.create(vec![origin.clone(), origin], Metadata { label: "Final Evidence".into(), ..Default::default() }, false, "", "").await?.cycle.unwrap();
             let name = cycle.cycle_id.clone();
             let executions = client.executions.list(name.clone(), Default::default(), Default::default(), Default::default()).await?.executions;
             let running = executions[0].summary.as_ref().unwrap().execution_id.clone();
             let unstarted = executions[1].summary.as_ref().unwrap().execution_id.clone();
 
             // Accept a Note and an Attached File While the Execution Runs.
-            client.executions.start(running.clone(), ExecutionMode::Automatic).await?;
+            client.executions.start(running.clone(), ExecutionMode::Automatic, "").await?;
             let mut progress = client.executions.progress.watch(running.clone()).await?;
             while let Some(frame) = progress.next().await? { if frame.phase == "prompt" { break; } }
             let execution_owner = AnnotationOwner { owner: Some(AnnotationOwnerOwner { kind: Some(annotation_owner_owner::Kind::Execution(ExecutionNoteOwner { cycle_id: name.clone(), execution_id: running.clone() })) }) };
@@ -153,7 +153,7 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             assert_eq!(not_run.summary.as_ref().unwrap().state, ExecutionState::Sealed as i32);
             assert!(!not_run.controls.unwrap().can_start);
             assert!(matches!(not_run.outcome.unwrap().attribution, Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32));
-            let refusal = client.executions.start(unstarted, ExecutionMode::Automatic).await.unwrap_err();
+            let refusal = client.executions.start(unstarted, ExecutionMode::Automatic, "").await.unwrap_err();
             assert!(refusal.message().contains(&name));
             assert!(client.evidence.notes.create(cycle_owner, NoteWritable { message: "late".into() }).await.is_err());
             assert!(client.content.artifacts.create_with(file, "late-cycle.bin", "application/octet-stream", ContentArtifactsCreateOptions { scope: Some(scope), ..Default::default() }).await.is_err());
@@ -238,7 +238,7 @@ fn cycle_seal_writes_no_temporary_files() -> Result<(), Box<dyn Error>> {
             }, PluginValue { enabled: true }).await?;
             support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             let cases = support::materialize(&client, "thermal.thermal", "thermal.thermal.cycle", HashMap::new()).await?;
-            let cycle = client.cycles.create(vec![cases[0].origin.clone().unwrap()], Metadata { label: "Report Failure".into(), ..Default::default() }, false, "").await?.cycle.unwrap();
+            let cycle = client.cycles.create(vec![cases[0].origin.clone().unwrap()], Metadata { label: "Report Failure".into(), ..Default::default() }, false, "", "").await?.cycle.unwrap();
             let name = cycle.cycle_id;
 
             // Obstruct Temporary Files: the Report Renders in Memory and the Archive Streams Into Storage, So Neither Needs One.

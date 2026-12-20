@@ -207,7 +207,6 @@ pub use crate::wire::host::UnevaluatedOutcome;
 pub use crate::wire::host::UnitFamily;
 pub use crate::wire::host::ValueFormat;
 pub use crate::wire::host::ValueFormatKind;
-pub use crate::wire::host::WorkstationSettings;
 pub use crate::wire::host::backend::EvidenceCounts;
 pub use crate::wire::host::backend::OverviewGetResponse;
 pub use crate::wire::host::backend::OverviewWatchResponse;

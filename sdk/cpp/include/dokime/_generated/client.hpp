@@ -1749,13 +1749,14 @@ struct CyclesResource {
   }
   ::dokime::client::CyclesCreateResponse create(const std::vector<::dokime::Origin> &origins, const ::dokime::Metadata &metadata,
                                                 const bool &continue_automatically, const std::string &source_cycle,
-                                                client::CyclesCreateOptions options = {}) {
+                                                const std::string &operator_, client::CyclesCreateOptions options = {}) {
     detail::packages::dokime::host::CyclesCreateRequest request;
     request.mutable_origins()->Assign(origins.begin(), origins.end());
     *request.mutable_metadata() = metadata;
     request.set_continue_automatically(continue_automatically);
     request.set_source_cycle(source_cycle);
     request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
+    request.set_operator_(operator_);
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
     detail::packages::dokime::host::CyclesCreateResponse response;
     const auto status = detail::packages::dokime::host::Cycles::NewStub(channel)->Create(context.get(), request, &response);
@@ -1974,11 +1975,12 @@ struct ExecutionsResource {
   }
   ::dokime::client::ExecutionsCreateResponse create(const std::string &parent,
                                                     const std::vector<::dokime::client::ExecutionBinding> &executions,
-                                                    client::ExecutionsCreateOptions options = {}) {
+                                                    const std::string &operator_, client::ExecutionsCreateOptions options = {}) {
     detail::packages::dokime::host::ExecutionsCreateRequest request;
     request.set_parent(parent);
     request.mutable_executions()->Assign(executions.begin(), executions.end());
     request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
+    request.set_operator_(operator_);
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
     detail::packages::dokime::host::ExecutionsCreateResponse response;
     const auto status = detail::packages::dokime::host::Executions::NewStub(channel)->Create(context.get(), request, &response);
@@ -1988,11 +1990,12 @@ struct ExecutionsResource {
     return response;
   }
   ::dokime::client::ExecutionsStartResponse start(const std::string &name, const ::dokime::client::ExecutionMode &mode,
-                                                  client::ExecutionsStartOptions options = {}) {
+                                                  const std::string &operator_, client::ExecutionsStartOptions options = {}) {
     detail::packages::dokime::host::ExecutionsStartRequest request;
     request.set_name(name);
     request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
     request.set_mode(mode);
+    request.set_operator_(operator_);
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
     detail::packages::dokime::host::ExecutionsStartResponse response;
     const auto status = detail::packages::dokime::host::Executions::NewStub(channel)->Start(context.get(), request, &response);

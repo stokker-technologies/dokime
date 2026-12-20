@@ -99,7 +99,7 @@ impl Cycle {
                         context: data::options(&h)?,
                         ..Default::default()
                     };
-                    h.client().executions.create_with(cycle, vec![binding], options).await?;
+                    h.client().executions.create_with(cycle, vec![binding], "", options).await?;
                     Ok(Some(execution_id))
                 },
                 cx,
@@ -173,7 +173,7 @@ impl Cycle {
                 };
                 h.client()
                     .cycles
-                    .create_with(vec![], meta, automatic, cycle, options)
+                    .create_with(vec![], meta, automatic, cycle, "", options)
                     .await?
                     .cycle
                     .ok_or_else(|| Status::not_found("Cycle unavailable"))

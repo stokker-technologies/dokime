@@ -2994,12 +2994,13 @@ impl Cycles {
     }
     pub async fn create(
         &self, origins: Vec<Origin>, metadata: Metadata, continue_automatically: bool, source_cycle: impl Into<String>,
+        operator: impl Into<String>,
     ) -> Result<CyclesCreateResponse, tonic::Status> {
-        self.create_with(origins, metadata, continue_automatically, source_cycle, CyclesCreateOptions::default()).await
+        self.create_with(origins, metadata, continue_automatically, source_cycle, operator, CyclesCreateOptions::default()).await
     }
     pub async fn create_with(
         &self, origins: Vec<Origin>, metadata: Metadata, continue_automatically: bool, source_cycle: impl Into<String>,
-        options: CyclesCreateOptions,
+        operator: impl Into<String>, options: CyclesCreateOptions,
     ) -> Result<CyclesCreateResponse, tonic::Status> {
         let value = CyclesCreateRequest {
             origins,
@@ -3010,6 +3011,7 @@ impl Cycles {
                 Some(value) => value,
                 None => request_id()?,
             },
+            operator: operator.into(),
         };
         let request = options.context.request(value);
         let response = self
@@ -3695,12 +3697,12 @@ impl Executions {
         Ok(response)
     }
     pub async fn create(
-        &self, parent: impl Into<String>, executions: Vec<ExecutionBinding>,
+        &self, parent: impl Into<String>, executions: Vec<ExecutionBinding>, operator: impl Into<String>,
     ) -> Result<ExecutionsCreateResponse, tonic::Status> {
-        self.create_with(parent, executions, ExecutionsCreateOptions::default()).await
+        self.create_with(parent, executions, operator, ExecutionsCreateOptions::default()).await
     }
     pub async fn create_with(
-        &self, parent: impl Into<String>, executions: Vec<ExecutionBinding>, options: ExecutionsCreateOptions,
+        &self, parent: impl Into<String>, executions: Vec<ExecutionBinding>, operator: impl Into<String>, options: ExecutionsCreateOptions,
     ) -> Result<ExecutionsCreateResponse, tonic::Status> {
         let value = ExecutionsCreateRequest {
             parent: parent.into(),
@@ -3709,6 +3711,7 @@ impl Executions {
                 Some(value) => value,
                 None => request_id()?,
             },
+            operator: operator.into(),
         };
         let request = options.context.request(value);
         let response = self
@@ -3723,11 +3726,13 @@ impl Executions {
         let response = response.into_inner();
         Ok(response)
     }
-    pub async fn start(&self, name: impl Into<String>, mode: ExecutionMode) -> Result<ExecutionsStartResponse, tonic::Status> {
-        self.start_with(name, mode, ExecutionsStartOptions::default()).await
+    pub async fn start(
+        &self, name: impl Into<String>, mode: ExecutionMode, operator: impl Into<String>,
+    ) -> Result<ExecutionsStartResponse, tonic::Status> {
+        self.start_with(name, mode, operator, ExecutionsStartOptions::default()).await
     }
     pub async fn start_with(
-        &self, name: impl Into<String>, mode: ExecutionMode, options: ExecutionsStartOptions,
+        &self, name: impl Into<String>, mode: ExecutionMode, operator: impl Into<String>, options: ExecutionsStartOptions,
     ) -> Result<ExecutionsStartResponse, tonic::Status> {
         let value = ExecutionsStartRequest {
             name: name.into(),
@@ -3736,6 +3741,7 @@ impl Executions {
                 None => request_id()?,
             },
             mode: mode as i32,
+            operator: operator.into(),
         };
         let request = options.context.request(value);
         let response = self

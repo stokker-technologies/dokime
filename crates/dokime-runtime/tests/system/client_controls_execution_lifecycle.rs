@@ -213,6 +213,7 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
                 },
                 Default::default(),
                 String::new(),
+                "",
                 CyclesCreateOptions {
                     request_id: Some(Uuid::now_v7().to_string()),
                     ..Default::default()
@@ -312,6 +313,7 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
                     execution_id: identifier.clone(),
                     case_id: case_id.clone(),
                 }],
+                "",
                 ExecutionsCreateOptions {
                     request_id: Some(Uuid::now_v7().to_string()),
                     ..Default::default()
@@ -344,6 +346,7 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
             .start_with(
                 identifier.clone(),
                 ExecutionMode::try_from(ExecutionMode::Interactive as i32)?,
+                "",
                 ExecutionsStartOptions {
                     request_id: Some(Uuid::now_v7().to_string()),
                     ..Default::default()
@@ -661,6 +664,7 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
                 Metadata { label: "Repeated Cycle".into(), ..Default::default() },
                 true,
                 cycle.cycle_id.clone(),
+                "",
                 CyclesCreateOptions {
                     request_id: Some("rerun".into()),
                     ..Default::default()
@@ -755,6 +759,7 @@ fn unfinished_command_receipts_interrupt_after_restart() -> Result<(), Box<dyn E
                     },
                     false,
                     String::new(),
+                    "",
                     CyclesCreateOptions::default(),
                 )
                 .await?
@@ -767,7 +772,7 @@ fn unfinished_command_receipts_interrupt_after_restart() -> Result<(), Box<dyn E
                     .unwrap()
                     .execution_id
                     .clone();
-            client.executions.start(identifier.clone(), ExecutionMode::Interactive).await?;
+            client.executions.start(identifier.clone(), ExecutionMode::Interactive, "").await?;
             let mut progress = client.executions.progress.watch(identifier.clone()).await?;
 
             // Run a Command Until Its Operator Prompt Is Observed
@@ -900,6 +905,7 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                         },
                         automatic,
                         String::new(),
+                        "  Ada  ",
                         CyclesCreateOptions::default(),
                     )
                     .await?
@@ -913,6 +919,7 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                     .remove(0)
                     .summary
                     .unwrap();
+                assert_eq!(first.operator, "Ada");
                 let registered = client.cases.list(cycle.cycle_id.clone()).await?.cases;
                 assert_eq!(registered.len(), 1);
                 assert_eq!(registered[0].case_id, first.case_id);
@@ -920,7 +927,11 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                 assert_eq!(registered[0].suite_id, "thermal.thermal");
                 assert_eq!(client.cases.get(first.case_id.clone(), cycle.cycle_id.clone()).await?.value.unwrap().parameter_count, 1);
                 if !automatic {
-                    client.executions.start(first.execution_id.clone(), ExecutionMode::Automatic).await?;
+                    let refused =
+                        client.executions.start(first.execution_id.clone(), ExecutionMode::Automatic, "é".repeat(81)).await.unwrap_err();
+                    assert_eq!(refused.code(), Code::InvalidArgument);
+                    let started = client.executions.start(first.execution_id.clone(), ExecutionMode::Automatic, "  Grace  ").await?;
+                    assert_eq!(started.execution.unwrap().summary.unwrap().operator, "Grace");
                 }
                 let mut progress = client.executions.progress.watch(first.execution_id.clone()).await?;
                 while let Some(frame) = progress.next().await? {
@@ -941,10 +952,12 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                             execution_id: next.clone(),
                             case_id: first.case_id.clone(),
                         }],
+                        "  Barbara  ",
                         ExecutionsCreateOptions::default(),
                     )
                     .await?;
                 assert_eq!(created.executions[0].summary.as_ref().unwrap().case_id, first.case_id);
+                assert_eq!(created.executions[0].summary.as_ref().unwrap().operator, "Barbara");
                 assert_eq!(client.cases.list(cycle.cycle_id.clone()).await?.cases[0].attempt_count, 2);
                 if automatic {
                     let mut progress = client.executions.progress.watch(next.clone()).await?;
@@ -966,6 +979,7 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                             execution_id: Uuid::now_v7().to_string(),
                             case_id: missing.clone(),
                         }],
+                        "",
                         ExecutionsCreateOptions::default(),
                     )
                     .await
@@ -984,6 +998,7 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                     },
                     false,
                     String::new(),
+                    "",
                     CyclesCreateOptions::default(),
                 )
                 .await?
@@ -997,6 +1012,7 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                         execution_id: Uuid::now_v7().to_string(),
                         case_id: cases[0].case_id.clone(),
                     }],
+                    "",
                     ExecutionsCreateOptions::default(),
                 )
                 .await?;
@@ -1021,6 +1037,7 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             let relay = Relay::start(server.endpoint()).await?;
             let client = dokime::client::connect_with(ConnectionSettings {
                 target: Some(format!("http://{}", relay.address)),
+                operator: "  Katherine  ".into(),
                 ..Default::default()
             })
             .await?;
@@ -1092,6 +1109,7 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             }
             assert_eq!(followed, [1, 2, 3]);
             running.await??;
+            assert_eq!(server.host().execution(execution.identifier())?.execution.operator, "Katherine");
 
             // Sealing Returns Once Every Handler Handled Every Row; the Failing Handler Stopped None of Them
             release.notify_one();

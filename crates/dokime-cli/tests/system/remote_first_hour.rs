@@ -195,6 +195,7 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                             },
                             false,
                             "",
+                            "",
                             CyclesCreateOptions {
                                 request_id: Some("manual".into()),
                                 ..Default::default()
@@ -210,6 +211,7 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                     let request = ExecutionsCreateRequest {
                         parent: manual.cycle_id.clone(),
                         request_id: "append".into(),
+                        operator: "  Ada  ".into(),
                         executions: vec![ExecutionBinding {
                             execution_id: appended.into(),
                             case_id: frozen.cases[0].case_id.clone(),
@@ -221,6 +223,7 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                         &super::run(&["--endpoint", &endpoint, "cycle", "append", "--request", path.to_str().unwrap(), "--json"]).await?,
                     )?;
                     assert_eq!(reply["executions"][0]["summary"]["execution_id"], appended);
+                    assert_eq!(reply["executions"][0]["summary"]["operator"], "Ada");
                     let queued: Value =
                         serde_json::from_str(&super::run(&["--endpoint", &endpoint, "execution", "show", appended, "--json"]).await?)?;
                     assert!(queued["execution"]["controls"]["can_start"].as_bool().unwrap());
@@ -244,13 +247,14 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                     assert_ne!(pages[0]["executions"][0]["summary"]["execution_id"], pages[1]["executions"][0]["summary"]["execution_id"]);
 
                     // Start the Appended Execution and Complete Its Prompt
-                    super::run(&["--endpoint", &endpoint, "execution", "start", appended]).await?;
+                    super::run(&["--endpoint", &endpoint, "execution", "start", appended, "--operator", "Grace"]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", appended, "--json"]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", appended, "--action", "0", "--accepted"])
                         .await?;
                     super::run(&["--endpoint", &endpoint, "execution", "wait", appended]).await?;
                     let completed: Value =
                         serde_json::from_str(&super::run(&["--endpoint", &endpoint, "execution", "show", appended, "--json"]).await?)?;
+                    assert_eq!(completed["execution"]["summary"]["operator"], "Grace");
                     assert_eq!(completed["execution"]["outcome"]["evaluated"]["status"], "RESULT_STATUS_PASSED");
 
                     // Stop the Other Execution While Its Prompt Waits; Stop Settles the Question
@@ -278,15 +282,19 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                     // Seal the Completed Cycle and Rerun Its Frozen Origins
                     super::run(&["--endpoint", &endpoint, "cycle", "seal", &manual.cycle_id]).await?;
                     assert!(sdk.cycles.get(manual.cycle_id.clone()).await?.cycle.unwrap().sealed);
-                    let rerun: Value =
-                        serde_json::from_str(&super::run(&["--endpoint", &endpoint, "cycle", "rerun", &manual.cycle_id, "--json"]).await?)?;
+                    let rerun: Value = serde_json::from_str(
+                        &super::run(&["--endpoint", &endpoint, "cycle", "rerun", &manual.cycle_id, "--operator", "Dorothy", "--json"])
+                            .await?,
+                    )?;
                     let rerun_id = rerun["cycle"]["cycle_id"].as_str().ok_or("Rerun Cycle: Missing Cycle")?;
                     assert_ne!(rerun_id, manual.cycle_id);
                     let rerun_executions =
                         sdk.executions.list(rerun_id, Default::default(), Default::default(), Default::default()).await?;
                     assert_eq!(rerun_executions.executions.len(), 2);
                     for execution in rerun_executions.executions {
-                        let id = execution.summary.unwrap().execution_id;
+                        let summary = execution.summary.unwrap();
+                        assert_eq!(summary.operator, "Dorothy");
+                        let id = summary.execution_id;
                         super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", &id, "--json"]).await?;
                         super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", &id, "--action", "0", "--accepted"]).await?;
                         super::run(&["--endpoint", &endpoint, "execution", "wait", &id]).await?;
