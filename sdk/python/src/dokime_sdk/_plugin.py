@@ -44,6 +44,7 @@ from ._authoring import Materialization, Observer, Record, Stream, Suite, _Templ
 from ._configuration import load
 from ._connection import connect
 from ._generated.host import HostOperation, host_requirement
+from ._generated.proto.model.v1.metadata_pb2 import Metadata
 from ._generated.proto.model.v1.scalar_pb2 import Value
 from ._generated.proto.model.v1.secrets_pb2 import SecretsDeclarations
 from ._generated.proto.plugin.v1.criteria_pb2 import CriteriaEvaluateRequest, CriteriaEvaluateResponse
@@ -56,7 +57,7 @@ from ._generated.proto.plugin.v1.executions_pb2 import (
 from ._generated.proto.plugin.v1.steps_pb2 import StepsExecuteRequest, StepsExecuteResponse
 from ._generated.proto.plugin.v1.test_cases_pb2 import TestCasesMaterializeRequest, TestCasesMaterializeResponse
 from ._payloads import message_type, pack
-from ._values import decode
+from ._values import Scalar, decode, encode
 from .templates._context import Context
 from .templates._observers import BinaryObserver, LogMatch, TextObserver, _Follower
 
@@ -82,6 +83,9 @@ class _Session:
 class Plugin:
     identifier: str
     label: ClassVar[str | None] = None
+    description: ClassVar[str] = ""
+    tags: ClassVar[Sequence[str]] = ()
+    attributes: ClassVar[Mapping[str, Scalar]] = {}
     version: ClassVar[str | None] = None
     suites: ClassVar[Sequence[type[Suite]]] = ()
     lanes: ClassVar[Sequence[Lane]] = ()
@@ -97,6 +101,8 @@ class Plugin:
         _logs.install(type(self).__module__)
         self.identifier = build_identifier(type(self).__name__, getattr(type(self), "identifier", None), class_name=True)
         self._label = self.label if self.label is not None else build_label(type(self).__name__)
+        if not self._label.strip():
+            raise ValueError(f"Declare Plugin {self.identifier}: Give It a Label")
         self._version = self.version if self.version is not None else _distribution_version(type(self))
         # Templates Declare the Observers and Records They Use; the Plugin Lists Only Those No Template Uses.
         templates = [template for suite in self.suites for template in getattr(suite, "templates", ())]
@@ -220,7 +226,16 @@ class Plugin:
         methods["initialize"] = self._lifecycle("initialize")
         methods["finalize"] = self._lifecycle("finalize")
         adapter = type("DokimeOperations", (), methods)()
-        contributions: list[Message] = [Suites(suites=[item.definition() for item in self._suites])] if self._suites else []
+        metadata = Metadata(
+            identifier=self.identifier,
+            label=self._label,
+            description=self.description,
+            tags=list(self.tags),
+            attributes={name: encode(value) for name, value in self.attributes.items()},
+        )
+        contributions: list[Message] = [metadata]
+        if self._suites:
+            contributions.append(Suites(suites=[item.definition() for item in self._suites]))
         if self._plugin_records:
             contributions.append(
                 RecordContracts(

@@ -62,7 +62,7 @@ use crate::stream::{self, Sampler};
 use crate::sync::SyncStore;
 use crate::template::validate_names;
 use crate::testing::Selected;
-use crate::{Declarations, Error, Lane, Message, Payload, RecordContract, Result};
+use crate::{Declarations, Error, Lane, Message, Metadata, Payload, RecordContract, Result, Value};
 use crate::{PromptDefinitions, RecordContracts, Suites};
 use crate::{Setting, SettingDeclaration};
 use crate::{authoring, client, configuration, follow};
@@ -85,6 +85,10 @@ struct Finalize(Executions);
 /// A product plugin; compose it with `..Plugin::of::<T>(version)`. Composition is inert until declaration validation or serve.
 pub struct Plugin {
     pub id: String,
+    pub label: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub attributes: HashMap<String, Value>,
     pub version: String,
     pub state: State,
     pub failure: Option<FailureMapper>,
@@ -130,6 +134,7 @@ pub(crate) struct Assembled {
 
 struct Assembly {
     identifier: String,
+    metadata: Metadata,
     version: String,
     state: Arc<dyn Any + Send + Sync>,
     failure: Option<FailureMapper>,
@@ -219,10 +224,11 @@ impl Assembled {
             .collect()
     }
 
-    fn new(identifier: String, version: String) -> Self {
+    fn new(metadata: Metadata, version: String) -> Self {
         Self {
             assembly: Assembly {
-                identifier,
+                identifier: metadata.identifier.clone(),
+                metadata,
                 version,
                 state: Arc::new(()),
                 failure: None,
@@ -435,6 +441,7 @@ impl Assembled {
         self.selected_observers()?;
         let Assembly {
             identifier,
+            metadata,
             version,
             state,
             failure,
@@ -457,6 +464,9 @@ impl Assembled {
         } = self.assembly;
         if !errors.is_empty() {
             return Err(Error::Invalid(errors.join("; ")));
+        }
+        if metadata.label.trim().is_empty() {
+            return Err(Error::Invalid(format!("Declare Plugin {identifier}: Give It a Label")));
         }
         let mut inner = plugin::Plugin::new(&identifier, version).register(|registrar| {
             for dependency in dependencies {
@@ -512,6 +522,7 @@ impl Assembled {
             .iter()
             .filter_map(|secret| secret.metadata.as_ref().map(|metadata| metadata.identifier.clone()))
             .collect::<HashSet<_>>();
+        inner = inner.register(|registrar| registrar.register(plugin::Contribution(Wire(metadata))))?;
         if !secrets.is_empty() {
             inner = inner.register(|registrar| registrar.register(plugin::Contribution(Wire(SecretsDeclarations { secrets }))))?;
         }
@@ -554,6 +565,10 @@ impl Plugin {
     pub fn of<T>(version: impl Into<String>) -> Self {
         Self {
             id: authoring::code_name::<T>(true),
+            label: authoring::type_label::<T>(),
+            description: String::new(),
+            tags: Vec::new(),
+            attributes: HashMap::new(),
             version: version.into(),
             state: State::default(),
             failure: None,
@@ -573,7 +588,15 @@ impl Plugin {
     }
 
     pub(crate) fn assemble(self) -> Assembled {
-        let mut assembled = Assembled::new(self.id, self.version).lifecycles(self.initialize, self.finalize);
+        let metadata = Metadata {
+            identifier: self.id,
+            label: self.label,
+            description: self.description,
+            tags: self.tags,
+            attributes: self.attributes,
+            ..Metadata::default()
+        };
+        let mut assembled = Assembled::new(metadata, self.version).lifecycles(self.initialize, self.finalize);
         assembled.assembly.state = self.state.0;
         assembled.assembly.failure = self.failure;
         for lane in self.lanes {
@@ -816,6 +839,29 @@ mod tests {
         let group = &declarations.streams[0].collection;
         assert!(!group.is_empty());
         assert!(declarations.streams.iter().all(|member| &member.collection == group));
+        Ok(())
+    }
+
+    #[test]
+    fn metadata_is_contributed_and_a_label_is_required() -> Result<()> {
+        struct ObcPlugin;
+        let declarations = Plugin {
+            description: "Drives the on-board computer.".into(),
+            tags: vec!["bench".into()],
+            ..Plugin::of::<ObcPlugin>("1.0.0")
+        }
+        .declarations()?;
+        let section = declarations.sections.iter().find(|section| section.r#type == "dokime.model.v1.Metadata").expect("Metadata");
+        let metadata = <crate::Metadata as prost::Message>::decode(section.payload.as_slice()).expect("Decode Metadata");
+        assert_eq!((metadata.identifier.as_str(), metadata.label.as_str()), ("obc", "Obc"));
+        assert_eq!(metadata.description, "Drives the on-board computer.");
+        assert_eq!(metadata.tags, ["bench"]);
+
+        let unlabelled = Plugin {
+            label: " ".into(),
+            ..Plugin::of::<ObcPlugin>("1.0.0")
+        };
+        assert!(unlabelled.declarations().is_err());
         Ok(())
     }
 
