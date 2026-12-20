@@ -6,7 +6,8 @@
 
 import asyncio
 
-from dokime_sdk import Plugin, Suite
+from dokime_sdk import Plugin, Suite, TraceabilityEntry
+from dokime_sdk.operations import Context as OperationContext
 from dokime_sdk.templates import Context, Parameter, Parameters, TestTemplate, step
 
 # === Classes === #
@@ -39,6 +40,9 @@ class Supply(TestTemplate):
     identifier = "supply"
     parameters = Required
 
+    async def cleanup(self, ctx: Context) -> None:
+        await ctx.artifact("cleanup.bin", b"cleanup")
+
     @step("Supply Project")
     async def supply(self, ctx: Context) -> None:
         await ctx.artifact(
@@ -55,6 +59,9 @@ class Inputs(Plugin):
     identifier = "inputs"
     version = "1.0.0"
     suites = (Projects,)
+
+    async def traceability(self, ctx: OperationContext) -> list[TraceabilityEntry]:
+        return [TraceabilityEntry("project", value="reserved")]
 
 
 # === Entry Point === #
