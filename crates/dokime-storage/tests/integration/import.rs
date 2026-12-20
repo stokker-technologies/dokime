@@ -174,9 +174,15 @@ async fn sealed_execution_imports_into_another_store_unchanged() -> Result<()> {
     let (target, _target_attached) = Store::open_attached(second.path()).await?;
     let imported_at = prost_types::Timestamp { seconds: 99, nanos: 0 };
     let imported = target.import_execution(Cursor::new(&archive), imported_at).await?;
-    assert!(imported.created && imported.execution == "execution");
+    assert_eq!(imported.execution, "execution");
+
+    // The Copy Stays an Interrupted Import Until the Caller Seals It
+    assert_eq!(target.interrupted_imports()?, vec!["execution".to_owned()]);
+    assert_ne!(target.cut("execution")?.state, ExecutionState::Sealed);
+    target.seal("execution", imported.seal.expect("a new copy seals once its content is restored"))?;
+    assert!(target.interrupted_imports()?.is_empty());
     let again = target.import_execution(Cursor::new(&archive), imported_at).await?;
-    assert!(!again.created && again.execution == "execution");
+    assert!(again.seal.is_none() && again.execution == "execution");
 
     // Its Artifact Comes Back With Its Record, Its Listed Digest and Its Bytes, and Its Notes With It
     for mut copy in [imported, again] {
@@ -213,7 +219,8 @@ async fn sealed_execution_imports_into_another_store_unchanged() -> Result<()> {
     // A Copy Exported Again Still Names the Host That Ran It
     let third = tempfile::tempdir()?;
     let (relay, _relay_attached) = Store::open_attached(third.path()).await?;
-    relay.import_execution(Cursor::new(&exported), imported_at).await?;
+    let relayed = relay.import_execution(Cursor::new(&exported), imported_at).await?;
+    relay.seal("execution", relayed.seal.expect("a new copy seals"))?;
     let relayed = relay.cut("execution")?.execution.provenance.expect("relayed executions keep provenance");
     assert_eq!((relayed.host.as_str(), relayed.seal.as_slice()), ("host-a", origin.seal.as_slice()));
     Ok(())
@@ -312,7 +319,7 @@ async fn interrupted_imports_are_discarded_and_import_again() -> Result<()> {
     assert!(target.interrupted_imports()?.is_empty());
     assert!(matches!(target.cut("execution"), Err(Error::NotFound(_))));
     let imported = target.import_execution(Cursor::new(&archive), Default::default()).await?;
-    assert!(imported.created);
+    target.seal("execution", imported.seal.expect("a new copy seals"))?;
     assert_eq!(target.cut("execution")?.state, ExecutionState::Sealed);
     assert_eq!(evidence(&target)?, evidence(&source)?);
 
@@ -343,7 +350,8 @@ async fn long_sample_streams_import_in_few_writes() -> Result<()> {
     // Importing Gathers Them Into Long Runs, Well Within the Store's Mutation Receipts
     let second = tempfile::tempdir()?;
     let (target, _target_attached) = Store::open_attached(second.path()).await?;
-    target.import_execution(Cursor::new(&archive), prost_types::Timestamp { seconds: 50, nanos: 0 }).await?;
+    let imported = target.import_execution(Cursor::new(&archive), prost_types::Timestamp { seconds: 50, nanos: 0 }).await?;
+    target.seal("execution", imported.seal.expect("a new copy seals"))?;
     let mut exported = Vec::new();
     target.write_execution_archive("execution", &mut exported, content()?)?;
     let (copied, recorded) = (samples(&exported)?, samples(&archive)?);

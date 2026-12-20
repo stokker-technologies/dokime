@@ -47,6 +47,7 @@ pub const ID: &str = "dokime.host.v1.files.Uploads/Delete";
 
 pub async fn handle(context: &Context, request: UploadsDeleteRequest) -> Result<UploadsDeleteResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
+        super::authorize(context, request.upload.as_ref())?;
         let session = transfer::session(request.upload)?;
         let file = StagedFile {
             history: session.history.clone(),

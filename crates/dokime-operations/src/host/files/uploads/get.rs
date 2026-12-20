@@ -46,6 +46,7 @@ pub const ID: &str = "dokime.host.v1.files.Uploads/Get";
 
 pub async fn handle(context: &Context, request: UploadsGetRequest) -> Result<UploadsGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
+        super::authorize(context, request.upload.as_ref())?;
         let upload = request.upload.ok_or_else(|| Error::Invalid(format!("{ID}: Supply Its Upload")))?;
         let file = transfer::staged(&upload)?;
         let response = context.storage::<GetFileProduction>(GetFileProductionRequest { file: Some(file.clone()), at: request.at }).await?;

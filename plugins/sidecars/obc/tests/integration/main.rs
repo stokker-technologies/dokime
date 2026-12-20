@@ -129,11 +129,13 @@ fn catalog_binds_every_document_to_declared_rows() {
         BTreeSet::from(["obc.device.read", "obc.device.set_power"])
     );
 
-    // Every Plot Field Exists in Its Stream's Frozen Row
+    // Every Plot Is Described and Every Plot Field Exists in Its Stream's Frozen Row
     let pool = DescriptorPool::from_file_descriptor_set(declarations.types.clone().unwrap()).unwrap();
     for template in &templates {
         for document in &template.documents {
             for (_, plot) in plots(document) {
+                let metadata = plot.metadata.as_ref().unwrap();
+                assert!(!metadata.description.is_empty(), "{} Has No Description", metadata.label);
                 let mut fields = Vec::new();
                 let traces = plot.traces.iter().flat_map(|trace| trace.y.iter().chain(&trace.z).chain(&trace.color));
                 for expression in plot.x.iter().chain(traces).chain(&plot.series_by).chain(&plot.cell).chain(&plot.facet) {

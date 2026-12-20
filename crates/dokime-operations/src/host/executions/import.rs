@@ -69,35 +69,36 @@ pub async fn handle(context: &Context, request: ExecutionsImportRequest) -> Resu
 
 /* === Private Functions === */
 
-/// Store the Archive's Sealed Execution, Read Straight From Its Native File, Then Republish Its Artifacts; a Replay
-/// Finishes an Interrupted Import.
+/// Store the Archive's Sealed Execution, Read Straight From Its Native File, Then Republish Its Artifacts.
 async fn import(context: &Context, archive: FileReference, request_id: &str) -> Result<String> {
     import_from(context, NativeReader::new(context, archive, None)?, request_id).await
 }
 
-/// Store the Sealed Execution an Archive Holds, Read Straight From `reader`, Then Republish Its Artifacts.
+/// Store the Sealed Execution an Archive Holds, Read Straight From `reader`, Then Republish Its Artifacts and Notes.
+///
+/// A new copy seals only as the last step; any failure before then discards it, so a partial copy never reads as sealed.
 pub(crate) async fn import_from<R: Read + Seek + Send>(context: &Context, reader: R, request_id: &str) -> Result<String> {
     let imported_at = crate::host::projection::timestamp(context.host.now_ns());
     let _admitted = context.imports.lock().await;
-    let mut imported = match context.host.store().import_execution(reader, imported_at).await {
-        Ok(imported) => imported,
-        Err(source) => {
-            discard_interrupted(context).await?;
-            return Err(source.into());
-        }
+    // Republished Files Take Fresh Identities per Attempt, So a Retry Never Replays a Discarded Attempt's Writes.
+    let attempt = format!("{request_id}/{}", uuid::Uuid::now_v7());
+    let restored = match context.host.store().import_execution(reader, imported_at).await {
+        Ok(mut imported) => restore_all(context, &mut imported, &attempt).await.map(|()| imported),
+        Err(source) => Err(source.into()),
     };
-    for artifact in imported.artifacts.clone() {
-        if crate::host::content::artifact_recorded(context, artifact.stored.artifact.as_ref().map_or("", |artifact| &artifact.artifact_id))
-            .await?
-        {
-            continue;
+    let sealed = restored.and_then(|imported| {
+        if let Some(at) = imported.seal {
+            context.host.store().seal(&imported.execution, at)?;
         }
-        restore(context, &mut imported, artifact, request_id).await?;
+        Ok(imported.execution)
+    });
+    if let Err(cause) = &sealed
+        && let Err(discard) = discard_interrupted(context).await
+    {
+        // Startup Discards It Again; the Import's Own Failure Is the One to Report.
+        tracing::warn!(%cause, %discard, "Discard Failed Import");
     }
-    for note in &imported.notes {
-        crate::host::evidence::notes::restore(context, note).await?;
-    }
-    Ok(imported.execution)
+    sealed
 }
 
 /// Remove Every Import a Failure or Restart Interrupted, So Its Archive Imports Again From the Start.
@@ -108,6 +109,22 @@ pub async fn discard_interrupted(context: &Context) -> Result<()> {
         crate::host::storage::delete_scope(context, Scope::Execution(&execution), "Discard Interrupted Import", &request_id).await?;
         context.host.store().discard_import(&execution)?;
         tracing::warn!(%execution, "Interrupted Import Discarded");
+    }
+    Ok(())
+}
+
+/// Republish Every Artifact Not Yet Recorded Here, Then Restore the Notes.
+async fn restore_all<R: Read + Seek>(context: &Context, imported: &mut Imported<R>, request_id: &str) -> Result<()> {
+    for artifact in imported.artifacts.clone() {
+        if crate::host::content::artifact_recorded(context, artifact.stored.artifact.as_ref().map_or("", |artifact| &artifact.artifact_id))
+            .await?
+        {
+            continue;
+        }
+        restore(context, imported, artifact, request_id).await?;
+    }
+    for note in &imported.notes {
+        crate::host::evidence::notes::restore(context, note).await?;
     }
     Ok(())
 }

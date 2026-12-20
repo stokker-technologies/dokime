@@ -49,12 +49,14 @@ service Files {
 
 // === Requests and Responses === //
 
+// FilesDefaultRequest for Files.Default.
 message FilesDefaultRequest {
   string suite_id = 1;
   string template_id = 2;
   string parameter = 3;
 }
 
+// FilesDefaultResponse for Files.Default.
 message FilesDefaultResponse {
   .harmos.model.v1.FileReference file = 1;
 }

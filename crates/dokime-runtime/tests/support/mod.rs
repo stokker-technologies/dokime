@@ -168,7 +168,6 @@ pub async fn materialize(
         suite_id: suite.into(),
         template_id: template.into(),
         parameters,
-        ..Default::default()
     };
     let plan = SelectionPlan {
         selections: vec![selection],
