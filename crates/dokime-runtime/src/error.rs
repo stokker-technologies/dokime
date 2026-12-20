@@ -73,8 +73,8 @@ pub enum Error {
     #[error("{0}")]
     Invalid(String),
 
-    #[error("Execution Cancelled by the Operator")]
-    Cancelled,
+    #[error("{0}")]
+    Stopped(&'static str),
 
     #[error("{}", failure_text(.0))]
     Plugin(Box<harmos_protocol::model::Failure>),

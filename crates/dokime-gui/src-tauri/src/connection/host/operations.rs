@@ -2,7 +2,7 @@
 use super::{Error, Session};
 use dokime_protocol::host;
 
-pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [61, 193, 188, 65, 232, 216, 57, 21, 81, 11, 44, 121, 76, 211, 224, 255, 17, 172, 192, 71, 113, 65, 252, 191, 212, 6, 59, 103, 130, 208, 171, 192];
+pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [72, 180, 248, 191, 233, 100, 181, 9, 141, 223, 183, 108, 51, 159, 16, 98, 158, 60, 168, 198, 104, 72, 172, 87, 115, 107, 104, 89, 209, 241, 230, 13];
 
 pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match path {

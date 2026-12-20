@@ -284,7 +284,6 @@ pub(crate) async fn start_existing_mode(host: ExecutionManager, executions: &[St
                 execution.clone(),
                 Active {
                     plugin: run.plugin.clone(),
-                    cancellation: CancellationToken::new(),
                     control: Arc::new(if mode == ExecutionMode::Interactive { RunControl::interactive() } else { RunControl::default() }),
                 },
             );
@@ -525,7 +524,7 @@ async fn follow_pauses(control: &RunControl, demand: &tokio::sync::Mutex<Demand>
         if paused {
             demand.close(bindings).await?;
             demand.held = true;
-        } else if demand.held && !control.stop_requested()? {
+        } else if demand.held && control.stop_reason()?.is_none() {
             demand.held = false;
             demand.open(bindings).await?;
         }
@@ -575,7 +574,6 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             execution: execution.clone(),
         })),
     };
-    let cancellation = lock(&host.inner.active)?.get(&execution).unwrap().cancellation.clone();
     let control = lock(&host.inner.active)?.get(&execution).unwrap().control.clone();
     tracing::info!(execution = %execution, "Queued Execution");
     states.push(RunState::Queued);
@@ -654,13 +652,13 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     }
     // Close Every Binding on Every Exit Before Removing the Sample Scope.
     let binding = &active.bindings[0].0;
-    let prepared: Result<(Resources, Termination, Vec<bool>, Result<()>)> = async {
+    let prepared: Result<(Resources, Termination, Vec<bool>, Option<String>)> = async {
         let mut dispatch = Dispatch {
             time: time.clone(),
             sample_failures: host.inner.sample_failures.clone(),
             binding,
             resources,
-            cancellation: cancellation.clone(),
+            control: &control,
             controller: controller.map(Arc::new),
         };
         states.push(RunState::Initializing);
@@ -672,8 +670,8 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         // Stop Cancels the Run Where It Is; Pause Holds Its Clock and Its Sample Demand Until Resume.
         let result: Result<()> = {
             let run = async {
-                if dispatch.cancellation.is_cancelled() {
-                    return Err(Error::Cancelled);
+                if let Some(reason) = control.stop_reason()? {
+                    return Err(Error::Stopped(reason));
                 }
                 if let Some(operation) = &template.initialize {
                     initialization_started = true;
@@ -701,7 +699,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 }
                 states.push(RunState::Stepping);
                 host.set_run_phase(&execution, "stepping")?;
-                while let Some((index, mut command)) = control.next(case, &dispatch.cancellation).await? {
+                while let Some((index, mut command)) = control.next(case).await? {
                     let step = &case.steps[index];
                     host.signal_change();
                     let identifier = step
@@ -734,13 +732,20 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                             },
                         )
                         .await;
+                    let phase = match &result {
+                        Ok(_) => ExecutionCommandPhase::Completed,
+                        Err(Error::Stopped(reason)) => {
+                            dispatch.resources.evidence("step:stopped", reason.as_bytes().to_vec(), None).await?;
+                            ExecutionCommandPhase::Interrupted
+                        }
+                        Err(error) => {
+                            dispatch.resources.failure("step", error).await?;
+                            ExecutionCommandPhase::Failed
+                        }
+                    };
                     dispatch.resources.evidence("step:end", Vec::new(), None).await?;
-                    if let Err(error) = &result {
-                        dispatch.resources.failure("step", error).await?;
-                    }
                     if let Some(mut command) = command {
-                        command.phase =
-                            if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Failed } as i32;
+                        command.phase = phase as i32;
                         command.detail = result.as_ref().err().map(ToString::to_string);
                         let now = host.now_ns();
                         command.updated_at = Some(Timestamp {
@@ -789,7 +794,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                             dispatch.resources.evidence(&mark, response.encode_to_vec(), None).await?;
                         }
                         // A Stopped Evaluation Reached No Result; Only an Error Is Its Own.
-                        Err(Error::Cancelled) => {}
+                        Err(Error::Stopped(_)) => {}
                         Err(error) => {
                             dispatch.resources.failure(&mark, error).await?;
                         }
@@ -811,28 +816,27 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             command.phase = if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Interrupted } as i32;
             dokime_operations::host::executions::commands::save(&dispatch.resources.context, &command).await?;
         }
-        // A Stopped Run Ends Where It Was; Its Cancelled Work Is the Stop, Not a Failure.
-        let result = match result {
-            Err(Error::Cancelled) if control.stop_requested()? => Ok(()),
-            result => result,
+        let failure = result.err().filter(|error| !matches!(error, Error::Stopped(_)));
+        let mut termination = match &failure {
+            Some(Error::Plugin(_)) => Termination::Failed,
+            Some(_) => Termination::Interrupted,
+            None if control.stop_reason()?.is_some() => Termination::Stopped,
+            None => Termination::Completed,
         };
-        let mut termination = match &result {
-            Ok(()) if control.stop_requested()? => Termination::Stopped,
-            Ok(()) => Termination::Completed,
-            Err(Error::Cancelled) => Termination::Cancelled,
-            Err(Error::Plugin(_)) => Termination::Failed,
-            Err(_) => Termination::Interrupted,
-        };
+        let mut reason = failure.as_ref().map(ToString::to_string);
         states.push(RunState::CleaningUp);
         host.set_run_phase(&execution, "cleaning_up")?;
-        dispatch.cancellation = CancellationToken::new();
         dispatch.resources.step.clear();
         // A Run That Stopped Early Still Ends Its Demand Before Cleanup Ends the Unit.
         if let Err(error) = demand.into_inner().close(&active.bindings).await {
             termination = Termination::Interrupted;
+            reason.get_or_insert_with(|| error.to_string());
             dispatch.resources.failure("streams", &error).await?;
         }
+        // Cleanup must run even after the run token fires.
+        let cleanup_control = RunControl::default();
         if initialization_started && let Some(operation) = &template.cleanup {
+            dispatch.control = &cleanup_control;
             let cleanup = dispatch
                 .invoke::<_, ExecutionsCleanupResponse>(
                     operation,
@@ -846,13 +850,14 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 .await;
             if let Err(error) = cleanup {
                 termination = Termination::Interrupted;
+                reason.get_or_insert_with(|| error.to_string());
                 dispatch.resources.failure("cleanup", &error).await?;
             }
         }
-        if let Err(error) = &result {
-            dispatch.resources.failure("execution", error).await?;
+        if let Some(error) = failure {
+            dispatch.resources.failure("execution", &error).await?;
         }
-        Ok((dispatch.resources, termination, evaluated, result))
+        Ok((dispatch.resources, termination, evaluated, reason))
     }
     .await;
     let closed = active.close().await;
@@ -861,7 +866,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     while observer_notes.join_next().await.is_some() {}
     host.settle_content(&execution).await;
     // Keep the Run's Failure First and Attach a Failed Close.
-    let (resources, mut termination, evaluated, result) = match prepared {
+    let (resources, mut termination, evaluated, mut reason) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             return Err(match closed {
@@ -874,27 +879,29 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         }
     };
     // A Stream Failure Found After the Last Invocation Still Names Its Stream and Action in the Outcome.
-    let mut interruption = None;
     if let Err(error) = closed {
         termination = Termination::Interrupted;
         resources.failure("streams", &error).await?;
-        interruption = Some(error.to_string());
+        reason.get_or_insert_with(|| error.to_string());
     }
     let failed = lock(&host.inner.sample_failures)?.remove(&execution);
     if let Some(source) = failed {
         termination = Termination::Interrupted;
         resources.failure("streams", &source).await?;
-        interruption.get_or_insert(source);
+        reason.get_or_insert(source);
     }
     let _finality = resources.context.administration.lock().await;
     host.inner.store.close_streams(&execution)?;
-    if termination == Termination::Completed && control.stop_requested()? {
+    if matches!(termination, Termination::Completed | Termination::Stopped)
+        && let Some(stop) = control.stop_reason()?
+    {
         termination = Termination::Stopped;
+        reason = Some(stop.into());
     }
     let attribution = if termination == Termination::Failed {
         Attribution::Evaluated(EvaluatedOutcome {
             status: ResultStatus::Failed as i32,
-            reason: result.as_ref().err().map_or_else(String::new, ToString::to_string),
+            reason: reason.unwrap_or_default(),
         })
     } else if termination == Termination::Completed && !evaluated.is_empty() {
         Attribution::Evaluated(EvaluatedOutcome {
@@ -904,9 +911,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     } else {
         Attribution::NotEvaluated(UnevaluatedOutcome {
             termination: termination as i32,
-            reason: result.as_ref().err().map(ToString::to_string).or(interruption).unwrap_or_else(|| {
-                if termination == Termination::Stopped { "Execution Stopped by the Operator" } else { "No Evaluated Criteria" }.into()
-            }),
+            reason: reason.unwrap_or_else(|| "No Evaluated Criteria".into()),
         })
     };
     host.inner.store.close(&execution, termination, ExecutionOutcome { attribution: Some(attribution) }).await?;

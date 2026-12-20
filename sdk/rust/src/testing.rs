@@ -364,7 +364,7 @@ impl Harness {
         }
         let mut termination = match &failure {
             None => Termination::Completed,
-            Some(Error::Failure(failure)) if failure.classification == Classification::Cancelled as i32 => Termination::Cancelled,
+            Some(Error::Failure(failure)) if failure.classification == Classification::Cancelled as i32 => Termination::Stopped,
             Some(_) => Termination::Failed,
         };
         // Cleanup Follows Attempted Initialization and Retains Its Partial State.
@@ -831,7 +831,7 @@ mod tests {
                 initialize: Some(Handler::new(async move |context: &Context| {
                     context.set(37_u32);
                     if cancelled {
-                        return Err(Error::failure(Classification::Cancelled, "cancelled", "Initialization Cancelled", "Run Again"));
+                        return Err(Error::failure(Classification::Cancelled, "cancelled", "Stopped by the Plugin", "Run Again"));
                     }
                     Err(Error::Invalid("Initialize: Connect the Device".into()))
                 })),
@@ -855,9 +855,11 @@ mod tests {
                 ..Plugin::of::<()>("1.0.0")
             };
             let report = Harness::new(plugin, "fixture.fixture.partial").run().await?;
-            let termination = if cancelled { Termination::Cancelled } else { Termination::Failed };
+            let termination = if cancelled { Termination::Stopped } else { Termination::Failed };
             assert_eq!(report.termination(), termination);
-            assert!(report.failure().is_some());
+            if cancelled {
+                assert!(matches!(report.failure(), Some(Error::Failure(f)) if f.message == "Stopped by the Plugin"));
+            }
             assert_eq!(*observed.lock().unwrap(), [(37, Some(termination))]);
         }
         Ok(())

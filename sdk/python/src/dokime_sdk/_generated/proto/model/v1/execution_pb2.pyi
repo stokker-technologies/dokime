@@ -20,14 +20,12 @@ class Termination(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     TERMINATION_UNSPECIFIED: _ClassVar[Termination]
     TERMINATION_COMPLETED: _ClassVar[Termination]
     TERMINATION_FAILED: _ClassVar[Termination]
-    TERMINATION_CANCELLED: _ClassVar[Termination]
     TERMINATION_INTERRUPTED: _ClassVar[Termination]
     TERMINATION_NOT_RUN: _ClassVar[Termination]
     TERMINATION_STOPPED: _ClassVar[Termination]
 TERMINATION_UNSPECIFIED: Termination
 TERMINATION_COMPLETED: Termination
 TERMINATION_FAILED: Termination
-TERMINATION_CANCELLED: Termination
 TERMINATION_INTERRUPTED: Termination
 TERMINATION_NOT_RUN: Termination
 TERMINATION_STOPPED: Termination

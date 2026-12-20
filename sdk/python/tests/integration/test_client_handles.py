@@ -534,8 +534,12 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         self.trace.clear()
         self.assertEqual(await execution.seal(request_id="seal-id"), Outcome(ResultStatus.PASSED, "evaluated", "Evaluated"))
         self.assertEqual(self.trace, [executions_pb2.ExecutionsSealRequest(name="execution", request_id="seal-id")])
-        self.outcome = executions_pb2.ExecutionOutcome(not_evaluated={"termination": "TERMINATION_CANCELLED", "reason": "Interrupted"})
-        self.assertEqual(await execution.seal(), Outcome(ResultStatus.PENDING, "not_evaluated", "Interrupted", Termination.CANCELLED))
+        self.outcome = executions_pb2.ExecutionOutcome(
+            not_evaluated={"termination": "TERMINATION_STOPPED", "reason": "Stopped by the Operator"}
+        )
+        self.assertEqual(
+            await execution.seal(), Outcome(ResultStatus.PENDING, "not_evaluated", "Stopped by the Operator", Termination.STOPPED)
+        )
         self.outcome = executions_pb2.ExecutionOutcome(
             declared={"status": "RESULT_STATUS_FAILED", "reason": "Imported", "importer": "reader"}
         )

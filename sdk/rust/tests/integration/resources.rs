@@ -157,7 +157,7 @@ async fn keep_execution_resources_isolated_and_release_them_after_cleanup() -> T
             "a",
             ExecutionsCleanupRequest {
                 execution: "a".into(),
-                termination: Termination::Cancelled as i32,
+                termination: Termination::Stopped as i32,
                 test_case: Some(case.clone()),
                 origin: Some(origin.clone()),
             },

@@ -30,7 +30,9 @@ use dokime::plugin::State;
 use dokime::templates::{Context, Criterion, Handler, Producer, Record, Step, Stream, Template};
 use dokime::{Plugin, Suite, Termination};
 use dokime_operations::host::ClientSettings;
-use dokime_protocol::host::{CaseStatus, CasesListRequest, CriterionStatus, ExecutionsStepsRequest, evidence::RecordsAppendRequest};
+use dokime_protocol::host::{
+    CaseStatus, CasesListRequest, CriterionStatus, ExecutionsStepsRequest, StepStatus, evidence::RecordsAppendRequest,
+};
 use dokime_storage::ExecutionState;
 use dokime_test_support::credentials;
 
@@ -262,6 +264,11 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
             let request = ExecutionsStepsRequest { name: execution.clone(), at: None };
             let context = &host.assembly.as_ref().unwrap().context;
             let read = dokime_operations::host::executions::steps::handle(context, request).await?;
+            if action == "stop" {
+                assert_eq!(read.steps[0].status(), StepStatus::Stopped);
+                assert_eq!(read.steps[0].detail.as_ref().unwrap().message, "Stopped by the Operator");
+                assert_eq!(read.steps[1].status(), StepStatus::Skipped);
+            }
             assert_eq!(read.criteria[0].status(), criterion);
             assert_eq!(read.criteria[0].message().contains("Connect the Reference"), action == "raise");
             assert!(!snapshot.samples.is_empty());

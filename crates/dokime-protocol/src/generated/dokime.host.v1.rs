@@ -361,7 +361,6 @@ pub enum ResultStatus {
     Passed = 2,
     Failed = 3,
     Blocked = 4,
-    Cancelled = 5,
 }
 impl ResultStatus {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -375,7 +374,6 @@ impl ResultStatus {
             Self::Passed => "RESULT_STATUS_PASSED",
             Self::Failed => "RESULT_STATUS_FAILED",
             Self::Blocked => "RESULT_STATUS_BLOCKED",
-            Self::Cancelled => "RESULT_STATUS_CANCELLED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -386,7 +384,6 @@ impl ResultStatus {
             "RESULT_STATUS_PASSED" => Some(Self::Passed),
             "RESULT_STATUS_FAILED" => Some(Self::Failed),
             "RESULT_STATUS_BLOCKED" => Some(Self::Blocked),
-            "RESULT_STATUS_CANCELLED" => Some(Self::Cancelled),
             _ => None,
         }
     }
@@ -2787,7 +2784,6 @@ pub enum LiveExecutionState {
     Evaluating = 4,
     CleaningUp = 5,
     Finished = 6,
-    Cancelled = 7,
     Interrupted = 8,
 }
 impl LiveExecutionState {
@@ -2804,7 +2800,6 @@ impl LiveExecutionState {
             Self::Evaluating => "LIVE_EXECUTION_STATE_EVALUATING",
             Self::CleaningUp => "LIVE_EXECUTION_STATE_CLEANING_UP",
             Self::Finished => "LIVE_EXECUTION_STATE_FINISHED",
-            Self::Cancelled => "LIVE_EXECUTION_STATE_CANCELLED",
             Self::Interrupted => "LIVE_EXECUTION_STATE_INTERRUPTED",
         }
     }
@@ -2818,7 +2813,6 @@ impl LiveExecutionState {
             "LIVE_EXECUTION_STATE_EVALUATING" => Some(Self::Evaluating),
             "LIVE_EXECUTION_STATE_CLEANING_UP" => Some(Self::CleaningUp),
             "LIVE_EXECUTION_STATE_FINISHED" => Some(Self::Finished),
-            "LIVE_EXECUTION_STATE_CANCELLED" => Some(Self::Cancelled),
             "LIVE_EXECUTION_STATE_INTERRUPTED" => Some(Self::Interrupted),
             _ => None,
         }
@@ -3050,7 +3044,7 @@ pub enum StepStatus {
     Passed = 3,
     Failed = 4,
     Skipped = 5,
-    Cancelled = 6,
+    Stopped = 7,
 }
 impl StepStatus {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3065,7 +3059,7 @@ impl StepStatus {
             Self::Passed => "STEP_STATUS_PASSED",
             Self::Failed => "STEP_STATUS_FAILED",
             Self::Skipped => "STEP_STATUS_SKIPPED",
-            Self::Cancelled => "STEP_STATUS_CANCELLED",
+            Self::Stopped => "STEP_STATUS_STOPPED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3077,7 +3071,7 @@ impl StepStatus {
             "STEP_STATUS_PASSED" => Some(Self::Passed),
             "STEP_STATUS_FAILED" => Some(Self::Failed),
             "STEP_STATUS_SKIPPED" => Some(Self::Skipped),
-            "STEP_STATUS_CANCELLED" => Some(Self::Cancelled),
+            "STEP_STATUS_STOPPED" => Some(Self::Stopped),
             _ => None,
         }
     }
@@ -4521,7 +4515,6 @@ pub enum CaseStatus {
     Passed = 6,
     Failed = 7,
     Blocked = 8,
-    Cancelled = 9,
     Interrupted = 10,
     NotRun = 11,
     Stopped = 12,
@@ -4542,7 +4535,6 @@ impl CaseStatus {
             Self::Passed => "CASE_STATUS_PASSED",
             Self::Failed => "CASE_STATUS_FAILED",
             Self::Blocked => "CASE_STATUS_BLOCKED",
-            Self::Cancelled => "CASE_STATUS_CANCELLED",
             Self::Interrupted => "CASE_STATUS_INTERRUPTED",
             Self::NotRun => "CASE_STATUS_NOT_RUN",
             Self::Stopped => "CASE_STATUS_STOPPED",
@@ -4560,7 +4552,6 @@ impl CaseStatus {
             "CASE_STATUS_PASSED" => Some(Self::Passed),
             "CASE_STATUS_FAILED" => Some(Self::Failed),
             "CASE_STATUS_BLOCKED" => Some(Self::Blocked),
-            "CASE_STATUS_CANCELLED" => Some(Self::Cancelled),
             "CASE_STATUS_INTERRUPTED" => Some(Self::Interrupted),
             "CASE_STATUS_NOT_RUN" => Some(Self::NotRun),
             "CASE_STATUS_STOPPED" => Some(Self::Stopped),

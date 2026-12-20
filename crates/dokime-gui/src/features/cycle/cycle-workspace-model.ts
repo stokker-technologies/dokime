@@ -50,7 +50,7 @@ export const LIST_STATUS_PILL_CLASS = `w-[var(--pill-width)] ${STATUS_PILL_CLASS
  * The case states that end a case.
  *
  * These are the `CaseStatus` members the concept names — PASSED, FAILED,
- * BLOCKED, CANCELLED, INTERRUPTED, SKIPPED — through their `@/lib/types`
+ * BLOCKED, STOPPED, INTERRUPTED, SKIPPED — through their `@/lib/types`
  * projection. INVALIDATED is deliberately absent: a superseded case is
  * awaiting its rerun, which is the opposite of sealed. So are PLANNED and
  * QUEUED, which are work the cycle still owes, and `unknown`, which is a

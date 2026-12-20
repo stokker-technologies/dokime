@@ -125,7 +125,6 @@ using ::dokime::model::v1::TestCase;
 inline constexpr auto TERMINATION_UNSPECIFIED = static_cast<::dokime::model::v1::Termination>(0);
 inline constexpr auto TERMINATION_COMPLETED = static_cast<::dokime::model::v1::Termination>(1);
 inline constexpr auto TERMINATION_FAILED = static_cast<::dokime::model::v1::Termination>(2);
-inline constexpr auto TERMINATION_CANCELLED = static_cast<::dokime::model::v1::Termination>(3);
 inline constexpr auto TERMINATION_INTERRUPTED = static_cast<::dokime::model::v1::Termination>(4);
 inline constexpr auto TERMINATION_NOT_RUN = static_cast<::dokime::model::v1::Termination>(5);
 inline constexpr auto TERMINATION_STOPPED = static_cast<::dokime::model::v1::Termination>(6);
@@ -452,7 +451,6 @@ inline constexpr auto RESULT_STATUS_PENDING = static_cast<::dokime::host::v1::Re
 inline constexpr auto RESULT_STATUS_PASSED = static_cast<::dokime::host::v1::ResultStatus>(2);
 inline constexpr auto RESULT_STATUS_FAILED = static_cast<::dokime::host::v1::ResultStatus>(3);
 inline constexpr auto RESULT_STATUS_BLOCKED = static_cast<::dokime::host::v1::ResultStatus>(4);
-inline constexpr auto RESULT_STATUS_CANCELLED = static_cast<::dokime::host::v1::ResultStatus>(5);
 using ::dokime::host::v1::backend::EvidenceCounts;
 using ::dokime::host::v1::backend::OverviewGetResponse;
 using ::dokime::host::v1::backend::OverviewWatchResponse;
@@ -555,7 +553,6 @@ inline constexpr auto LIVE_EXECUTION_STATE_STEPPING = static_cast<::dokime::host
 inline constexpr auto LIVE_EXECUTION_STATE_EVALUATING = static_cast<::dokime::host::v1::LiveExecutionState>(4);
 inline constexpr auto LIVE_EXECUTION_STATE_CLEANING_UP = static_cast<::dokime::host::v1::LiveExecutionState>(5);
 inline constexpr auto LIVE_EXECUTION_STATE_FINISHED = static_cast<::dokime::host::v1::LiveExecutionState>(6);
-inline constexpr auto LIVE_EXECUTION_STATE_CANCELLED = static_cast<::dokime::host::v1::LiveExecutionState>(7);
 inline constexpr auto LIVE_EXECUTION_STATE_INTERRUPTED = static_cast<::dokime::host::v1::LiveExecutionState>(8);
 inline constexpr auto CRITERION_STATUS_UNSPECIFIED = static_cast<::dokime::host::v1::CriterionStatus>(0);
 inline constexpr auto CRITERION_STATUS_PENDING = static_cast<::dokime::host::v1::CriterionStatus>(1);
@@ -593,7 +590,7 @@ inline constexpr auto STEP_STATUS_RUNNING = static_cast<::dokime::host::v1::Step
 inline constexpr auto STEP_STATUS_PASSED = static_cast<::dokime::host::v1::StepStatus>(3);
 inline constexpr auto STEP_STATUS_FAILED = static_cast<::dokime::host::v1::StepStatus>(4);
 inline constexpr auto STEP_STATUS_SKIPPED = static_cast<::dokime::host::v1::StepStatus>(5);
-inline constexpr auto STEP_STATUS_CANCELLED = static_cast<::dokime::host::v1::StepStatus>(6);
+inline constexpr auto STEP_STATUS_STOPPED = static_cast<::dokime::host::v1::StepStatus>(7);
 inline constexpr auto EXECUTION_STATE_UNSPECIFIED = static_cast<::dokime::host::v1::ExecutionState>(0);
 inline constexpr auto EXECUTION_STATE_OPEN = static_cast<::dokime::host::v1::ExecutionState>(1);
 inline constexpr auto EXECUTION_STATE_CLOSED = static_cast<::dokime::host::v1::ExecutionState>(2);
@@ -626,7 +623,6 @@ inline constexpr auto CASE_STATUS_RUNNING = static_cast<::dokime::host::v1::Case
 inline constexpr auto CASE_STATUS_PASSED = static_cast<::dokime::host::v1::CaseStatus>(6);
 inline constexpr auto CASE_STATUS_FAILED = static_cast<::dokime::host::v1::CaseStatus>(7);
 inline constexpr auto CASE_STATUS_BLOCKED = static_cast<::dokime::host::v1::CaseStatus>(8);
-inline constexpr auto CASE_STATUS_CANCELLED = static_cast<::dokime::host::v1::CaseStatus>(9);
 inline constexpr auto CASE_STATUS_INTERRUPTED = static_cast<::dokime::host::v1::CaseStatus>(10);
 inline constexpr auto CASE_STATUS_NOT_RUN = static_cast<::dokime::host::v1::CaseStatus>(11);
 inline constexpr auto CASE_STATUS_STOPPED = static_cast<::dokime::host::v1::CaseStatus>(12);

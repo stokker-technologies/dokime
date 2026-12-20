@@ -745,13 +745,13 @@ Outcome Execution::seal(optional<string> request_id) {
     return {ResultStatus::Pending, "not_evaluated", value.not_evaluated().reason(), value.not_evaluated().termination(), {}};
   if (value.has_evaluated()) {
     const auto status = static_cast<int>(value.evaluated().status());
-    if (status < 0 || status > 5)
+    if (status < 0 || status > static_cast<int>(ResultStatus::Blocked))
       throw runtime_error("Seal Execution: Read a Known Result Status");
     return {static_cast<ResultStatus>(status), "evaluated", value.evaluated().reason(), {}, {}};
   }
   if (value.has_declared()) {
     const auto status = static_cast<int>(value.declared().status());
-    if (status < 0 || status > 5)
+    if (status < 0 || status > static_cast<int>(ResultStatus::Blocked))
       throw runtime_error("Seal Execution: Read a Known Result Status");
     return {static_cast<ResultStatus>(status), "declared", value.declared().reason(), {}, value.declared().importer()};
   }

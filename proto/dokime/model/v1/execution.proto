@@ -112,19 +112,19 @@ message ExecutionProgressValue {
 
 // Termination choices.
 enum Termination {
+  reserved 3;
+
   TERMINATION_UNSPECIFIED = 0;
 
   TERMINATION_COMPLETED = 1;
 
   TERMINATION_FAILED = 2;
 
-  TERMINATION_CANCELLED = 3;
-
   TERMINATION_INTERRUPTED = 4;
 
   // The cycle was sealed before this execution started.
   TERMINATION_NOT_RUN = 5;
 
-  // The operator stopped the run; active work, criteria and cleanup finished normally.
+  // The run stopped early. The unevaluated outcome records why.
   TERMINATION_STOPPED = 6;
 }

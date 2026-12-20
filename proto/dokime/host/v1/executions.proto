@@ -449,6 +449,8 @@ message DeclaredOutcome {
 
 // LiveExecutionState choices.
 enum LiveExecutionState {
+  reserved 7;
+
   LIVE_EXECUTION_STATE_UNSPECIFIED = 0;
   LIVE_EXECUTION_STATE_QUEUED = 1;
   LIVE_EXECUTION_STATE_INITIALIZING = 2;
@@ -456,7 +458,6 @@ enum LiveExecutionState {
   LIVE_EXECUTION_STATE_EVALUATING = 4;
   LIVE_EXECUTION_STATE_CLEANING_UP = 5;
   LIVE_EXECUTION_STATE_FINISHED = 6;
-  LIVE_EXECUTION_STATE_CANCELLED = 7;
   LIVE_EXECUTION_STATE_INTERRUPTED = 8;
 }
 
@@ -518,13 +519,15 @@ enum ReportState {
 
 // StepStatus choices.
 enum StepStatus {
+  reserved 6;
+
   STEP_STATUS_UNSPECIFIED = 0;
   STEP_STATUS_PENDING = 1;
   STEP_STATUS_RUNNING = 2;
   STEP_STATUS_PASSED = 3;
   STEP_STATUS_FAILED = 4;
   STEP_STATUS_SKIPPED = 5;
-  STEP_STATUS_CANCELLED = 6;
+  STEP_STATUS_STOPPED = 7;
 }
 
 // ExecutionState choices.

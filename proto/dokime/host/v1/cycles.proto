@@ -252,10 +252,11 @@ enum CycleStatus {
 
 // ResultStatus choices.
 enum ResultStatus {
+  reserved 5;
+
   RESULT_STATUS_UNSPECIFIED = 0;
   RESULT_STATUS_PENDING = 1;
   RESULT_STATUS_PASSED = 2;
   RESULT_STATUS_FAILED = 3;
   RESULT_STATUS_BLOCKED = 4;
-  RESULT_STATUS_CANCELLED = 5;
 }
