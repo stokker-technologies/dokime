@@ -17,9 +17,9 @@ use crate::{
     components::empty_state,
     state::{Change, Projection, Session},
 };
+use component::scroll::ScrollableElement as _;
 use dokime_presentation::artifacts::{self, Folder};
 use dokime_sdk::ArtifactMetadata;
-use component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     assets::IconName,

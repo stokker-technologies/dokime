@@ -13,6 +13,7 @@ use crate::{
     connection::host,
     document::{Document, context},
 };
+use component::scroll::ScrollableElement as _;
 use dokime_client_internal::{DocumentPlotDefinition, PlotWindow, PlotsSnapshotsWatchOptions};
 use dokime_plots::{
     color::Theme,
@@ -20,7 +21,6 @@ use dokime_plots::{
     view::{Mode, Viewport},
 };
 use dokime_presentation::plots::{self, live::LivePlot};
-use component::scroll::ScrollableElement as _;
 use gpui_kit::{
     assets::IconName,
     base::TestTextExt,
@@ -494,8 +494,8 @@ impl Render for PlotSettings {
                     let _ = this.update(cx, |this, cx| this.change(cx, |s| s.seconds = value));
                 })
         }));
-        let traces =
-            v_flex().id("traces").max_h(rems(20.)).overflow_y_scrollbar().gap_1().children(self.choices.iter().enumerate().map(|(i, y)| {
+        let traces = v_flex().id("traces").max_h(rems(20.)).overflow_y_scrollbar().gap_1().children(self.choices.iter().enumerate().map(
+            |(i, y)| {
                 let (this, y) = (this.clone(), y.clone());
                 Checkbox::new(("trace", i))
                     .min_h(crate::settings_page::row_height(cx))
@@ -512,7 +512,8 @@ impl Render for PlotSettings {
                             })
                         });
                     })
-            }));
+            },
+        ));
         let field = |title: &'static str, subtitle: &'static str, body: AnyElement| {
             v_flex()
                 .gap_2()

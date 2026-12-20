@@ -14,6 +14,7 @@ use crate::{
     route::Route,
     state::{Change, Projection, Session},
 };
+use component::scroll::ScrollableElement as _;
 use component::{
     ActiveTheme, Disableable, Icon, Sizable,
     button::{Button, ButtonVariants},
@@ -24,7 +25,6 @@ use component::{
 };
 use dokime_client_internal::{SuitesListOptions, SuitesListResponse};
 use dokime_sdk::{FileParameter, Metadata, Parameter};
-use component::scroll::ScrollableElement as _;
 use gpui_kit::*;
 use gpui_kit::{assets::IconName, base::TestSupportExt, prelude::FluentBuilder};
 pub(crate) use new_cycle::new_cycle;

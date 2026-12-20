@@ -10,6 +10,7 @@ use crate::{
     components::{Width, body_row, cell, empty_state, frame, header_row},
     state::Session,
 };
+use component::scroll::ScrollableElement as _;
 use component::{
     ActiveTheme, Icon, Sizable, WindowExt,
     button::{Button, ButtonVariants},
@@ -17,7 +18,6 @@ use component::{
     notification::Notification,
     v_flex,
 };
-use component::scroll::ScrollableElement as _;
 use gpui_kit::{assets::IconName, base::SelectableText, prelude::FluentBuilder, *};
 
 const TONE: Width = Width::Rems(1.75);

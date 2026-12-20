@@ -13,9 +13,9 @@ use crate::{
     state::{Projection, Session},
 };
 use component::button::Button;
+use component::scroll::ScrollableElement as _;
 use dokime_client_internal as api;
 use dokime_presentation::cycle;
-use component::scroll::ScrollableElement as _;
 use gpui_kit::*;
 
 pub struct Comparison {

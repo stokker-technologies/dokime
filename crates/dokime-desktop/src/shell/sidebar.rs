@@ -16,6 +16,7 @@ use crate::{
     route::{Command, Route},
     settings_page::file::Theme,
 };
+use component::scroll::ScrollableElement as _;
 use component::{
     ActiveTheme, Icon, Selectable, Sizable,
     button::{Button, ButtonVariants},
@@ -24,7 +25,6 @@ use component::{
     v_flex,
 };
 use dokime_client_internal::CycleSummary;
-use component::scroll::ScrollableElement as _;
 use gpui_kit::{assets::IconName, prelude::FluentBuilder, *};
 pub(super) use tree::Tree;
 use tree::slot;

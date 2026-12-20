@@ -11,6 +11,7 @@ use component::{
     button::{Button, ButtonVariants},
     h_flex,
     input::{Input, InputState},
+    switch::Switch,
     v_flex,
 };
 use dokime_client_internal::{RegisteredSelectionParametersEntry, SelectionValues};
@@ -41,9 +42,12 @@ impl Editor {
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &Entity<InputState>> {
         self.0.iter().map(|(_, input)| input)
     }
-    pub(crate) fn render(&self, error: Option<(&str, &str)>, busy: bool, cx: &App) -> Div {
-        v_flex().gap_3().children(self.0.iter().enumerate().map(|(i, (p, input))| {
-            let mut hints = format::parameter_choices(p);
+    /// The parameter fields in `columns` columns. Each field stacks its label, its control and
+    /// a hint under the control, so controls line up whatever the label's length; flags are switches.
+    pub(crate) fn render(&self, error: Option<(&str, &str)>, busy: bool, columns: u16, cx: &App) -> Div {
+        div().grid().grid_cols(columns).gap_x_6().gap_y_4().children(self.0.iter().enumerate().map(|(i, (p, input))| {
+            let flag = p.r#type() == ValueType::Boolean && p.choices.is_empty();
+            let mut hints = if flag { vec![] } else { format::parameter_choices(p) };
             if let Some((_, hint)) = format::expansion(p) {
                 hints.push(hint.into())
             }
@@ -53,12 +57,9 @@ impl Editor {
             if let Some(max) = p.max {
                 hints.push(format!("Maximum {max}"))
             }
-            let mut control = h_flex()
-                .w_72()
-                .gap_1()
-                .child(div().flex_1().min_w_0().child(Input::new(input).min_h(crate::settings_page::control_height(cx)).disabled(busy)));
-            let mut reset = div().w_8();
-            if !input.read(cx).value().is_empty() {
+            let raw = input.read(cx).value().trim().to_lowercase();
+            let mut reset = div().w_8().flex_shrink_0();
+            if !raw.is_empty() {
                 let input = input.clone();
                 reset = reset.child(
                     Button::new(("reset", i))
@@ -71,11 +72,57 @@ impl Editor {
                         .on_click(move |_, w, cx| input.update(cx, |s, cx| s.set_value("", w, cx))),
                 );
             }
-            control = control.child(reset);
-            let label = label(p);
-            v_flex()
-                .gap_1()
-                .child(crate::components::form_row(label, control))
+            let label = div().text_sm().line_clamp(2).child(label(p));
+            let field = if flag {
+                let fallback = matches!(
+                    p.expression.as_ref().and_then(|e| e.kind.as_ref()),
+                    Some(parameter_expression::Kind::Literal(Value { kind: Some(Kind::Boolean(true)), .. }))
+                );
+                let on = match raw.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => fallback,
+                };
+                let input = input.clone();
+                let switch = Switch::new(("flag", i)).checked(on).disabled(busy).on_change(move |on: &bool, w, cx| {
+                    let on = *on;
+                    input.update(cx, |s, cx| {
+                        s.set_value(
+                            if on == fallback {
+                                ""
+                            } else if on {
+                                "true"
+                            } else {
+                                "false"
+                            },
+                            w,
+                            cx,
+                        )
+                    })
+                });
+                v_flex().gap_1().child(
+                    h_flex()
+                        .min_h(crate::settings_page::control_height(cx))
+                        .gap_2()
+                        .child(label.flex_1().min_w_0())
+                        .child(switch)
+                        .child(reset),
+                )
+            } else {
+                v_flex().gap_1().child(label).child(
+                    h_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(Input::new(input).min_h(crate::settings_page::control_height(cx)).disabled(busy)),
+                        )
+                        .child(reset),
+                )
+            };
+            field
+                .min_w_0()
                 .children(
                     error
                         .filter(|(id, _)| p.metadata.as_ref().is_some_and(|m| m.identifier == *id))

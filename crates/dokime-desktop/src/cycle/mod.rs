@@ -22,6 +22,7 @@ use crate::{
     state::{Change, Projection, Session},
 };
 use actions::Action;
+use component::scroll::ScrollableElement as _;
 use component::{
     ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
@@ -31,7 +32,6 @@ use data::{Node, Plan};
 use dokime_client_internal as api;
 use dokime_presentation::cycle as model;
 use evidence::Evidence;
-use component::scroll::ScrollableElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::prelude::FluentBuilder;

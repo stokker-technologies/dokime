@@ -14,8 +14,8 @@ use crate::{
     paths::ApplicationPaths,
     state::Session,
 };
-use component::{ActiveTheme, Disableable, Sizable, button::Button, button::ButtonVariants as _, v_flex};
 use component::scroll::ScrollableElement as _;
+use component::{ActiveTheme, Disableable, Sizable, button::Button, button::ButtonVariants as _, v_flex};
 use gpui_kit::*;
 
 pub struct Connection {

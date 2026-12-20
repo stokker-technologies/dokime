@@ -13,9 +13,9 @@ use crate::{
     route::{Command, MENUS, Route, Section, commands},
     settings_page::row_height,
 };
+use component::scroll::ScrollableElement as _;
 use dokime_client_internal as api;
 use dokime_presentation::cycle;
-use component::scroll::ScrollableElement as _;
 use gpui_kit::base::actions::Cancel;
 use gpui_kit::{
     component::{
