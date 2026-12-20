@@ -59,3 +59,21 @@ test("Traceability Keeps a Stated Snapshot as Its Own Section", () => {
     ["Device Under Test", "Device Under Test"],
   );
 });
+
+test("Traceability Moves a Re-Sectioned Entry, Drops a Cleared One and Keeps Each Execution's Value", () => {
+  const scope = (executionId: string) => ({ executionId });
+  const snapshot = traceabilitySnapshotFromItems(
+    [
+      { traceability_id: "a", scope: scope("1"), entries: [entry("serial", "42", "Device"), entry("note", "x")], created_at: "2026-12-20T10:00:00Z" },
+      { traceability_id: "b", scope: scope("1"), entries: [entry("serial", "42", "Bench"), entry("note", "")], created_at: "2026-12-20T10:00:01Z" },
+      { traceability_id: "c", scope: scope("2"), entries: [entry("serial", "42", "Bench"), entry("operator", "Ada", "App")], created_at: "2026-12-20T10:00:02Z" },
+      { traceability_id: "d", scope: scope("3"), entries: [entry("operator", "Bob", "App")], created_at: "2026-12-20T10:00:03Z" },
+    ],
+    (value) => (value ?? null) as never,
+  );
+  const groups = snapshot.groups.map((group) => [group.title, group.items.map((item) => item.value)]);
+  assert.deepEqual(groups, [
+    ["Bench", ["42"]],
+    ["App", ["Ada", "Bob"]],
+  ]);
+});

@@ -84,41 +84,49 @@ export function traceabilitySnapshotFromItems<TScope>(
   items: TraceabilitySnapshotInput<TScope>[],
   mapScope: (scope?: TScope | null) => Wire<EvidenceScope> | null,
 ): TraceabilitySnapshot {
-  const groups = new Map<string, TraceabilityGroup>();
+  // Snapshots arrive oldest first: the latest revision of each execution's entry wins, wherever it was filed before,
+  // and an entry cleared to an empty value drops out.
+  const latest = new Map<string, { group: string; title: string; created_at: string; row: TraceabilityItem }>();
   for (const item of items) {
     const scope = mapScope(item.scope);
     for (const entry of item.entries) {
-      if (!hasTraceabilityValue(entry.value)) continue;
       // A template's stated snapshot is its own section: two templates may both call a section
       // "Device Under Test" and mean two different devices. Other entries are filed by their section.
       const title = item.metadata?.label || entry.section || UNTITLED;
-      const key = item.metadata ? `stated:${item.traceability_id}:${item.metadata.identifier}` : `section:${title}`;
-      const group = groups.get(key) ?? {
-        group_id: key,
+      const stated = item.metadata ? `stated:${item.traceability_id}:${item.metadata.identifier}` : "";
+      const key = `${scope?.executionId ?? ""}\n${stated}\n${entry.metadata.identifier}`;
+      if (!hasTraceabilityValue(entry.value)) {
+        latest.delete(key);
+        continue;
+      }
+      // A replaced entry keeps its place, so a card does not reorder as values update.
+      latest.set(key, {
+        group: stated || `section:${title}`,
         title,
-        summary: "",
-        level: "info" as const,
-        items: [],
-        details: {},
-        updated_at: item.created_at,
-      };
-      const row: TraceabilityItem = {
-        label: entry.metadata.label || entry.metadata.identifier,
-        value: entry.value,
-        unit: entry.unit || null,
-        level: "info" as const,
-        details: {
-          identifier: entry.metadata.identifier,
-          ...(entry.source ? { source: entry.source } : {}),
+        created_at: item.created_at,
+        row: {
+          label: entry.metadata.label || entry.metadata.identifier,
+          value: entry.value,
+          unit: entry.unit || null,
+          level: "info" as const,
+          details: {
+            identifier: entry.metadata.identifier,
+            ...(entry.source ? { source: entry.source } : {}),
+          },
+          scope,
         },
-        scope,
-      };
-      // Snapshots arrive oldest first, so a later value of the same entry replaces the earlier one in place.
-      const index = group.items.findIndex((existing) => existing.details.identifier === entry.metadata.identifier);
-      group.items = index < 0 ? [...group.items, row] : group.items.map((existing, position) => (position === index ? row : existing));
-      group.updated_at = item.created_at;
-      groups.set(key, group);
+      });
     }
+  }
+  const groups = new Map<string, TraceabilityGroup>();
+  for (const { group: key, title, created_at, row } of latest.values()) {
+    const group = groups.get(key) ?? { group_id: key, title, summary: "", level: "info" as const, items: [], details: {}, updated_at: created_at };
+    // Executions of a cycle that agree on an entry show it once; where they differ, each value is shown.
+    const same = (existing: TraceabilityItem) =>
+      existing.details.identifier === row.details.identifier && JSON.stringify(existing.value) === JSON.stringify(row.value);
+    if (!group.items.some(same)) group.items.push(row);
+    if (group.updated_at.localeCompare(created_at) < 0) group.updated_at = created_at;
+    groups.set(key, group);
   }
 
   return {
