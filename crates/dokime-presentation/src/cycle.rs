@@ -325,6 +325,8 @@ pub struct ParameterRow {
     pub label: String,
     pub unit: String,
     pub value: String,
+    /// Everything the parameter declares, as label and value pairs, for its detail dialog.
+    pub details: Vec<(String, String)>,
 }
 
 pub fn parameter_rows(values: &HashMap<String, Value>, defs: &[Parameter]) -> Vec<ParameterRow> {
@@ -334,14 +336,61 @@ pub fn parameter_rows(values: &HashMap<String, Value>, defs: &[Parameter]) -> Ve
         if let Some(m) = &p.metadata
             && remaining.remove(&m.identifier)
         {
-            rows.push(parameter(&m.identifier, &m.label, &p.unit, &values[&m.identifier]))
+            rows.push(parameter_row(&m.identifier, &m.label, &p.unit, &values[&m.identifier], Some(p)))
         }
     }
     for key in remaining {
-        rows.push(parameter(key, "", "", &values[key]))
+        rows.push(parameter_row(key, "", "", &values[key], None))
     }
     rows
 }
+/// The details a parameter declares, only those it has: identifier, description, type, unit,
+/// limits, choices, group, tags and attributes.
+fn details(key: &str, unit: &str, def: Option<&Parameter>) -> Vec<(String, String)> {
+    let mut out = vec![("Identifier".to_owned(), key.to_owned())];
+    let Some(def) = def else {
+        if !unit.is_empty() {
+            out.push(("Unit".into(), unit.into()));
+        }
+        return out;
+    };
+    let meta = def.metadata.clone().unwrap_or_default();
+    let mut push = |label: &str, value: String| {
+        if !value.is_empty() {
+            out.push((label.to_owned(), value));
+        }
+    };
+    push("Description", meta.description.clone());
+    let kind = dokime_protocol::model::ValueType::try_from(def.r#type).ok().filter(|t| *t as i32 != 0);
+    push("Type", kind.map(|t| format::title(&t.as_str_name().to_lowercase().replace("value_type_", ""))).unwrap_or_default());
+    push("Unit", unit.to_owned());
+    push("Required", if def.required { "Yes".into() } else { String::new() });
+    push("Minimum", def.min.map(|v| format::number(v, None, None)).unwrap_or_default());
+    push("Maximum", def.max.map(|v| format::number(v, None, None)).unwrap_or_default());
+    push(
+        "Allowed Values",
+        if def.choices.is_empty() {
+            String::new()
+        } else {
+            def.choices.iter().map(|c| format::value(c, None)).collect::<Vec<_>>().join(", ")
+        },
+    );
+    push("Group", def.group.clone());
+    push("Tags", meta.tags.join(", "));
+    let mut attributes: Vec<_> = meta.attributes.iter().map(|(k, v)| (format::title(k), format::value(v, None))).collect();
+    attributes.sort();
+    out.extend(attributes.into_iter().filter(|(_, v)| !v.is_empty()));
+    out
+}
+
+/// One parameter row: `label` and `u` as declared (either may be empty), its value and, with
+/// `def`, the declaration behind its details.
+pub fn parameter_row(key: &str, label: &str, u: &str, v: &Value, def: Option<&Parameter>) -> ParameterRow {
+    let mut row = parameter(key, label, u, v);
+    row.details = details(key, &row.unit, def);
+    row
+}
+
 fn parameter(key: &str, label: &str, u: &str, v: &Value) -> ParameterRow {
     // A name such as `duration_s` carries its unit: "Duration" with a muted "s", never "Duration S".
     let (fallback, inferred) = format::field(key, u);
@@ -377,12 +426,14 @@ fn parameter(key: &str, label: &str, u: &str, v: &Value) -> ParameterRow {
                 label: label.into(),
                 unit: format::symbol(unit),
                 value: f.join(", "),
+                details: vec![],
             }
         } else {
             ParameterRow {
                 label: label.into(),
                 unit: String::new(),
                 value: parts.join(", "),
+                details: vec![],
             }
         };
     }
@@ -393,6 +444,7 @@ fn parameter(key: &str, label: &str, u: &str, v: &Value) -> ParameterRow {
             Some(Kind::Boolean(b)) => if b { "True" } else { "False" }.into(),
             _ => format::value(v, None),
         },
+        details: vec![],
     }
 }
 
@@ -419,7 +471,7 @@ mod tests {
             ..Default::default()
         };
         for label in ["", "Rotate S"] {
-            let row = parameter("rotate_s", label, "", &value);
+            let row = parameter_row("rotate_s", label, "", &value, None);
             assert_eq!((row.label.as_str(), row.unit.as_str()), ("Rotate", "s"));
         }
     }

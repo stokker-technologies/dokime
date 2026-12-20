@@ -28,9 +28,11 @@ impl Cycle {
                         download(&h, cycle, id, archive, &path).await?;
                         Ok::<_, Status>(path)
                     },
-                    |this, result, cx| {
+                    move |this, result, cx| {
                         this.busy.remove(key);
                         match result {
+                            // A report opens in the default browser; an evidence archive is shown in its folder.
+                            Ok(path) if !cfg!(test) && !archive => cx.open_with_system(&path),
                             Ok(path) if !cfg!(test) => cx.reveal_path(&path),
                             Ok(_) => {}
                             Err(e) => this.error = Some(message(&e)),

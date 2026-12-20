@@ -50,6 +50,7 @@ impl Notice {
                 v_flex()
                     .id("details")
                     .max_h(rems(28.))
+                    .pr_3()
                     .overflow_y_scrollbar()
                     .gap_3()
                     .child(SelectableText::new("notice-message", notice.message.clone()))

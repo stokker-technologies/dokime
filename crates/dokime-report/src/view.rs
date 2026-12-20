@@ -175,7 +175,7 @@ fn page(r: Saved, index: usize) -> AnyView {
 }
 
 fn empty() -> AnyView {
-    view! {<p>"No data recorded."</p>}.into_any()
+    view! {<div class="card"><p class="empty">"No Data Recorded"</p></div>}.into_any()
 }
 
 /// Parameters with each unit symbol muted beside its name, as the app shows them.
@@ -237,7 +237,7 @@ fn log(r: Saved, s: Page) -> AnyView {
     <div class="card">{move||{
         let filter=query.get();
         let rows:Vec<_>=all.iter().copied().filter(|v|filter.is_empty()||report::matches_record(v,&filter)||r.record_label(v).to_lowercase().contains(&filter)).collect();
-        if rows.is_empty(){return view!{<p>"No records match the current filters."</p>}.into_any()}
+        if rows.is_empty(){return view!{<div class="card"><p class="empty">"No Records Match the Filters"</p></div>}.into_any()}
         paged(rows.len(),0,move|i|{
             let row=rows[i];
             let opened=RwSignal::new(false);
@@ -359,7 +359,12 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
                                 let stats=(!chart.statistics.is_empty()).then(||view!{<details><summary>"Statistics"</summary>{table(&["Series","Count","Min","Max","Mean","Median","Std Dev","RMS"],chart.statistics)}</details>});
                                 view!{{canvas::plot(chart.plot,theme,cursor)}{stats}}.into_any()
                             }
-                            Err(e)=>view!{<p>{e}</p>}.into_any()
+                            Err(e)=>{
+                                // The same states as the app's plot placeholder; a sealed run never waits.
+                                let (state,text)=dokime_presentation::plots::placeholder::placeholder(Some(&e),false);
+                                let class=match state{dokime_presentation::plots::placeholder::Placeholder::Failed=>"placeholder failed",_=>"placeholder"};
+                                view!{<div class=class>{text}</div>}.into_any()
+                            }
                         }
                     }
                 });

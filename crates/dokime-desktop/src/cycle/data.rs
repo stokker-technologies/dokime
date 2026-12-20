@@ -7,7 +7,6 @@
 // ***
 
 use super::*;
-use dokime_presentation::format;
 
 pub(super) fn options(host: &host::Session) -> Result<api::CallOptions, Status> {
     host.call_options().map_err(|e| Status::internal(e.to_string()))
@@ -156,13 +155,7 @@ pub(super) async fn parameters(
         .chain(outputs.parameters)
         .filter_map(|p| {
             let def = defs.iter().find(|d| d.metadata.as_ref().is_some_and(|m| m.identifier == p.name));
-            let label = p
-                .metadata
-                .as_ref()
-                .or_else(|| def?.metadata.as_ref())
-                .map(|m| m.label.clone())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| format::title(&p.name));
+            let label = p.metadata.as_ref().or_else(|| def?.metadata.as_ref()).map(|m| m.label.as_str()).unwrap_or_default();
             let symbol = p
                 .unit
                 .as_ref()
@@ -170,11 +163,7 @@ pub(super) async fn parameters(
                 .filter(|u| !u.is_empty())
                 .or_else(|| def.map(|d| d.unit.as_str()))
                 .unwrap_or_default();
-            Some(model::ParameterRow {
-                label,
-                unit: format::symbol(symbol),
-                value: format::value(&p.value?, None),
-            })
+            Some(model::parameter_row(&p.name, label, symbol, &p.value?, def))
         })
         .collect())
 }

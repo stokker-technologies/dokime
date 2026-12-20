@@ -312,7 +312,7 @@ impl Panels {
     }
 
     pub(crate) fn panel(
-        &self, def: &DocumentPlotDefinition, heading: Option<&str>, target: Option<Target>, cx: &mut Context<Document>,
+        &self, def: &DocumentPlotDefinition, heading: Option<&str>, target: Option<Target>, live: bool, cx: &mut Context<Document>,
     ) -> Div {
         let original = def.clone();
         let mut def = def.clone();
@@ -380,10 +380,9 @@ impl Panels {
         if let Some(view) = view {
             panel = panel.child(div().flex_1().min_h_0().child(view.clone()));
         }
-        if let Some(label) = card.and_then(|c| c.label.as_ref()) {
-            panel = panel.child(label.clone())
-        } else if view.is_none() {
-            panel = panel.child("Waiting for Samples")
+        let label = card.and_then(|c| c.label.as_deref());
+        if view.is_none() || label.is_some() {
+            panel = panel.child(placeholder(label, live, view.is_some(), cx));
         }
         let stats = card.and_then(|c| c.stats.clone());
         let mut actions: Vec<(&'static str, IconName, Action)> = vec![];
@@ -833,7 +832,7 @@ mod tests {
         struct Panel(Entity<Document>, DocumentPlotDefinition);
         impl Render for Panel {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                self.0.update(cx, |doc, cx| doc.panels.panel(&self.1, Some("Signal"), None, cx))
+                self.0.update(cx, |doc, cx| doc.panels.panel(&self.1, Some("Signal"), None, true, cx))
             }
         }
         let (window, doc) = open(cx, String::new(), 340.);
@@ -931,7 +930,7 @@ mod tests {
                     let mut panel = |name: &str| {
                         let mut def = DocumentPlotDefinition::default();
                         def.request.get_or_insert_default().plot_id = Some(name.into());
-                        doc.panels.panel(&def, Some(name), None, cx).flex_shrink_0()
+                        doc.panels.panel(&def, Some(name), None, true, cx).flex_shrink_0()
                     };
                     v_flex()
                         .id("story")
@@ -984,4 +983,29 @@ mod tests {
         assert_eq!(requests.borrow().len(), 4);
         assert_eq!(requests.borrow().iter().filter(|id| *id == "Other").count(), 1);
     }
+}
+
+/// The plot's placeholder, centred over the panel and coloured by its state; over a drawn plot
+/// (a later read failed) it is a quiet line at the bottom instead.
+fn placeholder(label: Option<&str>, live: bool, drawn: bool, cx: &App) -> AnyElement {
+    use dokime_presentation::plots::placeholder::{Placeholder, placeholder};
+    let (state, text) = placeholder(label, live);
+    let theme = cx.theme();
+    let color = match state {
+        Placeholder::Loading | Placeholder::NoData => theme.muted_foreground,
+        Placeholder::Waiting => theme.info,
+        Placeholder::Failed => theme.danger,
+    };
+    let body = h_flex()
+        .gap_2()
+        .items_center()
+        .text_sm()
+        .text_color(color)
+        .children(state.busy().then(|| component::spinner::Spinner::new().small().color(color)))
+        .child(text.clone())
+        .test_text(text);
+    if drawn {
+        return div().absolute().bottom_1().left_2().text_xs().child(body).into_any_element();
+    }
+    v_flex().absolute().inset_0().items_center().justify_center().p_4().text_center().child(body).into_any_element()
 }
