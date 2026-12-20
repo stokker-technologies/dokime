@@ -80,9 +80,9 @@ impl Evidence {
         let state = projection.read(cx);
         let body = match (&state.value, &state.error) {
             (Some(rows), _) if !rows.is_empty() => table(rows, cx).render(cx).into_any_element(),
-            (_, Some(error)) => components::notice(components::Notice::Failed(message(error).into()), cx).into_any_element(),
-            (None, None) => components::notice(components::Notice::Loading, cx).into_any_element(),
-            (Some(_), None) => components::notice(components::Notice::Empty(format!("No {title}").into()), cx).into_any_element(),
+            (_, Some(error)) => components::notice_card(components::Notice::Failed(message(error).into()), cx).into_any_element(),
+            (None, None) => components::notice_card(components::Notice::Loading, cx).into_any_element(),
+            (Some(_), None) => components::notice_card(components::Notice::Empty(format!("No {title}").into()), cx).into_any_element(),
         };
         components::Section {
             title: title.into(),

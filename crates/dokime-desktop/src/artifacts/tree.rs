@@ -247,25 +247,23 @@ impl Render for Artifacts {
         // One fixed height for both tabs, so switching between Files and Media never moves the page.
         let mut body = v_flex().id("artifact-body").w_full().h(crate::settings_page::row_height(cx) * 12.).overflow_y_scroll();
         if let Some(e) = error {
-            body = body.child(div().p_3().text_color(theme.danger).child(e.clone()).test_text(e))
+            body = body.child(crate::components::notice(crate::components::Notice::Failed(e.clone().into()), cx))
         } else if files.is_none() {
-            body = body.child(div().p_3().child("Loading Artifacts…").test_text("Loading Artifacts…"))
+            body = body.child(crate::components::notice(crate::components::Notice::Loading, cx))
         }
         if files.is_some() {
             if self.media {
                 body = body.child(if media.is_empty() {
-                    empty_state("No Media", "").test_text("No Media").into_any_element()
+                    crate::components::notice(crate::components::Notice::Empty("No Media".into()), cx).into_any_element()
                 } else {
                     self.gallery(media, cx).into_any_element()
                 });
             } else if items.is_empty() {
-                body = body.child(
-                    empty_state(
-                        "No Files",
-                        if writable { "Drop files here to upload them." } else { "No files were attached to this execution." },
-                    )
-                    .test_text("No Files"),
-                );
+                body = body.child(crate::components::notice_with(
+                    crate::components::Notice::Empty("No Files".into()),
+                    Some(if writable { "Drop files here to upload them." } else { "No files were attached to this execution." }.into()),
+                    cx,
+                ));
             } else {
                 let mut rows = vec![];
                 flatten(&tree, "", 0, &self.closed, &mut rows);

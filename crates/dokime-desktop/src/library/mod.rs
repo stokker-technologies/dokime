@@ -10,7 +10,7 @@ mod new_cycle;
 mod review;
 mod start;
 use crate::{
-    components::{empty_state, pill},
+    components::pill,
     route::Route,
     state::{Change, Projection, Session},
 };
@@ -284,9 +284,12 @@ impl Render for Library {
                 .pr_3()
                 .overflow_y_scrollbar()
                 .into_any_element(),
-            Err(message) => {
-                div().id("library-state").aria_label(message.clone()).child(empty_state(message, "")).test_support().into_any_element()
-            }
+            Err(message) => div()
+                .id("library-state")
+                .aria_label(message.clone())
+                .child(crate::components::notice_card(crate::components::Notice::Empty(message.into()), cx))
+                .test_support()
+                .into_any_element(),
         };
         let bar = h_flex()
             .gap_2()
