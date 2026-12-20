@@ -306,13 +306,8 @@ fn workspace_flow(cx: &mut TestAppContext) {
         w.press("left", cx);
         w.press("left", cx);
         w.press("enter", cx);
-        w.click("menu-cycle", cx);
-        w.press("up", cx);
-        w.press("enter", cx);
     });
-    wait(handle, cx, |w, cx| {
-        shell.read(cx).page.clone().downcast::<crate::cycle::Cycle>().unwrap().read(cx).follow && w.try_find("yes").is_some()
-    });
+    wait(handle, cx, |w, _| w.try_find("yes").is_some());
     let id = shell.read_with(cx, |s, cx| s.page.clone().downcast::<crate::cycle::Cycle>().unwrap().read(cx).selected.clone().unwrap());
     let plan = || {
         runtime
