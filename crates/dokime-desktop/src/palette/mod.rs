@@ -9,6 +9,7 @@
 use super::{Projection, Shell, sidebar};
 use crate::{
     connection::host,
+    keymap::Shortcuts,
     library::context,
     route::{Command, MENUS, Route, Section, commands},
     settings_page::row_height,
@@ -30,6 +31,8 @@ use gpui_kit::{
 };
 
 pub(super) struct Palette {
+    /// Commands only (Ctrl+Shift+P), or commands with cycles, executions and tests (Search).
+    commands_only: bool,
     state: Entity<CommandState>,
     previous: Option<FocusHandle>,
     executions: Entity<Projection<Vec<ResultRow>>>,
@@ -88,11 +91,12 @@ impl Shell {
             SetTheme(theme) => self.settings.update(cx, |s, cx| s.save(|p| p.theme = theme, cx)),
             SetDensity(density) => self.settings.update(cx, |s, cx| s.save(|p| p.density = density, cx)),
             Shortcuts => shortcuts(w, cx),
-            Search => self.open_palette(w, cx),
+            Search => self.open_palette(false, w, cx),
+            Palette => self.open_palette(true, w, cx),
         }
     }
 
-    pub(super) fn open_palette(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_palette(&mut self, commands_only: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.close_drawer(w, cx);
         self.session.update(cx, |_, cx| cx.emit(crate::state::Change::Library));
         let previous = w.focused(cx);
@@ -100,7 +104,12 @@ impl Shell {
         state.focus_handle(cx).focus(w, cx);
         let executions = Projection::load(&self.session, &[], executions, cx);
         cx.observe(&executions, |_, _, cx| cx.notify()).detach();
-        self.palette = Some(Palette { state, previous, executions });
+        self.palette = Some(Palette {
+            commands_only,
+            state,
+            previous,
+            executions,
+        });
         cx.notify();
     }
 
@@ -111,7 +120,7 @@ impl Shell {
         }
     }
 
-    pub(super) fn palette(&self, w: &Window, cx: &Context<Self>) -> Option<impl IntoElement> {
+    pub(super) fn palette(&self, w: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let palette = self.palette.as_ref()?;
         let query = palette.state.read(cx).query(cx).to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();
@@ -124,12 +133,47 @@ impl Shell {
                 words.iter().all(|word| title.contains(word) || detail.contains(word)).then_some(2)
             }
         };
+        let shortcuts = cx.try_global::<Shortcuts>();
+        let bound = |name: &str| -> Vec<&'static str> { shortcuts.map(|s| s.keys(name).collect()).unwrap_or_default() };
+        if palette.commands_only {
+            // Kastalia's palette: every command with its menu and keys, word starts ranked first.
+            let entries: Vec<_> = commands().filter(|e| self.available(e.command, cx) && e.command != Command::Palette).collect();
+            let titles: Vec<String> = entries.iter().map(|e| format!("{} {}", e.menu, e.title)).collect();
+            let (items, picks): (Vec<_>, Vec<_>) = filter(&titles, &query)
+                .into_iter()
+                .map(|i| {
+                    let e = &entries[i];
+                    (item(e.title.into(), e.menu.into(), e.icon, bound(e.name), true), e.command)
+                })
+                .unzip();
+            let owner = cx.weak_entity();
+            let list = List::new(&palette.state)
+                .filterable(false)
+                .large()
+                .placeholder("Type a Command")
+                .aria_label("Command Palette")
+                .max_h(px(420.).min(w.viewport_size().height - px(230.)))
+                .group(CommandGroup::new().items(items))
+                .on_query(cx.listener(|_, _, _, cx| cx.notify()))
+                .on_confirm(move |index, w, cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        this.close_palette(w, cx);
+                        this.run_command(&picks[index.row], w, cx)
+                    });
+                })
+                .empty(|_, _, cx| div().p_3().text_sm().text_color(cx.theme().muted_foreground).child("No Matching Commands"));
+            return Some(self.overlay(list, w, cx).into_any_element());
+        }
         let mut groups: [Vec<_>; 4] = Default::default();
-        for entry in commands().filter(|e| self.available(e.command, cx)) {
+        for entry in commands().filter(|e| self.available(e.command, cx) && e.command != Command::Search) {
             let page = matches!(entry.command, Command::Settings(Some(_)));
             let detail = if page { "Settings" } else { "" };
             if let Some(score) = rank(entry.title, detail) {
-                groups[0].push((score, item(entry.title.into(), detail.into(), entry.icon, entry.keys), Pick::Command(entry.command)));
+                groups[0].push((
+                    score,
+                    item(entry.title.into(), detail.into(), entry.icon, bound(entry.name), false),
+                    Pick::Command(entry.command),
+                ));
             }
         }
         let cycles = self.cycles.read(cx);
@@ -138,7 +182,7 @@ impl Shell {
         if self.session.read(cx).client.is_some() {
             for (title, route) in self.settings.read(cx).plugin_routes(cx) {
                 if let Some(score) = rank(&title, "Settings") {
-                    groups[0].push((score, item(title, "Settings".into(), "settings", &[]), Pick::Visit(route)));
+                    groups[0].push((score, item(title, "Settings".into(), "settings", vec![], false), Pick::Visit(route)));
                 }
             }
             for c in cycles.value.iter().flatten().filter(|_| !words.is_empty()) {
@@ -151,7 +195,7 @@ impl Shell {
                         execution: None,
                         focus: false,
                     };
-                    groups[1].push((score, item(title, status.into(), "list-checks", &[]), Pick::Visit(route)));
+                    groups[1].push((score, item(title, status.into(), "list-checks", vec![], false), Pick::Visit(route)));
                 }
             }
             if !words.is_empty() {
@@ -160,7 +204,7 @@ impl Shell {
                         let (index, icon) = if matches!(result.route, Route::Test(_)) { (3, "library") } else { (2, "file-text") };
                         groups[index].push((
                             score,
-                            item(result.title.clone(), result.detail.clone(), icon, &[]),
+                            item(result.title.clone(), result.detail.clone(), icon, vec![], false),
                             Pick::Visit(result.route.clone()),
                         ));
                     }
@@ -228,42 +272,64 @@ impl Shell {
                     .text_color(cx.theme().muted_foreground)
                     .child(message)
             });
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .occlude()
-                .flex()
-                .justify_center()
-                .items_start()
-                .pt(px(72.))
-                .bg(cx.theme().foreground.opacity(0.18))
-                .capture_action(cx.listener(|this, _: &component::input::Escape, w, cx| {
-                    cx.stop_propagation();
-                    this.close_palette(w, cx)
-                }))
-                .capture_action(cx.listener(|this, _: &Cancel, w, cx| {
-                    cx.stop_propagation();
-                    this.close_palette(w, cx)
-                }))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, w, cx| this.close_palette(w, cx)))
-                .child(
-                    div()
-                        .w((w.rem_size() * (620. / 15.)).min(w.viewport_size().width - px(48.)))
-                        .rounded(cx.theme().radius)
-                        .shadow_lg()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(list),
-                ),
-        )
+        Some(self.overlay(list, w, cx).into_any_element())
+    }
+
+    /// The palette's box over a dimmed window; Escape or a click outside closes it.
+    fn overlay(&self, list: List, w: &Window, cx: &Context<Self>) -> Div {
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .justify_center()
+            .items_start()
+            .pt(px(72.))
+            .bg(cx.theme().foreground.opacity(0.18))
+            .capture_action(cx.listener(|this, _: &component::input::Escape, w, cx| {
+                cx.stop_propagation();
+                this.close_palette(w, cx)
+            }))
+            .capture_action(cx.listener(|this, _: &Cancel, w, cx| {
+                cx.stop_propagation();
+                this.close_palette(w, cx)
+            }))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, w, cx| this.close_palette(w, cx)))
+            .child(
+                div()
+                    .w((w.rem_size() * (620. / 15.)).min(w.viewport_size().width - px(48.)))
+                    .rounded(cx.theme().radius)
+                    .shadow_lg()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(list),
+            )
     }
 }
 
-fn keys(bindings: &'static [&'static str]) -> impl IntoElement {
-    h_flex().gap_1().children(bindings.iter().map(|key| Kbd::new(Keystroke::parse(key).expect("command binding"))))
+fn keys(bindings: &[&'static str]) -> impl IntoElement + use<> {
+    let parsed: Vec<_> = bindings.iter().filter_map(|key| Keystroke::parse(key).ok()).collect();
+    h_flex().gap_1().children(parsed.into_iter().map(Kbd::new))
 }
 
-fn item(title: String, detail: String, icon: &'static str, bindings: &'static [&'static str]) -> CommandItem {
+/// The indices of `titles` that hold every word of `query`, in any case: those whose words start
+/// with the query's words first, then the rest, each group in menu order (Kastalia's ranking).
+fn filter(titles: &[String], query: &str) -> Vec<usize> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let (mut leading, mut inside) = (Vec::new(), Vec::new());
+    for (index, title) in titles.iter().enumerate() {
+        let lower = title.to_lowercase();
+        if !words.iter().all(|word| lower.contains(word.as_str())) {
+            continue;
+        }
+        let starts = words.iter().all(|word| lower.split(|c: char| !c.is_alphanumeric()).any(|each| each.starts_with(word.as_str())));
+        if starts { leading.push(index) } else { inside.push(index) }
+    }
+    leading.extend(inside);
+    leading
+}
+
+/// One palette row; `path` puts the detail (the command's menu) before the title, as Kastalia does.
+fn item(title: String, detail: String, icon: &'static str, bindings: Vec<&'static str>, path: bool) -> CommandItem {
     CommandItem::new().label(title.clone()).child(move |_, cx| {
         let muted = cx.theme().muted_foreground;
         h_flex()
@@ -272,9 +338,12 @@ fn item(title: String, detail: String, icon: &'static str, bindings: &'static [&
             .min_h(row_height(cx) - cx.theme().font_size * 0.75)
             .gap_2()
             .child(Icon::empty().path(format!("icons/{icon}.svg")).small().text_color(muted))
+            .when(path && !detail.is_empty(), |r| r.child(div().flex_none().text_xs().text_color(muted).child(detail.clone())))
             .child(div().flex_1().min_w_0().truncate().text_size(rems(14. / 15.)).child(title.clone()))
-            .when(!detail.is_empty(), |r| r.child(div().max_w(rems(13.)).truncate().text_xs().text_color(muted).child(detail.clone())))
-            .child(keys(bindings))
+            .when(!path && !detail.is_empty(), |r| {
+                r.child(div().max_w(rems(13.)).truncate().text_xs().text_color(muted).child(detail.clone()))
+            })
+            .child(keys(&bindings))
     })
 }
 
@@ -282,7 +351,9 @@ fn shortcuts(w: &mut Window, cx: &mut App) {
     w.open_dialog(cx, |dialog, w, cx| {
         let mut body = v_flex().id("shortcuts").h(px(440.).min(w.viewport_size().height - px(192.))).overflow_y_scrollbar().gap_3().pr_2();
         for menu in MENUS {
-            let mut entries: Vec<_> = commands().filter(|e| e.menu == menu && !e.keys.is_empty()).collect();
+            let shortcuts = cx.try_global::<Shortcuts>();
+            let bound = |name: &str| -> Vec<&'static str> { shortcuts.map(|s| s.keys(name).collect()).unwrap_or_default() };
+            let mut entries: Vec<_> = commands().filter(|e| e.menu == menu && !bound(e.name).is_empty()).collect();
             if entries.is_empty() {
                 continue;
             }
@@ -295,7 +366,7 @@ fn shortcuts(w: &mut Window, cx: &mut App) {
                         .rounded(cx.theme().radius)
                         .hover(|r| r.bg(cx.theme().muted))
                         .child(div().flex_1().text_size(rems(0.9)).child(e.title))
-                        .child(keys(e.keys))
+                        .child(keys(&bound(e.name)))
                 }),
             ));
         }

@@ -58,7 +58,7 @@ pub fn run() {
         gpui_kit::init(cx);
         theme::install(cx);
         client::init(cx);
-        route::install(cx);
+        route::install(Some(&paths.root.join("keybindings")), cx);
         let connection = ConnectionSession::default();
         let desktop = DesktopSession::with_local_configuration(connection.clone(), backend);
         let inbox = cx.new(|_| Inbox::load(paths.root.join("notifications.json")));

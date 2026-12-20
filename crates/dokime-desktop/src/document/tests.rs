@@ -22,7 +22,7 @@ pub(crate) fn open(cx: &mut TestAppContext, execution: String, width: f32) -> (W
         gpui_kit::init(cx);
         crate::theme::install(cx);
         crate::client::init(cx);
-        crate::route::install(cx);
+        crate::route::install(None, cx);
     });
     let root = tempfile::tempdir().unwrap();
     let connection = ConnectionSession::default();

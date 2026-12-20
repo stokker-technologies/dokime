@@ -17,7 +17,7 @@ pub(crate) fn open<T: Render>(
         gpui_kit::init(cx);
         crate::theme::install(cx);
         crate::client::init(cx);
-        crate::route::install(cx);
+        crate::route::install(None, cx);
     });
     let mut content = None;
     let handle = cx.open_window(size(px(1200.), px(900.)), |window, cx| {

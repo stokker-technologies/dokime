@@ -7,7 +7,7 @@
 // ***
 
 use crate::settings_page::file::{Density, Theme};
-use gpui_kit::{Action, App, KeyBinding, Menu, MenuItem, component::GlobalState};
+use gpui_kit::{Action, App, Menu, MenuItem, component::GlobalState};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Route {
@@ -116,6 +116,7 @@ pub(crate) enum Command {
     Settings(Option<Section>),
     CheckUpdates,
     Search,
+    Palette,
     Shortcuts,
     Zoom(i16),
     SetTheme(Theme),
@@ -129,50 +130,53 @@ pub(crate) struct Entry {
     pub menu: &'static str,
     pub title: &'static str,
     pub icon: &'static str,
-    pub keys: &'static [&'static str],
+    /// The command's name in keybinding files.
+    pub name: &'static str,
     pub command: Command,
 }
 
 pub(crate) fn commands() -> impl Iterator<Item = Entry> {
     use Command::*;
-    type Spec = (&'static str, &'static str, &'static str, &'static [&'static str], Command);
+    type Spec = (&'static str, &'static str, &'static str, &'static str, Command);
     const ENTRIES: &[Spec] = &[
-        ("File", "Settings", "settings", &["ctrl-,"], Settings(None)),
-        ("File", "Quit", "log-out", &["ctrl-q"], Quit),
-        ("View", "Command Palette", "search", &["ctrl-k", "ctrl-p"], Search),
-        ("View", "Toggle Sidebar", "panel-left", &["ctrl-b"], ToggleSidebar),
-        ("View", "Toggle Console", "terminal", &["ctrl-`"], ToggleConsole),
-        ("View", "Focus Mode", "maximize", &["f11"], ToggleFocus),
-        ("View", "Increase Text Size", "zoom-in", &["ctrl-+", "ctrl-="], Zoom(10)),
-        ("View", "Decrease Text Size", "zoom-out", &["ctrl--"], Zoom(-10)),
-        ("View", "Reset Text Size", "rotate-ccw", &["ctrl-0"], Zoom(0)),
-        ("Go", "Back", "chevron-left", &["alt-left"], Back),
-        ("Go", "Forward", "chevron-right", &["alt-right"], Forward),
-        ("Go", "Cycles", "list-checks", &["ctrl-1"], OpenCycles),
-        ("Go", "Library", "library", &["ctrl-2"], OpenLibrary),
-        ("Go", "Notifications", "bell", &["ctrl-3"], OpenNotifications),
-        ("Help", "Keyboard Shortcuts", "keyboard", &[], Shortcuts),
-        ("Help", "Check for Updates…", "refresh-cw", &[], CheckUpdates),
-        ("", "System Theme", "monitor", &[], SetTheme(Theme::System)),
-        ("", "Light Theme", "sun", &[], SetTheme(Theme::Light)),
-        ("", "Dark Theme", "moon", &[], SetTheme(Theme::Dark)),
-        ("", "Compact Density", "list", &[], SetDensity(Density::Compact)),
-        ("", "Comfortable Density", "layout-grid", &[], SetDensity(Density::Comfortable)),
-        ("", "Touch Density", "hand", &[], SetDensity(Density::Touch)),
+        ("File", "Settings", "settings", "OpenSettings", Settings(None)),
+        ("File", "Quit", "log-out", "Quit", Quit),
+        ("View", "Command Palette", "square-terminal", "OpenCommandPalette", Palette),
+        ("View", "Search", "search", "Search", Search),
+        ("View", "Toggle Sidebar", "panel-left", "ToggleSidebar", ToggleSidebar),
+        ("View", "Toggle Console", "terminal", "ToggleConsole", ToggleConsole),
+        ("View", "Focus Mode", "maximize", "ToggleFocusMode", ToggleFocus),
+        ("View", "Increase Text Size", "zoom-in", "IncreaseTextSize", Zoom(10)),
+        ("View", "Decrease Text Size", "zoom-out", "DecreaseTextSize", Zoom(-10)),
+        ("View", "Reset Text Size", "rotate-ccw", "ResetTextSize", Zoom(0)),
+        ("Go", "Back", "chevron-left", "GoBack", Back),
+        ("Go", "Forward", "chevron-right", "GoForward", Forward),
+        ("Go", "Cycles", "list-checks", "GoCycles", OpenCycles),
+        ("Go", "Library", "library", "GoLibrary", OpenLibrary),
+        ("Go", "Notifications", "bell", "GoNotifications", OpenNotifications),
+        ("Help", "Keyboard Shortcuts", "keyboard", "ShowShortcuts", Shortcuts),
+        ("Help", "Check for Updates…", "refresh-cw", "CheckForUpdates", CheckUpdates),
+        ("", "System Theme", "monitor", "UseSystemTheme", SetTheme(Theme::System)),
+        ("", "Light Theme", "sun", "UseLightTheme", SetTheme(Theme::Light)),
+        ("", "Dark Theme", "moon", "UseDarkTheme", SetTheme(Theme::Dark)),
+        ("", "Compact Density", "list", "UseCompactDensity", SetDensity(Density::Compact)),
+        ("", "Comfortable Density", "layout-grid", "UseComfortableDensity", SetDensity(Density::Comfortable)),
+        ("", "Touch Density", "hand", "UseTouchDensity", SetDensity(Density::Touch)),
     ];
-    ENTRIES.iter().map(|&(menu, title, icon, keys, command)| Entry { menu, title, icon, keys, command }).chain(SECTIONS.into_iter().map(
+    ENTRIES.iter().map(|&(menu, title, icon, name, command)| Entry { menu, title, icon, name, command }).chain(SECTIONS.into_iter().map(
         |(section, title)| Entry {
-            menu: "",
+            menu: "Settings",
             title,
             icon: "settings",
-            keys: &[],
+            name: "",
             command: Settings(Some(section)),
         },
     ))
 }
 
-pub fn install(cx: &mut App) {
-    cx.bind_keys(commands().flat_map(|entry| entry.keys.iter().map(move |key| KeyBinding::new(key, entry.command, None))));
+/// Binds the shipped keybindings, with the user's from `folder` laid over them.
+pub fn install(folder: Option<&std::path::Path>, cx: &mut App) {
+    crate::keymap::bind(folder, cx);
     let menus: Vec<_> = MENUS
         .into_iter()
         .map(|name| {

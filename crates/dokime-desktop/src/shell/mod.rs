@@ -353,7 +353,7 @@ impl Render for Shell {
                     .size(height)
                     .icon(IconName::Search)
                     .tooltip("Command Palette")
-                    .on_click(cx.listener(|this, _, w, cx| this.open_palette(w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.open_palette(false, w, cx))),
             );
         if !connected {
             return root
