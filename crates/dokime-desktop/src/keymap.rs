@@ -11,7 +11,7 @@
 //! name to what it runs.
 
 use crate::route::commands;
-use gpui_kit::{App, Global, KeyBinding};
+use gpui_kit::{App, Global, KeyBinding, Keystroke, OperatingSystem};
 use std::{collections::BTreeMap, path::Path};
 
 /// The shipped bindings.
@@ -45,7 +45,7 @@ pub fn bind(folder: Option<&Path>, cx: &mut App) {
             problems.push(format!("Cannot write the keybindings folder: {error}"));
         }
         match std::fs::read_to_string(folder.join("user.toml")).map(|text| toml::from_str::<Table>(&text)) {
-            Ok(Ok(user)) => merge(&mut table, user),
+            Ok(Ok(user)) => merge(&mut table, user, cx.platform_info().os),
             Ok(Err(error)) => problems.push(format!("user.toml is not valid TOML: {error}")),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => problems.push(format!("Cannot read user.toml: {error}")),
@@ -63,7 +63,7 @@ pub fn bind(folder: Option<&Path>, cx: &mut App) {
                 problems.push(format!("Unknown command {name:?} for {keystrokes}"));
                 continue;
             };
-            let keys = keystrokes.replace("secondary", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" });
+            let keys = keystrokes.replace("secondary", if cx.platform_info().is_mac() { "cmd" } else { "ctrl" });
             match KeyBinding::load(&keys, Box::new(entry.command), None, false, None, cx) {
                 Ok(binding) => {
                     bindings.push(binding);
@@ -82,13 +82,17 @@ pub fn bind(folder: Option<&Path>, cx: &mut App) {
 }
 
 /// Lays `user` over `table`: the same keys in the same context are replaced, and `""` removes them.
-fn merge(table: &mut Table, user: Table) {
+fn merge(table: &mut Table, user: Table, os: OperatingSystem) {
+    let sequence = |keys: &str| keys.split_whitespace().map(|key| Keystroke::parse_with_os(key, os)).collect::<Result<Vec<_>, _>>();
     for (context, keys) in user {
         let target = table.entry(context).or_default();
         for (keystrokes, command) in keys {
-            if command.is_empty() {
-                target.remove(&keystrokes);
+            if let Ok(binding) = sequence(&keystrokes) {
+                target.retain(|keys, _| !sequence(keys).is_ok_and(|other| other == binding));
             } else {
+                target.remove(&keystrokes);
+            }
+            if !command.is_empty() {
                 target.insert(keystrokes, command);
             }
         }
@@ -123,18 +127,20 @@ mod tests {
 
     #[test]
     fn platform_keys_override_equivalent_sequences() {
-        let modifier = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
-        let mut table: Table = toml::from_str("[Global]\n'secondary-k' = 'Search'\n'secondary-k secondary-shift-p' = 'Quit'").unwrap();
-        let user = format!("[Global]\n'{modifier}-k' = 'GoBack'\n'{modifier}-k shift-{modifier}-p' = ''");
-        merge(&mut table, toml::from_str(&user).unwrap());
-        assert_eq!(table["Global"].len(), 1);
-        assert_eq!(table["Global"][&format!("{modifier}-k")], "GoBack");
+        for (os, modifier) in [(OperatingSystem::Windows, "ctrl"), (OperatingSystem::Linux, "ctrl"), (OperatingSystem::Mac, "cmd")] {
+            let mut table: Table = toml::from_str("[Global]\n'secondary-k' = 'Search'\n'secondary-k secondary-shift-p' = 'Quit'").unwrap();
+            let user = format!("[Global]\n'{modifier}-k' = 'GoBack'\n'{modifier}-k shift-{modifier}-p' = ''");
+            merge(&mut table, toml::from_str(&user).unwrap(), os);
+            assert_eq!(table["Global"].len(), 1);
+            assert_eq!(table["Global"][&format!("{modifier}-k")], "GoBack");
+        }
     }
 
     #[test]
     fn user_bindings_replace_and_remove_defaults() {
         let mut table: Table = toml::from_str(DEFAULT).unwrap();
-        merge(&mut table, toml::from_str("[Global]\n\"secondary-q\" = \"\"\n\"secondary-=\" = \"DecreaseTextSize\"\n").unwrap());
+        let user = toml::from_str("[Global]\n\"secondary-q\" = \"\"\n\"secondary-=\" = \"DecreaseTextSize\"\n").unwrap();
+        merge(&mut table, user, OperatingSystem::Windows);
         assert!(!table["Global"].contains_key("secondary-q"), "an empty command turns a binding off");
         assert_eq!(table["Global"]["secondary-="], "DecreaseTextSize");
         assert_eq!(table["Global"]["secondary-b"], "ToggleSidebar", "other bindings stay");
