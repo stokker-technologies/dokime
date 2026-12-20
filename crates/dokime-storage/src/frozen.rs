@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 // Third Party Imports
 use dokime_protocol::host::{FrozenSchemas, RecordSchema, TelemetrySchema};
-use dokime_protocol::model::RecordContracts;
+use dokime_protocol::model::{Metadata, RecordContracts};
 use harmos_protocol::model::Declarations;
 use prost::{DecodeError, Message};
 use prost_reflect::DescriptorPool;
@@ -109,6 +109,11 @@ pub fn frozen_schemas(catalog: &[u8]) -> Result<FrozenSchemas, DecodeError> {
             stream: stream.id.clone(),
             message_name: stream.row.clone(),
             schema_version: 1,
+            metadata: Some(Metadata {
+                identifier: stream.id.clone(),
+                label: stream.description.clone(),
+                ..Default::default()
+            }),
             ..Default::default()
         })
         .collect();

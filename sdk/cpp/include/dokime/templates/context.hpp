@@ -82,6 +82,7 @@ template <class T, class C> struct WindowObserver {
 
 namespace detail {
 struct Resources {
+  std::once_flag inputs;
   std::mutex mutex;
   TestCase test_case;
   std::unordered_map<std::type_index, std::shared_ptr<void>> values;
@@ -101,6 +102,9 @@ class Context : public operations::Context {
 
 public:
   using operations::Context::operation;
+  std::optional<File> file(const std::string &identifier) const {
+    return File::read(test_case_, identifier, true);
+  }
   const google::protobuf::Map<std::string, Value> &parameters() const {
     return test_case_.parameters();
   }
@@ -125,7 +129,7 @@ public:
   void log(std::string text, Severity severity = SEVERITY_INFO, std::optional<std::string> request_id = {});
   void progress(std::uint64_t completed, std::uint64_t total, std::string label = {}, std::optional<std::string> request_id = {});
   void traceability(std::string identifier, Value value, std::string label = {}, std::string source = {}, std::string unit = {},
-                    std::optional<std::string> request_id = {});
+                    std::string section = {}, std::optional<std::string> request_id = {});
   void document(std::string document, model::Section part, std::string section = {}, std::optional<std::string> request_id = {});
   void document(std::string document, Card part, std::string section = {}, std::optional<std::string> request_id = {});
   Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream",

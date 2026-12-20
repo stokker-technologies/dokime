@@ -12,6 +12,7 @@
 /* === Modules === */
 
 pub mod captures;
+pub mod default;
 pub mod delete;
 pub mod follows;
 pub mod get;

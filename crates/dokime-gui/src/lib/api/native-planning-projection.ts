@@ -302,7 +302,6 @@ function mapTemplateMetadata(template: SuiteTemplateEntry): TestTemplateMetadata
     description: template.description ?? null,
     source_file: null,
     parameters: template.parameter_definitions,
-    files: template.file_definitions,
     steps: template.steps,
     measurements: [],
     criteria: [],

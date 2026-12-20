@@ -208,7 +208,7 @@ async fn build_archive(
             let mut contents = HashMap::from([(execution.clone(), content(context, execution, at.clone()).await?)]);
             tracing::debug!(phase = "archive_content", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
             phase = Instant::now();
-            inventory(context, &cycle, &mut contents, &mut ArchivedContent::default()).await?;
+            inventory(context, &cycle, &mut contents, &mut ArchivedContent::default(), at.clone()).await?;
             tracing::debug!(phase = "archive_inventory", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
             phase = Instant::now();
             let mut files = contents.remove(execution).unwrap();
@@ -249,7 +249,7 @@ async fn build_archive(
                 files: native_files(context, Scope::Cycle(cycle).identifier()?, at.clone()).await?,
                 ..Default::default()
             };
-            inventory(context, cycle, &mut files, &mut owned).await?;
+            inventory(context, cycle, &mut files, &mut owned, at.clone()).await?;
             let report = report.ok_or_else(|| Error::Precondition("Seal Cycle: Materialize Its Report Before Its Archive".into()))?;
             owned.report = Some(native_file(context, report, at)?);
             let summary = crate::host::cycles::stored::get(context, cycle).await?.unwrap_or_else(|| CycleSummary {
@@ -311,7 +311,7 @@ async fn content(context: &Context, execution: &str, at: Option<ReadCut>) -> Res
 }
 
 async fn inventory(
-    context: &Context, cycle: &str, executions: &mut HashMap<String, ArchivedContent>, owned: &mut ArchivedContent,
+    context: &Context, cycle: &str, executions: &mut HashMap<String, ArchivedContent>, owned: &mut ArchivedContent, at: Option<ReadCut>,
 ) -> Result<()> {
     for mut entry in crate::host::content::scoped_records(context, Some(cycle), None).await? {
         let scope = entry.artifact.as_ref().and_then(|artifact| artifact.scope.as_ref());
@@ -336,6 +336,12 @@ async fn inventory(
             }
             tracing::warn!(?execution, "Archive Evidence: Growing Artifact Never Closed; Archived Without Its Bytes");
             entry.upload = None;
+        }
+        // Shared Inputs Live Outside the Execution's Native File Inventory.
+        if let Some(file) = entry.request.as_ref().and_then(|request| request.file.as_ref())
+            && file.metadata.as_ref().and_then(|m| m.scope.as_deref()).is_some_and(|scope| scope.starts_with("root/"))
+        {
+            content.files.push(native_file(context, file.clone(), at.clone())?);
         }
         content.artifacts.push(entry.encode_to_vec());
     }

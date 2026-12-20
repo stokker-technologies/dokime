@@ -188,32 +188,12 @@ message RegisteredSelection {
   string suite_id = 1;
   string template_id = 2;
   repeated .dokime.host.v1.RegisteredSelectionParametersEntry parameters = 3;
-  repeated .dokime.host.v1.RegisteredSelectionFilesEntry files = 4;
-}
-
-// RegisteredSelectionFilesEntry value owned by this resource.
-message RegisteredSelectionFilesEntry {
-  string key = 1;
-  .dokime.host.v1.SelectedFile value = 2;
 }
 
 // RegisteredSelectionParametersEntry value owned by this resource.
 message RegisteredSelectionParametersEntry {
   string key = 1;
   .dokime.host.v1.SelectionValues value = 2;
-}
-
-// SelectedFile value owned by this resource.
-message SelectedFile {
-  .dokime.host.v1.SelectedFileKind kind = 1;
-}
-
-// SelectedFileKind value owned by this resource.
-message SelectedFileKind {
-  oneof kind {
-    string value = 1;
-    .dokime.model.v1.Null clear = 2;
-  }
 }
 
 // SelectionPlan value owned by this resource.

@@ -4,6 +4,7 @@ from typing import final
 import datetime
 
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
+from harmos._generated.proto.model.v1 import file_pb2 as _file_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -24,6 +25,13 @@ class ValueType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     VALUE_TYPE_BYTES: _ClassVar[ValueType]
     VALUE_TYPE_LIST: _ClassVar[ValueType]
     VALUE_TYPE_DATETIME: _ClassVar[ValueType]
+    VALUE_TYPE_FILE: _ClassVar[ValueType]
+
+class FileSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    FILE_SOURCE_UNSPECIFIED: _ClassVar[FileSource]
+    FILE_SOURCE_DEFAULT: _ClassVar[FileSource]
+    FILE_SOURCE_UPLOADED: _ClassVar[FileSource]
 VALUE_TYPE_UNSPECIFIED: ValueType
 VALUE_TYPE_BOOLEAN: ValueType
 VALUE_TYPE_INTEGER: ValueType
@@ -33,6 +41,10 @@ VALUE_TYPE_TEXT: ValueType
 VALUE_TYPE_BYTES: ValueType
 VALUE_TYPE_LIST: ValueType
 VALUE_TYPE_DATETIME: ValueType
+VALUE_TYPE_FILE: ValueType
+FILE_SOURCE_UNSPECIFIED: FileSource
+FILE_SOURCE_DEFAULT: FileSource
+FILE_SOURCE_UPLOADED: FileSource
 
 @final
 class Value(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -47,6 +59,7 @@ class Value(_message.Message, metaclass=GeneratedProtocolMessageType):
     LIST_FIELD_NUMBER: _ClassVar[int]
     DATETIME_FIELD_NUMBER: _ClassVar[int]
     EXACT_FIELD_NUMBER: _ClassVar[int]
+    FILE_FIELD_NUMBER: _ClassVar[int]
     null: Null
     boolean: bool
     integer: int
@@ -57,7 +70,25 @@ class Value(_message.Message, metaclass=GeneratedProtocolMessageType):
     list: ValueList
     datetime: _timestamp_pb2.Timestamp
     exact: ExactNumber
-    def __init__(self, null: _Optional[_Union[Null, _Mapping]] = ..., boolean: _Optional[bool] = ..., integer: _Optional[int] = ..., unsigned_integer: _Optional[int] = ..., number: _Optional[float] = ..., text: _Optional[str] = ..., data: _Optional[bytes] = ..., list: _Optional[_Union[ValueList, _Mapping]] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., exact: _Optional[_Union[ExactNumber, _Mapping]] = ...) -> None: ...
+    file: FileValue
+    def __init__(self, null: _Optional[_Union[Null, _Mapping]] = ..., boolean: _Optional[bool] = ..., integer: _Optional[int] = ..., unsigned_integer: _Optional[int] = ..., number: _Optional[float] = ..., text: _Optional[str] = ..., data: _Optional[bytes] = ..., list: _Optional[_Union[ValueList, _Mapping]] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., exact: _Optional[_Union[ExactNumber, _Mapping]] = ..., file: _Optional[_Union[FileValue, _Mapping]] = ...) -> None: ...
+
+@final
+class FileValue(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    SHA256_FIELD_NUMBER: _ClassVar[int]
+    SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
+    MEDIA_TYPE_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_FIELD_NUMBER: _ClassVar[int]
+    FILE_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    sha256: bytes
+    size_bytes: int
+    media_type: str
+    source: FileSource
+    file: _file_pb2.FileReference
+    def __init__(self, name: _Optional[str] = ..., sha256: _Optional[bytes] = ..., size_bytes: _Optional[int] = ..., media_type: _Optional[str] = ..., source: _Optional[_Union[FileSource, str]] = ..., file: _Optional[_Union[_file_pb2.FileReference, _Mapping]] = ...) -> None: ...
 
 @final
 class ExactNumber(_message.Message, metaclass=GeneratedProtocolMessageType):

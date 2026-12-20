@@ -21,6 +21,7 @@
 use uuid::Uuid;
 
 // Local Imports
+use crate::host::files::default::Inputs;
 use crate::host::{Context, cases, execution_state, executions, projection, views};
 use crate::{Error, Result};
 use dokime_protocol::host::CasesCreateResponse;
@@ -96,34 +97,22 @@ pub async fn handle(context: &Context, request: CyclesCreateRequest) -> Result<C
         };
         if !request.origins.is_empty() {
             let suites = context.host.suites()?;
-            let cases = request
-                .origins
-                .into_iter()
-                .enumerate()
-                .map(|(index, origin)| {
-                    execution_state::case(&origin)?;
-                    let Some(Kind::PluginRun(run)) = origin.kind.as_ref() else { unreachable!() };
-                    let (suite, template) = suites
-                        .iter()
-                        .filter(|(plugin, _)| plugin == &run.plugin)
-                        .find_map(|(_, suite)| {
-                            suite
-                                .templates
-                                .iter()
-                                .find(|template| template.metadata.as_ref().is_some_and(|metadata| metadata.identifier == run.template))
-                                .map(|template| (suite, template))
-                        })
-                        .ok_or_else(|| Error::Precondition("Create Cycle: Reconnect the Case's Template Before Admission".into()))?;
-                    Ok(PlannedCase {
-                        template_id: run.template.clone(),
-                        suite_id: suite.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default(),
-                        metadata: template.metadata.clone(),
-                        origin: Some(origin),
-                        ordinal: index as u64,
-                        ..Default::default()
-                    })
-                })
-                .collect::<Result<Vec<_>>>()?;
+            let mut cases = Vec::with_capacity(request.origins.len());
+            for (index, mut origin) in request.origins.into_iter().enumerate() {
+                let Some(Kind::PluginRun(run)) = origin.kind.as_mut() else {
+                    return Err(Error::Invalid("Create Cycle: Select a PluginRun Origin".into()));
+                };
+                let inputs = if request.source_cycle.is_empty() { Inputs::Origin } else { Inputs::Frozen };
+                let (suite, template) = crate::host::planning::admit(context, &suites, run, inputs).await?;
+                cases.push(PlannedCase {
+                    template_id: run.template.clone(),
+                    suite_id: suite.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default(),
+                    metadata: template.metadata.clone(),
+                    origin: Some(origin),
+                    ordinal: index as u64,
+                    ..Default::default()
+                });
+            }
             super::stored::save(context, &cycle).await?;
             let registration_id = format!("cycle/{}", cycle.cycle_id);
             let registered = cases::storage::register(

@@ -26,7 +26,7 @@ namespace Dokime;
           string.Concat(
             "CiBkb2tpbWUvbW9kZWwvdjEvcGFyYW1ldGVycy5wcm90bxIPZG9raW1lLm1v",
             "ZGVsLnYxGh5kb2tpbWUvbW9kZWwvdjEvbWV0YWRhdGEucHJvdG8aHGRva2lt",
-            "ZS9tb2RlbC92MS9zY2FsYXIucHJvdG8i+wQKCVBhcmFtZXRlchI1CghtZXRh",
+            "ZS9tb2RlbC92MS9zY2FsYXIucHJvdG8inAUKCVBhcmFtZXRlchI1CghtZXRh",
             "ZGF0YRgBIAEoCzIZLmRva2ltZS5tb2RlbC52MS5NZXRhZGF0YVIIbWV0YWRh",
             "dGESLgoEdHlwZRgCIAEoDjIaLmRva2ltZS5tb2RlbC52MS5WYWx1ZVR5cGVS",
             "BHR5cGUSEgoEdW5pdBgDIAEoCVIEdW5pdBIaCghyZXF1aXJlZBgEIAEoCFII",
@@ -39,60 +39,56 @@ namespace Dokime;
             "bWVudF90eXBlGAsgASgOMhouZG9raW1lLm1vZGVsLnYxLlZhbHVlVHlwZVIL",
             "ZWxlbWVudFR5cGUSIAoJbWluX2l0ZW1zGAwgASgNSAJSCG1pbkl0ZW1ziAEB",
             "EiAKCW1heF9pdGVtcxgNIAEoDUgDUghtYXhJdGVtc4gBARIpChBydW50aW1l",
-            "X3dyaXRhYmxlGA4gASgIUg9ydW50aW1lV3JpdGFibGVCBgoEX21pbkIGCgRf",
-            "bWF4QgwKCl9taW5faXRlbXNCDAoKX21heF9pdGVtcyJqChJQYXJhbWV0ZXJF",
-            "eHBhbnNpb24SGAoGc2luZ2xlGAEgASgISABSBnNpbmdsZRIeCgljYXJ0ZXNp",
-            "YW4YAiABKAhIAFIJY2FydGVzaWFuEhIKA3ppcBgDIAEoCUgAUgN6aXBCBgoE",
-            "a2luZCKcBAoTUGFyYW1ldGVyRXhwcmVzc2lvbhIyCgdsaXRlcmFsGAEgASgL",
-            "MhYuZG9raW1lLm1vZGVsLnYxLlZhbHVlSABSB2xpdGVyYWwSPQoFYXJyYXkY",
-            "AiABKAsyJS5kb2tpbWUubW9kZWwudjEuUGFyYW1ldGVyRXhwcmVzc2lvbnNI",
-            "AFIFYXJyYXkSNQoFcmFuZ2UYAyABKAsyHS5kb2tpbWUubW9kZWwudjEuSW50",
-            "ZWdlclJhbmdlSABSBXJhbmdlEjYKBmFyYW5nZRgEIAEoCzIcLmRva2ltZS5t",
-            "b2RlbC52MS5OdW1iZXJSYW5nZUgAUgZhcmFuZ2USOgoIbGluc3BhY2UYBSAB",
-            "KAsyHC5kb2tpbWUubW9kZWwudjEuTGluZWFyU3BhY2VIAFIIbGluc3BhY2US",
-            "HgoJcmVmZXJlbmNlGAYgASgJSABSCXJlZmVyZW5jZRJKCg9keW5hbWljX2Rl",
-            "ZmF1bHQYByABKAsyHy5kb2tpbWUubW9kZWwudjEuRHluYW1pY0RlZmF1bHRI",
-            "AFIOZHluYW1pY0RlZmF1bHQSNwoFdW5hcnkYCCABKAsyHy5kb2tpbWUubW9k",
-            "ZWwudjEuUGFyYW1ldGVyVW5hcnlIAFIFdW5hcnkSOgoGYmluYXJ5GAkgASgL",
-            "MiAuZG9raW1lLm1vZGVsLnYxLlBhcmFtZXRlckJpbmFyeUgAUgZiaW5hcnlC",
-            "BgoEa2luZCJUChRQYXJhbWV0ZXJFeHByZXNzaW9ucxI8CgZ2YWx1ZXMYASAD",
-            "KAsyJC5kb2tpbWUubW9kZWwudjEuUGFyYW1ldGVyRXhwcmVzc2lvblIGdmFs",
-            "dWVzIkwKDEludGVnZXJSYW5nZRIUCgVzdGFydBgBIAEoElIFc3RhcnQSEgoE",
-            "c3RvcBgCIAEoElIEc3RvcBISCgRzdGVwGAMgASgSUgRzdGVwIksKC051bWJl",
-            "clJhbmdlEhQKBXN0YXJ0GAEgASgBUgVzdGFydBISCgRzdG9wGAIgASgBUgRz",
-            "dG9wEhIKBHN0ZXAYAyABKAFSBHN0ZXAiTQoLTGluZWFyU3BhY2USFAoFc3Rh",
-            "cnQYASABKAFSBXN0YXJ0EhIKBHN0b3AYAiABKAFSBHN0b3ASFAoFY291bnQY",
-            "AyABKARSBWNvdW50IogBCg5EeW5hbWljRGVmYXVsdBI0CgNrZXkYASABKA4y",
-            "Ii5kb2tpbWUubW9kZWwudjEuRHluYW1pY0RlZmF1bHRLZXlSA2tleRJACghm",
-            "YWxsYmFjaxgCIAEoCzIkLmRva2ltZS5tb2RlbC52MS5QYXJhbWV0ZXJFeHBy",
-            "ZXNzaW9uUghmYWxsYmFjayKRAQoOUGFyYW1ldGVyVW5hcnkSQwoIb3BlcmF0",
-            "b3IYASABKA4yJy5kb2tpbWUubW9kZWwudjEuUGFyYW1ldGVyVW5hcnlPcGVy",
-            "YXRvclIIb3BlcmF0b3ISOgoFdmFsdWUYAiABKAsyJC5kb2tpbWUubW9kZWwu",
-            "djEuUGFyYW1ldGVyRXhwcmVzc2lvblIFdmFsdWUizQEKD1BhcmFtZXRlckJp",
-            "bmFyeRJECghvcGVyYXRvchgBIAEoDjIoLmRva2ltZS5tb2RlbC52MS5QYXJh",
-            "bWV0ZXJCaW5hcnlPcGVyYXRvclIIb3BlcmF0b3ISOAoEbGVmdBgCIAEoCzIk",
-            "LmRva2ltZS5tb2RlbC52MS5QYXJhbWV0ZXJFeHByZXNzaW9uUgRsZWZ0EjoK",
-            "BXJpZ2h0GAMgASgLMiQuZG9raW1lLm1vZGVsLnYxLlBhcmFtZXRlckV4cHJl",
-            "c3Npb25SBXJpZ2h0Ir8BCg1GaWxlUGFyYW1ldGVyEjUKCG1ldGFkYXRhGAEg",
-            "ASgLMhkuZG9raW1lLm1vZGVsLnYxLk1ldGFkYXRhUghtZXRhZGF0YRIoCg1k",
-            "ZWZhdWx0X3ZhbHVlGAIgASgJSABSDGRlZmF1bHRWYWx1ZYgBARIaCghyZXF1",
-            "aXJlZBgDIAEoCFIIcmVxdWlyZWQSHwoLbWVkaWFfdHlwZXMYBCADKAlSCm1l",
-            "ZGlhVHlwZXNCEAoOX2RlZmF1bHRfdmFsdWUqhwEKEUR5bmFtaWNEZWZhdWx0",
-            "S2V5EiMKH0RZTkFNSUNfREVGQVVMVF9LRVlfVU5TUEVDSUZJRUQQABIlCiFE",
-            "WU5BTUlDX0RFRkFVTFRfS0VZX09QRVJBVE9SX05BTUUQARImCiJEWU5BTUlD",
-            "X0RFRkFVTFRfS0VZX09QRVJBVE9SX0VNQUlMEAIqZwoWUGFyYW1ldGVyVW5h",
-            "cnlPcGVyYXRvchIoCiRQQVJBTUVURVJfVU5BUllfT1BFUkFUT1JfVU5TUEVD",
-            "SUZJRUQQABIjCh9QQVJBTUVURVJfVU5BUllfT1BFUkFUT1JfTkVHQVRFEAEq",
-            "3QEKF1BhcmFtZXRlckJpbmFyeU9wZXJhdG9yEikKJVBBUkFNRVRFUl9CSU5B",
-            "UllfT1BFUkFUT1JfVU5TUEVDSUZJRUQQABIhCh1QQVJBTUVURVJfQklOQVJZ",
-            "X09QRVJBVE9SX0FERBABEiYKIlBBUkFNRVRFUl9CSU5BUllfT1BFUkFUT1Jf",
-            "U1VCVFJBQ1QQAhImCiJQQVJBTUVURVJfQklOQVJZX09QRVJBVE9SX01VTFRJ",
-            "UExZEAMSJAogUEFSQU1FVEVSX0JJTkFSWV9PUEVSQVRPUl9ESVZJREUQBEIJ",
-            "qgIGRG9raW1lYgZwcm90bzM="));
+            "X3dyaXRhYmxlGA4gASgIUg9ydW50aW1lV3JpdGFibGUSHwoLbWVkaWFfdHlw",
+            "ZXMYDyADKAlSCm1lZGlhVHlwZXNCBgoEX21pbkIGCgRfbWF4QgwKCl9taW5f",
+            "aXRlbXNCDAoKX21heF9pdGVtcyJqChJQYXJhbWV0ZXJFeHBhbnNpb24SGAoG",
+            "c2luZ2xlGAEgASgISABSBnNpbmdsZRIeCgljYXJ0ZXNpYW4YAiABKAhIAFIJ",
+            "Y2FydGVzaWFuEhIKA3ppcBgDIAEoCUgAUgN6aXBCBgoEa2luZCKcBAoTUGFy",
+            "YW1ldGVyRXhwcmVzc2lvbhIyCgdsaXRlcmFsGAEgASgLMhYuZG9raW1lLm1v",
+            "ZGVsLnYxLlZhbHVlSABSB2xpdGVyYWwSPQoFYXJyYXkYAiABKAsyJS5kb2tp",
+            "bWUubW9kZWwudjEuUGFyYW1ldGVyRXhwcmVzc2lvbnNIAFIFYXJyYXkSNQoF",
+            "cmFuZ2UYAyABKAsyHS5kb2tpbWUubW9kZWwudjEuSW50ZWdlclJhbmdlSABS",
+            "BXJhbmdlEjYKBmFyYW5nZRgEIAEoCzIcLmRva2ltZS5tb2RlbC52MS5OdW1i",
+            "ZXJSYW5nZUgAUgZhcmFuZ2USOgoIbGluc3BhY2UYBSABKAsyHC5kb2tpbWUu",
+            "bW9kZWwudjEuTGluZWFyU3BhY2VIAFIIbGluc3BhY2USHgoJcmVmZXJlbmNl",
+            "GAYgASgJSABSCXJlZmVyZW5jZRJKCg9keW5hbWljX2RlZmF1bHQYByABKAsy",
+            "Hy5kb2tpbWUubW9kZWwudjEuRHluYW1pY0RlZmF1bHRIAFIOZHluYW1pY0Rl",
+            "ZmF1bHQSNwoFdW5hcnkYCCABKAsyHy5kb2tpbWUubW9kZWwudjEuUGFyYW1l",
+            "dGVyVW5hcnlIAFIFdW5hcnkSOgoGYmluYXJ5GAkgASgLMiAuZG9raW1lLm1v",
+            "ZGVsLnYxLlBhcmFtZXRlckJpbmFyeUgAUgZiaW5hcnlCBgoEa2luZCJUChRQ",
+            "YXJhbWV0ZXJFeHByZXNzaW9ucxI8CgZ2YWx1ZXMYASADKAsyJC5kb2tpbWUu",
+            "bW9kZWwudjEuUGFyYW1ldGVyRXhwcmVzc2lvblIGdmFsdWVzIkwKDEludGVn",
+            "ZXJSYW5nZRIUCgVzdGFydBgBIAEoElIFc3RhcnQSEgoEc3RvcBgCIAEoElIE",
+            "c3RvcBISCgRzdGVwGAMgASgSUgRzdGVwIksKC051bWJlclJhbmdlEhQKBXN0",
+            "YXJ0GAEgASgBUgVzdGFydBISCgRzdG9wGAIgASgBUgRzdG9wEhIKBHN0ZXAY",
+            "AyABKAFSBHN0ZXAiTQoLTGluZWFyU3BhY2USFAoFc3RhcnQYASABKAFSBXN0",
+            "YXJ0EhIKBHN0b3AYAiABKAFSBHN0b3ASFAoFY291bnQYAyABKARSBWNvdW50",
+            "IogBCg5EeW5hbWljRGVmYXVsdBI0CgNrZXkYASABKA4yIi5kb2tpbWUubW9k",
+            "ZWwudjEuRHluYW1pY0RlZmF1bHRLZXlSA2tleRJACghmYWxsYmFjaxgCIAEo",
+            "CzIkLmRva2ltZS5tb2RlbC52MS5QYXJhbWV0ZXJFeHByZXNzaW9uUghmYWxs",
+            "YmFjayKRAQoOUGFyYW1ldGVyVW5hcnkSQwoIb3BlcmF0b3IYASABKA4yJy5k",
+            "b2tpbWUubW9kZWwudjEuUGFyYW1ldGVyVW5hcnlPcGVyYXRvclIIb3BlcmF0",
+            "b3ISOgoFdmFsdWUYAiABKAsyJC5kb2tpbWUubW9kZWwudjEuUGFyYW1ldGVy",
+            "RXhwcmVzc2lvblIFdmFsdWUizQEKD1BhcmFtZXRlckJpbmFyeRJECghvcGVy",
+            "YXRvchgBIAEoDjIoLmRva2ltZS5tb2RlbC52MS5QYXJhbWV0ZXJCaW5hcnlP",
+            "cGVyYXRvclIIb3BlcmF0b3ISOAoEbGVmdBgCIAEoCzIkLmRva2ltZS5tb2Rl",
+            "bC52MS5QYXJhbWV0ZXJFeHByZXNzaW9uUgRsZWZ0EjoKBXJpZ2h0GAMgASgL",
+            "MiQuZG9raW1lLm1vZGVsLnYxLlBhcmFtZXRlckV4cHJlc3Npb25SBXJpZ2h0",
+            "KocBChFEeW5hbWljRGVmYXVsdEtleRIjCh9EWU5BTUlDX0RFRkFVTFRfS0VZ",
+            "X1VOU1BFQ0lGSUVEEAASJQohRFlOQU1JQ19ERUZBVUxUX0tFWV9PUEVSQVRP",
+            "Ul9OQU1FEAESJgoiRFlOQU1JQ19ERUZBVUxUX0tFWV9PUEVSQVRPUl9FTUFJ",
+            "TBACKmcKFlBhcmFtZXRlclVuYXJ5T3BlcmF0b3ISKAokUEFSQU1FVEVSX1VO",
+            "QVJZX09QRVJBVE9SX1VOU1BFQ0lGSUVEEAASIwofUEFSQU1FVEVSX1VOQVJZ",
+            "X09QRVJBVE9SX05FR0FURRABKt0BChdQYXJhbWV0ZXJCaW5hcnlPcGVyYXRv",
+            "chIpCiVQQVJBTUVURVJfQklOQVJZX09QRVJBVE9SX1VOU1BFQ0lGSUVEEAAS",
+            "IQodUEFSQU1FVEVSX0JJTkFSWV9PUEVSQVRPUl9BREQQARImCiJQQVJBTUVU",
+            "RVJfQklOQVJZX09QRVJBVE9SX1NVQlRSQUNUEAISJgoiUEFSQU1FVEVSX0JJ",
+            "TkFSWV9PUEVSQVRPUl9NVUxUSVBMWRADEiQKIFBBUkFNRVRFUl9CSU5BUllf",
+            "T1BFUkFUT1JfRElWSURFEARCCaoCBkRva2ltZWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.MetadataReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.DynamicDefaultKey), typeof(global::Dokime.ParameterUnaryOperator), typeof(global::Dokime.ParameterBinaryOperator), }, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Parameter), global::Dokime.Parameter.Parser, new[]{ "Metadata", "Type", "Unit", "Required", "Group", "Expression", "Choices", "Min", "Max", "Expansion", "ElementType", "MinItems", "MaxItems", "RuntimeWritable" }, new[]{ "Min", "Max", "MinItems", "MaxItems" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Parameter), global::Dokime.Parameter.Parser, new[]{ "Metadata", "Type", "Unit", "Required", "Group", "Expression", "Choices", "Min", "Max", "Expansion", "ElementType", "MinItems", "MaxItems", "RuntimeWritable", "MediaTypes" }, new[]{ "Min", "Max", "MinItems", "MaxItems" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ParameterExpansion), global::Dokime.ParameterExpansion.Parser, new[]{ "Single", "Cartesian", "Zip" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ParameterExpression), global::Dokime.ParameterExpression.Parser, new[]{ "Literal", "Array", "Range", "Arange", "Linspace", "Reference", "DynamicDefault", "Unary", "Binary" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ParameterExpressions), global::Dokime.ParameterExpressions.Parser, new[]{ "Values" }, null, null, null, null),
@@ -101,8 +97,7 @@ namespace Dokime;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.LinearSpace), global::Dokime.LinearSpace.Parser, new[]{ "Start", "Stop", "Count" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.DynamicDefault), global::Dokime.DynamicDefault.Parser, new[]{ "Key", "Fallback" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ParameterUnary), global::Dokime.ParameterUnary.Parser, new[]{ "Operator", "Value" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ParameterBinary), global::Dokime.ParameterBinary.Parser, new[]{ "Operator", "Left", "Right" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.FileParameter), global::Dokime.FileParameter.Parser, new[]{ "Metadata", "DefaultValue", "Required", "MediaTypes" }, new[]{ "DefaultValue" }, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ParameterBinary), global::Dokime.ParameterBinary.Parser, new[]{ "Operator", "Left", "Right" }, null, null, null, null)
           }));
     }
     #endregion
@@ -182,6 +177,7 @@ namespace Dokime;
       minItems_ = other.minItems_;
       maxItems_ = other.maxItems_;
       runtimeWritable_ = other.runtimeWritable_;
+      mediaTypes_ = other.mediaTypes_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -418,6 +414,17 @@ namespace Dokime;
       }
     }
 
+    /// <summary>Field number for the "media_types" field.</summary>
+    public const int MediaTypesFieldNumber = 15;
+    private static readonly pb::FieldCodec<string> _repeated_mediaTypes_codec
+        = pb::FieldCodec.ForString(122);
+    private readonly pbc::RepeatedField<string> mediaTypes_ = new pbc::RepeatedField<string>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<string> MediaTypes {
+      get { return mediaTypes_; }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -447,6 +454,7 @@ namespace Dokime;
       if (MinItems != other.MinItems) return false;
       if (MaxItems != other.MaxItems) return false;
       if (RuntimeWritable != other.RuntimeWritable) return false;
+      if(!mediaTypes_.Equals(other.mediaTypes_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -468,6 +476,7 @@ namespace Dokime;
       if (HasMinItems) hash ^= MinItems.GetHashCode();
       if (HasMaxItems) hash ^= MaxItems.GetHashCode();
       if (RuntimeWritable != false) hash ^= RuntimeWritable.GetHashCode();
+      hash ^= mediaTypes_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -539,6 +548,7 @@ namespace Dokime;
         output.WriteRawTag(112);
         output.WriteBool(RuntimeWritable);
       }
+      mediaTypes_.WriteTo(output, _repeated_mediaTypes_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -602,6 +612,7 @@ namespace Dokime;
         output.WriteRawTag(112);
         output.WriteBool(RuntimeWritable);
       }
+      mediaTypes_.WriteTo(ref output, _repeated_mediaTypes_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -652,6 +663,7 @@ namespace Dokime;
       if (RuntimeWritable != false) {
         size += 1 + 1;
       }
+      size += mediaTypes_.CalculateSize(_repeated_mediaTypes_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -713,6 +725,7 @@ namespace Dokime;
       if (other.RuntimeWritable != false) {
         RuntimeWritable = other.RuntimeWritable;
       }
+      mediaTypes_.Add(other.mediaTypes_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -797,6 +810,10 @@ namespace Dokime;
             RuntimeWritable = input.ReadBool();
             break;
           }
+          case 122: {
+            mediaTypes_.AddEntriesFrom(input, _repeated_mediaTypes_codec);
+            break;
+          }
         }
       }
     #endif
@@ -879,6 +896,10 @@ namespace Dokime;
           }
           case 112: {
             RuntimeWritable = input.ReadBool();
+            break;
+          }
+          case 122: {
+            mediaTypes_.AddEntriesFrom(ref input, _repeated_mediaTypes_codec);
             break;
           }
         }
@@ -3676,327 +3697,6 @@ namespace Dokime;
               Right = new global::Dokime.ParameterExpression();
             }
             input.ReadMessage(Right);
-            break;
-          }
-        }
-      }
-    }
-    #endif
-
-  }
-
-  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class FileParameter : pb::IMessage<FileParameter>
-  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      , pb::IBufferMessage
-  #endif
-  {
-    private static readonly pb::MessageParser<FileParameter> _parser = new pb::MessageParser<FileParameter>(() => new FileParameter());
-    private pb::UnknownFieldSet _unknownFields;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pb::MessageParser<FileParameter> Parser { get { return _parser; } }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.ParametersReflection.Descriptor.MessageTypes[10]; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    pbr::MessageDescriptor pb::IMessage.Descriptor {
-      get { return Descriptor; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public FileParameter() {
-      OnConstruction();
-    }
-
-    partial void OnConstruction();
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public FileParameter(FileParameter other) : this() {
-      metadata_ = other.metadata_ != null ? other.metadata_.Clone() : null;
-      defaultValue_ = other.defaultValue_;
-      required_ = other.required_;
-      mediaTypes_ = other.mediaTypes_.Clone();
-      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public FileParameter Clone() {
-      return new FileParameter(this);
-    }
-
-    /// <summary>Field number for the "metadata" field.</summary>
-    public const int MetadataFieldNumber = 1;
-    private global::Dokime.Metadata metadata_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Metadata Metadata {
-      get { return metadata_; }
-      set {
-        metadata_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "default_value" field.</summary>
-    public const int DefaultValueFieldNumber = 2;
-    private readonly static string DefaultValueDefaultValue = "";
-
-    private string defaultValue_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string DefaultValue {
-      get { return defaultValue_ ?? DefaultValueDefaultValue; }
-      set {
-        defaultValue_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-    /// <summary>Gets whether the "default_value" field is set</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool HasDefaultValue {
-      get { return defaultValue_ != null; }
-    }
-    /// <summary>Clears the value of the "default_value" field</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void ClearDefaultValue() {
-      defaultValue_ = null;
-    }
-
-    /// <summary>Field number for the "required" field.</summary>
-    public const int RequiredFieldNumber = 3;
-    private bool required_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Required {
-      get { return required_; }
-      set {
-        required_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "media_types" field.</summary>
-    public const int MediaTypesFieldNumber = 4;
-    private static readonly pb::FieldCodec<string> _repeated_mediaTypes_codec
-        = pb::FieldCodec.ForString(34);
-    private readonly pbc::RepeatedField<string> mediaTypes_ = new pbc::RepeatedField<string>();
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<string> MediaTypes {
-      get { return mediaTypes_; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override bool Equals(object other) {
-      return Equals(other as FileParameter);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(FileParameter other) {
-      if (ReferenceEquals(other, null)) {
-        return false;
-      }
-      if (ReferenceEquals(other, this)) {
-        return true;
-      }
-      if (!object.Equals(Metadata, other.Metadata)) return false;
-      if (DefaultValue != other.DefaultValue) return false;
-      if (Required != other.Required) return false;
-      if(!mediaTypes_.Equals(other.mediaTypes_)) return false;
-      return Equals(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override int GetHashCode() {
-      int hash = 1;
-      if (metadata_ != null) hash ^= Metadata.GetHashCode();
-      if (HasDefaultValue) hash ^= DefaultValue.GetHashCode();
-      if (Required != false) hash ^= Required.GetHashCode();
-      hash ^= mediaTypes_.GetHashCode();
-      if (_unknownFields != null) {
-        hash ^= _unknownFields.GetHashCode();
-      }
-      return hash;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override string ToString() {
-      return pb::JsonFormatter.ToDiagnosticString(this);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void WriteTo(pb::CodedOutputStream output) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      output.WriteRawMessage(this);
-    #else
-      if (metadata_ != null) {
-        output.WriteRawTag(10);
-        output.WriteMessage(Metadata);
-      }
-      if (HasDefaultValue) {
-        output.WriteRawTag(18);
-        output.WriteString(DefaultValue);
-      }
-      if (Required != false) {
-        output.WriteRawTag(24);
-        output.WriteBool(Required);
-      }
-      mediaTypes_.WriteTo(output, _repeated_mediaTypes_codec);
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(output);
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (metadata_ != null) {
-        output.WriteRawTag(10);
-        output.WriteMessage(Metadata);
-      }
-      if (HasDefaultValue) {
-        output.WriteRawTag(18);
-        output.WriteString(DefaultValue);
-      }
-      if (Required != false) {
-        output.WriteRawTag(24);
-        output.WriteBool(Required);
-      }
-      mediaTypes_.WriteTo(ref output, _repeated_mediaTypes_codec);
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(ref output);
-      }
-    }
-    #endif
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public int CalculateSize() {
-      int size = 0;
-      if (metadata_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Metadata);
-      }
-      if (HasDefaultValue) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(DefaultValue);
-      }
-      if (Required != false) {
-        size += 1 + 1;
-      }
-      size += mediaTypes_.CalculateSize(_repeated_mediaTypes_codec);
-      if (_unknownFields != null) {
-        size += _unknownFields.CalculateSize();
-      }
-      return size;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(FileParameter other) {
-      if (other == null) {
-        return;
-      }
-      if (other.metadata_ != null) {
-        if (metadata_ == null) {
-          Metadata = new global::Dokime.Metadata();
-        }
-        Metadata.MergeFrom(other.Metadata);
-      }
-      if (other.HasDefaultValue) {
-        DefaultValue = other.DefaultValue;
-      }
-      if (other.Required != false) {
-        Required = other.Required;
-      }
-      mediaTypes_.Add(other.mediaTypes_);
-      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(pb::CodedInputStream input) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      input.ReadRawMessage(this);
-    #else
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
-            break;
-          case 10: {
-            if (metadata_ == null) {
-              Metadata = new global::Dokime.Metadata();
-            }
-            input.ReadMessage(Metadata);
-            break;
-          }
-          case 18: {
-            DefaultValue = input.ReadString();
-            break;
-          }
-          case 24: {
-            Required = input.ReadBool();
-            break;
-          }
-          case 34: {
-            mediaTypes_.AddEntriesFrom(input, _repeated_mediaTypes_codec);
-            break;
-          }
-        }
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
-            break;
-          case 10: {
-            if (metadata_ == null) {
-              Metadata = new global::Dokime.Metadata();
-            }
-            input.ReadMessage(Metadata);
-            break;
-          }
-          case 18: {
-            DefaultValue = input.ReadString();
-            break;
-          }
-          case 24: {
-            Required = input.ReadBool();
-            break;
-          }
-          case 34: {
-            mediaTypes_.AddEntriesFrom(ref input, _repeated_mediaTypes_codec);
             break;
           }
         }

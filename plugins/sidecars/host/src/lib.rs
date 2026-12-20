@@ -20,6 +20,7 @@ pub mod platform;
 pub mod power;
 pub mod settings;
 pub mod streams;
+pub mod traceability;
 
 /* === Re-Exports === */
 
@@ -85,6 +86,7 @@ pub fn plugin() -> Result<Plugin> {
         streams: streams.into_iter().flatten().collect(),
         operations: operations.into_iter().flatten().collect(),
         state: State::new(host),
+        traceability: Some(traceability::contribution()),
         ..Plugin::of::<Host>(env!("CARGO_PKG_VERSION"))
     })
 }

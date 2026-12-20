@@ -22,6 +22,13 @@ CAPTURE_GAP_REASON_VANISHED: CaptureGapReason
 CAPTURE_GAP_REASON_INTERRUPTED: CaptureGapReason
 
 @final
+class FilesContribution(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    READ_FIELD_NUMBER: _ClassVar[int]
+    read: str
+    def __init__(self, read: _Optional[str] = ...) -> None: ...
+
+@final
 class CapturedArtifact(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     ARTIFACT_FIELD_NUMBER: _ClassVar[int]

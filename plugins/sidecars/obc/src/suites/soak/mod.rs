@@ -200,6 +200,7 @@ pub fn suite() -> Suite {
         id: TEMPLATE.into(),
         label: "Soak Run".into(),
         description: "Track a link for hours with high-rate telemetry, status records and growing device logs.".into(),
+        tags: vec!["soak".into(), "telemetry".into()],
         parameters: TemplateParameters::of(SoakRun { duration_s: 14_400.0, rotate_s: 0.0 }),
         initialize: Some(Handler::new(async |ctx: &Context| ctx.log(Severity::Info, "Soak Started").await)),
         steps: vec![Step {

@@ -12,6 +12,7 @@
 /* === Imports === */
 
 #include "dokime/templates/context.hpp"
+#include <stdexcept>
 
 /* === Macros === */
 
@@ -85,6 +86,9 @@ public:
   void step(const Step &step, std::string label, std::optional<std::string> identifier = {});
   void criterion(const Criterion &criterion, std::string label, std::optional<std::string> identifier = {});
   TestCase message;
+  std::optional<File> file(const std::string &identifier) const {
+    return File::read(message, identifier, false);
+  }
 
 private:
   std::shared_ptr<const detail::Bindings> bindings_;
@@ -113,6 +117,8 @@ struct TemplateStream {
                                                  std::shared_ptr<detail::Executions> executions,
                                                  std::shared_ptr<dokime::detail::PluginState> plugin) {
       harmos::plugin::Stream<decltype(detail::payload_message<T>())> stream(bindings->identifiers.at(observer.stream.key));
+      if (observer.stream.label.find_first_not_of(" \t") == std::string::npos)
+        throw std::invalid_argument("Declare Stream " + bindings->identifiers.at(observer.stream.key) + ": Give It a Label");
       stream.description(observer.stream.label);
       registrar.add(stream);
       harmos::plugin::Observer<decltype(detail::payload_message<T>())> value(
@@ -139,6 +145,8 @@ struct TemplateStream {
                                                  std::shared_ptr<detail::Executions> executions,
                                                  std::shared_ptr<dokime::detail::PluginState> plugin) {
       harmos::plugin::Stream<decltype(detail::payload_message<T>())> stream(bindings->identifiers.at(observer.stream.key));
+      if (observer.stream.label.find_first_not_of(" \t") == std::string::npos)
+        throw std::invalid_argument("Declare Stream " + bindings->identifiers.at(observer.stream.key) + ": Give It a Label");
       stream.description(observer.stream.label);
       registrar.add(stream);
       auto value = harmos::plugin::Observer<decltype(detail::payload_message<T>())>::template window<C>(
@@ -175,7 +183,6 @@ struct TemplateOptions {
   std::optional<std::string> identifier{};
   std::vector<Parameter> parameters{};
   std::vector<Document> documents{};
-  std::vector<FileParameter> files{};
   std::vector<Step> steps{};
   std::vector<Criterion> criteria{};
   std::vector<TemplateRecord> records{};
@@ -186,7 +193,6 @@ struct Template : Declaration {
   std::type_index type{typeid(void)};
   std::vector<Parameter> parameters;
   std::vector<Document> documents;
-  std::vector<FileParameter> files;
   std::vector<Step> steps;
   std::vector<Criterion> criteria;
   std::vector<TemplateRecord> records;
@@ -203,7 +209,6 @@ struct Template : Declaration {
     value.type = typeid(T);
     value.parameters = std::move(options.parameters);
     value.documents = std::move(options.documents);
-    value.files = std::move(options.files);
     value.steps = std::move(options.steps);
     value.criteria = std::move(options.criteria);
     value.records = std::move(options.records);

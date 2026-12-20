@@ -344,6 +344,7 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<host::executions::steps::Operation>, settings.read_timeout),
         (factory::<host::executions::stop::Operation>, settings.mutation_timeout),
         (factory::<host::files::delete::Operation>, settings.mutation_timeout),
+        (factory::<host::files::default::Operation>, settings.mutation_timeout),
         (factory::<host::files::get::Operation>, settings.read_timeout),
         (factory::<host::files::read::Operation>, settings.read_timeout),
         (factory::<host::files::uploads::append::Operation>, settings.mutation_timeout),

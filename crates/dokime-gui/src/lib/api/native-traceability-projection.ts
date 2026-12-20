@@ -89,6 +89,7 @@ export function mapNativeTraceability(
         value,
         source: entry.source,
         unit: entry.unit,
+        section: entry.section,
       };
     });
     return {

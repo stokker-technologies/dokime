@@ -13,6 +13,24 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 @final
+class FilesDefaultRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    SUITE_ID_FIELD_NUMBER: _ClassVar[int]
+    TEMPLATE_ID_FIELD_NUMBER: _ClassVar[int]
+    PARAMETER_FIELD_NUMBER: _ClassVar[int]
+    suite_id: str
+    template_id: str
+    parameter: str
+    def __init__(self, suite_id: _Optional[str] = ..., template_id: _Optional[str] = ..., parameter: _Optional[str] = ...) -> None: ...
+
+@final
+class FilesDefaultResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    FILE_FIELD_NUMBER: _ClassVar[int]
+    file: _file_pb2.FileReference
+    def __init__(self, file: _Optional[_Union[_file_pb2.FileReference, _Mapping]] = ...) -> None: ...
+
+@final
 class FilesGetRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     FILE_FIELD_NUMBER: _ClassVar[int]

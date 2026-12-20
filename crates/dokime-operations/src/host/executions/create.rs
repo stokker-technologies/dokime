@@ -60,6 +60,7 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
         }
         let mut identifiers = HashSet::new();
         let plugins = context.host.plugins().await?;
+        let suites = context.host.suites()?;
         let (operator, machine) = crate::host::settings::preferences::workstation(context).await?;
         let mut prepared = Vec::new();
         for binding in &request.executions {
@@ -68,8 +69,8 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
             }
             let case = cases::storage::read(context, &binding.case_id, Some(&request.parent)).await?;
             let label = case.metadata.as_ref().map(|metadata| metadata.label.clone()).unwrap_or_default();
-            let origin = case.origin.ok_or_else(|| Error::Invalid("Append Executions: Materialize the Selected Case".into()))?;
-            let run = match origin.kind.as_ref() {
+            let mut origin = case.origin.ok_or_else(|| Error::Invalid("Append Executions: Materialize the Selected Case".into()))?;
+            let run = match origin.kind.as_mut() {
                 Some(Kind::PluginRun(run)) => run,
                 _ => return Err(Error::Invalid("Append Executions: Use PluginRun Cases; Import Evidence Separately".into())),
             };
@@ -85,9 +86,9 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
                 .declarations
                 .as_ref()
                 .ok_or_else(|| Error::Precondition("Append Executions: Discover the Plugin Catalog Before Admission".into()))?;
+            crate::host::planning::admit(context, &suites, run, crate::host::files::default::Inputs::Frozen).await?;
             let origin = if catalog.digest != run.digest || description.started_at != run.started_at {
-                let test_case =
-                    run.test_case.as_ref().ok_or_else(|| Error::Invalid("Append Executions: Supply the Frozen TestCase".into()))?;
+                let test_case = run.test_case.as_ref().unwrap();
                 context.host.materialize(&run.plugin, &run.template, test_case.parameters.clone()).await?
             } else {
                 origin

@@ -54,6 +54,9 @@ pub async fn handle(context: &Context, request: ExecutionsParametersRequest) -> 
         let position = store.resource_value(&request.name, "progress", request.at.as_ref())?.resolved_at;
         let mut fixed = store.cut(&request.name)?;
         fixed.frontier = position.sequence;
+        if request.set == ExecutionParameterSet::Inputs as i32 {
+            host::files::default::localize(context, fixed.execution.origin.as_mut()).await?;
+        }
         response_at(&store, &fixed, request.set)
     })
     .await

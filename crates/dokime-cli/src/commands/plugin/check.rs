@@ -140,6 +140,9 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
     // Streams and Records Resolve Their Rows Once; Every Reference Below Checks Against Them.
     let mut streams = BTreeMap::new();
     for stream in &declarations.streams {
+        if stream.description.trim().is_empty() {
+            findings.push(error_at(&stream.id, "Give the Stream a Label"));
+        }
         match pool.get_message_by_name(&stream.row) {
             Some(row) => {
                 if streams.insert(stream.id.clone(), row).is_some() {
@@ -181,6 +184,34 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
         }
     }
 
+    let has_reader = declarations
+        .sections
+        .iter()
+        .filter(|section| section.r#type == "dokime.model.v1.FilesContribution")
+        .filter_map(|section| dokime_protocol::model::FilesContribution::decode(section.payload.as_slice()).ok())
+        .any(|reader| {
+            declarations
+                .operations
+                .iter()
+                .any(|op| op.id == reader.read && op.visibility == harmos_protocol::model::Visibility::Protected as i32)
+        });
+    for parameter in suites.iter().flat_map(|suite| &suite.templates).flat_map(|template| &template.parameters) {
+        if parameter.r#type == dokime_protocol::model::ValueType::File as i32
+            && let Some(expression) = &parameter.expression
+        {
+            use dokime_protocol::model::{Value, parameter_expression, value};
+            let name = parameter.metadata.as_ref().map_or("file", |m| m.identifier.as_str());
+            if !matches!(&expression.kind, Some(parameter_expression::Kind::Literal(Value {kind: Some(value::Kind::File(input))}))
+                if !input.name.is_empty() && !input.name.contains(['/','\\']) && input.sha256.len()==32 && input.file.is_none())
+            {
+                findings.push(error_at(name, "Declare an Existing Default Asset With Its Name and SHA-256 Digest"));
+            }
+            if !has_reader {
+                findings.push(error_at(name, "Serve Files.Read for the Declared Default Asset"));
+            }
+        }
+    }
+
     // Suites and Templates Share One Namespace Under the Plugin Identifier.
     let mut identifiers = BTreeSet::new();
     for suite in &suites {
@@ -208,7 +239,6 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
                     .parameters
                     .iter()
                     .filter_map(|parameter| parameter.metadata.as_ref())
-                    .chain(template.files.iter().filter_map(|file| file.metadata.as_ref()))
                     .map(|metadata| metadata.identifier.as_str())
                     .collect(),
             };
@@ -431,6 +461,7 @@ mod tests {
             streams: vec![StreamDeclaration {
                 id: "demo.readings".into(),
                 row: "dokime.model.v1.Metadata".into(),
+                description: "Readings".into(),
                 ..Default::default()
             }],
             sections: vec![
@@ -446,6 +477,13 @@ mod tests {
             types: Some(Message::decode(dokime_protocol::FILE_DESCRIPTOR_SET).unwrap()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn streams_without_a_label_fail() {
+        let mut declarations = plugin(Vec::new(), "demo.suite.case.run", 1);
+        declarations.streams[0].description = " ".into();
+        assert!(findings("demo", Some(&declarations)).contains(&super::error_at("demo.readings", "Give the Stream a Label")));
     }
 
     #[test]

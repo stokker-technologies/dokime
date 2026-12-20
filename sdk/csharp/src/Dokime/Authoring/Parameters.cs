@@ -11,6 +11,26 @@ using Dokime;
 
 namespace Dokime.Templates;
 
+/// <summary>A file supplied by the operator or shipped under the plugin's assets/ folder.</summary>
+public sealed record FileParameter(string Identifier, string Label)
+{
+  public string? Default
+  {
+    get; init;
+  }
+  public IReadOnlyList<string> MediaTypes { get; init; } = [];
+  public bool Required { get; init; } = true;
+
+  public static implicit operator Parameter(FileParameter value)
+  {
+    var result = ParameterValues.Create(value.Identifier, value.Label, Dokime.ValueType.File, "", null, null,
+      value.Default is { } path ? new Value { File = new FileValue { Name = path } } : null);
+    result.MediaTypes.Add(value.MediaTypes);
+    result.Required = value.Required;
+    return result;
+  }
+}
+
 /// <summary>A number parameter; list it in a template's parameters to declare it.</summary>
 public sealed record Number(string Identifier, string Label)
 {

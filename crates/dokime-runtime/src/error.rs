@@ -58,6 +58,9 @@ pub enum Error {
     #[error(transparent)]
     Operation(#[from] dokime_operations::Error),
 
+    #[error("Record Execution Inputs: {0}")]
+    Inputs(#[source] dokime_operations::Error),
+
     #[error("Reconnect the Plugin and Retry: {0}")]
     Transport(#[from] tonic::transport::Error),
 
