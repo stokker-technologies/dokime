@@ -19,10 +19,7 @@ public sealed record FileParameter(string Identifier, string Label)
     get; init;
   }
   public IReadOnlyList<string> MediaTypes { get; init; } = [];
-  public bool Required
-  {
-    get; init;
-  }
+  public bool Required { get; init; } = true;
 
   public static implicit operator Parameter(FileParameter value)
   {

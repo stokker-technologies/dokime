@@ -18,7 +18,6 @@ import os
 import tempfile
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
-from mimetypes import guess_type
 from pathlib import Path
 
 # Third Party Imports
@@ -41,6 +40,8 @@ from ._values import File
 # === Public Exports === #
 
 # === Constants === #
+
+_MEDIA_TYPES = {".xml": "application/xml", ".json": "application/json", ".txt": "text/plain", ".csv": "text/csv"}
 
 # === Types === #
 
@@ -72,9 +73,7 @@ def register(
                             name=path.name,
                             sha256=digest,
                             size_bytes=path.stat().st_size,
-                            media_type="application/xml"
-                            if path.suffix.lower() == ".xml"
-                            else guess_type(path.name)[0] or "application/octet-stream",
+                            media_type=_MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"),
                         )
                     )
                 except (ValueError, OSError) as error:
@@ -174,9 +173,10 @@ def _asset(owner: type[Parameters], default: str) -> Path:
     )
     if root is None:
         raise ValueError(default)
+    root = root.resolve(strict=True)
     assets = (root / "assets").resolve(strict=True)
     path = (root / default).resolve(strict=True)
-    if not assets.is_relative_to(root.resolve()) or not path.is_relative_to(assets) or not path.is_file():
+    if root not in assets.parents or not path.is_relative_to(assets) or not path.is_file():
         raise ValueError(default)
     return path
 

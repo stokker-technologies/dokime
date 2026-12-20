@@ -199,24 +199,32 @@ fn asset(default: &str) -> io::Result<(PathBuf, FileValue)> {
         .canonicalize()?;
     let assets = root.join("assets").canonicalize()?;
     let path = root.join(default).canonicalize()?;
-    if !assets.starts_with(root) || !path.starts_with(assets) || !path.is_file() {
+    checked_asset(&root, &assets, path)
+}
+
+fn checked_asset(root: &Path, assets: &Path, path: PathBuf) -> io::Result<(PathBuf, FileValue)> {
+    let bad = || io::Error::other("Use a File Under assets/");
+    if assets == root || !assets.starts_with(root) || !path.starts_with(assets) || !path.is_file() {
         return Err(bad());
     }
-    let media_type = match path.extension().and_then(|ext| ext.to_str()) {
-        Some("xml") => "application/xml",
-        Some("json") => "application/json",
-        Some("txt") => "text/plain",
-        Some("csv") => "text/csv",
-        _ => "application/octet-stream",
-    };
     let value = FileValue {
         name: path.file_name().and_then(|name| name.to_str()).ok_or_else(bad)?.into(),
-        media_type: media_type.into(),
+        media_type: media_type(&path).into(),
         sha256: digest(&path)?,
         size_bytes: path.metadata()?.len(),
         ..Default::default()
     };
     Ok((path, value))
+}
+
+fn media_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("xml") => "application/xml",
+        Some("json") => "application/json",
+        Some("txt") => "text/plain",
+        Some("csv") => "text/csv",
+        _ => "application/octet-stream",
+    }
 }
 
 fn cache(file: &File) -> Result<PathBuf> {
@@ -287,6 +295,17 @@ fn invalid(error: impl std::fmt::Display) -> Error {
 #[cfg(test)]
 mod tests {
     use crate::{Plugin, Suite, parameters, templates::Template};
+
+    #[test]
+    fn file_parameters_require_a_distinct_assets_folder() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let source = root.join("src/inputs.rs");
+        assert!(super::checked_asset(root, root, source).is_err());
+        let file = parameters::File::new("project", "Project");
+        assert!(file.required);
+        assert!(!dokime_protocol::model::Parameter::from(parameters::File { required: false, ..file }).required);
+        assert_eq!(super::media_type(std::path::Path::new("project.XML")), "application/xml");
+    }
 
     #[test]
     fn file_parameters_reject_traversal_at_description() {

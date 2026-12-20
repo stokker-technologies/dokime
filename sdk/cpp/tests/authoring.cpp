@@ -352,8 +352,12 @@ TEST_CASE("Author Declares a Project and Runs With a Verified Copy") {
   REQUIRE(setenv("XDG_CACHE_HOME", root.c_str(), 1) == 0);
 #endif
   Template item("Project");
-  dokime::authoring::FileParameter project{.id = "project", .label = "Project File", .media_types = {"application/xml"}, .required = true};
+  dokime::authoring::FileParameter project{.id = "project", .label = "Project File", .media_types = {"application/xml"}};
   item.parameters = {project};
+  REQUIRE(item.parameters.front().required());
+  project.required = false;
+  item.parameters = {project};
+  REQUIRE_FALSE(item.parameters.front().required());
   const auto describe = [&] {
     return Plugin("inputs", "1.0.0", {.suites = {{"inputs.suite", {item}}}}).describe();
   };
@@ -372,16 +376,17 @@ TEST_CASE("Author Declares a Project and Runs With a Verified Copy") {
     }
   }
   const string bytes = "<project/>";
-  std::ofstream(root / "assets/project.xml") << bytes;
-  project.default_value = "assets/project.xml";
+  std::ofstream(root / "assets/project.XML") << bytes;
+  project.default_value = "assets/project.XML";
   item.parameters = {project};
   declarations = describe();
+  REQUIRE(dokime::detail::media_type("project.XML") == "application/xml");
   REQUIRE(std::any_of(declarations.operations.begin(), declarations.operations.end(), [](const auto &op) {
     return op.identifier == "inputs.inputs.read" && op.visibility == Visibility::Protected &&
            op.request == "dokime.plugin.v1.FilesReadRequest";
   }));
   dokime::FileValue input;
-  input.set_name("project.xml");
+  input.set_name("project.XML");
   input.set_sha256(harmos::plugin::detail::sha256(bytes));
   input.set_size_bytes(bytes.size());
   input.mutable_file()->set_length(bytes.size());

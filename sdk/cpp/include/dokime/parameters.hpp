@@ -55,7 +55,7 @@ struct FileParameter {
   std::string label;
   std::optional<std::string> default_value{};
   std::vector<std::string> media_types{};
-  bool required = false;
+  bool required = true;
   operator dokime::Parameter() const {
     auto result = detail::parameter(id, label, VALUE_TYPE_FILE, {}, {}, {});
     if (default_value)

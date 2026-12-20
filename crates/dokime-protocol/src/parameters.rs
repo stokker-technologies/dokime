@@ -59,7 +59,7 @@ pub struct Count {
 }
 
 /// An Input File With an Optional Project Asset.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct File {
     pub id: String,
     pub label: String,
@@ -113,6 +113,18 @@ macro_rules! named {
 }
 
 named!(Number, Count, Flag, Sweep, Numbers, File);
+
+impl Default for File {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            label: String::new(),
+            default: None,
+            required: true,
+            media_types: Vec::new(),
+        }
+    }
+}
 
 impl From<File> for model::Parameter {
     fn from(file: File) -> Self {

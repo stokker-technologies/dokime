@@ -22,6 +22,7 @@
 #include <vector>
 
 // Third Party Imports
+#include <harmos/messages.hpp>
 
 // Local Imports
 #include "dokime/messages.hpp"
@@ -75,7 +76,7 @@ class Case;
 class File {
 public:
   explicit File(FileValue value) : value_(std::move(value)) {}
-  static File uploaded(std::string name, ::harmos::model::v1::FileReference reference);
+  static File uploaded(std::string name, ::harmos::FileReference reference);
   const std::string &name() const {
     return value_.name();
   }

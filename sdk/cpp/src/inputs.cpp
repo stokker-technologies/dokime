@@ -64,19 +64,6 @@ fs::path asset(const string &name) {
   return path;
 }
 
-string media_type(const fs::path &path) {
-  const auto extension = path.extension();
-  if (extension == ".xml")
-    return "application/xml";
-  if (extension == ".json")
-    return "application/json";
-  if (extension == ".txt")
-    return "text/plain";
-  if (extension == ".csv")
-    return "text/csv";
-  return "application/octet-stream";
-}
-
 string sha256(const fs::path &path) {
   std::ifstream stream(path, std::ios::binary);
   std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> hash(EVP_MD_CTX_new(), EVP_MD_CTX_free);
@@ -122,7 +109,7 @@ void protect(const fs::path &path) {
 
 /* === Public Functions === */
 
-File File::uploaded(string name, harmos::model::v1::FileReference reference) {
+File File::uploaded(string name, harmos::FileReference reference) {
   FileValue value;
   value.set_name(std::move(name));
   *value.mutable_file() = std::move(reference);
@@ -154,6 +141,22 @@ std::optional<File> File::read(const TestCase &test_case, const string &identifi
   File file(it->second.file());
   file.execution_ = execution;
   return file;
+}
+
+string detail::media_type(const fs::path &path) {
+  auto extension = path.extension().u8string();
+  for (auto &letter : extension)
+    if (letter >= 'A' && letter <= 'Z')
+      letter += 'a' - 'A';
+  if (extension == u8".xml")
+    return "application/xml";
+  if (extension == u8".json")
+    return "application/json";
+  if (extension == u8".txt")
+    return "text/plain";
+  if (extension == u8".csv")
+    return "text/csv";
+  return "application/octet-stream";
 }
 
 void detail::register_inputs(Registrar &registrar, const string &identifier, Suites &suites) {

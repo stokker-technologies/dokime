@@ -50,14 +50,14 @@ public sealed class FileParameters : IDisposable
   private sealed class ProjectTemplate : TestTemplate
   {
     public override IReadOnlyList<Parameter> Parameters =>
-      [new FileParameter("project", "Project File") { Default = "assets/project.xml", MediaTypes = ["application/xml"], Required = true },
-       new FileParameter("extra", "Optional Input")];
+      [new FileParameter("project", "Project File") { Default = "assets/project.XML", MediaTypes = ["application/xml"] },
+       new FileParameter("extra", "Optional Input") { Required = false }];
 
     public override TestCase Materialize(TestCase testCase)
     {
       Assert.Null(testCase.File("extra"));
       var project = testCase.File("project")!;
-      Assert.Equal("project.xml", project.Name);
+      Assert.Equal("project.XML", project.Name);
       Assert.Equal(64, project.Digest.Length);
       Assert.Contains("Execution Handler", Assert.Throws<InvalidOperationException>(() => project.Path).Message);
       return testCase;
@@ -79,7 +79,7 @@ public sealed class FileParameters : IDisposable
   {
     var error = Assert.Throws<ArgumentException>(() => new ProjectPlugin().Describe());
     Assert.Contains("Parameter project", error.Message);
-    Assert.Contains("assets/project.xml", error.Message);
+    Assert.Contains("assets/project.XML", error.Message);
     Assert.DoesNotContain(new ExamplePlugin().Describe().Operations, op => op.Identifier.EndsWith(".inputs.read"));
   }
 
@@ -90,7 +90,7 @@ public sealed class FileParameters : IDisposable
     var digest = ByteString.CopyFrom(System.Security.Cryptography.SHA256.HashData(data.Span));
     var input = new FileValue
     {
-      Name = "project.xml",
+      Name = "project.XML",
       Sha256 = digest,
       SizeBytes = (ulong)data.Length,
       File = new Harmos.FileReference { Sha256 = digest, Length = (ulong)data.Length }
@@ -110,7 +110,7 @@ public sealed class FileParameters : IDisposable
   public async Task AuthorReadsVerifiedInputsAndClientSelectsAnUpload()
   {
     var bytes = ByteString.CopyFromUtf8("<project/>");
-    await IOFile.WriteAllBytesAsync(Path.Combine(root, "assets", "project.xml"), bytes.ToByteArray());
+    await IOFile.WriteAllBytesAsync(Path.Combine(root, "assets", "project.XML"), bytes.ToByteArray());
     await using var server = await PluginServer.StartAsync(new ProjectPlugin());
     var description = await server.Wire.DescribeAsync();
     ByteString Section(string type) => description.Declarations.Sections.Single(item => item.Type == type).Payload;
@@ -119,6 +119,8 @@ public sealed class FileParameters : IDisposable
     var template = Suites.Parser.ParseFrom(Section(Suites.Descriptor.FullName)).Suites_[0].Templates[0];
     var parameter = template.Parameters[0];
     Assert.True(parameter.Required);
+    Assert.False(template.Parameters[1].Required);
+    Assert.Equal("application/xml", parameter.Expression.Literal.File.MediaType);
     Assert.Equal("application/xml", Assert.Single(parameter.MediaTypes));
     var input = parameter.Expression.Literal.File;
     Assert.Null(input.File);
