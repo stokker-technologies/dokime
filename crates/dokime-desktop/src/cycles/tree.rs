@@ -462,7 +462,12 @@ impl Shell {
             let wide = self.tree.width.get(w) >= WIDE;
             body = body
                 .child(columns(
-                    h_flex().pr_1().text_sm().text_color(cx.theme().muted_foreground).child(div().flex_1().child("Name")),
+                    h_flex()
+                        .pr_1()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(div().w(row_height(cx)).flex_none())
+                        .child(div().flex_1().child("Name")),
                     wide,
                     ["Status", "Progress", "Operator", "Time"],
                 ))
@@ -696,10 +701,40 @@ impl Shell {
                     .text_sm()
                     .when(selected, |d| d.bg(cx.theme().accent).font_weight(FontWeight::SEMIBOLD))
                     .when(t.focus[full as usize].is_focused(w) && t.cursor == index, |d| d.bg(cx.theme().secondary));
+                // The Cycles page selects executions to compare in a leading column of its own, so a
+                // checkbox never sits under Status where it reads like a status symbol.
+                if full {
+                    let id = execution.and_then(|n| n.id()).map(str::to_owned);
+                    let check = h_flex().justify_center().w(row_height(cx)).h_full().flex_none().when_some(id, |d, id| {
+                        d.child(
+                            Checkbox::new("check")
+                                .size(row_height(cx))
+                                .items_center()
+                                .justify_center()
+                                .checked(t.checked.contains(&id))
+                                .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                                    cx.stop_propagation();
+                                    if *on {
+                                        this.tree.checked.push(id.clone())
+                                    } else {
+                                        this.tree.checked.retain(|key| key != &id)
+                                    }
+                                    cx.notify()
+                                })),
+                        )
+                    });
+                    row = row.child(check);
+                }
+                let lead = if full { row_height(cx) } else { px(0.) };
                 let levels = item.depth - usize::from(full);
                 for depth in 0..levels {
                     row = row.child(
-                        div().absolute().left(slot(cx) * 0.5 + step * depth as f32).h_full().border_l_1().border_color(cx.theme().border),
+                        div()
+                            .absolute()
+                            .left(lead + slot(cx) * 0.5 + step * depth as f32)
+                            .h_full()
+                            .border_l_1()
+                            .border_color(cx.theme().border),
                     );
                 }
                 row = row.child(div().w(step * levels as f32).flex_none());
@@ -776,8 +811,11 @@ impl Shell {
                 });
                 let color = crate::components::tone_color(if waiting { Tone::Warning } else { tone }, cx);
                 let elapsed = detail.map(|e| cycle::progress(e, &[], Some(&std::time::SystemTime::now().into()))).unwrap_or_default();
-                let name =
-                    if execution.is_some() { format!("#{} {}", item.attempt, if waiting { "Waiting" } else { &state }) } else { name };
+                // An execution is named by its place among the case's runs; its outcome is the icon
+                // and the Status column, never part of the name.
+                let name = if execution.is_some() { format!("Execution {}", item.attempt) } else { name };
+                let spoken =
+                    if execution.is_some() { format!("{name} {}", if waiting { "Waiting" } else { &state }) } else { name.clone() };
                 // Only a name long enough to be cut off by the sidebar gets a tooltip.
                 if name.chars().count() > 24 {
                     let tip = name.clone();
@@ -785,7 +823,7 @@ impl Shell {
                 }
                 row = row
                     .aria_selected(selected)
-                    .aria_label(name.clone())
+                    .aria_label(spoken)
                     .cursor_pointer()
                     .hover(|d| d.bg(cx.theme().muted))
                     .child(Icon::new(if waiting { IconName::CircleAlert } else { icon }).small().text_color(color))
@@ -804,25 +842,6 @@ impl Shell {
                     row = row.child(div().ml_1().flex_none().text_right().text_xs().text_color(muted).child(suffix));
                 }
                 if full && item.cycle.is_some() {
-                    let id = execution.and_then(|n| n.id()).map(str::to_owned);
-                    let check = h_flex().justify_center().w(row_height(cx)).h_full().flex_none().when_some(id, |d, id| {
-                        d.child(
-                            Checkbox::new("check")
-                                .size(row_height(cx))
-                                .items_center()
-                                .justify_center()
-                                .checked(t.checked.contains(&id))
-                                .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                                    cx.stop_propagation();
-                                    if *on {
-                                        this.tree.checked.push(id.clone())
-                                    } else {
-                                        this.tree.checked.retain(|key| key != &id)
-                                    }
-                                    cx.notify()
-                                })),
-                        )
-                    });
                     let operator = detail.and_then(|e| e.summary.as_ref()).map_or("", |s| s.operator.as_str());
                     let time = detail
                         .and_then(|e| e.finished_at.or(e.started_at))
@@ -830,14 +849,9 @@ impl Shell {
                         .and_then(|t| Local.timestamp_opt(t.seconds, 0).single())
                         .map_or_else(String::new, |d| d.format("%Y-%m-%d %H:%M").to_string());
                     row = columns(
-                        row.child(check),
+                        row,
                         wide,
-                        [
-                            if execution.is_some() { "" } else { &state },
-                            &progress,
-                            operator,
-                            if execution.is_some() { &elapsed } else { &time },
-                        ],
+                        [if waiting { "Waiting" } else { &state }, &progress, operator, if execution.is_some() { &elapsed } else { &time }],
                     );
                 }
                 Some(

@@ -96,6 +96,7 @@ impl Evidence {
     fn parameters(rows: &[model::ParameterRow], _: &App) -> CompactTable {
         CompactTable {
             id: "parameters".into(),
+            selected: None,
             columns: vec![
                 Column {
                     label: "Parameter".into(),
@@ -134,6 +135,7 @@ impl Evidence {
     fn steps(rows: &[StepLine], cx: &App) -> CompactTable {
         CompactTable {
             id: "steps".into(),
+            selected: None,
             columns: vec![
                 Column { label: "Step".into(), width: Width::Rest },
                 Column {

@@ -55,7 +55,7 @@ fn field(w: &mut Window, cx: &mut App, placeholder: &str, text: &str) {
     let field = w
         .elements()
         .into_iter()
-        .find(|e| e.placeholder() == Some(placeholder))
+        .find(|e| e.placeholder().is_some_and(|p| p.starts_with(placeholder)))
         .unwrap_or_else(|| panic!("Missing {placeholder}: {:?}", w.elements()));
     let id = field.path().last().unwrap().clone();
     w.within(field.path()[field.path().len() - 2].clone()).click(id, cx);
@@ -201,7 +201,7 @@ fn workspace_grouping(cx: &mut TestAppContext) {
     });
     wait(handle, cx, |w, _| w.try_find("empty-cycles").is_some());
     act(handle, cx, |w, cx| {
-        assert_eq!(w.find(("preview", 0usize)).label(), Some("Case 1 Duration S 20"));
+        assert!(w.find("cases-to-add").visible());
         assert_eq!(w.find("finish").disabled(), Some(true));
         assert!(w.find("new-cycle").visible());
         w.click("back", cx);
@@ -221,7 +221,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     let session = shell.read_with(cx, |s, _| s.session.clone());
     act(handle, cx, |w, cx| w.click("new", cx));
     act(handle, cx, |w, cx| {
-        field(w, cx, "Cycle Name", "OBC");
+        field(w, cx, "Default · 20", "OBC");
         w.click("create", cx);
     });
     wait(handle, cx, |w, _| w.try_find_by_label("No Cases").is_some());
@@ -249,11 +249,11 @@ fn workspace_flow(cx: &mut TestAppContext) {
     assert_eq!(cycles().len(), 1);
     assert_eq!(cycles()[0].case_count, 0);
     act(handle, cx, |w, cx| {
-        assert_eq!(w.find(("preview", 0usize)).label(), Some("Case 1 Defaults"));
+        assert!(w.try_find("cases-to-add").is_none());
         field(w, cx, "Search Open Cycles", "no matching cycle");
         assert_eq!(w.find("finish").disabled(), Some(true));
         w.click("new-cycle", cx);
-        field(w, cx, "Cycle Name", "Plot Families");
+        field(w, cx, "Default · 20", "Plot Families");
         w.click("create", cx);
     });
     wait(handle, cx, |w, _| {
@@ -261,7 +261,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     });
     assert!(cycles().iter().all(|c| c.case_count == 0));
     act(handle, cx, |w, cx| {
-        assert_eq!(w.find(("preview", 0usize)).label(), Some("Case 1 Defaults"));
+        assert!(w.try_find("cases-to-add").is_none());
         assert_eq!(w.find("finish").bounds().size.height, w.find("back").bounds().size.height);
         w.click("finish", cx)
     });
@@ -275,22 +275,22 @@ fn workspace_flow(cx: &mut TestAppContext) {
     });
     let attempt =
         |w: &Window, ordinal: &str| w.elements().iter().any(|e| e.label().is_some_and(|label| label.starts_with(&format!("{ordinal} "))));
-    wait(handle, cx, |w, _| attempt(w, "#1"));
+    wait(handle, cx, |w, _| attempt(w, "Execution 1"));
     let mut folder = 0usize;
     act(handle, cx, |w, cx| {
         folder = usize::from(w.find(("cycle-row", 0usize)).label() == Some("OBC"));
         assert_eq!(w.find(("cycle-row", folder)).label(), Some("Plot Families"));
         w.click(("fold", folder), cx);
-        assert!(!attempt(w, "#1"));
+        assert!(!attempt(w, "Execution 1"));
         assert_eq!(w.find(("cycle-row", 1 - folder)).expanded(), Some(true));
         w.click(("fold", 1 - folder), cx);
         assert_eq!(w.find(("cycle-row", 1 - folder)).expanded(), Some(false));
         w.click(("fold", folder), cx);
     });
-    wait(handle, cx, |w, _| attempt(w, "#1"));
+    wait(handle, cx, |w, _| attempt(w, "Execution 1"));
     act(handle, cx, |w, cx| {
         w.click("toggle-cycles", cx);
-        assert!(!attempt(w, "#1"));
+        assert!(!attempt(w, "Execution 1"));
         w.click("toggle-cycles", cx);
         w.click(("cycle-row", folder), cx);
         w.press("end", cx);
@@ -432,7 +432,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     act(handle, cx, |w, _| assert_eq!(draft(w).value(), Some("Keep this draft")));
     cx.simulate_window_resize(handle.into(), size(px(1280.), px(800.)));
     act(handle, cx, |w, cx| w.within(("cycle-row", folder + 1)).click(("new", folder + 1), cx));
-    wait(handle, cx, |w, _| attempt(w, "#2") && w.try_find("Stop").is_some());
+    wait(handle, cx, |w, _| attempt(w, "Execution 2") && w.try_find("Stop").is_some());
     act(handle, cx, |w, cx| w.click("Stop", cx));
     wait(handle, cx, |w, _| w.try_find("new").is_some());
     let stopped = runtime.block_on(crate::cycle::data::plan(host.clone(), plan().cycle_id)).unwrap();

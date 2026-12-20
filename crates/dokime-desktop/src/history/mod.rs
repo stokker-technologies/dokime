@@ -140,7 +140,13 @@ impl Render for Comparison {
             });
         }
         rows.push(Row { cells: open, open: None });
-        let table = CompactTable { id: "comparison".into(), columns, rows }.render(cx);
+        let table = CompactTable {
+            id: "comparison".into(),
+            selected: None,
+            columns,
+            rows,
+        }
+        .render(cx);
         div().id("compare-scroll").size_full().pr_3().overflow_y_scrollbar().child(table)
     }
 }

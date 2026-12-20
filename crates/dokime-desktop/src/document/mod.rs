@@ -317,6 +317,7 @@ impl Document {
                         body = body.child(
                             CompactTable {
                                 id: format!("{key}-table").into(),
+                                selected: None,
                                 columns: keys
                                     .iter()
                                     .map(|k| Column {
@@ -432,6 +433,7 @@ impl Document {
                             v_flex().gap_3().children(groups.into_iter().enumerate().map(|(i, group)| {
                                 CompactTable {
                                     id: format!("traceability-{i}").into(),
+                                    selected: None,
                                     columns: vec![
                                         Column {
                                             label: group.title.to_owned().into(),
