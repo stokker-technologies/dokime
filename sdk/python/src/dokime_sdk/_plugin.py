@@ -404,22 +404,22 @@ class Plugin:
                 self._sessions[key] = session
             if session.case.message != request.test_case or session.origin != origin.SerializeToString(deterministic=True):
                 raise ValueError(f"{kind.title()} Execution: Frozen Definition Changed")
-            context = Context(
-                transport,
-                self,
-                {name: decode(value) for name, value in request.test_case.parameters.items()},
-                template,
-                termination=request.termination if isinstance(request, ExecutionsCleanupRequest) else None,
-            )
-            await context._prepare_inputs()
-            function = handler or template._methods.get(kind)
-            arguments: dict[str, object] = {}
-            if kind in ("step", "criterion"):
-                item_identity = getattr(request, kind)
-                function, arguments = session.case.bindings[kind, item_identity]
-                if function is not handler:
-                    raise ValueError(f"{kind.title()} Execution: Item Belongs to Another Operation")
             try:
+                context = Context(
+                    transport,
+                    self,
+                    {name: decode(value) for name, value in request.test_case.parameters.items()},
+                    template,
+                    termination=request.termination if isinstance(request, ExecutionsCleanupRequest) else None,
+                )
+                await context._prepare_inputs()
+                function = handler or template._methods.get(kind)
+                arguments: dict[str, object] = {}
+                if kind in ("step", "criterion"):
+                    item_identity = getattr(request, kind)
+                    function, arguments = session.case.bindings[kind, item_identity]
+                    if function is not handler:
+                        raise ValueError(f"{kind.title()} Execution: Item Belongs to Another Operation")
                 result = await _logs.run(context, function, session.instance, context, **arguments) if function is not None else None
                 if kind == "criterion":
                     if not isinstance(result, bool):

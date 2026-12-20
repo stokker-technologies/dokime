@@ -437,9 +437,9 @@ void Plugin::suite(Suite suite) {
     registrar.add(Operation<ExecutionsCleanupRequest, ExecutionsCleanupResponse>(
         build_identifier("cleanup", {}, id), VISIBILITY_PROTECTED,
         [state, plugin, bindings, id, cleanup = move(value.cleanup)](harmos::plugin::Context &transport, ExecutionsCleanupRequest request) {
-          auto ctx = execution_context(transport, request, id, state, bindings, "Clean Up Execution", {}, plugin);
-          ctx.termination_ = request.termination();
           try {
+            auto ctx = execution_context(transport, request, id, state, bindings, "Clean Up Execution", {}, plugin);
+            ctx.termination_ = request.termination();
             if (cleanup)
               cleanup(ctx);
           } catch (...) {
