@@ -6,10 +6,7 @@
 //
 // ***
 
-use component::{
-    ActiveTheme, Sizable,
-    tag::{Tag, TagVariant},
-};
+use component::{ActiveTheme, h_flex};
 use dokime_presentation::cycle::{Status, Tone};
 use gpui_kit::{assets::IconName, *};
 
@@ -36,14 +33,21 @@ pub fn status_icon(status: Status) -> IconName {
     }
 }
 
-/// A status as a small coloured pill.
-pub fn status_pill(status: Status) -> Tag {
-    let variant = match status.tone() {
-        Tone::Neutral => TagVariant::Secondary,
-        Tone::Active => TagVariant::Info,
-        Tone::Success => TagVariant::Success,
-        Tone::Warning => TagVariant::Warning,
-        Tone::Failure => TagVariant::Danger,
-    };
-    Tag::new().with_variant(variant).rounded_full().small().child(status.label())
+/// A status as a small pill in its tone's colour on a faint tint of it, readable in both themes
+/// and as wide as its text.
+pub fn status_pill(status: Status, cx: &App) -> Div {
+    let color = tone_color(status.tone(), cx);
+    h_flex().child(
+        div()
+            .flex_none()
+            .px_2()
+            .rounded_full()
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(color)
+            .bg(color.opacity(0.14))
+            .border_1()
+            .border_color(color.opacity(0.4))
+            .child(status.label()),
+    )
 }

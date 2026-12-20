@@ -73,12 +73,12 @@ impl Evidence {
     }
 
     fn section<T: 'static>(
-        title: &'static str, description: &'static str, projection: &Entity<Projection<Vec<T>>>, table: impl FnOnce(&[T]) -> CompactTable,
-        cx: &App,
+        title: &'static str, description: &'static str, projection: &Entity<Projection<Vec<T>>>,
+        table: impl FnOnce(&[T], &App) -> CompactTable, cx: &App,
     ) -> Div {
         let state = projection.read(cx);
         let body = match (&state.value, &state.error) {
-            (Some(rows), _) if !rows.is_empty() => table(rows).render(cx).into_any_element(),
+            (Some(rows), _) if !rows.is_empty() => table(rows, cx).render(cx).into_any_element(),
             (_, Some(error)) => components::notice(components::Notice::Failed(message(error).into()), cx).into_any_element(),
             (None, None) => components::notice(components::Notice::Loading, cx).into_any_element(),
             (Some(_), None) => components::notice(components::Notice::Empty(format!("No {title}").into()), cx).into_any_element(),
@@ -92,7 +92,7 @@ impl Evidence {
         .render(cx)
     }
 
-    fn parameters(rows: &[(String, String)]) -> CompactTable {
+    fn parameters(rows: &[(String, String)], _: &App) -> CompactTable {
         CompactTable {
             id: "parameters".into(),
             columns: vec![
@@ -115,7 +115,7 @@ impl Evidence {
         }
     }
 
-    fn steps(rows: &[StepLine]) -> CompactTable {
+    fn steps(rows: &[StepLine], cx: &App) -> CompactTable {
         CompactTable {
             id: "steps".into(),
             columns: vec![
@@ -138,7 +138,7 @@ impl Evidence {
                 .map(|step| Row {
                     cells: vec![
                         Cell::Text(step.label.clone().into()),
-                        Cell::Element(components::status_pill(step.status).into_any_element()),
+                        Cell::Element(components::status_pill(step.status, cx).into_any_element()),
                         Cell::Mono(step.duration.clone().into()),
                         Cell::Text(step.message.clone().into()),
                     ],

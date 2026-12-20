@@ -788,7 +788,7 @@ impl Shell {
                     .child(Icon::new(if waiting { IconName::CircleAlert } else { icon }).small().text_color(color))
                     .child(div().ml_1().flex_1().min_w_0().truncate().child(name));
                 if n.is_some_and(|n| execution.is_none() && n.can_create(item.cycle.unwrap())) {
-                    row = row.child(button("new", IconName::Plus).tooltip("New Execution"));
+                    row = row.child(button("new", IconName::Plus).tooltip("Re-Run"));
                 }
                 let suffix = if !full && n.is_none() || item.cycle.is_none() {
                     progress.clone()

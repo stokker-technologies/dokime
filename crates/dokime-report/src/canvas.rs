@@ -156,14 +156,43 @@ struct Chart {
     tap: Option<Point>,
     last_tap: Option<(f64, Point)>,
     cursor: Cursor,
+    /// A cursor a click or tap locked in place, in data coordinates; another click releases it.
+    locked: Option<[f64; 2]>,
 }
 
 impl Chart {
     fn hover(&mut self, p: Option<Point>) {
         self.hover = p;
         if let Some(axis) = self.model.time_axis() {
-            self.cursor.set(p.and_then(|p| self.area.cursor_x(self.view.x, p)).map(|x| (axis, x)));
+            let x = match self.locked {
+                Some([x, _]) => Some(x),
+                None => p.and_then(|p| self.area.cursor_x(self.view.x, p)),
+            };
+            self.cursor.set(x.map(|x| (axis, x)));
         }
+    }
+
+    /// Locks the cursor at `p`, or releases a locked one.
+    fn toggle_lock(&mut self, p: Point) {
+        self.locked = match self.locked {
+            Some(_) => None,
+            None if self.area.contains(p) => {
+                let fx = f64::from((p[0] - self.area.x) / self.area.w);
+                let fy = f64::from((p[1] - self.area.y) / self.area.h);
+                Some([self.view.x.at(fx), self.view.y.at(1. - fy)])
+            }
+            None => None,
+        };
+        self.hover(Some(p));
+    }
+
+    /// Where the cursor is drawn: the locked point, or the pointer.
+    fn cursor_point(&self) -> Option<Point> {
+        let [x, y] = self.locked?;
+        Some([
+            self.area.x + self.view.x.fraction(x) as f32 * self.area.w,
+            self.area.y + (1. - self.view.y.fraction(y) as f32) * self.area.h,
+        ])
     }
 
     fn cancel(&mut self) {
@@ -247,17 +276,22 @@ impl Chart {
                 let now = e.time_stamp();
                 if self.last_tap.take().is_some_and(|(t, a)| now - t < 350. && (a[0] - p[0]).hypot(a[1] - p[1]) < 24.) {
                     self.view.reset();
+                    self.locked = None;
                     self.hover(None);
                 } else {
                     self.last_tap = Some((now, p));
-                    self.hover(Some(p));
+                    self.toggle_lock(p);
                 }
             }
         } else if let Some(d) = self.drag.take()
             && !d.pan
-            && let Some(b) = self.area.selection(d.start, p)
         {
-            self.area.apply_selection(b, &mut self.view);
+            match self.area.selection(d.start, p) {
+                Some(b) => self.area.apply_selection(b, &mut self.view),
+                // A click without a drag locks or releases the cursor; a double click resets instead.
+                None if e.button() == 0 && e.detail() < 2 => self.toggle_lock(p),
+                None => {}
+            }
         }
     }
 
@@ -280,7 +314,7 @@ impl Chart {
             label.push_str(&format!("{:02}:{:02}:{:02}.{:03}", t.get_hours(), t.get_minutes(), t.get_seconds(), t.get_milliseconds()));
             label
         });
-        let hover = self.hover.or_else(|| {
+        let hover = self.cursor_point().or(self.hover).or_else(|| {
             let axis = self.model.time_axis()?;
             let (other, x) = self.cursor.get()?;
             (axis == other).then(|| [self.area.x + self.view.x.fraction(x) as f32 * self.area.w, 0.])
@@ -336,6 +370,7 @@ pub fn plot(model: Plot, theme: Theme, cursor: Cursor) -> AnyView {
         touches: vec![],
         tap: None,
         last_tap: None,
+        locked: None,
         area: Rect::default(),
         view: Viewport::new(Mode::Fit),
         legend: vec![],
@@ -404,7 +439,7 @@ pub fn plot(model: Plot, theme: Theme, cursor: Cursor) -> AnyView {
           on:click=move|e|chart.update(|c|{
             if let Some((_,key))=c.legend.iter().find(|(rect,_)|rect.contains([e.offset_x() as f32,e.offset_y() as f32])){c.view.hidden.toggle(*key)}
           })
-          on:dblclick=move|_|chart.update(|c|c.view.reset())
+          on:dblclick=move|_|chart.update(|c|{c.locked=None;c.view.reset()})
         ></canvas>
         <div class="controls">
         {(last>0).then(||{

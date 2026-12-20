@@ -171,12 +171,11 @@ impl Library {
             let details = h_flex()
                 .pl_6()
                 .gap_2()
-                .text_sm()
+                .text_xs()
                 .text_color(muted)
                 .child(div().font_family(cx.theme().mono_font_family.clone()).child(id.clone()))
                 .child(
                     Button::new(format!("copy-{id}"))
-                        .min_h(crate::settings_page::control_height(cx))
                         .ghost()
                         .xsmall()
                         .icon(IconName::Copy)
@@ -184,7 +183,7 @@ impl Library {
                         .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(id.clone()))),
                 )
                 .child(div().flex_1().min_w_0().child(meta.description.clone()));
-            let mut section = v_flex().gap_2().flex_shrink_0().child(header).child(details);
+            let mut section = v_flex().gap_2().flex_shrink_0().child(v_flex().child(header).child(details));
             if open {
                 let mut table = crate::components::frame(cx).child(
                     crate::components::header_row(cx)

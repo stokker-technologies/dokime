@@ -19,7 +19,6 @@ use std::rc::Rc;
 #[derive(Clone)]
 pub(super) enum Action {
     Settings(String, bool),
-    Start(String),
     Archive(bool),
     Delete(Vec<String>),
     New(String),
@@ -27,7 +26,6 @@ pub(super) enum Action {
     Rerun(String, bool),
     Follow,
     Library(String),
-    Move(String, bool),
     Focus,
 }
 
@@ -39,18 +37,7 @@ impl Cycle {
             node.map_or_else(|| plan.cycle.metadata.as_ref().map(|m| m.label.clone()).unwrap_or_default(), |n| n.title.clone())
         });
         if let Some(n) = node {
-            actions.push(("Move Up", Action::Move(n.key().into(), false)));
-            actions.push(("Move Down", Action::Move(n.key().into(), true)));
-            if n.can_create(&plan.cycle) {
-                actions.push(("New Execution", Action::New(n.case.case_id.clone())));
-            }
             if let Some(summary) = n.execution.as_ref().and_then(|e| e.summary.as_ref()) {
-                if n.execution.as_ref().and_then(|e| e.controls.as_ref()).or(summary.controls.as_ref()).is_some_and(|c| c.can_start)
-                    && !self.busy.contains(&summary.execution_id)
-                    && !self.session.read(cx).stale
-                {
-                    actions.push(("Start", Action::Start(summary.execution_id.clone())));
-                }
                 actions.push(("Execution Settings", Action::Settings(name.clone(), plan.cycle.continue_automatically)));
                 if summary.state() != api::ExecutionState::Open {
                     actions.push((if summary.archived { "Unarchive" } else { "Archive" }, Action::Archive(!summary.archived)));
@@ -99,7 +86,6 @@ impl Cycle {
     pub(super) fn perform(&mut self, action: Action, label: &'static str, id: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
         let cycle = self.id.clone();
         match action {
-            Action::Move(key, down) => self.reorder(&key, down, cx),
             Action::Follow => {
                 self.follow = !self.follow;
                 self.sync(w, cx)
@@ -117,7 +103,6 @@ impl Cycle {
             Action::Settings(name, automatic) => self.settings(id, name, automatic, w, cx),
             Action::Archive(archive) => self.edit(id, None, None, Some(archive), cx),
             Action::Rerun(name, automatic) => self.rerun(name, automatic, cx),
-            Action::Start(name) => self.command(name.clone(), move |h| data::control(h, name, "Start"), cx),
             Action::New(case_id) => self.command(
                 case_id.clone(),
                 move |h| async move {

@@ -54,7 +54,6 @@ pub struct Cycle {
     focus: bool,
     pub(crate) selected: Option<String>,
     pub(crate) marked: HashSet<String>,
-    order: Vec<String>,
     pub(crate) follow: bool,
     pub(crate) plan: Entity<Projection<Plan>>,
     pending: Entity<Projection<Vec<api::PromptView>>>,
@@ -138,7 +137,6 @@ impl Cycle {
             focus,
             selected: execution.or(case),
             marked: HashSet::new(),
-            order: vec![],
             follow: false,
             plan,
             pending,
@@ -179,29 +177,14 @@ impl Cycle {
     }
 
     pub(crate) fn create(&mut self, case: String, w: &mut Window, cx: &mut Context<Self>) {
-        self.perform(Action::New(case), "New Execution", None, w, cx)
+        self.perform(Action::New(case), "Re-Run", None, w, cx)
     }
 
     fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(plan) = &self.plan.read(cx).value else {
+        let Some(plan) = self.plan.read(cx).value.as_ref() else {
             cx.notify();
             return;
         };
-        if !self.order.is_empty() {
-            let positions: HashMap<_, _> = self.order.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
-            if !plan
-                .rows
-                .windows(2)
-                .all(|r| positions.get(r[0].key()).unwrap_or(&usize::MAX) <= positions.get(r[1].key()).unwrap_or(&usize::MAX))
-            {
-                self.plan.update(cx, |state, _| {
-                    if let Some(p) = state.value.as_mut() {
-                        p.rows.sort_by_key(|r| positions.get(r.key()).copied().unwrap_or(usize::MAX))
-                    }
-                });
-            }
-        }
-        let plan = self.plan.read(cx).value.as_ref().unwrap();
         if self.follow
             && let Some(active) = plan.rows.iter().find(|n| n.status() == model::Status::Running)
         {
@@ -267,15 +250,6 @@ impl Cycle {
         cx.notify()
     }
 
-    fn reorder(&mut self, key: &str, down: bool, cx: &mut Context<Self>) {
-        self.plan.update(cx, |state, _| {
-            let Some(p) = &mut state.value else { return };
-            let selected = |r: &Node| if self.marked.contains(key) { self.marked.contains(r.key()) } else { r.key() == key };
-            move_rows(&mut p.rows, selected, down);
-            self.order = p.rows.iter().map(|r| r.key().to_owned()).collect();
-        });
-        cx.notify()
-    }
     fn controls(&self, plan: &Plan, node: Option<&Node>, cx: &Context<Self>) -> Div {
         let mut row = h_flex().gap_2().flex_wrap();
         let stale = self.session.read(cx).stale;
@@ -300,10 +274,10 @@ impl Cycle {
                     .min_h(crate::settings_page::control_height(cx))
                     .w(rems(12.))
                     .icon(IconName::Plus)
-                    .label("New Execution")
+                    .label("Re-Run")
                     .primary()
                     .disabled(stale || self.busy.contains(&case))
-                    .on_click(cx.listener(move |this, _, w, cx| this.perform(Action::New(case.clone()), "New Execution", None, w, cx))),
+                    .on_click(cx.listener(move |this, _, w, cx| this.perform(Action::New(case.clone()), "Re-Run", None, w, cx))),
             );
         }
         let Some(e) = self.progress.as_ref().and_then(|p| p.read(cx).execution(cx)).or(n.execution.as_ref()) else { return row };
@@ -385,10 +359,16 @@ impl Cycle {
                     dokime_sdk::Severity::Warning => cx.theme().warning,
                     _ => cx.theme().info,
                 };
-                body = body.child(components::card(
-                    v_flex().gap_2().child(div().text_color(tone).text_sm().child("Run Paused")).child(form.clone()),
-                    cx,
-                ))
+                // An accent rule marks the paused prompt without boxing its inputs in a second frame.
+                body = body.child(
+                    v_flex()
+                        .gap_2()
+                        .pl_3()
+                        .border_l_2()
+                        .border_color(tone)
+                        .child(div().text_color(tone).text_sm().child("Run Paused"))
+                        .child(form.clone()),
+                )
             }
         }
         body.when(!links.is_empty(), |d| d.child(h_flex().gap_2().flex_wrap().children(links)))
@@ -471,15 +451,6 @@ impl Cycle {
     }
 }
 
-fn move_rows<T>(rows: &mut [T], selected: impl Fn(&T) -> bool, down: bool) {
-    for offset in 1..rows.len() {
-        let (from, to) = if down { (rows.len() - 1 - offset, rows.len() - offset) } else { (offset, offset - 1) };
-        if selected(&rows[from]) && !selected(&rows[to]) {
-            rows.swap(from, to)
-        }
-    }
-}
-
 impl Render for Cycle {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.plan.read(cx);
@@ -524,6 +495,7 @@ impl Render for Cycle {
                     })),
             );
         }
+        let name = name.child(self.menu(plan, node, cx));
         let mut header = v_flex().gap_1().child(name);
         header = if let Some(p) = &self.progress {
             header.child(p.clone())
@@ -547,15 +519,13 @@ impl Render for Cycle {
                     .on_click(cx.listener(move |this, _, _, cx| this.download(id.clone(), archive, cx))),
             );
         }
-        actions = actions
-            .child(
-                Button::new("focus")
-                    .min_h(crate::settings_page::control_height(cx))
-                    .icon(if self.focus { IconName::Minimize2 } else { IconName::Maximize2 })
-                    .tooltip(if self.focus { "Exit Focus Mode" } else { "Focus Mode" })
-                    .on_click(cx.listener(|this, _, w, cx| this.perform(Action::Focus, "Focus Mode", None, w, cx))),
-            )
-            .child(self.menu(plan, node, cx));
+        actions = actions.child(
+            Button::new("focus")
+                .min_h(crate::settings_page::control_height(cx))
+                .icon(if self.focus { IconName::Minimize2 } else { IconName::Maximize2 })
+                .tooltip(if self.focus { "Exit Focus Mode" } else { "Focus Mode" })
+                .on_click(cx.listener(|this, _, w, cx| this.perform(Action::Focus, "Focus Mode", None, w, cx))),
+        );
         let mut content = v_flex().w_full().gap_5().child(header.child(actions.mt_2()));
         if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
             content = content.child(div().text_color(cx.theme().danger).child(error))
@@ -671,14 +641,5 @@ mod tests {
         node.newest = true;
         cycle.sealed = true;
         assert!(!node.can_create(&cycle));
-    }
-    #[test]
-    fn grouped_moves_keep_order_at_boundaries() {
-        let mut rows = [1, 2, 3, 4, 5];
-        let selected = |n: &i32| matches!(n, 1 | 3 | 4);
-        super::move_rows(&mut rows, selected, false);
-        assert_eq!(rows, [1, 3, 4, 2, 5]);
-        super::move_rows(&mut rows, selected, true);
-        assert_eq!(rows, [2, 1, 3, 4, 5]);
     }
 }

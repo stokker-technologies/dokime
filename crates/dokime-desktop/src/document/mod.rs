@@ -264,13 +264,10 @@ impl Document {
             let w = width * span as f32 / 12.;
             let content = match node {
                 Node::Section {
-                    metadata,
-                    collapsed,
-                    loading,
-                    unavailable,
-                    children,
+                    metadata, loading, unavailable, children, ..
                 } => {
-                    let closed = *collapsed ^ self.toggled.contains(&key);
+                    // Every section starts collapsed; a tap opens it.
+                    let closed = !self.toggled.contains(&key);
                     let toggle = key.clone();
                     let title = section_title::section_title(&metadata.label, closed)
                         .min_h(crate::settings_page::row_height(cx))
