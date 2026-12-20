@@ -388,6 +388,7 @@ impl Document {
         let Some(data) = capture.value.clone() else {
             return notice(capture.error.as_ref().map(|e| e.message()), cx);
         };
+        let mut actions = vec![];
         let (title, subtitle, body) = match section {
             Section::Artifacts => {
                 if !data.live && self.artifacts.read(cx).empty(cx) {
@@ -425,6 +426,7 @@ impl Document {
                 } else if doc.warnings.is_empty() {
                     return div().into_any_element();
                 }
+                actions.push(self.time_window(data.live, cx));
                 ("Execution Document", "Measurements and Analysis", report.into_any_element())
             }
             Section::Records => ("Records", "Newest First", self.timeline.clone().into_any_element()),
@@ -471,11 +473,39 @@ impl Document {
         let content = crate::components::Section {
             title: title.into(),
             subtitle: subtitle.into(),
-            actions: vec![],
+            actions,
             body,
         }
         .render(cx);
         content.id(title).flex_none().w_full().test_support().aria_label(title).into_any_element()
+    }
+}
+
+impl Document {
+    /// The document's Time Window, one choice for every plot that keeps no window of its own.
+    fn time_window(&self, live: bool, cx: &mut Context<Self>) -> AnyElement {
+        use crate::plots::data::{WINDOWS, window_label};
+        use component::{Selectable as _, Sizable as _};
+        let current = self.panels.window(live).unwrap_or(None);
+        let doc = cx.weak_entity();
+        component::button::ButtonGroup::new("time-window")
+            .outline()
+            .small()
+            .children(
+                WINDOWS
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, w)| component::button::Button::new(("time-window", i)).label(window_label(w)).selected(current == w)),
+            )
+            .on_click(move |picked: &Vec<usize>, _, cx| {
+                if let Some(&i) = picked.first() {
+                    let _ = doc.update(cx, |doc, cx| {
+                        doc.panels.window = Some(WINDOWS[i]);
+                        cx.notify();
+                    });
+                }
+            })
+            .into_any_element()
     }
 }
 
