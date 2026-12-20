@@ -851,38 +851,36 @@ impl Render for Statistics {
         if readout.entries.is_empty() {
             return div().into_any_element();
         }
-        let columns = ["Trace", "X", "Y", "Count", "Min", "Max", "Mean", "Median", "Std Dev", "RMS"]
-            .into_iter()
-            .enumerate()
-            .map(|(i, label)| Column {
+        let stats: Vec<Vec<String>> = self.rows.iter().map(|row| row.to_vec()).collect();
+        let table = dokime_plots::legend::table(view.plot(), &readout, &stats);
+        let columns = std::iter::once("Trace")
+            .chain(table.columns.iter().copied())
+            .map(|label| Column {
                 label: label.into(),
-                width: match i {
-                    0 => Width::Rest,
-                    1 => Width::Rems(8.),
-                    _ => Width::Rems(5.),
+                width: match label {
+                    "Trace" => Width::Rest,
+                    "X" => Width::Rems(8.),
+                    _ => Width::Rems(6.),
                 },
             })
             .collect();
+        let width = 16. + 6. * table.columns.len() as f32;
         let muted = cx.theme().muted_foreground;
-        let rows = readout
-            .entries
-            .iter()
+        let rows = table
+            .rows
+            .into_iter()
             .enumerate()
-            .map(|(index, entry)| {
+            .map(|(index, row)| {
                 let off = hidden.contains(index);
-                let color = if off { muted } else { super::hsla(entry.color) };
+                let color = if off { muted } else { super::hsla(row.color) };
                 let name = h_flex()
                     .gap_2()
                     .min_w_0()
                     .child(div().size(rems(0.6)).flex_none().rounded(px(2.)).bg(color))
-                    .child(div().min_w_0().truncate().when(off, |d| d.text_color(muted)).child(entry.label.clone()));
-                let stats = self.rows.iter().find(|row| row[0] == entry.label);
-                let mut cells = vec![
-                    Cell::Element(name.into_any_element()),
-                    Cell::Mono(entry.value.as_ref().and(readout.x.clone()).unwrap_or_default().into()),
-                    Cell::Mono(entry.value.clone().unwrap_or_default().into()),
-                ];
-                cells.extend((1..8).map(|i| Cell::Mono(stats.map_or_else(|| "–".to_owned(), |row| row[i].clone()).into())));
+                    .child(div().min_w_0().truncate().when(off, |d| d.text_color(muted)).child(row.label));
+                let mut cells = vec![Cell::Element(name.into_any_element())];
+                cells
+                    .extend(row.cells.into_iter().map(|v| Cell::Value(v.text.into(), dokime_presentation::format::symbol(&v.unit).into())));
                 let view = self.view.clone();
                 Row {
                     cells,
@@ -896,7 +894,7 @@ impl Render for Statistics {
             .min_w_0()
             .overflow_x_scrollbar()
             .child(
-                div().min_w(rems(52.)).child(
+                div().min_w(rems(width)).child(
                     CompactTable {
                         id: "statistics-table".into(),
                         selected: None,

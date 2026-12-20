@@ -400,9 +400,15 @@ impl Render for Shell {
             .flex_1()
             .min_w_0()
             .h_full()
-            .p_6()
+            .pl_6()
+            .py_6()
+            // The page's scrolling column carries the scrollbar gutter, so the page itself keeps
+            // only a narrow right edge and the header lines up with the column's content.
+            .pr(crate::components::PAGE_EDGE)
             .gap_6()
-            .when(!matches!(self.history.current, Route::Cycle { .. }), |p| p.child(header))
+            .when(!matches!(self.history.current, Route::Cycle { .. }), |p| {
+                p.child(div().pr(crate::components::SCROLL_GUTTER).child(header))
+            })
             .child(v_flex().flex_1().min_h_0().overflow_hidden().child(self.page.clone()));
         use crate::settings_page::file::Density;
         let touch = matches!(cx.try_global::<Density>(), Some(Density::Touch));

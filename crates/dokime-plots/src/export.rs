@@ -90,7 +90,11 @@ pub fn png(scene: &Scene, size: [f32; 2], scale: f32, background: Color, font: &
                                 Align::Center => 0.4,
                                 Align::End => -0.2,
                             };
-                    let label = t.text.replace('&', "&amp;").replace('<', "&lt;");
+                    let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;");
+                    let mut label = escape(&t.text);
+                    if let Some((unit, color)) = &t.unit {
+                        label.push_str(&format!(r#" <tspan fill="{}">{}</tspan>"#, ink(*color), escape(unit)));
+                    }
                     write!(
                         svg,
                         r#"<text x="{}" y="{y}" text-anchor="{anchor}" font-family="Roboto" font-size="{}" fill="{}">{label}</text>"#,

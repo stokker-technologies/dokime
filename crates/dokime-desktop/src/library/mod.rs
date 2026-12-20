@@ -279,7 +279,7 @@ impl Render for Library {
                 .children(failed.map(|e| crate::components::notice(crate::components::Notice::Failed(e), cx)))
                 .children(sections)
                 .test_support()
-                .pr_3()
+                .pr(crate::components::SCROLL_GUTTER)
                 .overflow_y_scrollbar()
                 .into_any_element(),
             Err(message) => div()

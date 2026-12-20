@@ -702,16 +702,25 @@ fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, bac
         }
         Primitive::Text(text) => {
             let font = window.text_style().font();
-            let content = SharedString::from(text.text.clone());
-            let run = TextRun {
-                len: content.len(),
-                font,
-                color: hsla(text.color),
+            // An axis title's unit follows it in the same line, in its own fainter ink.
+            let run = |len, color| TextRun {
+                len,
+                font: font.clone(),
+                color: hsla(color),
                 background_color: None,
                 underline: None,
                 strikethrough: None,
             };
-            let line = window.text_system().shape_line(content, px(text.size), &[run], None);
+            let mut runs = vec![run(text.text.len(), text.color)];
+            let mut content = text.text.clone();
+            if let Some((unit, color)) = &text.unit {
+                content.push(' ');
+                content.push_str(unit);
+                runs[0].len += 1;
+                runs.push(run(unit.len(), *color));
+            }
+            let content = SharedString::from(content);
+            let line = window.text_system().shape_line(content, px(text.size), &runs, None);
             let line_height = px(text.size * 1.3);
             let x = match text.horizontal {
                 Align::Start => px(text.at[0]),

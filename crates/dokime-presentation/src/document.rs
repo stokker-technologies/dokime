@@ -58,6 +58,12 @@ pub struct Tile<'a> {
 
 impl Node<'_> {
     pub fn span(&self, tracks: u32) -> ([u32; 5], u32) {
+        // A plot with traces carries its legend table under the chart, too wide to share a row.
+        if let Self::Card { placement, binding, .. } = self
+            && matches!(binding.result.as_ref().and_then(|r| r.kind.as_ref()), Some(Binding::Plot(def)) if !def.traces.is_empty())
+        {
+            return ([tracks.clamp(1, 12); 5], placement.row_span.max(1));
+        }
         let (columns, rows) = match self {
             Self::Card { placement: p, .. } => (p.column_span.as_ref(), p.row_span),
             Self::Grid { layout: g, .. } => (g.column_span.as_ref(), g.row_span),

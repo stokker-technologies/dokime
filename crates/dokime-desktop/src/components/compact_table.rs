@@ -39,13 +39,15 @@ pub enum Cell {
     Marked(SharedString),
     /// A name with its unit symbol muted beside it.
     Unit(SharedString, SharedString),
+    /// A measured value in the monospaced face with its unit symbol small and muted after it.
+    Value(SharedString, SharedString),
     Element(AnyElement),
 }
 
 impl Cell {
     fn text(&self) -> Option<&SharedString> {
         match self {
-            Cell::Text(text) | Cell::Mono(text) | Cell::Marked(text) | Cell::Unit(text, _) => Some(text),
+            Cell::Text(text) | Cell::Mono(text) | Cell::Marked(text) | Cell::Unit(text, _) | Cell::Value(text, _) => Some(text),
             Cell::Element(_) => None,
         }
     }
@@ -96,6 +98,14 @@ impl CompactTable {
                             .child(div().min_w_0().truncate().child(text))
                             .child(div().flex_none().text_color(cx.theme().muted_foreground).child(unit)),
                     ),
+                    Cell::Value(text, unit) => cell(*width).child(
+                        h_flex()
+                            .gap_1()
+                            .items_baseline()
+                            .min_w_0()
+                            .child(div().min_w_0().truncate().font_family(cx.theme().mono_font_family.clone()).child(text))
+                            .child(div().flex_none().text_xs().text_color(cx.theme().muted_foreground).child(unit)),
+                    ),
                     Cell::Element(element) => cell(*width).child(element),
                 });
             }
@@ -138,8 +148,8 @@ fn details(labels: &Rc<[SharedString]>, cells: &[Cell]) -> Option<Open> {
 /// Label and value pairs, each value selectable and preformatted, for detail dialogs.
 pub fn fields(id: &'static str, pairs: &[(SharedString, SharedString)], cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
-    v_flex().id(id).max_h(rems(32.)).overflow_y_scrollbar().pr_3().gap_3().text_sm().children(pairs.iter().enumerate().map(
-        |(i, (label, value))| {
+    v_flex().id(id).max_h(rems(32.)).overflow_y_scrollbar().pr(super::SCROLL_GUTTER).gap_3().text_sm().children(
+        pairs.iter().enumerate().map(|(i, (label, value))| {
             // Label above a read-only box, like the log viewer: every value looks the same and wraps.
             v_flex().w_full().gap_1().child(div().text_xs().text_color(theme.muted_foreground).child(label.clone())).child(
                 div()
@@ -155,8 +165,8 @@ pub fn fields(id: &'static str, pairs: &[(SharedString, SharedString)], cx: &App
                     .whitespace_normal()
                     .child(SelectableText::new((id, i), value.clone()).test_text(value.clone())),
             )
-        },
-    ))
+        }),
+    )
 }
 
 /// A detail dialog's width: roomy on a desktop, never wider than the window.

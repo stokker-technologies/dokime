@@ -15,6 +15,7 @@ pub mod color;
 pub mod decimate;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod export;
+pub mod legend;
 pub mod model;
 pub mod raster;
 pub mod scene;

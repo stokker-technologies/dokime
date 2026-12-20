@@ -6,7 +6,7 @@
 //
 // ***
 
-//! Keep authored sections distinct and merge inferred groups by their display title.
+//! Group traceability by the section its author filed each entry under.
 
 use crate::format;
 use dokime_protocol::{
@@ -15,6 +15,9 @@ use dokime_protocol::{
 };
 use std::collections::HashMap;
 
+/// Entries filed under no section share this heading.
+pub const UNTITLED: &str = "Traceability";
+
 pub struct Group<'a> {
     pub title: &'a str,
     pub rows: Vec<Row<'a>>,
@@ -22,128 +25,67 @@ pub struct Group<'a> {
 pub struct Row<'a> {
     pub entry: &'a TraceabilityEntry,
     pub label: String,
+    /// The unit symbol, shown muted beside the label.
+    pub unit: String,
     pub text: String,
 }
 
-fn inferred(s: &TraceabilitySnapshot, e: &TraceabilityEntry) -> &'static str {
-    let source = e.source.strip_prefix("traceability.").unwrap_or_default().split('.').next();
-    match source {
-        Some("test_definition") => return "Test Definition",
-        Some("test_execution") => return "Test Execution",
-        Some("leases") => return "Leases",
-        Some("host") => return "Host",
-        _ => (),
-    }
-    let mut text = e.source.clone();
-    if let Some(m) = &e.metadata {
-        text += &format!(" {} {}", m.identifier, m.label)
-    }
-    text.make_ascii_lowercase();
-    for (words, title) in [
-        ("traceability.python_interfaces", "Python Interfaces"),
-        ("traceability.head_unit", "Head Unit Traceability"),
-        ("bluetooth", "Bluetooth Traceability"),
-        ("wifi", "WiFi Traceability"),
-        ("network", "Network Traceability"),
-        ("host", "Host Traceability"),
-        ("power battery", "Power Traceability"),
-        ("environment weather location", "Environment Traceability"),
-        ("cycle suite", "Cycle Traceability"),
-        ("execution", "Execution Traceability"),
-        ("instrument device dut", "Head Unit Traceability"),
-    ] {
-        if words.split_whitespace().any(|w| text.contains(w)) {
-            return title;
-        }
-    }
-    match &s.scope {
-        Some(s) if s.execution_id.is_some() => "Execution Traceability",
-        Some(s) if s.case_id.is_some() => "Case Traceability",
-        Some(s) if s.cycle_id.is_some() => "Cycle Traceability",
-        _ => "Runtime Traceability",
+fn empty(entry: &TraceabilityEntry) -> bool {
+    match entry.value.as_ref().and_then(|v| v.kind.as_ref()) {
+        None | Some(Kind::Null(_)) => true,
+        Some(Kind::Text(v)) => v.is_empty(),
+        Some(Kind::List(v)) => v.values.is_empty(),
+        _ => false,
     }
 }
+
+/// Groups in first-seen order. A template's stated snapshot is its own group (two templates may
+/// both say "Device Under Test" and mean two devices); other entries go under their section.
+/// Snapshots arrive oldest first: an execution's latest revision of an entry wins and keeps the
+/// entry's place, an entry cleared to an empty value drops out, and executions that agree on an
+/// entry show it once.
 pub fn groups(snapshots: &[TraceabilitySnapshot]) -> Vec<Group<'_>> {
-    let mut groups = Vec::new();
-    let mut positions = HashMap::new();
-    let mut rows = HashMap::new();
+    let mut latest: Vec<Option<(String, &str, &TraceabilityEntry)>> = vec![];
+    let mut slots: HashMap<(String, String, String), usize> = HashMap::new();
     for s in snapshots {
+        let execution = s.scope.as_ref().and_then(|scope| scope.execution_id.clone()).unwrap_or_default();
         for entry in &s.entries {
-            if entry.source == "traceability.environment" {
-                continue;
-            }
             let Some(meta) = &entry.metadata else { continue };
-            let (title, key) = match &s.metadata {
-                Some(m) => (m.label.as_str(), format!("{}:{}", s.traceability_id, m.identifier)),
+            let (group, title) = match &s.metadata {
+                Some(m) => (format!("stated:{}:{}", s.traceability_id, m.identifier), m.label.as_str()),
                 None => {
-                    let title = inferred(s, entry);
-                    (title, title.into())
+                    let title = if entry.section.is_empty() { UNTITLED } else { entry.section.as_str() };
+                    (format!("section:{title}"), title)
                 }
             };
-            let index = *positions.entry(key).or_insert_with(|| {
-                groups.push(Group { title, rows: vec![] });
-                groups.len() - 1
+            let key = (execution.clone(), group.clone(), meta.identifier.clone());
+            let slot = *slots.entry(key).or_insert_with(|| {
+                latest.push(None);
+                latest.len() - 1
             });
-            let items = &mut groups[index].rows;
-            let row = Row {
-                entry,
-                label: format::unit(&meta.label, &entry.unit),
-                text: entry.value.as_ref().map_or_else(|| "-".into(), |v| format::value(v, None)),
-            };
-            if s.metadata.is_some() {
-                items.push(row);
-                continue;
-            }
-            match entry.value.as_ref().and_then(|v| v.kind.as_ref()) {
-                None | Some(Kind::Null(_)) => continue,
-                Some(Kind::Text(v)) if v.is_empty() => continue,
-                Some(Kind::List(v)) if v.values.is_empty() => continue,
-                _ => (),
-            }
-            let id = meta.identifier.to_ascii_lowercase();
-            let label = meta.label.to_ascii_lowercase().replace(' ', "_");
-            let mut key = id.as_str();
-            if id.starts_with("resource.") {
-                key = id.splitn(4, '.').nth(3).unwrap_or(key)
-            }
-            if id.starts_with("traceability.") {
-                key = id.splitn(3, '.').nth(2).unwrap_or(key)
-            }
-            let mut score = if id.contains(".head_unit.") {
-                5
-            } else if id.contains(".traceability.") {
-                3
-            } else if id.contains(".device_info.") {
-                -4
-            } else {
-                0
-            };
-            if title == "Head Unit Traceability" {
-                if [".reads", ".captured_at", ".tool_properties", ".properties", ".identity"].iter().any(|x| id.ends_with(x)) {
-                    continue;
-                }
-                for field in
-                    ["instrument_serial_number", "serial_number", "firmware_version", "production_number", "model_number", "tool_type"]
-                {
-                    if id.contains(field) || label.contains(field) || (field == "firmware_version" && label.contains("firmware")) {
-                        key = field;
-                        break;
-                    }
-                }
-                if label.contains("serial") || label.contains("firmware") {
-                    score += 8
-                }
-            }
-            let (pos, best) = rows.entry((index, key.to_owned())).or_insert((items.len(), score));
-            if *pos == items.len() {
-                items.push(row)
-            } else if score > *best {
-                items[*pos] = row;
-                *best = score
-            }
+            latest[slot] = (!empty(entry)).then_some((group, title, entry));
         }
     }
-    groups.retain(|g| !g.rows.is_empty());
+    let mut groups: Vec<Group<'_>> = vec![];
+    let mut positions: HashMap<String, usize> = HashMap::new();
+    for (group, title, entry) in latest.into_iter().flatten() {
+        let index = *positions.entry(group).or_insert_with(|| {
+            groups.push(Group { title, rows: vec![] });
+            groups.len() - 1
+        });
+        let rows = &mut groups[index].rows;
+        let identifier = entry.metadata.as_ref().map(|m| m.identifier.as_str());
+        if rows.iter().any(|r| r.entry.metadata.as_ref().map(|m| m.identifier.as_str()) == identifier && r.entry.value == entry.value) {
+            continue;
+        }
+        let meta = entry.metadata.as_ref().expect("filtered above");
+        rows.push(Row {
+            entry,
+            label: if meta.label.is_empty() { meta.identifier.clone() } else { meta.label.clone() },
+            unit: format::symbol(&entry.unit),
+            text: entry.value.as_ref().map_or_else(|| "-".into(), |v| format::value(v, None)),
+        });
+    }
     groups
 }
 
@@ -151,6 +93,19 @@ pub fn groups(snapshots: &[TraceabilitySnapshot]) -> Vec<Group<'_>> {
 mod tests {
     use super::*;
     use dokime_protocol::model::{Metadata, Value};
+    fn entry(id: &str, section: &str, value: i64) -> TraceabilityEntry {
+        TraceabilityEntry {
+            metadata: Some(Metadata {
+                identifier: id.into(),
+                label: "Clock".into(),
+                ..Default::default()
+            }),
+            source: "traceability.host.cpu".into(),
+            unit: "Hz".into(),
+            value: Some(Value { kind: Some(Kind::Integer(value)) }),
+            section: section.into(),
+        }
+    }
     #[test]
     fn authored_sections_keep_their_identity() {
         let mut snapshots = ["a", "b"].map(|id| TraceabilitySnapshot {
@@ -160,27 +115,27 @@ mod tests {
                 identifier: "device".into(),
                 ..Default::default()
             }),
-            entries: vec![TraceabilityEntry {
-                metadata: Some(Metadata {
-                    identifier: "clock".into(),
-                    label: "Clock".into(),
-                    ..Default::default()
-                }),
-                source: "traceability.host.cpu".into(),
-                unit: "Hz".into(),
-                value: Some(Value { kind: Some(Kind::Integer(10)) }),
-            }],
+            entries: vec![entry("clock", "Host", 10)],
             ..Default::default()
         });
         let stated = groups(&snapshots);
         assert_eq!(stated.len(), 2);
-        assert_eq!(stated[0].rows[0].label, "Clock [Hz]");
+        assert_eq!((stated[0].rows[0].label.as_str(), stated[0].rows[0].unit.as_str()), ("Clock", "Hz"));
         for s in &mut snapshots {
             s.metadata = None
         }
-        let inferred = groups(&snapshots);
-        assert_eq!(inferred.len(), 1);
-        assert_eq!(inferred[0].title, "Host");
-        assert_eq!(inferred[0].rows.len(), 1);
+        let filed = groups(&snapshots);
+        assert_eq!(filed.len(), 1);
+        assert_eq!(filed[0].title, "Host");
+        assert_eq!(filed[0].rows.len(), 1);
+    }
+    #[test]
+    fn the_latest_revision_wins_and_unfiled_entries_share_a_section() {
+        let snapshots =
+            [entry("clock", "", 1), entry("clock", "", 2)].map(|e| TraceabilitySnapshot { entries: vec![e], ..Default::default() });
+        let groups = groups(&snapshots);
+        assert_eq!(groups[0].title, UNTITLED);
+        assert_eq!(groups[0].rows.len(), 1);
+        assert_eq!(groups[0].rows[0].text, "2");
     }
 }

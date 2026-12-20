@@ -83,6 +83,8 @@ pub struct Text {
     pub text: String,
     pub size: f32,
     pub color: Color,
+    /// A unit symbol drawn after the text, a space apart, in a fainter ink.
+    pub unit: Option<(String, Color)>,
     pub horizontal: Align,
     pub vertical: Align,
 }
@@ -297,7 +299,8 @@ fn draw(frame: Frame<'_>) -> Scene {
                 &TimeSeries {
                     title: p.title.clone(),
                     axes,
-                    style: p.style,
+                    // A spectrum reads as bins, so its default line draws as bars.
+                    style: if p.style == LineStyle::Line { LineStyle::Bars } else { p.style },
                     y: p.y.clone(),
                     ..Default::default()
                 },
@@ -433,6 +436,34 @@ mod tests {
     }
 
     #[test]
+    fn spectra_draw_bars_and_axis_units_apart() {
+        let plot = Plot::from(FrequencySeries {
+            axes: Axes {
+                y_label: "Voltage".into(),
+                y_unit: "V".into(),
+                ..Default::default()
+            },
+            y: vec![Trace {
+                x: vec![10., 20., 30.].into(),
+                y: vec![1., 5., 2.].into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let (theme, mut cache, mut view) = (Theme::light(), Cache::default(), Viewport::new(Mode::Fit));
+        let scene = build(frame(&plot, &mut view, &theme, &mut cache, None));
+        assert_eq!(scene.data.iter().filter(|p| matches!(p, Primitive::Rect { .. })).count(), 3);
+        let title = |name: &str| {
+            scene.over.iter().find_map(|p| match p {
+                Primitive::Text(t) if t.text == name => t.unit.as_ref().map(|(unit, _)| unit.clone()),
+                _ => None,
+            })
+        };
+        assert_eq!(title("Voltage").as_deref(), Some("V"));
+        assert_eq!(title("Frequency").as_deref(), Some("Hz"));
+    }
+
+    #[test]
     fn dense_time_series_draws_bounded_geometry() {
         let mut dense = sine(1_000_000);
         dense.band = Some(Band {
@@ -453,7 +484,7 @@ mod tests {
         assert!(viewport.y.min < -1.1 && viewport.y.max > 1.1);
         let texts: Vec<&str> =
             scene.over.iter().filter_map(|p| if let Primitive::Text(t) = p { Some(t.text.as_str()) } else { None }).collect();
-        assert!(texts.contains(&"Falling Behind · 3 [s]"));
+        assert!(texts.contains(&"Falling Behind · 3 s"));
         assert!(texts.iter().any(|text| text.starts_with("Sine ")), "the legend shows hovered values: {texts:?}");
 
         // Measure the middle of each slope, excluding turning points and clipped ends.
