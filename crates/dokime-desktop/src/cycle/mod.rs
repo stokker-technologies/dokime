@@ -208,7 +208,7 @@ impl Cycle {
         }
         let plan = self.plan.read(cx).value.as_ref().unwrap();
         if self.follow
-            && let Some(active) = plan.rows.iter().find(|n| n.status() == "Running")
+            && let Some(active) = plan.rows.iter().find(|n| n.status() == model::Status::Running)
         {
             self.selected = Some(active.key().into())
         }
@@ -402,12 +402,9 @@ impl Cycle {
     }
 
     fn answers(&self, cx: &App) -> Div {
-        let mut body = v_flex().gap_3();
-        let mut count = 0;
+        use components::{Cell, Column, CompactTable, Notice, Row, Width};
         let history = self.history.read(cx);
-        if let Some(error) = &history.error {
-            body = body.child(div().text_color(cx.theme().danger).child(message(error)))
-        }
+        let mut rows = vec![];
         for v in history.value.iter().flatten() {
             let (Some(p), Some(a)) = (&v.prompt, &v.response) else { continue };
             if p.scope.as_ref().and_then(|s| s.execution_id.as_ref()).is_some_and(|id| Some(id) != self.selected.as_ref()) {
@@ -419,24 +416,63 @@ impl Cycle {
                 .iter()
                 .find(|b| b.identifier == a.action)
                 .map_or(if a.accepted { "Submitted" } else { "Cancelled" }, |b| &b.label);
-            count += 1;
-            body = body.child(div().font_weight(FontWeight::SEMIBOLD).child(format!("{} · {action}", prompts::title(def))));
-            for field in &def.fields {
-                if let Some(m) = &field.metadata
-                    && let Some(value) = a.values.as_ref().and_then(|v| v.values.get(&m.identifier))
-                {
-                    body = body.child(format!("{}  {}", m.label, dokime_presentation::format::value(value, None)))
-                }
+            let prompt = SharedString::from(format!("{} · {action}", prompts::title(def)));
+            let fields: Vec<_> = def
+                .fields
+                .iter()
+                .filter_map(|field| {
+                    let m = field.metadata.as_ref()?;
+                    let value = a.values.as_ref()?.values.get(&m.identifier)?;
+                    Some((m.label.clone(), dokime_presentation::format::value(value, None)))
+                })
+                .collect();
+            if fields.is_empty() {
+                rows.push(Row {
+                    cells: vec![Cell::Text(prompt.clone()), Cell::Text("".into()), Cell::Text("".into())],
+                    open: None,
+                });
+            }
+            for (i, (label, value)) in fields.into_iter().enumerate() {
+                let first = if i == 0 { prompt.clone() } else { SharedString::default() };
+                rows.push(Row {
+                    cells: vec![Cell::Text(first), Cell::Text(label.into()), Cell::Text(value.into())],
+                    open: None,
+                });
             }
         }
-        if count == 0 && history.error.is_none() {
-            body = body.child(if history.value.is_some() { "No Answers" } else { "Loading…" })
-        }
+        let body = if let Some(error) = &history.error {
+            components::notice(Notice::Failed(message(error).into()), cx).into_any_element()
+        } else if history.value.is_none() {
+            components::notice(Notice::Loading, cx).into_any_element()
+        } else if rows.is_empty() {
+            components::notice(Notice::Empty("No Answers".into()), cx).into_any_element()
+        } else {
+            CompactTable {
+                id: "prompt-history".into(),
+                columns: vec![
+                    Column {
+                        label: "Prompt".into(),
+                        width: Width::Part(0.36),
+                    },
+                    Column {
+                        label: "Field".into(),
+                        width: Width::Part(0.28),
+                    },
+                    Column {
+                        label: "Answer".into(),
+                        width: Width::Rest,
+                    },
+                ],
+                rows,
+            }
+            .render(cx)
+            .into_any_element()
+        };
         components::Section {
             title: "Prompt History".into(),
             subtitle: "Responses recorded for this execution.".into(),
             actions: vec![],
-            body: components::card(body, cx).into_any_element(),
+            body,
         }
         .render(cx)
     }
@@ -479,7 +515,7 @@ impl Render for Cycle {
         };
         let status = model::cycle_label(&plan.cycle, !self.forms.is_empty());
         let sealed = node.map_or(plan.cycle.sealed, Node::sealed);
-        let mut name = h_flex().gap_2().child(div().min_w_0().truncate().text_xl().font_weight(FontWeight::SEMIBOLD).child(title.clone()));
+        let mut name = h_flex().gap_2().child(components::title(title.clone()).min_w_0().truncate());
         if node.is_none() || id.is_some() {
             let target = id.clone();
             let auto = plan.cycle.continue_automatically;
@@ -499,12 +535,9 @@ impl Render for Cycle {
         header = if let Some(p) = &self.progress {
             header.child(p.clone())
         } else {
-            header.child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(node.map_or_else(|| format!("{status} · {}", model::cases(plan.cycle.case_count)), |n| n.status().to_owned())),
-            )
+            header.child(div().text_sm().text_color(cx.theme().muted_foreground).child(
+                node.map_or_else(|| format!("{status} · {}", model::cases(plan.cycle.case_count)), |n| n.status().label().to_owned()),
+            ))
         };
         let mut actions = self.controls(plan, node, cx);
         for (label, key, icon, archive) in [
@@ -546,7 +579,11 @@ impl Render for Cycle {
                         .dropdown_menu(move |mut menu, _, _| {
                             for (index, stream) in streams.iter().enumerate() {
                                 let name = stream.metadata.as_ref().map_or("Telemetry", |m| m.label.as_str());
-                                let label = format!("{} · {name}", index + 1);
+                                // Streams without a name are told apart by their position.
+                                let label = match stream.metadata.as_ref() {
+                                    Some(_) => name.to_owned(),
+                                    None => format!("{name} {}", index + 1),
+                                };
                                 let schema = std::sync::Arc::new(stream.clone());
                                 let owner = owner.clone();
                                 let id = id.clone();
@@ -599,14 +636,14 @@ impl Render for Cycle {
                     if c.stop_requested { "Stopping and saving evidence.".into() } else { "Execution paused.".into() }
                 } else {
                     match n.status() {
-                        "Planned" if n.execution.is_none() => "Create an execution to run this case.",
-                        "Planned" => "Not started. Select Start to run this execution.",
-                        "Finalizing" => "Finalizing and saving evidence.",
+                        model::Status::Planned if n.execution.is_none() => "Create an execution to run this case.",
+                        model::Status::Planned => "Not started. Select Start to run this execution.",
+                        model::Status::Finalizing => "Finalizing and saving evidence.",
                         _ => "Execution in progress.",
                     }
                     .to_owned()
                 }
-            } else if let Some(n) = plan.rows.iter().find(|n| n.status() == "Running") {
+            } else if let Some(n) = plan.rows.iter().find(|n| n.status() == model::Status::Running) {
                 format!("Running · {}", n.title)
             } else {
                 status.to_owned()
@@ -618,7 +655,7 @@ impl Render for Cycle {
             content = content.child(
                 v_flex()
                     .gap_3()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Status"))
+                    .child(components::heading("Status".into(), "Progress of the Selected Case".into(), vec![], cx))
                     .child(components::card(control, cx)),
             );
         }

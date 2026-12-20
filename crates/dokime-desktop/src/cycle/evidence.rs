@@ -7,15 +7,16 @@
 // ***
 
 use super::*;
+use crate::components::{Cell, Column, CompactTable, Row, Width};
 use crate::document::{Document, DocumentSection, Section, Source};
-use data::Lines;
+use data::{Lines, StepLine};
 
 pub(super) struct Evidence {
     pub key: String,
     document: Vec<Entity<DocumentSection>>,
     notes: Entity<notes::Notes>,
     parameters: Entity<Projection<Lines>>,
-    steps: Option<Entity<Projection<Lines>>>,
+    steps: Option<Entity<Projection<Vec<StepLine>>>>,
 }
 
 impl Evidence {
@@ -64,49 +65,87 @@ impl Evidence {
             },
             cx,
         );
-        for p in [Some(&parameters), steps.as_ref()].into_iter().flatten() {
-            cx.observe(p, |_, _, cx| cx.notify()).detach();
+        cx.observe(&parameters, |_, _, cx| cx.notify()).detach();
+        if let Some(steps) = &steps {
+            cx.observe(steps, |_, _, cx| cx.notify()).detach();
         }
         Self { key, document, notes, parameters, steps }
     }
 
-    fn section(title: &'static str, description: &'static str, projection: &Entity<Projection<Lines>>, cx: &App) -> Div {
+    fn section<T: 'static>(
+        title: &'static str, description: &'static str, projection: &Entity<Projection<Vec<T>>>, table: impl FnOnce(&[T]) -> CompactTable,
+        cx: &App,
+    ) -> Div {
         let state = projection.read(cx);
-        let count = state.value.as_ref().map_or(0, Vec::len);
-        let rows = projection.clone();
-        let mut body = v_flex().gap_2();
-        if let Some(e) = &state.error {
-            body = body.child(div().text_color(cx.theme().danger).child(message(e)))
-        }
-        if count > 0 {
-            body = body.child(
-                uniform_list((title, projection.entity_id()), count, move |range, _, cx| {
-                    let lines = rows.read(cx).value.as_deref().unwrap_or_default();
-                    range
-                        .filter_map(|i| lines.get(i))
-                        .map(|(name, value)| {
-                            h_flex()
-                                .w_full()
-                                .gap_3()
-                                .h_8()
-                                .child(div().w_1_3().truncate().text_color(cx.theme().muted_foreground).child(name.clone()))
-                                .child(div().flex_1().min_w_0().truncate().child(value.clone()))
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .h(rems(count.min(10) as f32 * 2.))
-                .w_full(),
-            );
-        } else if state.error.is_none() {
-            body = body.child(if state.value.is_none() { "Loading…".to_owned() } else { format!("No {title}") });
-        }
+        let body = match (&state.value, &state.error) {
+            (Some(rows), _) if !rows.is_empty() => table(rows).render(cx).into_any_element(),
+            (_, Some(error)) => components::notice(components::Notice::Failed(message(error).into()), cx).into_any_element(),
+            (None, None) => components::notice(components::Notice::Loading, cx).into_any_element(),
+            (Some(_), None) => components::notice(components::Notice::Empty(format!("No {title}").into()), cx).into_any_element(),
+        };
         components::Section {
             title: title.into(),
             subtitle: description.into(),
             actions: vec![],
-            body: components::card(body, cx).into_any_element(),
+            body,
         }
         .render(cx)
+    }
+
+    fn parameters(rows: &[(String, String)]) -> CompactTable {
+        CompactTable {
+            id: "parameters".into(),
+            columns: vec![
+                Column {
+                    label: "Parameter".into(),
+                    width: Width::Part(0.4),
+                },
+                Column {
+                    label: "Value".into(),
+                    width: Width::Rest,
+                },
+            ],
+            rows: rows
+                .iter()
+                .map(|(name, value)| Row {
+                    cells: vec![Cell::Text(name.clone().into()), Cell::Text(value.clone().into())],
+                    open: None,
+                })
+                .collect(),
+        }
+    }
+
+    fn steps(rows: &[StepLine]) -> CompactTable {
+        CompactTable {
+            id: "steps".into(),
+            columns: vec![
+                Column { label: "Step".into(), width: Width::Rest },
+                Column {
+                    label: "Status".into(),
+                    width: Width::Rems(8.),
+                },
+                Column {
+                    label: "Time".into(),
+                    width: Width::Rems(6.),
+                },
+                Column {
+                    label: "Message".into(),
+                    width: Width::Part(0.36),
+                },
+            ],
+            rows: rows
+                .iter()
+                .map(|step| Row {
+                    cells: vec![
+                        Cell::Text(step.label.clone().into()),
+                        Cell::Element(components::status_pill(step.status).into_any_element()),
+                        Cell::Mono(step.duration.clone().into()),
+                        Cell::Text(step.message.clone().into()),
+                    ],
+                    open: None,
+                })
+                .collect(),
+        }
     }
 }
 
@@ -114,8 +153,12 @@ impl Render for Evidence {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .gap_6()
-            .child(Self::section("Parameters", "Inputs and outputs for this case.", &self.parameters, cx))
-            .children(self.steps.as_ref().map(|p| Self::section("Steps & Criteria", "Execution order, status and elapsed time.", p, cx)))
+            .child(Self::section("Parameters", "Inputs and outputs for this case.", &self.parameters, Self::parameters, cx))
+            .children(
+                self.steps
+                    .as_ref()
+                    .map(|p| Self::section("Steps & Criteria", "Execution order, status and elapsed time.", p, Self::steps, cx)),
+            )
             .child(self.notes.clone())
             .when(!self.document.is_empty(), |v| {
                 v.child(

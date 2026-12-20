@@ -29,7 +29,7 @@ pub(crate) struct Evidence {
 pub(crate) fn open(
     session: &Entity<Session>, id: String, schema: std::sync::Arc<api::TelemetrySchema>, window: &mut Window, cx: &mut App,
 ) -> Entity<TableState<Evidence>> {
-    let columns = std::iter::once("Sequence".into())
+    let columns = std::iter::once("Time".into())
         .chain(schema.columns.iter().map(|f| f.metadata.as_ref().map_or_else(|| "Value".into(), |m| m.label.clone())))
         .collect();
     let table = cx.new(|cx| {
@@ -128,7 +128,11 @@ async fn read(
         .samples
         .iter()
         .map(|s| {
-            let mut row = vec![s.sequence.to_string()];
+            let time = s
+                .timestamp
+                .as_ref()
+                .map_or_else(String::new, |t| format::timestamp(t, None, None, None, crate::document::local_offset(t.seconds)));
+            let mut row = vec![time];
             for field in &schema.columns {
                 let value = field.metadata.as_ref().and_then(|m| s.values.as_ref()?.values.get(&m.identifier));
                 row.push(value.map_or_else(|| "—".into(), |v| format::value(v, None)));

@@ -7,6 +7,7 @@
 // ***
 
 use super::{context, local_offset};
+use crate::components::{Width, body_row, cell, frame, header_row};
 use crate::{
     client,
     connection::host,
@@ -14,6 +15,7 @@ use crate::{
 };
 use dokime_client_internal as api;
 use dokime_presentation::{format, records};
+use dokime_sdk::Severity;
 use gpui_kit::{
     base::{SelectableText, TestTextExt},
     component::{
@@ -22,7 +24,6 @@ use gpui_kit::{
         h_flex,
         input::{Input, InputEvent, InputState},
         menu::DropdownMenu,
-        tooltip::Tooltip,
         v_flex,
     },
     prelude::FluentBuilder,
@@ -35,25 +36,35 @@ use std::{
 use tonic::Status;
 
 const LIMIT: usize = 2000;
+const LEVEL: Width = Width::Rems(5.25);
+const RECORD: Width = Width::Part(0.22);
+/// The filter's levels, quietest first; hiding a level hides every quieter one too.
 const LEVELS: [&str; 4] = ["Debug", "Info", "Warning", "Error"];
 
 struct Entry {
     at: String,
     level: &'static str,
+    severity: Severity,
     kind: String,
     search: String,
     record: records::DisplayRecord,
 }
 
 impl Entry {
-    fn new(at: String, level: &'static str, kind: String, record: records::DisplayRecord) -> Arc<Self> {
+    fn new(at: String, severity: Severity, kind: String, record: records::DisplayRecord) -> Arc<Self> {
         let mut search = format!("{} {}", record.title, record.message);
         for (name, value) in &record.fields {
             search.push_str(&format!(" {name} {value}"));
         }
         Arc::new(Self {
             at,
-            level,
+            level: match severity {
+                Severity::Failure => LEVELS[3],
+                Severity::Warning => LEVELS[2],
+                Severity::Debug => LEVELS[0],
+                _ => LEVELS[1],
+            },
+            severity,
             kind,
             search: search.to_lowercase(),
             record,
@@ -123,7 +134,7 @@ async fn follow(host: host::Session, id: String, tx: tokio::sync::mpsc::Sender<V
                     .find(|s| s.record_type == record.record_type && s.schema_version == record.schema_version);
                 let decoded = schemas.as_ref().and_then(|s| s.decode(record).ok());
                 let display = records::display(record, schema, decoded.as_ref().map(records::fields).unwrap_or_default());
-                Entry::new(at, records::level(record), record.record_type.clone(), display)
+                Entry::new(at, record.severity(), record.record_type.clone(), display)
             })
             .collect();
         if tx.send(entries).await.is_err() {
@@ -239,11 +250,11 @@ impl Timeline {
                     Entry::new(
                         "2026-12-19 20:42:52.103".into(),
                         if i == LIMIT + 1 {
-                            "Error"
+                            Severity::Failure
                         } else if i == LIMIT {
-                            "Warning"
+                            Severity::Warning
                         } else {
-                            "Info"
+                            Severity::Info
                         },
                         if i == LIMIT + 1 { "power" } else { "link" }.into(),
                         records::DisplayRecord {
@@ -373,9 +384,9 @@ fn matches_query(mut text: &str, query: &str) -> bool {
 }
 
 fn level(entry: &Entry, cx: &App) -> Div {
-    let (color, icon) = match entry.level {
-        "Warning" => (cx.theme().warning, Some(IconName::TriangleAlert)),
-        "Error" => (cx.theme().danger, Some(IconName::CircleAlert)),
+    let (color, icon) = match entry.severity {
+        Severity::Warning => (cx.theme().warning, Some(IconName::TriangleAlert)),
+        Severity::Failure => (cx.theme().danger, Some(IconName::CircleAlert)),
         _ => (cx.theme().muted_foreground, None),
     };
     h_flex().gap_1().text_color(color).children(icon.map(|i| Icon::new(i).xsmall())).child(entry.level)
@@ -397,23 +408,16 @@ fn details(entry: Arc<Entry>, weak: WeakEntity<Timeline>, window: &mut Window, c
             })
             .child(
                 v_flex()
-                    .id("record-fields")
-                    .max_h(px(420.))
-                    .overflow_y_scroll()
+                    .id("record-details")
                     .gap_2()
                     .text_sm()
                     .child(h_flex().gap_3().child(entry.at.clone()).child(level(&entry, cx)))
                     .when(!record.message.is_empty(), |el| el.child(SelectableText::new("record-message", record.message.clone())))
-                    .children(record.fields.iter().enumerate().map(|(i, (name, value))| {
-                        h_flex()
-                            .w_full()
-                            .items_start()
-                            .gap_3()
-                            .child(div().w(relative(0.34)).text_color(cx.theme().muted_foreground).child(name.clone()))
-                            .child(
-                                div().flex_1().min_w_0().child(SelectableText::new(("value", i), value.clone()).test_text(value.clone())),
-                            )
-                    }))
+                    .child(crate::components::fields(
+                        "record-fields",
+                        &record.fields.iter().map(|(name, value)| (name.clone().into(), value.clone().into())).collect::<Vec<_>>(),
+                        cx,
+                    ))
                     .test_support(),
             )
     });
@@ -436,16 +440,12 @@ impl Render for Timeline {
             return body.child("No Matching Records".test_text("No Matching Records"));
         }
         let dates = self.dates;
-        let time_width = px(if dates { 174. } else { 94. });
-        let height = crate::settings_page::row_height(cx);
-        let row = move || h_flex().w_full().h(height).gap_2().px_2().text_xs().whitespace_nowrap();
-        let header = row()
-            .bg(cx.theme().muted)
-            .text_color(cx.theme().muted_foreground)
-            .child(div().w(time_width).flex_shrink_0().child("Time"))
-            .child(div().w(px(78.)).flex_shrink_0().child("Level"))
-            .child(div().w(relative(0.22)).child("Record"))
-            .child("Summary");
+        let time = Width::Rems(if dates { 12.5 } else { 6.75 });
+        let header = header_row(cx)
+            .child(cell(time).child("Time"))
+            .child(cell(LEVEL).child("Level"))
+            .child(cell(RECORD).child("Record"))
+            .child(cell(Width::Rest).child("Summary"));
         let weak = cx.weak_entity();
         let list = uniform_list("timeline", self.rows.len(), move |range, _, cx| {
             let Some(entity) = weak.upgrade() else { return Vec::new() };
@@ -456,16 +456,15 @@ impl Render for Timeline {
                     let at = if dates { &entry.at } else { entry.at.split_once(' ').map_or("", |(_, s)| s) };
                     let summary = entry.record.summary.clone();
                     let weak = weak.clone();
-                    row()
+                    body_row(cx)
                         .id(("record", i))
-                        .border_t_1()
-                        .border_color(cx.theme().border)
-                        .hover(|el| el.bg(cx.theme().accent))
-                        .child(div().w(time_width).flex_shrink_0().font_family(cx.theme().mono_font_family.clone()).child(at.to_owned()))
-                        .child(level(&entry, cx).w(px(78.)).flex_shrink_0())
-                        .child(div().w(relative(0.22)).truncate().child(entry.record.title.clone()).test_text(entry.record.title.clone()))
-                        .child(div().flex_1().min_w_0().truncate().child(summary.clone()).test_text(summary.clone()))
-                        .tooltip(move |window, cx| Tooltip::new(summary.clone()).build(window, cx))
+                        .h(crate::settings_page::row_height(cx))
+                        .cursor_pointer()
+                        .hover(|el| el.bg(cx.theme().table_hover))
+                        .child(cell(time).font_family(cx.theme().mono_font_family.clone()).child(at.to_owned()))
+                        .child(level(&entry, cx).w(rems(5.25)).flex_shrink_0())
+                        .child(cell(RECORD).truncate().child(entry.record.title.clone()).test_text(entry.record.title.clone()))
+                        .child(cell(Width::Rest).truncate().child(summary.clone()).test_text(summary))
                         .on_click(move |_, window, cx| details(entry.clone(), weak.clone(), window, cx))
                         .test_support()
                         .aria_label("Open Record Details")
@@ -473,16 +472,7 @@ impl Render for Timeline {
                 .collect::<Vec<_>>()
         })
         .track_scroll(&self.scroll)
-        .h(height * self.rows.len().min(12) as f32);
-        body.child(
-            v_flex()
-                .w_full()
-                .border_1()
-                .border_color(cx.theme().border)
-                .rounded(cx.theme().radius)
-                .overflow_hidden()
-                .child(header)
-                .child(list),
-        )
+        .h(crate::settings_page::row_height(cx) * self.rows.len().min(12) as f32);
+        body.child(frame(cx).child(header).child(list))
     }
 }

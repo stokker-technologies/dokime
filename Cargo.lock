@@ -2961,6 +2961,7 @@ dependencies = [
  "image",
  "minisign-verify",
  "prost",
+ "raw-window-handle",
  "rayon",
  "rcgen",
  "reqwest",

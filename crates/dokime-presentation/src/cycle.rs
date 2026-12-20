@@ -16,6 +16,86 @@ use dokime_protocol::{
 use prost_types::Timestamp;
 use std::collections::{BTreeSet, HashMap};
 
+/// What a cycle, case, execution, step or criterion reached; renderers choose colour and icon
+/// from it instead of from its label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Planned,
+    Queued,
+    Running,
+    Finalizing,
+    Pending,
+    Passed,
+    Completed,
+    Failed,
+    Errored,
+    Blocked,
+    Skipped,
+    Stopped,
+    Interrupted,
+    Invalidated,
+    NotRun,
+    NotEvaluated,
+    Unavailable,
+}
+
+/// How a status reads at a glance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Neutral,
+    Active,
+    Success,
+    Warning,
+    Failure,
+}
+
+impl Status {
+    pub fn label(self) -> &'static str {
+        use Status::*;
+        match self {
+            Planned => "Planned",
+            Queued => "Queued",
+            Running => "Running",
+            Finalizing => "Finalizing",
+            Pending => "Pending",
+            Passed => "Passed",
+            Completed => "Completed",
+            Failed => "Failed",
+            Errored => "Errored",
+            Blocked => "Blocked",
+            Skipped => "Skipped",
+            Stopped => "Stopped",
+            Interrupted => "Interrupted",
+            Invalidated => "Invalidated",
+            NotRun => "Not Run",
+            NotEvaluated => "Not Evaluated",
+            Unavailable => "Unavailable",
+        }
+    }
+
+    pub fn tone(self) -> Tone {
+        use Status::*;
+        match self {
+            Running | Finalizing | Queued => Tone::Active,
+            Passed | Completed => Tone::Success,
+            Failed | Errored | Blocked => Tone::Failure,
+            Stopped | Interrupted | Invalidated => Tone::Warning,
+            Planned | Pending | Skipped | NotRun | NotEvaluated | Unavailable => Tone::Neutral,
+        }
+    }
+
+    /// Still running or about to: the execution's elapsed time keeps counting.
+    pub fn active(self) -> bool {
+        matches!(self, Status::Running | Status::Finalizing | Status::Queued)
+    }
+}
+
+impl std::fmt::Display for Status {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
 pub struct Row<'a> {
     pub case: &'a CaseSummary,
     pub execution: Option<&'a ExecutionSummary>,
@@ -77,64 +157,64 @@ pub fn sealed_case(status: CaseStatus) -> bool {
             | CaseStatus::NotRun
     )
 }
-pub fn case_label(s: CaseStatus) -> &'static str {
+pub fn case_status(s: CaseStatus) -> Status {
     use CaseStatus::*;
     match s {
-        Planned => "Planned",
-        Queued => "Queued",
-        Running => "Running",
-        Passed => "Passed",
-        Failed => "Failed",
-        Blocked => "Blocked",
-        Skipped => "Skipped",
-        Invalidated => "Invalidated",
-        Cancelled | Stopped => "Stopped",
-        Interrupted => "Interrupted",
-        _ => "Not Run",
+        Planned => Status::Planned,
+        Queued => Status::Queued,
+        Running => Status::Running,
+        Passed => Status::Passed,
+        Failed => Status::Failed,
+        Blocked => Status::Blocked,
+        Skipped => Status::Skipped,
+        Invalidated => Status::Invalidated,
+        Cancelled | Stopped => Status::Stopped,
+        Interrupted => Status::Interrupted,
+        _ => Status::NotRun,
     }
 }
-pub fn result_label(s: ResultStatus) -> &'static str {
+pub fn result_status(s: ResultStatus) -> Status {
     match s {
-        ResultStatus::Passed => "Passed",
-        ResultStatus::Failed => "Failed",
-        ResultStatus::Blocked => "Blocked",
-        ResultStatus::Cancelled => "Stopped",
-        _ => "Pending",
+        ResultStatus::Passed => Status::Passed,
+        ResultStatus::Failed => Status::Failed,
+        ResultStatus::Blocked => Status::Blocked,
+        ResultStatus::Cancelled => Status::Stopped,
+        _ => Status::Pending,
     }
 }
-pub fn outcome(o: &ExecutionOutcome) -> Option<(&'static str, &str)> {
+pub fn outcome(o: &ExecutionOutcome) -> Option<(Status, &str)> {
     Some(match o.attribution.as_ref()? {
-        Attribution::Evaluated(e) => (result_label(e.status()), &e.reason),
-        Attribution::Declared(e) => (result_label(e.status()), &e.reason),
+        Attribution::Evaluated(e) => (result_status(e.status()), &e.reason),
+        Attribution::Declared(e) => (result_status(e.status()), &e.reason),
         Attribution::NotEvaluated(e) => (
             match e.termination() {
-                Termination::Completed => "Completed",
-                Termination::Failed => "Failed",
-                Termination::Cancelled | Termination::Stopped => "Stopped",
-                Termination::Interrupted => "Interrupted",
-                Termination::NotRun => "Not Run",
-                _ => "Skipped",
+                Termination::Completed => Status::Completed,
+                Termination::Failed => Status::Failed,
+                Termination::Cancelled | Termination::Stopped => Status::Stopped,
+                Termination::Interrupted => Status::Interrupted,
+                Termination::NotRun => Status::NotRun,
+                _ => Status::Skipped,
             },
             &e.reason,
         ),
     })
 }
-pub fn execution_label(e: &ExecutionDetail) -> &'static str {
+pub fn execution_status(e: &ExecutionDetail) -> Status {
     if e.summary.as_ref().is_some_and(|s| s.state() == ExecutionState::Open) {
         let controls = e.controls.as_ref().or_else(|| e.summary.as_ref()?.controls.as_ref());
         return if e.live_state() == LiveExecutionState::CleaningUp {
-            "Finalizing"
+            Status::Finalizing
         } else if controls.is_some_and(|c| c.request_id.is_some()) || e.live_state.is_some() && e.live_state() != LiveExecutionState::Queued
         {
-            "Running"
+            Status::Running
         } else {
-            "Planned"
+            Status::Planned
         };
     }
     match e.outcome.as_ref().or_else(|| e.summary.as_ref()?.outcome.as_ref()).and_then(outcome) {
-        Some(("Blocked", _)) => "Failed",
-        Some((label, _)) => label,
-        None => "Unavailable",
+        Some((Status::Blocked, _)) => Status::Failed,
+        Some((status, _)) => status,
+        None => Status::Unavailable,
     }
 }
 fn elapsed(start: Option<&Timestamp>, end: Option<&Timestamp>, now: Option<&Timestamp>) -> Option<String> {
@@ -148,7 +228,7 @@ pub fn progress(e: &ExecutionDetail, steps: &[ExecutionStep], now: Option<&Times
             steps.iter().filter(|s| !matches!(s.status(), StepStatus::Running | StepStatus::Pending | StepStatus::Unspecified)).count();
         parts.push(format!("{done} of {} steps finished", steps.len()))
     }
-    let active = matches!(execution_label(e), "Running" | "Waiting" | "Finalizing" | "Queued");
+    let active = execution_status(e).active();
     if let Some(t) = elapsed(e.started_at.as_ref(), e.finished_at.as_ref(), now.filter(|_| active)) {
         parts.push(t)
     }
@@ -161,7 +241,7 @@ pub enum Record<'a> {
 pub struct StepRow<'a> {
     pub record: Record<'a>,
     pub label: &'a str,
-    pub status: &'static str,
+    pub status: Status,
     pub duration: Option<String>,
     pub message: &'a str,
 }
@@ -177,12 +257,12 @@ pub fn step_rows<'a>(page: &'a ExecutionsStepsResponse, now: Option<&Timestamp>)
             let (meta, status, duration, message) = match record {
                 Record::Step(s) => {
                     let status = match s.status() {
-                        StepStatus::Running => "Running",
-                        StepStatus::Passed => "Passed",
-                        StepStatus::Failed => "Failed",
-                        StepStatus::Skipped => "Skipped",
-                        StepStatus::Cancelled => "Stopped",
-                        _ => "Pending",
+                        StepStatus::Running => Status::Running,
+                        StepStatus::Passed => Status::Passed,
+                        StepStatus::Failed => Status::Failed,
+                        StepStatus::Skipped => Status::Skipped,
+                        StepStatus::Cancelled => Status::Stopped,
+                        _ => Status::Pending,
                     };
                     let time = match s.status() {
                         StepStatus::Pending | StepStatus::Unspecified => None,
@@ -194,11 +274,11 @@ pub fn step_rows<'a>(page: &'a ExecutionsStepsResponse, now: Option<&Timestamp>)
                 Record::Criterion(c) => (
                     &c.metadata,
                     match c.status() {
-                        CriterionStatus::Passed => "Passed",
-                        CriterionStatus::Failed => "Failed",
-                        CriterionStatus::Errored => "Errored",
-                        CriterionStatus::NotEvaluated => "Not Evaluated",
-                        _ => "Pending",
+                        CriterionStatus::Passed => Status::Passed,
+                        CriterionStatus::Failed => Status::Failed,
+                        CriterionStatus::Errored => Status::Errored,
+                        CriterionStatus::NotEvaluated => Status::NotEvaluated,
+                        _ => Status::Pending,
                     },
                     None,
                     c.message.as_deref().unwrap_or_default(),

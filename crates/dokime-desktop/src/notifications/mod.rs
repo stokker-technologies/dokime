@@ -6,15 +6,22 @@
 //
 // ***
 
-use crate::{components::empty_state, state::Session};
+use crate::{
+    components::{Width, body_row, cell, empty_state, frame, header_row},
+    state::Session,
+};
 use component::{
-    ActiveTheme, Sizable, WindowExt,
+    ActiveTheme, Icon, Sizable, WindowExt,
     button::{Button, ButtonVariants},
     h_flex,
     notification::Notification,
     v_flex,
 };
-use gpui_kit::*;
+use gpui_kit::{assets::IconName, base::SelectableText, prelude::FluentBuilder, *};
+
+const TONE: Width = Width::Rems(1.75);
+const TITLE: Width = Width::Part(0.28);
+const TIME: Width = Width::Rems(10.5);
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, path::PathBuf};
 
@@ -41,10 +48,10 @@ impl Notice {
             dialog.centered().title(notice.title.clone()).child(
                 v_flex()
                     .id("details")
-                    .max_h(px(400.))
-                    .h_full()
+                    .max_h(rems(28.))
+                    .overflow_y_scroll()
                     .gap_3()
-                    .child(notice.message.clone())
+                    .child(SelectableText::new("notice-message", notice.message.clone()))
                     .children(notice.details.clone().map(|text| crate::components::path_pill(text, cx))),
             )
         });
@@ -62,6 +69,7 @@ struct Entry {
 pub struct Inbox {
     entries: VecDeque<Entry>,
     path: PathBuf,
+    saving: Option<Task<()>>,
 }
 
 impl Inbox {
@@ -69,18 +77,25 @@ impl Inbox {
         let mut entries: VecDeque<Entry> =
             std::fs::read(&path).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
         entries.truncate(250);
-        Self { entries, path }
+        Self { entries, path, saving: None }
     }
 
     pub fn unread(&self) -> usize {
         self.entries.iter().filter(|entry| entry.unread).count()
     }
 
-    fn save(&self, cx: &mut Context<Self>) {
-        if let Ok(data) = serde_json::to_vec(&self.entries)
-            && let Err(error) = std::fs::write(&self.path, data)
-        {
-            tracing::warn!(%error,"Save notifications");
+    /// Writes the inbox off the UI thread; each write waits for the one before it.
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if let Ok(data) = serde_json::to_vec(&self.entries) {
+            let (path, previous) = (self.path.clone(), self.saving.take());
+            self.saving = Some(cx.background_spawn(async move {
+                if let Some(previous) = previous {
+                    previous.await;
+                }
+                if let Err(error) = std::fs::write(&path, data) {
+                    tracing::warn!(%error, "Save notifications");
+                }
+            }));
         }
         cx.notify();
     }
@@ -157,43 +172,44 @@ impl Render for Notifications {
                     ),
             )
             .child(
-                uniform_list(
-                    "inbox",
-                    entries.len(),
-                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                        let entries = &this.inbox.read(cx).entries;
-                        range
-                            .filter_map(|index| entries.get(index))
-                            .map(|entry| {
-                                let sequence = entry.sequence;
-                                let inbox = this.inbox.clone();
-                                h_flex()
-                                    .w_full()
-                                    .border_1()
-                                    .border_color(cx.theme().border)
-                                    .gap_3()
-                                    .p_3()
-                                    .bg(cx.theme().group_box)
-                                    .rounded_md()
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap_1()
-                                            .child(
-                                                div()
-                                                    .font_weight(if entry.unread { FontWeight::BOLD } else { FontWeight::NORMAL })
-                                                    .truncate()
-                                                    .child(entry.notice.title.clone()),
-                                            )
-                                            .child(div().text_sm().truncate().child(entry.notice.message.clone()))
-                                            .child(div().text_xs().text_color(cx.theme().muted_foreground).child(entry.time.clone())),
-                                    )
-                                    .child(
-                                        Button::new(("details", sequence))
-                                            .min_h(crate::settings_page::control_height(cx))
-                                            .small()
-                                            .label("Details")
+                frame(cx)
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        header_row(cx)
+                            .child(cell(TONE))
+                            .child(cell(TITLE).child("Notification"))
+                            .child(cell(Width::Rest).child("Message"))
+                            .child(cell(TIME).child("Time")),
+                    )
+                    .child(
+                        uniform_list(
+                            "inbox",
+                            entries.len(),
+                            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                                let entries = &this.inbox.read(cx).entries;
+                                range
+                                    .filter_map(|index| entries.get(index))
+                                    .map(|entry| {
+                                        let sequence = entry.sequence;
+                                        let inbox = this.inbox.clone();
+                                        let (icon, color) = match entry.notice.tone {
+                                            Tone::Info => (IconName::Info, cx.theme().muted_foreground),
+                                            Tone::Success => (IconName::CircleCheck, cx.theme().success),
+                                            Tone::Warning => (IconName::TriangleAlert, cx.theme().warning),
+                                            Tone::Error => (IconName::CircleAlert, cx.theme().danger),
+                                        };
+                                        body_row(cx)
+                                            .id(("notice", sequence as usize))
+                                            .h(crate::settings_page::row_height(cx))
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(cx.theme().table_hover))
+                                            .when(entry.unread, |row| row.font_weight(FontWeight::SEMIBOLD))
+                                            .child(cell(TONE).child(Icon::new(icon).small().text_color(color)))
+                                            .child(cell(TITLE).truncate().child(entry.notice.title.clone()))
+                                            .child(cell(Width::Rest).truncate().child(entry.notice.message.clone()))
+                                            .child(cell(TIME).font_family(cx.theme().mono_font_family.clone()).child(entry.time.clone()))
+                                            .aria_label("Open Notification")
                                             .on_click(move |_, window, cx| {
                                                 inbox.update(cx, |this, cx| {
                                                     if let Some(entry) = this.entries.iter_mut().find(|entry| entry.sequence == sequence) {
@@ -202,15 +218,15 @@ impl Render for Notifications {
                                                         this.save(cx);
                                                     }
                                                 })
-                                            }),
-                                    )
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .flex_1()
-                .min_h_0()
-                .w_full(),
+                                            })
+                                    })
+                                    .collect::<Vec<_>>()
+                            }),
+                        )
+                        .flex_1()
+                        .min_h_0()
+                        .w_full(),
+                    ),
             )
             .into_any_element()
     }

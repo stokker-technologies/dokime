@@ -8,12 +8,12 @@
 
 pub(crate) mod evidence;
 use crate::{
-    components::empty_state,
+    components::{Cell, Column, CompactTable, Row, Width},
     library::context,
     route::Route,
     state::{Projection, Session},
 };
-use component::{ActiveTheme, button::Button, h_flex, v_flex};
+use component::button::Button;
 use dokime_client_internal as api;
 use dokime_presentation::cycle;
 use gpui_kit::*;
@@ -49,55 +49,94 @@ impl Comparison {
         Self { session, details }
     }
 }
+/// One column of the comparison: the run's facts by row label, or why they are missing.
+fn facts(detail: &api::ExecutionDetail) -> Vec<(String, String)> {
+    let mut rows = vec![
+        ("Case".to_owned(), detail.admitted_template.as_ref().map_or_else(|| "Execution".into(), |m| m.label.clone())),
+        ("Suite".to_owned(), detail.admitted_suite.as_ref().map_or_else(String::new, |m| m.label.clone())),
+        ("Result".to_owned(), cycle::execution_status(detail).label().to_owned()),
+    ];
+    if let Some(summary) = &detail.summary {
+        rows.push(("Attempt".into(), summary.ordinal.to_string()));
+        rows.push(("Operator".into(), summary.operator.clone()));
+        rows.push(("Machine".into(), summary.machine.clone()));
+    }
+    let reason = detail.outcome.as_ref().and_then(cycle::outcome).map_or("", |(_, reason)| reason);
+    rows.push(("Reason".into(), reason.to_owned()));
+    if let Some(dokime_sdk::origin::Kind::PluginRun(run)) = detail.origin.as_ref().and_then(|o| o.kind.as_ref())
+        && let Some(case) = &run.test_case
+    {
+        rows.extend(cycle::parameter_rows(&case.parameters, &[]).into_iter().map(|(label, value)| (label.to_string(), value.to_string())));
+    }
+    rows.push(("Steps".into(), detail.step_count.to_string()));
+    rows.push(("Inputs".into(), detail.input_parameter_count.to_string()));
+    rows.push(("Outputs".into(), detail.output_parameter_count.to_string()));
+    rows
+}
+
 impl Render for Comparison {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let stacked = window.viewport_size().width <= px(850.) || self.details.len() > 2;
-        let mut columns = if stacked { v_flex() } else { h_flex().items_start() }.id("comparison").gap_4();
-        for (i, (id, data)) in self.details.iter().enumerate() {
-            let read = data.read(cx);
-            let Some(detail) = &read.value else {
-                columns =
-                    columns.child(empty_state(read.error.as_ref().map_or_else(|| "Loading…".to_owned(), |e| e.message().to_owned()), ""));
-                continue;
-            };
-            let name = detail.admitted_template.as_ref().map_or_else(|| "Execution".into(), |m| m.label.clone());
-            let suite = detail.admitted_suite.as_ref().map_or_else(String::new, |m| m.label.clone());
-            let mut panel = if stacked { v_flex().w_full().flex_none() } else { v_flex().min_w_0().flex_1() }
-                .gap_2()
-                .child(div().text_xl().child(name))
-                .child(
-                    div().text_sm().text_color(cx.theme().muted_foreground).child(format!("{suite} · {}", cycle::execution_label(detail))),
-                );
-            if let Some(summary) = &detail.summary {
-                panel = panel.child(format!("Attempt {} · {} · {}", summary.ordinal, summary.operator, summary.machine));
-            }
-            if let Some((_, reason)) = detail.outcome.as_ref().and_then(cycle::outcome)
-                && !reason.is_empty()
-            {
-                panel = panel.child(reason.to_owned())
-            }
-            let route = Route::execution(detail, id.clone());
-            if let Some(dokime_sdk::origin::Kind::PluginRun(run)) = detail.origin.as_ref().and_then(|o| o.kind.as_ref())
-                && let Some(case) = &run.test_case
-            {
-                for (label, value) in cycle::parameter_rows(&case.parameters, &[]) {
-                    panel = panel.child(crate::components::form_row(label, div().child(value)));
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // One column per run, one row per fact; values that differ between runs stand out.
+        let runs: Vec<Result<Vec<(String, String)>, String>> = self
+            .details
+            .iter()
+            .map(|(_, data)| {
+                let read = data.read(cx);
+                match (&read.value, &read.error) {
+                    (Some(detail), _) => Ok(facts(detail)),
+                    (None, Some(error)) => Err(error.message().to_owned()),
+                    (None, None) => Err("Loading…".to_owned()),
+                }
+            })
+            .collect();
+        let mut labels: Vec<String> = vec![];
+        for facts in runs.iter().flatten() {
+            for (label, _) in facts {
+                if !labels.contains(label) {
+                    labels.push(label.clone());
                 }
             }
-            panel = panel
-                .child(format!(
-                    "{} Steps · {} Inputs · {} Outputs",
-                    detail.step_count, detail.input_parameter_count, detail.output_parameter_count
-                ))
-                .child(
+        }
+        let mut columns = vec![Column { label: "".into(), width: Width::Rems(9.) }];
+        columns.extend((1..=runs.len()).map(|i| Column {
+            label: format!("Run {i}").into(),
+            width: Width::Rest,
+        }));
+        let mut rows: Vec<Row> = labels
+            .iter()
+            .map(|label| {
+                let values: Vec<Option<&str>> = runs
+                    .iter()
+                    .map(|run| run.as_ref().ok().map(|f| f.iter().find(|(l, _)| l == label).map_or("", |(_, v)| v.as_str())))
+                    .collect();
+                let differs = values.iter().flatten().any(|v| Some(v) != values.iter().flatten().next());
+                let mut cells = vec![Cell::Text(label.clone().into())];
+                cells.extend(runs.iter().zip(&values).map(|(run, value)| match (run, value) {
+                    (Ok(_), Some(v)) if differs => Cell::Marked(v.to_string().into()),
+                    (Ok(_), Some(v)) => Cell::Text(v.to_string().into()),
+                    (Err(why), _) => Cell::Text(why.clone().into()),
+                    (Ok(_), None) => Cell::Text("".into()),
+                }));
+                Row { cells, open: None }
+            })
+            .collect();
+        let mut open = vec![Cell::Text("".into())];
+        for (i, (id, data)) in self.details.iter().enumerate() {
+            let route = data.read(cx).value.as_ref().map(|detail| Route::execution(detail, id.clone()));
+            open.push(match route {
+                Some(route) => Cell::Element(
                     Button::new(("detail", i))
                         .min_h(crate::settings_page::control_height(cx))
                         .icon(assets::IconName::ArrowRight)
-                        .label("Open Execution")
-                        .on_click(cx.listener(move |this, _, _, cx| this.session.update(cx, |s, cx| s.navigate(route.clone(), cx)))),
-                );
-            columns = columns.child(panel);
+                        .label("Open")
+                        .on_click(cx.listener(move |this, _, _, cx| this.session.update(cx, |s, cx| s.navigate(route.clone(), cx))))
+                        .into_any_element(),
+                ),
+                None => Cell::Text("".into()),
+            });
         }
-        div().id("compare-scroll").size_full().overflow_y_scroll().child(columns)
+        rows.push(Row { cells: open, open: None });
+        let table = CompactTable { id: "comparison".into(), columns, rows }.render(cx);
+        div().id("compare-scroll").size_full().overflow_y_scroll().child(table)
     }
 }

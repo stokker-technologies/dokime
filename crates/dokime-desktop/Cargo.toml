@@ -45,7 +45,19 @@ url = { version = "2.5.9" }
 zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_UI_WindowsAndMessaging"] }
+raw-window-handle = { version = "0.6.2" }
+windows = { workspace = true, features = [
+  "UI_ViewManagement",
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security_Authorization",
+  "Win32_System_SystemServices",
+  "Win32_System_WinRT",
+  "Win32_UI_Input_Pointer",
+  "Win32_UI_Input_Touch",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 dokime-test-support = { workspace = true }

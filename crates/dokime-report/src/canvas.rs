@@ -292,6 +292,7 @@ impl Chart {
             size: [w - 14., h],
             scale: scale as f32,
             theme: &self.theme,
+            zoom: 1.0,
             hover: if selection.is_some() { None } else { hover },
             lag: None,
             cache: &mut self.cache,

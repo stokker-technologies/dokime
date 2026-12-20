@@ -113,12 +113,14 @@ impl Library {
 
     fn sections(&self, cx: &Context<Self>) -> Result<Vec<Div>, String> {
         let data = self.suites.read(cx);
-        if let Some(e) = &data.error {
-            return Err(e.message().to_owned());
-        }
-        let data = data.value.as_ref().ok_or("Loading Suites…")?;
+        let data = match (&data.value, &data.error) {
+            (Some(value), _) => value,
+            (None, Some(e)) => return Err(e.message().to_owned()),
+            (None, None) => return Err("Loading Suites…".to_owned()),
+        };
         let query = self.search.read(cx).value().trim().to_lowercase();
         let muted = cx.theme().muted_foreground;
+        let touch = matches!(cx.try_global::<crate::settings_page::file::Density>(), Some(crate::settings_page::file::Density::Touch));
         let mut sections = vec![];
         for suite in &data.values {
             let Some(meta) = &suite.metadata else { continue };
@@ -150,7 +152,7 @@ impl Library {
                 .aria_label(meta.label.clone())
                 .aria_expanded(open)
                 .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).small())
-                .child(div().text_xl().font_family("Roboto Slab").font_weight(FontWeight::SEMIBOLD).child(meta.label.clone()))
+                .child(crate::components::title(meta.label.clone()))
                 .child(div().text_sm().text_color(muted).child(format!("{count} Template{}", if count == 1 { "" } else { "s" })))
                 .children(suite.tags.iter().cloned().map(pill))
                 .when(suite.unavailable, |row| row.child(div().text_color(cx.theme().warning).child("Suite Unavailable")))
@@ -183,12 +185,8 @@ impl Library {
                 .child(div().flex_1().min_w_0().child(meta.description.clone()));
             let mut section = v_flex().gap_2().flex_shrink_0().child(header).child(details);
             if open {
-                let mut table = v_flex().w_full().border_1().border_color(cx.theme().border).rounded(cx.theme().radius).text_sm().child(
-                    h_flex()
-                        .h_8()
-                        .px_2()
-                        .gap_2()
-                        .text_color(muted)
+                let mut table = crate::components::frame(cx).child(
+                    crate::components::header_row(cx)
                         .child(div().w(relative(0.26)).child("Template"))
                         .child(div().flex_1().child("Description"))
                         .child(div().w(relative(0.24)).child("Tags"))
@@ -209,18 +207,15 @@ impl Library {
                     let arrow = configure.clone();
                     let title = info.label.clone();
                     table = table.child(
-                        h_flex()
+                        crate::components::body_row(cx)
                             .id(format!("template-{}-{}", meta.identifier, info.identifier))
                             .aria_label(info.label.clone())
                             .when(self.highlight.as_ref() == Some(&info.label), |row| {
                                 row.aria_selected(true).bg(cx.theme().accent).anchor_scroll(Some(self.anchor.clone()))
                             })
-                            .min_h(crate::settings_page::row_height(cx))
-                            .px_2()
                             .py_1()
-                            .gap_2()
-                            .border_t_1()
-                            .border_color(cx.theme().border)
+                            // Touch has no hover, so names and descriptions wrap instead of hiding in tooltips.
+                            .when(touch, |row| row.whitespace_normal())
                             .when(!suite.unavailable, |row| {
                                 row.cursor_pointer().hover(|s| s.bg(cx.theme().muted)).on_click(move |_, w, cx| configure(w, cx))
                             })
@@ -228,18 +223,18 @@ impl Library {
                                 div()
                                     .id("template-name")
                                     .w(relative(0.26))
-                                    .truncate()
+                                    .map(|d| if touch { d.line_clamp(2) } else { d.truncate() })
                                     .child(info.label.clone())
-                                    .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx)),
+                                    .when(!touch, |d| d.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))),
                             )
                             .child(
                                 div()
                                     .id("description")
                                     .flex_1()
                                     .min_w_0()
-                                    .truncate()
+                                    .map(|d| if touch { d.line_clamp(3) } else { d.truncate() })
                                     .child(description.clone())
-                                    .tooltip(move |w, cx| Tooltip::new(description.clone()).build(w, cx)),
+                                    .when(!touch, |d| d.tooltip(move |w, cx| Tooltip::new(description.clone()).build(w, cx))),
                             )
                             .child(h_flex().w(relative(0.24)).flex_wrap().gap_1().children(template.tags.iter().cloned().map(pill)))
                             .child(
@@ -272,6 +267,8 @@ impl Library {
 }
 impl Render for Library {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A failed refresh keeps the suites already shown and says so above them.
+        let failed = self.suites.read(cx).error.as_ref().map(|e| SharedString::from(e.message().to_owned()));
         let body = match self.sections(cx) {
             Ok(sections) => v_flex()
                 .id("suites")
@@ -279,6 +276,7 @@ impl Render for Library {
                 .gap_6()
                 .size_full()
                 .overflow_y_scroll()
+                .children(failed.map(|e| crate::components::notice(crate::components::Notice::Failed(e), cx)))
                 .children(sections)
                 .test_support()
                 .into_any_element(),

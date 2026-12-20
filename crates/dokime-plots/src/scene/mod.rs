@@ -131,6 +131,45 @@ pub struct Scene {
     pub drawn: usize,
 }
 
+impl Rect {
+    fn zoomed(self, k: f32) -> Rect {
+        Rect {
+            x: self.x * k,
+            y: self.y * k,
+            w: self.w * k,
+            h: self.h * k,
+        }
+    }
+}
+
+impl Scene {
+    fn zoom(&mut self, k: f32) {
+        let point = |p: &mut [f32; 2]| *p = p.map(|v| v * k);
+        self.area = self.area.zoomed(k);
+        for (rect, _) in &mut self.legend {
+            *rect = rect.zoomed(k);
+        }
+        for primitive in self.under.iter_mut().chain(&mut self.data).chain(&mut self.over) {
+            match primitive {
+                Primitive::Line { points, width, .. } => {
+                    points.iter_mut().for_each(point);
+                    *width *= k;
+                }
+                Primitive::Fill { points, .. } => points.iter_mut().for_each(point),
+                Primitive::Rect { rect, .. } | Primitive::Image { rect, .. } => *rect = rect.zoomed(k),
+                Primitive::Dot { center, radius, .. } => {
+                    point(center);
+                    *radius *= k;
+                }
+                Primitive::Text(text) => {
+                    point(&mut text.at);
+                    text.size *= k;
+                }
+            }
+        }
+    }
+}
+
 /// Keeps what the last frame computed from unchanged data: rasters, so a frame that only moves
 /// the cursor reuses them, and column extents, so panning skips a pass over every point.
 #[derive(Debug, Default)]
@@ -197,6 +236,9 @@ pub struct Frame<'a> {
     /// Device pixels per pixel, for rasters.
     pub scale: f32,
     pub theme: &'a Theme,
+    /// How much larger than the plot's own sizes to draw text, strokes and hit areas, so a plot
+    /// follows the interface's text size; 1 draws them as designed.
+    pub zoom: f32,
     /// The cursor, in pixels, while it is over the plot.
     pub hover: Option<[f32; 2]>,
     /// Whole seconds the plot trails its sources, while that should show.
@@ -205,7 +247,22 @@ pub struct Frame<'a> {
 }
 
 /// Lays out and draws one frame.
-pub fn build(frame: Frame<'_>) -> Scene {
+pub fn build(mut frame: Frame<'_>) -> Scene {
+    let zoom = frame.zoom.max(0.25);
+    if zoom != 1.0 {
+        // Lay out on a smaller canvas, then draw it larger; rasters keep the device's resolution.
+        frame.size = frame.size.map(|v| v / zoom);
+        frame.hover = frame.hover.map(|p| p.map(|v| v / zoom));
+        frame.scale *= zoom;
+    }
+    let mut scene = draw(frame);
+    if zoom != 1.0 {
+        scene.zoom(zoom);
+    }
+    scene
+}
+
+fn draw(frame: Frame<'_>) -> Scene {
     frame.cache.begin();
     if !matches!(frame.plot, Plot::Xy(_)) {
         frame.cache.cloud = None;
@@ -272,10 +329,40 @@ mod tests {
             size: [800.0, 400.0],
             scale: 1.0,
             theme,
+            zoom: 1.0,
             hover,
             lag: Some(3),
             cache,
         }
+    }
+
+    #[test]
+    fn zoom_draws_text_and_hit_areas_larger_in_the_same_size() {
+        let plot = Plot::from(TimeSeries {
+            y: vec![sine(500), sine(400)],
+            ..Default::default()
+        });
+        let theme = Theme::light();
+        let (mut cache, mut view) = (Cache::default(), Viewport::new(Mode::Fit));
+        let plain = build(frame(&plot, &mut view, &theme, &mut cache, None));
+        let (mut cache, mut view) = (Cache::default(), Viewport::new(Mode::Fit));
+        let zoomed = build(Frame {
+            zoom: 1.5,
+            ..frame(&plot, &mut view, &theme, &mut cache, None)
+        });
+        let largest = |scene: &Scene| {
+            scene
+                .under
+                .iter()
+                .chain(&scene.over)
+                .filter_map(|p| if let Primitive::Text(t) = p { Some(t.size) } else { None })
+                .fold(0f32, f32::max)
+        };
+        assert!((largest(&zoomed) - largest(&plain) * 1.5).abs() < 0.01);
+        assert!(zoomed.area.right() <= 800.0 && zoomed.area.bottom() <= 400.0);
+        assert!(zoomed.area.w < plain.area.w);
+        let legend = |scene: &Scene| scene.legend.first().map_or(0.0, |(r, _)| r.h);
+        assert!(legend(&zoomed) > legend(&plain));
     }
 
     fn sine(count: usize) -> Trace {

@@ -39,8 +39,8 @@ impl Node {
     pub fn key(&self) -> &str {
         self.id().unwrap_or(&self.case.case_id)
     }
-    pub fn status(&self) -> &'static str {
-        self.execution.as_ref().map_or_else(|| model::case_label(self.case.status()), model::execution_label)
+    pub fn status(&self) -> model::Status {
+        self.execution.as_ref().map_or_else(|| model::case_status(self.case.status()), model::execution_status)
     }
 }
 
@@ -175,7 +175,15 @@ pub(super) async fn parameters(
         .collect())
 }
 
-pub(super) async fn steps(host: host::Session, id: String) -> Result<Lines, Status> {
+/// One step or criterion of an execution, ready for the steps table.
+pub(super) struct StepLine {
+    pub label: String,
+    pub status: model::Status,
+    pub duration: String,
+    pub message: String,
+}
+
+pub(super) async fn steps(host: host::Session, id: String) -> Result<Vec<StepLine>, Status> {
     let page = host
         .client()
         .executions
@@ -198,12 +206,12 @@ pub(super) async fn steps(host: host::Session, id: String) -> Result<Lines, Stat
             } else {
                 r.label
             };
-            let status = [r.status, r.duration.as_deref().unwrap_or_default(), r.message]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-            (label.into(), status)
+            StepLine {
+                label: label.to_owned(),
+                status: r.status,
+                duration: r.duration.unwrap_or_default(),
+                message: r.message.to_owned(),
+            }
         })
         .collect())
 }

@@ -165,7 +165,7 @@ impl Render for Connection {
             };
             body = body
                 .child(div().text_color(cx.theme().muted_foreground).child(phase))
-                .children(status.archived_bytes.map(|n| format!("Archived [B]  {n}")))
+                .children(status.archived_bytes.map(|n| format!("{} Backed Up", dokime_presentation::artifacts::size(n))))
                 .child(
                     Button::new("cancel")
                         .min_h(crate::settings_page::control_height(cx))

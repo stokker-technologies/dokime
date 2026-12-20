@@ -57,6 +57,13 @@ pub fn row_height(cx: &App) -> Pixels {
     }
 }
 
+/// How much larger plots draw their text, strokes and hit areas than designed: they follow the
+/// text size above the Comfortable default, and grow further for touch.
+pub fn plot_zoom(cx: &App) -> f32 {
+    let text = (f32::from(cx.theme().font_size) / 15.).max(1.);
+    if matches!(cx.try_global::<Density>(), Some(Density::Touch)) { text * 1.15 } else { text }
+}
+
 pub(crate) struct Settings {
     session: Entity<Session>,
     paths: ApplicationPaths,
@@ -226,7 +233,7 @@ impl Settings {
         window.open_dialog(cx, move |dialog, w, _| {
             let size = w.viewport_size();
             dialog
-                .title(div().font_family("Roboto Slab").text_xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                .title(crate::components::title("Settings"))
                 .entrance(component::dialog::DialogEntrance::None)
                 .overlay_closable(true)
                 .w((w.rem_size() * (860. / 15.)).min(size.width - px(48.)))

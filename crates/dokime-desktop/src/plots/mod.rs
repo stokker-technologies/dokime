@@ -67,6 +67,7 @@ struct SceneKey {
     viewport: Viewport,
     size: [f32; 2],
     scale: f32,
+    zoom: f32,
     hover: Option<[f32; 2]>,
     lag: Option<u64>,
     playback: Option<usize>,
@@ -177,6 +178,7 @@ impl PlotView {
             viewport: self.viewport,
             size: [bounds.size.width.into(), bounds.size.height.into()],
             scale: window.scale_factor(),
+            zoom: crate::settings_page::plot_zoom(cx),
             hover: if self.hovered && self.drag.is_none() && bounds.contains(&cursor) {
                 Some(local)
             } else {
@@ -214,6 +216,7 @@ impl PlotView {
                     size: key.size,
                     scale: key.scale,
                     theme: &theme,
+                    zoom: key.zoom,
                     hover: key.hover,
                     lag: key.lag,
                     cache: &mut cache,
@@ -321,6 +324,7 @@ impl PlotView {
                     size,
                     scale,
                     theme: &theme,
+                    zoom: 1.0,
                     hover: None,
                     lag: None,
                     cache: &mut Cache::default(),
@@ -531,6 +535,7 @@ impl gpui_kit::Global for LinkedCursor {}
 /// Registers the frame's pointer listeners; window-wide, so a drag continues past the plot's edge.
 fn listen(view: &Entity<PlotView>, hitbox: Hitbox, window: &mut Window) {
     let id = hitbox.id;
+    let bounds = hitbox.bounds;
     let target = view.clone();
     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble && id.is_hovered(window) {
@@ -583,8 +588,9 @@ fn listen(view: &Entity<PlotView>, hitbox: Hitbox, window: &mut Window) {
         }
     });
     let target = view.clone();
-    window.on_mouse_event(move |event: &gpui_kit::PinchEvent, phase, window, cx| {
-        if phase == DispatchPhase::Bubble && id.is_hovered(window) && event.delta != 0. {
+    window.on_mouse_event(move |event: &gpui_kit::PinchEvent, phase, _, cx| {
+        // A touch pinch moves no pointer, so the frame's bounds, not hover, decide the target.
+        if phase == DispatchPhase::Bubble && bounds.contains(&event.position) && event.delta != 0. {
             target.update(cx, |this, cx| {
                 if this.plot.navigable() && this.area.contains(&event.position) {
                     let old = this.viewport;

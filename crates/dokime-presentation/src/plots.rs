@@ -986,6 +986,7 @@ mod tests {
                 viewport: &mut p::Viewport::new(p::Mode::Fit),
                 size: [480., 260.],
                 scale: 1.,
+                zoom: 1.,
                 hover: None,
                 lag: None,
                 cache: &mut Default::default(),

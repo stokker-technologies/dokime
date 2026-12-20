@@ -441,7 +441,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| w.click("Stop", cx));
     wait(handle, cx, |w, _| w.try_find("new").is_some());
     let stopped = runtime.block_on(crate::cycle::data::plan(host.clone(), plan().cycle_id)).unwrap();
-    assert_eq!(stopped.rows.iter().map(|n| n.status()).collect::<Vec<_>>(), ["Passed", "Stopped"]);
+    assert_eq!(stopped.rows.iter().map(|n| n.status().label()).collect::<Vec<_>>(), ["Passed", "Stopped"]);
     use dokime_client_internal as api;
     let context = crate::library::context(&host).unwrap();
     runtime.block_on(async {

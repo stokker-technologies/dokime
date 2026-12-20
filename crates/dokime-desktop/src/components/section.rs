@@ -21,6 +21,11 @@ impl Section {
     }
 }
 
+/// A page or section title: every view titles itself in this one style.
+pub fn title(text: impl Into<SharedString>) -> Div {
+    div().text_xl().font_family("Roboto Slab").font_weight(FontWeight::SEMIBOLD).child(text.into())
+}
+
 pub fn heading(title: SharedString, subtitle: SharedString, actions: Vec<AnyElement>, cx: &App) -> Div {
     h_flex()
         .gap_3()
@@ -29,7 +34,7 @@ pub fn heading(title: SharedString, subtitle: SharedString, actions: Vec<AnyElem
                 .min_w_0()
                 .flex_1()
                 .gap_1()
-                .child(div().text_xl().font_family("Roboto Slab").font_weight(FontWeight::SEMIBOLD).truncate().child(title))
+                .child(self::title(title).truncate())
                 .child(div().text_sm().text_color(cx.theme().muted_foreground).child(subtitle)),
         )
         .children(actions)

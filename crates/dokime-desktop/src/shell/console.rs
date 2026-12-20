@@ -244,8 +244,7 @@ impl Render for Console {
         let count = self.lines.visible.len();
         let height = control_height(cx);
         v_flex()
-            .h(px(260.))
-            .flex_shrink_0()
+            .size_full()
             .border_t_1()
             .border_color(cx.theme().border)
             .gap_2()

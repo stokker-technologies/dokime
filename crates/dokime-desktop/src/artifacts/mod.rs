@@ -15,7 +15,6 @@ mod tree;
 use crate::{
     client,
     components::empty_state,
-    route::Route,
     state::{Change, Projection, Session},
 };
 use dokime_presentation::artifacts::{self, Folder};
@@ -42,9 +41,8 @@ struct Listing {
 
 pub struct Artifacts {
     pub session: Entity<Session>,
-    pub route: Route,
+    execution: String,
     files: Entity<Projection<Arc<Listing>>>,
-    embedded: bool,
     media: bool,
     closed: HashSet<String>,
     selected: Option<String>,
@@ -56,8 +54,7 @@ pub struct Artifacts {
 }
 
 impl Artifacts {
-    pub fn new(session: Entity<Session>, route: Route, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let Route::Artifacts { execution } = &route else { unreachable!() };
+    pub fn new(session: Entity<Session>, execution: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let id = execution.clone();
         let files = Projection::load(
             &session,
@@ -81,9 +78,8 @@ impl Artifacts {
         cx.observe(&files, |_, _, cx| cx.notify()).detach();
         Self {
             session,
-            route,
+            execution,
             files,
-            embedded: false,
             media: false,
             closed: HashSet::new(),
             selected: None,
@@ -94,12 +90,6 @@ impl Artifacts {
             thumbnails: Default::default(),
         }
     }
-    pub(crate) fn embedded(session: Entity<Session>, execution: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut view = Self::new(session, Route::Artifacts { execution }, window, cx);
-        view.embedded = true;
-        view
-    }
-
     pub(crate) fn empty(&self, cx: &App) -> bool {
         let listing = self.files.read(cx);
         listing.error.is_none() && listing.value.as_ref().is_some_and(|l| l.files.is_empty())
@@ -114,7 +104,7 @@ impl Artifacts {
     }
 
     fn upload(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let Route::Artifacts { execution } = &self.route else { return };
+        let execution = &self.execution;
         let Some(host) = self.session.read(cx).client.clone() else { return };
         for path in paths {
             let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();

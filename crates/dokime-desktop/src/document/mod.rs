@@ -15,14 +15,13 @@ pub(crate) mod tests;
 
 use crate::{
     artifacts::Artifacts,
-    components::{card, empty_state, markdown, metric},
+    components::{self, Cell, Column, CompactTable, Notice, Row, Width, card, empty_state, markdown, metric},
     connection::host,
     plots::data::Panels,
     state::{Change, Projection, Session},
 };
 use dokime_client_internal::{self as api, DocumentCardKind, document_binding_result::Kind as Binding, document_card_body::Kind as Body};
 use dokime_presentation::{
-    cycle,
     document::{Node, assemble},
     format,
 };
@@ -41,14 +40,11 @@ pub struct Source {
 
 struct Capture {
     scope: api::DocumentScope,
-    title: String,
-    status: String,
     notes: Result<api::NotesListResponse, Status>,
     trace: Result<dokime_sdk::TraceabilityGetResponse, Status>,
     prompts: Vec<api::PromptView>,
     choices: std::sync::Arc<[dokime_sdk::DataExpression]>,
     live: bool,
-    steps: Result<api::ExecutionsStepsResponse, Status>,
 }
 
 pub(crate) fn context(host: &host::Session) -> Result<api::CallOptions, Status> {
@@ -73,13 +69,6 @@ async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>
         cycle_id: detail.cycle_id.clone(),
         execution_id: id.clone(),
     };
-    let steps = client.executions.steps_with(
-        &id,
-        api::ExecutionsStepsOptions {
-            context: context(&host)?,
-            ..Default::default()
-        },
-    );
     let execution = dokime_sdk::ExecutionNoteOwner {
         cycle_id: scope.cycle_id.clone(),
         execution_id: id.clone(),
@@ -129,7 +118,7 @@ async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>
             ..Default::default()
         },
     );
-    let (steps, notes, trace, prompts, schemas) = tokio::join!(steps, notes, trace, prompts, schemas);
+    let (notes, trace, prompts, schemas) = tokio::join!(notes, trace, prompts, schemas);
     let mut choices = vec![];
     for stream in schemas.iter().flat_map(|s| &s.streams) {
         for column in &stream.columns {
@@ -154,17 +143,8 @@ async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>
         notes,
         trace,
         live: detail.summary.as_ref().is_some_and(|s| s.state() == api::ExecutionState::Open),
-
         choices: choices.into(),
         prompts: prompts.map(|p| p.prompts).unwrap_or_default(),
-        status: cycle::execution_label(&detail).into(),
-        title: detail
-            .admitted_template
-            .as_ref()
-            .map(|m| m.label.clone())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "Execution Document".into()),
-        steps,
     }))
 }
 
@@ -173,6 +153,8 @@ pub struct Document {
     pub source: Source,
     capture: Entity<Projection<std::sync::Arc<Capture>>>,
     toggled: HashSet<String>,
+    /// The report's own width, which sets how many cards share a row.
+    width: components::ContentWidth,
     watch: Option<Task<()>>,
     pages: Vec<api::DocumentsGetResponse>,
     pending: Vec<api::DocumentsGetResponse>,
@@ -205,7 +187,7 @@ impl Document {
         })
         .detach();
         let timeline = cx.new(|cx| timeline::Timeline::new(&session, source.execution.clone(), cx));
-        let artifacts = cx.new(|cx| Artifacts::embedded(session.clone(), source.execution.clone(), window, cx));
+        let artifacts = cx.new(|cx| Artifacts::new(session.clone(), source.execution.clone(), window, cx));
         cx.observe(&artifacts, |_, _, cx| cx.notify()).detach();
         Self {
             artifacts,
@@ -218,6 +200,7 @@ impl Document {
             source,
             capture,
             toggled: HashSet::new(),
+            width: Default::default(),
             panels: Panels::default(),
         }
     }
@@ -334,7 +317,7 @@ impl Document {
                         Some(Binding::Pending(_)) => body = body.child("Waiting for Data"),
                         _ => {
                             if let Some(Body::Markdown(s)) = source.body.as_ref().and_then(|b| b.kind.as_ref()) {
-                                body = body.child(markdown(SharedString::from(key), s.clone()))
+                                body = body.child(markdown(SharedString::from(key.clone()), s.clone()))
                             }
                         }
                     }
@@ -348,14 +331,27 @@ impl Document {
                             ));
                     }
                     if let Some(first) = rows.first() {
-                        body = body.child(h_flex().gap_2().children(first.keys().map(|k| div().flex_1().child(format::title(k)))));
-                        for row in rows {
-                            body = body.child(
-                                h_flex()
-                                    .gap_2()
-                                    .children(first.keys().map(|k| div().flex_1().child(row.get(k).cloned().unwrap_or_default()))),
-                            );
-                        }
+                        let keys: Vec<_> = first.keys().cloned().collect();
+                        body = body.child(
+                            CompactTable {
+                                id: format!("{key}-table").into(),
+                                columns: keys
+                                    .iter()
+                                    .map(|k| Column {
+                                        label: format::title(k).into(),
+                                        width: Width::Rest,
+                                    })
+                                    .collect(),
+                                rows: rows
+                                    .iter()
+                                    .map(|row| Row {
+                                        cells: keys.iter().map(|k| Cell::Text(row.get(k).cloned().unwrap_or_default().into())).collect(),
+                                        open: None,
+                                    })
+                                    .collect(),
+                            }
+                            .render(cx),
+                        );
                     }
                     if matches!(binding.result.as_ref().and_then(|r| r.kind.as_ref()), Some(Binding::Plot(_))) {
                         body
@@ -372,8 +368,6 @@ impl Document {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Section {
-    StepsAndCriteria,
-    OperatorNotes,
     Artifacts,
     Report,
     Records,
@@ -406,39 +400,6 @@ impl Document {
             return notice(capture.error.as_ref().map(|e| e.message()));
         };
         let (title, subtitle, body) = match section {
-            Section::StepsAndCriteria => {
-                let body = match &data.steps {
-                    Ok(page) => {
-                        let rows = cycle::step_rows(page, None);
-                        if rows.is_empty() {
-                            return div().into_any_element();
-                        }
-                        v_flex().gap_2().children(rows.into_iter().map(|row| {
-                            h_flex()
-                                .gap_3()
-                                .child(div().min_w_0().flex_1().child(row.label.to_owned()).test_text(row.label.to_owned()))
-                                .child(row.status)
-                                .children(row.duration)
-                                .child(row.message.to_owned())
-                        }))
-                    }
-                    Err(e) => div().child(e.message().to_owned()),
-                };
-                ("Steps & Criteria", "Execution Progress and Results", body.into_any_element())
-            }
-            Section::OperatorNotes => {
-                let body = match &data.notes {
-                    Ok(page) if page.notes.is_empty() => return div().into_any_element(),
-                    Ok(page) => v_flex().gap_2().children(page.notes.iter().map(|note| {
-                        v_flex()
-                            .gap_1()
-                            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(note_heading(note).unwrap_or_default()))
-                            .child(note.message.clone().test_text(note.message.clone()))
-                    })),
-                    Err(e) => div().child(e.message().to_owned()),
-                };
-                ("Operator Notes", "Notes Recorded During the Execution", body.into_any_element())
-            }
             Section::Artifacts => {
                 if !data.live && self.artifacts.read(cx).empty(cx) {
                     return div().into_any_element();
@@ -462,7 +423,14 @@ impl Document {
                 };
                 let mut report = v_flex().gap_3().children(self.error.clone()).children(doc.warnings.iter().map(|w| w.message.clone()));
                 if doc.nodes.iter().any(report_node) {
-                    report = report.child(self.grid(&doc.nodes, &data, "root", window.viewport_size().width.into(), cx));
+                    let width = self.width.get(window);
+                    report = report.relative().child(self.width.probe(cx.entity_id())).child(self.grid(
+                        &doc.nodes,
+                        &data,
+                        "root",
+                        width.into(),
+                        cx,
+                    ));
                 } else if data.live {
                     report = report.child("No Report Data Yet");
                 } else if doc.warnings.is_empty() {
@@ -475,23 +443,36 @@ impl Document {
                 let body = match &data.trace {
                     Ok(page) => {
                         let groups = dokime_presentation::traceability::groups(&page.snapshots);
-                        if groups.is_empty() && !data.live {
-                            return div().into_any_element();
-                        }
                         if groups.is_empty() {
-                            div().child("No Traceability Recorded")
+                            components::notice(Notice::Empty("No Traceability Recorded".into()), cx)
                         } else {
-                            v_flex().gap_3().children(groups.into_iter().map(|group| {
-                                v_flex().gap_2().child(group.title.to_owned().test_text(group.title.to_owned())).children(
-                                    group
+                            v_flex().gap_3().children(groups.into_iter().enumerate().map(|(i, group)| {
+                                CompactTable {
+                                    id: format!("traceability-{i}").into(),
+                                    columns: vec![
+                                        Column {
+                                            label: group.title.to_owned().into(),
+                                            width: Width::Part(0.4),
+                                        },
+                                        Column {
+                                            label: "Value".into(),
+                                            width: Width::Rest,
+                                        },
+                                    ],
+                                    rows: group
                                         .rows
                                         .into_iter()
-                                        .map(|row| h_flex().gap_3().child(div().flex_1().child(row.label)).child(row.text)),
-                                )
+                                        .map(|row| Row {
+                                            cells: vec![Cell::Text(row.label.into()), Cell::Text(row.text.into())],
+                                            open: None,
+                                        })
+                                        .collect(),
+                                }
+                                .render(cx)
                             }))
                         }
                     }
-                    Err(e) => div().child(e.message().to_owned()),
+                    Err(e) => components::notice(Notice::Failed(e.message().to_owned().into()), cx),
                 };
                 ("Traceability", "Execution Context", body.into_any_element())
             }
@@ -507,27 +488,16 @@ impl Document {
     }
 }
 
+/// Tests render the document alone; the app embeds its sections in the cycle view.
+#[cfg(test)]
 impl Render for Document {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let capture = self.capture.read(cx);
-        let Some(data) = capture.value.clone() else {
+        if capture.value.is_none() {
             return notice(capture.error.as_ref().map(|e| e.message()));
-        };
-        let title = data.title.clone();
-        let mut view = v_flex().id("document").size_full().overflow_y_scroll().p_4().gap_4().child(
-            h_flex()
-                .gap_3()
-                .child(div().flex_1().text_2xl().child(title))
-                .child(div().text_color(cx.theme().muted_foreground).child(format!("Result · {}", data.status))),
-        );
-        for section in [
-            Section::StepsAndCriteria,
-            Section::OperatorNotes,
-            Section::Artifacts,
-            Section::Report,
-            Section::Records,
-            Section::Traceability,
-        ] {
+        }
+        let mut view = v_flex().id("document").size_full().overflow_y_scroll().p_4().gap_4();
+        for section in [Section::Artifacts, Section::Report, Section::Records, Section::Traceability] {
             view = view.child(self.render_section(section, window, cx));
         }
         view.test_support().into_any_element()
