@@ -131,7 +131,7 @@ struct DocumentRead {
 
 /* === Public Functions === */
 
-#[tracing::instrument(name = "document.operation", skip_all)]
+#[tracing::instrument(level = "debug", name = "document.operation", skip_all)]
 pub async fn handle(context: &Context, request: DocumentsGetRequest) -> Result<DocumentsGetResponse> {
     host::complete(
         ID,

@@ -124,7 +124,7 @@ pub(crate) async fn resolve<T: Message + Default>(
     let position = store.evidence_position(None)?;
     let value = current.await?;
     let payload = {
-        let span = if resource.starts_with("plots/") { tracing::info_span!("plot.encode") } else { tracing::Span::none() };
+        let span = if resource.starts_with("plots/") { tracing::debug_span!("plot.encode") } else { tracing::Span::none() };
         let _entered = span.enter();
         value.encode_to_vec()
     };

@@ -202,7 +202,7 @@ impl Store {
     pub fn series_summary(&self, window: &NumericWindow<'_>) -> Result<PlotSeriesSummary> {
         series(&self.selected(*window, false, false)?, self.boolean_window(*window)?)
     }
-    #[tracing::instrument(name = "plot.preview", skip_all)]
+    #[tracing::instrument(level = "debug", name = "plot.preview", skip_all)]
     fn series_window(&self, window: NumericWindow<'_>, boolean: bool) -> Result<(PlotSeriesSummary, Vec<NumericBin>)> {
         let selected = self.selected(window, true, false)?;
         Ok((series(&selected, boolean)?, selected.bins))
@@ -281,7 +281,7 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
-    #[tracing::instrument(name = "plot.statistics", skip_all)]
+    #[tracing::instrument(level = "debug", name = "plot.statistics", skip_all)]
     pub fn numeric_statistics(&self, window: &NumericWindow<'_>) -> Result<Statistics> {
         let moments = self.numeric_summary(*window)?;
         if moments.count == 0 || self.boolean_window(*window)? {
