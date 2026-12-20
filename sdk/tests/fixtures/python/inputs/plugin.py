@@ -13,7 +13,12 @@ from dokime_sdk.templates import Context, Parameter, Parameters, TestTemplate, s
 
 
 class Project(Parameters):
-    project = Parameter.file("Project File", default="assets/project.xml", media_types=("application/*",), required=True)
+    project = Parameter.file(
+        "Project File",
+        default="assets/project.xml",
+        media_types=("application/*",),
+        required=True,
+    )
 
 
 class Required(Parameters):
@@ -36,7 +41,9 @@ class Supply(TestTemplate):
 
     @step("Supply Project")
     async def supply(self, ctx: Context) -> None:
-        await ctx.artifact("observed.bin", ctx.parameters(Required).project.path.read_bytes())
+        await ctx.artifact(
+            "observed.bin", ctx.parameters(Required).project.path.read_bytes()
+        )
 
 
 class Projects(Suite):
