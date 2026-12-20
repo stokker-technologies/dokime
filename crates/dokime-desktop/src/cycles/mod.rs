@@ -259,8 +259,8 @@ impl Render for Picker {
                         cells: vec![
                             Cell::Text(name.to_owned().into()),
                             Cell::Element(tone_pill(label, tone, cx).into_any_element()),
-                            Cell::Mono(c.case_count.to_string().into()),
-                            Cell::Mono(created.into()),
+                            Cell::Text(c.case_count.to_string().into()),
+                            Cell::Text(created.into()),
                         ],
                         open: Some(std::rc::Rc::new(move |_, cx: &mut App| {
                             let _ = this.update(cx, |picker, cx| {
@@ -272,6 +272,7 @@ impl Render for Picker {
                 })
                 .collect(),
         };
-        div().id("open-cycles-scroll").max_h(rems(14.)).pr_3().overflow_y_scrollbar().child(table.render(cx)).into_any_element()
+        // The dialog's body scrolls, so the table spans the same width as the actions above it.
+        table.render(cx).into_any_element()
     }
 }

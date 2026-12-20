@@ -411,7 +411,8 @@ impl Form {
         if touch || self.width < cx.theme().font_size * 44. || self.template.parameters.len() < 4 { 1 } else { 2 }
     }
     fn footer(&self, cx: &Context<Self>) -> Div {
-        let footer = h_flex().justify_end().gap_2();
+        // The body keeps a scrollbar gutter, so the footer ends on the same right edge as its rows.
+        let footer = h_flex().justify_end().gap_2().pr_3();
         if self.disconnected {
             return footer;
         }

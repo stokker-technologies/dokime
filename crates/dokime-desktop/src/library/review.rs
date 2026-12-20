@@ -78,7 +78,7 @@ impl Review {
                 columns,
                 rows,
             };
-            cases = cases.child(div().id("cases-scroll").max_h(rems(12.)).pr_3().overflow_y_scrollbar().child(table.render(cx)));
+            cases = cases.child(table.render(cx));
         }
         let creating_now = creating.is_some();
         let mut actions = h_flex().gap_2().ml_auto();
