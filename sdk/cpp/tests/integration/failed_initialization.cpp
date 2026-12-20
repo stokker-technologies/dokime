@@ -24,15 +24,19 @@
 #include "dokime/plugin.hpp"
 #include "dokime/plugin/v1/executions.pb.h"
 #include "dokime/plugin/v1/test_cases.pb.h"
+#include "dokime/plugin/v1/traceability.pb.h"
 
 using dokime::Suites;
 using dokime::TERMINATION_FAILED;
+using dokime::TraceabilityContribution;
 using dokime::plugin::v1::ExecutionsCleanupRequest;
 using dokime::plugin::v1::ExecutionsCleanupResponse;
 using dokime::plugin::v1::ExecutionsInitializeRequest;
 using dokime::plugin::v1::ExecutionsInitializeResponse;
 using dokime::plugin::v1::TestCasesMaterializeRequest;
 using dokime::plugin::v1::TestCasesMaterializeResponse;
+using dokime::plugin::v1::TraceabilityReadRequest;
+using dokime::plugin::v1::TraceabilityReadResponse;
 using google::protobuf::BoolValue;
 using google::protobuf::Empty;
 using google::protobuf::StringValue;
@@ -66,7 +70,12 @@ TEST_CASE("Failed Initialization Retains Template State for Cleanup and Both Con
   // Read the Plugin Description.
   PluginHost host(address);
   const auto description = host.describe();
-  for (const auto &identifier : {description.id() + ".initialize", description.id() + ".finalize"}) {
+  TraceabilityContribution contribution;
+  for (const auto &section : description.declarations().sections())
+    if (section.type() == TraceabilityContribution::descriptor()->full_name())
+      REQUIRE(contribution.ParseFromString(section.payload()));
+  REQUIRE(contribution.read() == description.id() + ".traceability.read");
+  for (const auto &identifier : {description.id() + ".initialize", description.id() + ".finalize", contribution.read()}) {
     bool found = false;
     for (const auto &operation : description.declarations().operations())
       if (operation.id() == identifier) {
@@ -92,6 +101,18 @@ TEST_CASE("Failed Initialization Retains Template State for Cleanup and Both Con
   };
   host.invoke<Empty>(description.id() + ".initialize", Empty{});
   REQUIRE(reads == 1);
+  const auto defaults = host.invoke<TraceabilityReadResponse>(contribution.read(), TraceabilityReadRequest{});
+  REQUIRE(defaults.entries_size() == 2);
+  REQUIRE(defaults.entries(0).metadata().identifier() == "address");
+  REQUIRE(defaults.entries(0).value().text() == saved_address);
+  REQUIRE(defaults.entries(0).section().empty());
+  const auto &timeout = defaults.entries(1);
+  REQUIRE(timeout.metadata().identifier() == "timeout");
+  REQUIRE(timeout.metadata().label() == "Timeout");
+  REQUIRE(timeout.value().number() == 5);
+  REQUIRE(timeout.unit() == "s");
+  REQUIRE(timeout.section() == "Connection");
+  REQUIRE(timeout.source().empty());
   REQUIRE(host.invoke<StringValue>("lifecycle.snapshot", StringValue{}).value() == saved_address);
   saved_address = "127.0.0.1:30060";
   REQUIRE(host.invoke<StringValue>("lifecycle.snapshot", StringValue{}).value() == "127.0.0.1:30059");

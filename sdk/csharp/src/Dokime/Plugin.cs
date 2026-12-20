@@ -208,6 +208,17 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       registrar.Register(prompts);
     if (secrets.Secrets.Count > 0)
       registrar.Register(secrets);
+    var read = author.TraceabilityAsync;
+    if (read.Method.DeclaringType != typeof(Dokime.Plugin))
+    {
+      var contribution = new TraceabilityContribution { Read = $"{identifier}.traceability.read" };
+      registrar.Register(new Operation<TraceabilityReadRequest, TraceabilityReadResponse>(contribution.Read, Visibility.Protected), async (raw, request) =>
+      {
+        var entries = await read(new Dokime.Operations.Context(author, raw), raw.CancellationToken);
+        return new TraceabilityReadResponse { Entries = { entries.Select(entry => entry.ToWire()) } };
+      });
+      registrar.Register(contribution);
+    }
     registrar.Register(new Operation<Empty, Empty>($"{identifier}.initialize", Visibility.Protected), async (raw, request) =>
     {
       resourcesClosed = false;

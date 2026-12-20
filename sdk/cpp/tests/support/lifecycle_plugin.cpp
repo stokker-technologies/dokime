@@ -12,6 +12,7 @@
 // Standard Library Imports
 #include <chrono>
 #include <stdexcept>
+#include <vector>
 
 // Third Party Imports
 
@@ -22,12 +23,15 @@ using dokime::Plugin;
 using dokime::PluginResource;
 using dokime::PluginSettings;
 using dokime::Suite;
+using dokime::Value;
+using dokime::authoring::TraceabilityEntry;
 using dokime::operations::OperationValue;
 using dokime::templates::Template;
 using dokime::templates::TestTemplate;
 using std::runtime_error;
 using std::shared_ptr;
 using std::string;
+using std::vector;
 using std::chrono::duration;
 using std::chrono::seconds;
 
@@ -91,7 +95,16 @@ public:
             "1.0.0", {.suites = {LifecycleSuite::definition()},
                       .operations = {snapshot(), check("lifecycle.cleaned", false), check("lifecycle.finalized", true)},
                       .settings = {PluginSettings::of<ConnectionSettings>()},
-                      .resources = {PluginResource::of<RemoteApi>(), PluginResource::of<Transport>()}})) {}
+                      .resources = {PluginResource::of<RemoteApi>(), PluginResource::of<Transport>()},
+                      .traceability = traceability})) {}
+  static vector<TraceabilityEntry> traceability(dokime::operations::Context &context) {
+    const auto &settings = context.settings<ConnectionSettings>();
+    Value address, timeout;
+    address.set_text(settings.api_address);
+    timeout.set_number(settings.dll_timeout.count());
+    return {{.identifier = "address", .value = address},
+            {.identifier = "timeout", .value = timeout, .label = "Timeout", .unit = "s", .section = "Connection"}};
+  }
   static OperationValue<string, string> snapshot() {
     return {.identifier = "lifecycle.snapshot", .handler = [](dokime::operations::Context &context, string) {
               return context.settings<ConnectionSettings>().api_address;

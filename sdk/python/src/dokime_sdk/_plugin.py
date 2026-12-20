@@ -40,12 +40,24 @@ from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordCont
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import Suites
 
 from . import _logs
-from ._authoring import Materialization, Observer, Record, Stream, Suite, _Template, bind_suite, build_identifier, build_label
+from ._authoring import (
+    Materialization,
+    Observer,
+    Record,
+    Stream,
+    Suite,
+    TraceabilityEntry,
+    _Template,
+    bind_suite,
+    build_identifier,
+    build_label,
+)
 from ._configuration import load
 from ._connection import connect
 from ._generated.host import HostOperation, host_requirement
 from ._generated.proto.model.v1.scalar_pb2 import Value
 from ._generated.proto.model.v1.secrets_pb2 import SecretsDeclarations
+from ._generated.proto.model.v1.traceability_pb2 import TraceabilityContribution
 from ._generated.proto.plugin.v1.criteria_pb2 import CriteriaEvaluateRequest, CriteriaEvaluateResponse
 from ._generated.proto.plugin.v1.executions_pb2 import (
     ExecutionsCleanupRequest,
@@ -55,6 +67,7 @@ from ._generated.proto.plugin.v1.executions_pb2 import (
 )
 from ._generated.proto.plugin.v1.steps_pb2 import StepsExecuteRequest, StepsExecuteResponse
 from ._generated.proto.plugin.v1.test_cases_pb2 import TestCasesMaterializeRequest, TestCasesMaterializeResponse
+from ._generated.proto.plugin.v1.traceability_pb2 import TraceabilityReadRequest, TraceabilityReadResponse
 from ._payloads import message_type, pack
 from ._values import decode
 from .templates._context import Context
@@ -219,7 +232,6 @@ class Plugin:
                     template._identifiers[id(declaration)] = self._streams[id(declaration)]
         methods["initialize"] = self._lifecycle("initialize")
         methods["finalize"] = self._lifecycle("finalize")
-        adapter = type("DokimeOperations", (), methods)()
         contributions: list[Message] = [Suites(suites=[item.definition() for item in self._suites])] if self._suites else []
         if self._plugin_records:
             contributions.append(
@@ -238,6 +250,11 @@ class Plugin:
             contributions.append(PromptDefinitions(prompts=prompts))
         if self._secrets:
             contributions.append(SecretsDeclarations(secrets=[item._definition() for item in self._secrets]))
+        if type(self).traceability is not Plugin.traceability:
+            read = f"{self.identifier}.traceability.read"
+            methods["traceability"] = self._traceability(read)
+            contributions.append(TraceabilityContribution(read=read))
+        adapter = type("DokimeOperations", (), methods)()
         catalog = Catalog(
             adapter,
             requires=requires,
@@ -260,6 +277,10 @@ class Plugin:
 
     async def initialize(self, ctx: dokime_sdk.operations.Context) -> None:
         pass
+
+    async def traceability(self, ctx: dokime_sdk.operations.Context) -> Sequence[TraceabilityEntry]:
+        """Return Defaults the Host Reads Once per Plugin Start for Every Execution."""
+        return ()
 
     async def finalize(self, ctx: dokime_sdk.operations.Context) -> None:
         pass
@@ -305,6 +326,19 @@ class Plugin:
         if address == "":
             raise ValueError("Start Plugin: Supply a Nonempty Listener Address")
         return await self._plugin.start("127.0.0.1:0" if address is None else address)
+
+    def _traceability(self, identity: str) -> Callable[..., Awaitable[Message]]:
+        async def execute(adapter: object, transport: harmos.plugin.Context, request: TraceabilityReadRequest) -> Message:
+            context = dokime_sdk.operations.Context(transport, self)
+            entries = await _logs.run(context, self.traceability, context)
+            return TraceabilityReadResponse(entries=[entry._definition() for entry in entries])
+
+        return operation(
+            identity,
+            request=TraceabilityReadRequest,
+            response=TraceabilityReadResponse,
+            visibility=VISIBILITY_PROTECTED,
+        )(execute)
 
     def _materialize(self, template: _Template) -> Callable[..., Awaitable[Message]]:
         async def execute(adapter: object, transport: harmos.plugin.Context, request: TestCasesMaterializeRequest) -> Message:

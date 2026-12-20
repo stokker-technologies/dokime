@@ -42,7 +42,8 @@ set(plugin_protocols
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/executions.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/steps.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/sync.proto"
-  "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/test_cases.proto")
+  "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/test_cases.proto"
+  "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/traceability.proto")
 # Client-Only Messages; the Shared Generated Barrel Still Declares Them for Plugin Headers.
 set(client_protocols
   "${DOKIME_PROTO_ROOT}/dokime/host/v1/access/certificates.proto"
