@@ -191,6 +191,7 @@ pub fn serve() -> Result<()> {
     };
     Plugin {
         id: "storage.windows".into(),
+        label: "Window Benchmark".into(),
         streams: observers.collect(),
         settings: vec![sample_window],
         suites: vec![Suite {

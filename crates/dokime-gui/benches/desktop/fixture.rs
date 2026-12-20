@@ -429,6 +429,7 @@ pub fn serve() -> Result<()> {
     };
     Plugin {
         id: "desktop.benchmark".into(),
+        label: "Desktop Benchmark".into(),
         settings: vec![interval],
         suites: vec![suite],
         ..Plugin::of::<()>("1.0.0")

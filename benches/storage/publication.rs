@@ -261,6 +261,7 @@ pub fn serve() -> Result<()> {
     };
     Plugin {
         id: "storage.benchmark".into(),
+        label: "Storage Benchmark".into(),
         suites: vec![Suite {
             id: "storage.benchmark".into(),
             label: "Storage Benchmark".into(),
