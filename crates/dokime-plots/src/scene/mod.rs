@@ -382,6 +382,61 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn dense_ac_covers_the_raw_polyline() {
+        let trace = Trace {
+            x: (0..=45000).map(|i| i as f64 / 1000.).collect(),
+            y: (0..=45000).map(|i| (i as f64 * std::f64::consts::TAU * 50. / 1000.).sin()).collect(),
+            color: Some(Color::hex(0xffffff)),
+            ..Default::default()
+        };
+        let plot = Plot::TimeSeries(TimeSeries {
+            y: vec![trace.clone()],
+            style: LineStyle::LinePoints,
+            ..Default::default()
+        });
+        let (theme, mut cache, mut view) = (Theme::dark(), Cache::default(), Viewport::new(Mode::Fit));
+        for width in [480., 927., 1280.] {
+            let size = [width, 184.];
+            for scale in [1., 1.25, 1.5, 2.] {
+                let mut scene = build(Frame {
+                    size,
+                    scale,
+                    ..frame(&plot, &mut view, &theme, &mut cache, None)
+                });
+                scene.over.clear();
+                scene.under.clear();
+                let map = Mapping { area: scene.area, x: view.x, y: view.y };
+                let paint = |scene: &Scene| {
+                    let png = crate::export::png(scene, size, scale, Color::hex(0), &[]).unwrap();
+                    resvg::tiny_skia::Pixmap::decode_png(&png).unwrap()
+                };
+                let reduced = paint(&scene);
+                scene.data = vec![Primitive::Line {
+                    points: trace.x.iter().zip(trace.y.iter()).map(|(&x, &y)| map.point(x, y)).collect(),
+                    color: trace.color.unwrap(),
+                    width: LINE_WIDTH,
+                }];
+                let raw = paint(&scene);
+                for x in (map.area.x * scale).ceil() as u32..(map.area.right() * scale) as u32 {
+                    let ink = |p: &resvg::tiny_skia::Pixmap, y| p.pixel(x, y).unwrap().red() > 127;
+                    let mut ys = (0..raw.height()).filter(|&y| ink(&raw, y));
+                    let first = ys.next().unwrap();
+                    let last = ys.next_back().unwrap();
+                    for y in 0..raw.height() {
+                        if y > first && y < last && ink(&raw, y) {
+                            assert!(ink(&reduced, y), "slit at {width} × {scale} ({x},{y})");
+                        }
+                        if ink(&reduced, y) {
+                            assert!(y + 1 >= first && y <= last + 1, "peak at {width} × {scale} ({x},{y}) raw {first}..{last}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn horizontal_selection_refits_xy_to_visible_points() {
         let trace = Trace {

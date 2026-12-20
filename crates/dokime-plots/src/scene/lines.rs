@@ -46,27 +46,18 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     let x_extent = plot.y.iter().map(|trace| ends(&trace.x)).fold(None, union);
     viewport.track_x(x_extent);
 
-    // The gutters depend on the tick labels, which depend on the y ranges, which depend on what
-    // the area shows; an estimated gutter breaks the cycle, and the columns tolerate the estimate.
     let has_right = plot.y.iter().any(|trace| trace.axis == TraceAxis::Right);
     let estimate = area(size, 60.0, 48.0, if has_right { 48.0 } else { 0.0 }, bottom);
-    let columns = estimate.w.max(1.0) as usize;
     let visible = viewport.x;
-    let reductions: Vec<Reduction> = plot
-        .y
-        .par_iter()
-        .map(|trace| Reduction {
-            line: decimate::reduce(&trace.x, &trace.y, visible, columns),
-            band: trace.band.as_ref().map(|band| {
-                (decimate::reduce(&trace.x, &band.low, visible, columns), decimate::reduce(&trace.x, &band.high, visible, columns))
-            }),
-        })
-        .collect();
     let mut seen = Extent::default();
-    for (trace, reduction) in plot.y.iter().zip(&reductions) {
-        let mut range = reduction.line.y_range();
-        if let Some((low, high)) = &reduction.band {
-            range = union(range, union(low.y_range(), high.y_range()));
+    for trace in &plot.y {
+        let indices = decimate::visible_indices(&trace.x, visible);
+        let mut bounds = |values: &Column| {
+            if indices.len() == values.len() { frame.cache.extent(values) } else { extent(values.get(indices.clone()).unwrap_or_default()) }
+        };
+        let mut range = bounds(&trace.y);
+        if let Some(band) = &trace.band {
+            range = union(range, union(bounds(&band.low), bounds(&band.high)));
         }
         match trace.axis {
             TraceAxis::Left => seen.y = union(seen.y, range),
@@ -128,6 +119,18 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     let x_ticks = ticks::x_ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, plot.x_kind, plot.axes.time_origin);
 
     let under = vec![grid_lines(&mapping, &x_ticks, &left_ticks, theme)];
+    let columns = (area.w * frame.scale).ceil() as usize;
+    let stroke = if matches!(plot.style, LineStyle::Line | LineStyle::LinePoints) { f64::from(LINE_WIDTH * frame.scale) } else { 0. };
+    let reductions: Vec<Reduction> = plot
+        .y
+        .par_iter()
+        .map(|trace| Reduction {
+            line: decimate::reduce_columns(&trace.x, &trace.y, visible, columns, stroke),
+            band: trace.band.as_ref().map(|band| {
+                (decimate::reduce(&trace.x, &band.low, visible, columns), decimate::reduce(&trace.x, &band.high, visible, columns))
+            }),
+        })
+        .collect();
     let mut data = Vec::new();
     for (index, (trace, reduction)) in plot.y.iter().zip(&reductions).enumerate() {
         if viewport.hidden.contains(index) {
@@ -138,7 +141,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         if let Some((low, high)) = &reduction.band {
             data.extend(band(low, high, mapping, color.with_alpha(0.18)));
         }
-        data.extend(series(&reduction.line, mapping, color, plot.style));
+        data.extend(series(&reduction.line, mapping, color, plot.style, area.w / columns as f32));
     }
 
     tick_labels(&left_ticks, |value| [area.x - 6.0, mapping.sy(value)], Align::End, Align::Center, theme, &mut over);
@@ -200,7 +203,7 @@ fn nearest(trace: &Trace, x: f64) -> Option<(f64, f64)> {
 }
 
 /// A reduced trace as lines where it is sparse and filled column spans where it is dense.
-fn series(reduced: &Reduced, mapping: &Mapping, color: Color, style: LineStyle) -> Vec<Primitive> {
+fn series(reduced: &Reduced, mapping: &Mapping, color: Color, style: LineStyle, width: f32) -> Vec<Primitive> {
     match reduced {
         Reduced::Points(points) => {
             let points: Vec<_> = points.iter().map(|[x, y]| if y.is_finite() { mapping.point(*x, *y) } else { [f32::NAN; 2] }).collect();
@@ -214,33 +217,29 @@ fn series(reduced: &Reduced, mapping: &Mapping, color: Color, style: LineStyle) 
             }
             data
         }
-        Reduced::Envelope(columns) if style != LineStyle::Line => {
+        Reduced::Envelope(columns) if matches!(style, LineStyle::Points | LineStyle::Step) => {
             let points = columns.iter().flat_map(|[x, low, high]| [[*x, *low], [*x, *high]]).collect();
-            series(&Reduced::Points(points), mapping, color, style)
+            series(&Reduced::Points(points), mapping, color, style, width)
         }
         Reduced::Envelope(columns) => {
             // Adjacent columns overlap where the data is continuous, so the spans read as a line.
             let runs = columns.split(|column| column[1].is_nan());
             runs.filter(|run| !run.is_empty())
                 .map(|run| {
-                    let mut spans: Vec<(f32, f32, f32)> =
-                        run.iter().map(|[x, low, high]| (mapping.sx(*x), mapping.sy(*high), mapping.sy(*low))).collect();
-                    // A vertical strip needs more height on a slope to keep its normal width.
-                    let mut previous = spans[0];
-                    for i in 0..spans.len() {
-                        let next = spans.get(i + 1).copied().unwrap_or(spans[i]);
-                        let slope = if next.0 > previous.0 {
-                            ((next.1 - previous.1) + (next.2 - previous.2)) * 0.5 / (next.0 - previous.0)
-                        } else {
-                            0.
-                        };
-                        previous = spans[i];
-                        let (_, top, bottom) = &mut spans[i];
-                        let grow = ((LINE_WIDTH * (1. + slope * slope).sqrt() - (*bottom - *top)) * 0.5).max(0.);
-                        *top -= grow;
-                        *bottom += grow;
+                    let mut points = Vec::with_capacity(run.len() * 4);
+                    let mut span = |&[x, low, high]: &[f64; 3], upper: bool| {
+                        let (top, bottom) = (mapping.sy(high), mapping.sy(low));
+                        let grow = ((LINE_WIDTH - (bottom - top)) * 0.5).max(0.);
+                        let (half, y) = if upper { (width / 2., top - grow) } else { (-width / 2., bottom + grow) };
+                        points.extend([[mapping.sx(x) - half, y], [mapping.sx(x) + half, y]]);
+                    };
+                    for column in run {
+                        span(column, true);
                     }
-                    polygon(&spans, color)
+                    for column in run.iter().rev() {
+                        span(column, false);
+                    }
+                    Primitive::Fill { points, color }
                 })
                 .collect()
         }

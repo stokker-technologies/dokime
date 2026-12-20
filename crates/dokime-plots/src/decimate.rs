@@ -48,6 +48,10 @@ pub fn visible_indices(x: &[f64], visible: Range) -> std::ops::Range<usize> {
 
 /// Reduces the ascending series `(x, y)` within `visible` to at most a few points per column.
 pub fn reduce(x: &[f64], y: &[f64], visible: Range, columns: usize) -> Reduced {
+    reduce_columns(x, y, visible, columns, 1.)
+}
+
+pub(crate) fn reduce_columns(x: &[f64], y: &[f64], visible: Range, columns: usize, stroke: f64) -> Reduced {
     let x = &x[..x.len().min(y.len())];
     let skip = x.partition_point(|v| !v.is_finite());
     let (x, y) = (&x[skip..], &y[skip..]);
@@ -62,12 +66,28 @@ pub fn reduce(x: &[f64], y: &[f64], visible: Range, columns: usize) -> Reduced {
         return Reduced::Points(points);
     }
     let width = visible.span() / columns as f64;
-    // Share each boundary with its neighbour, even when adding a step to an epoch rounds differently.
+    // A stroke wider than a device pixel also reaches in from neighbouring columns.
+    let extra = (stroke - 1.).max(0.) * width * 0.5;
+    let edge = |i: i64| visible.min + i as f64 * width;
     let envelope = |(column, range): (i64, std::ops::Range<usize>)| -> [[f64; 3]; 2] {
         let center = visible.min + (column as f64 + 0.5) * width;
         let mut low = f64::INFINITY;
         let mut high = f64::NEG_INFINITY;
         let mut gap = false;
+        // A segment can cross the entire column without a sample inside it.
+        if stroke > 0. {
+            for (i, at) in [(range.start, edge(column) - extra), (range.end, edge(column + 1) + extra)] {
+                if i == 0 || i == x.len() || !y[i - 1].is_finite() || !y[i].is_finite() {
+                    continue;
+                }
+                if x[i - 1] < at && at <= x[i] {
+                    let t = (at - x[i - 1]) / (x[i] - x[i - 1]);
+                    let v = y[i - 1] * (1. - t) + y[i] * t;
+                    low = low.min(v);
+                    high = high.max(v);
+                }
+            }
+        }
         for value in &y[range] {
             if value.is_nan() {
                 gap = true;
@@ -81,25 +101,26 @@ pub fn reduce(x: &[f64], y: &[f64], visible: Range, columns: usize) -> Reduced {
         let marker = if gap && low <= high { [center, f64::NAN, f64::NAN] } else { [f64::NAN; 3] };
         [column, marker]
     };
+    let advance = |mut i: usize, at: f64| {
+        if count >= PARALLEL_POINTS {
+            return i + x[i..indices.end].partition_point(|v| *v < at);
+        }
+        while i < indices.end && x[i] < at {
+            i += 1;
+        }
+        i
+    };
     let mut start = indices.start;
-    let ranges = (-1..=columns as i64).filter_map(|column| {
-        let end = if column == columns as i64 {
-            indices.end
-        } else {
-            let edge = visible.min + (column + 1) as f64 * width;
-            if count >= PARALLEL_POINTS {
-                start + x[start..indices.end].partition_point(|v| *v < edge)
-            } else {
-                let mut end = start;
-                while end < indices.end && x[end] < edge {
-                    end += 1;
-                }
-                end
+    let mut end = start;
+    let ranges = (0..columns as i64).filter_map(|column| {
+        start = advance(start, edge(column) - extra);
+        end = advance(end, edge(column + 1) + extra);
+        if column + 1 == columns as i64 {
+            while end < indices.end && x[end] <= visible.max {
+                end += 1;
             }
-        };
-        let range = start..end;
-        start = end;
-        (!range.is_empty()).then_some((column, range))
+        }
+        (start < end || stroke > 0. && start > 0 && end < x.len()).then_some((column, start..end))
     });
     let mut columns = Vec::with_capacity(columns + 2);
     let mut add = |[column, gap]: [[f64; 3]; 2]| {
@@ -161,6 +182,13 @@ mod tests {
         let Reduced::Envelope(columns) = reduce(&x, &y, Range::UNIT, 100) else { panic!("expected an envelope") };
         assert_eq!(columns.len(), 100);
         assert_eq!(Reduced::Envelope(columns.clone()).y_range().map(|range| range.max), Some(9.0));
+    }
+
+    #[test]
+    fn empty_columns_include_only_the_crossing_segment() {
+        let x = [0., 0., 0., 0., 0., 0., 0., 0., 1.];
+        let Reduced::Envelope(columns) = reduce(&x, &x, Range::UNIT, 4) else { panic!() };
+        assert_eq!(columns, [[0.125, 0., 0.25], [0.375, 0.25, 0.5], [0.625, 0.5, 0.75], [0.875, 0.75, 1.]]);
     }
 
     #[test]
