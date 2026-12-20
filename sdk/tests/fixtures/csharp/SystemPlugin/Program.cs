@@ -217,7 +217,7 @@ public sealed class LoadTestTemplate : TestTemplate
   public static readonly WindowObserver<Counter, CounterColumns> Burst = Channel("burst", "load_interval");
 
   private static WindowObserver<Counter, CounterColumns> Channel(string identifier, string intervalSetting = "") =>
-      new(new Dokime.Templates.Stream<Counter>(identifier), TimeSpan.FromMilliseconds(1), (context, window) =>
+      new(new Dokime.Templates.Stream<Counter>(identifier, label: identifier.Replace("_", " ")), TimeSpan.FromMilliseconds(1), (context, window) =>
       {
         var columns = new CounterColumns();
         columns.Value.AddRange(Enumerable.Repeat(1_152_921_504_606_847_975UL, checked((int)window.Count)));

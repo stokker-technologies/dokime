@@ -473,6 +473,8 @@ def materialize[**P, R](handler: Callable[P, R]) -> Callable[P, R]:
 
 
 def stream[**P, R](label: str, *, identifier: str | None = None, row: type[Payload] = float) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    if not label.strip():
+        raise ValueError("Declare Stream: Give It a Label")
     message_type(row)
 
     def decorate(handler: Callable[P, R]) -> Callable[P, R]:
