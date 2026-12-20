@@ -14,6 +14,7 @@
 mod documents;
 pub(crate) mod execution;
 mod expressions;
+pub mod labels;
 pub(crate) mod metadata;
 mod plots;
 

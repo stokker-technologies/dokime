@@ -127,6 +127,7 @@ mod tests {
             y: Some(stream("voltage")),
             ..Default::default()
         };
+        assert_eq!(trace.y.as_ref().and_then(crate::plots::trace_key), Some("voltage"));
         assert_eq!(trace.y, document.y);
         assert!(same(&[trace], &[document]));
     }
