@@ -349,7 +349,6 @@ fn reflected_case_creation_preserves_frozen_origin_and_outcome() {
                         }],
                     }),
                 }],
-                ..Default::default()
             }],
             ..Default::default()
         }),
