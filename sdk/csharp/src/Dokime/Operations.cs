@@ -25,6 +25,30 @@ public sealed class OperationAttribute(string identifier) : PolicyAttribute
 }
 
 public sealed record SecretDeclaration(string Identifier, string Label, bool Required = true);
+
+public sealed record TraceabilityEntry
+{
+  public required string Identifier
+  {
+    get; init;
+  }
+  public required object Value
+  {
+    get; init;
+  }
+  public string Label { get; init; } = "";
+  public string Unit { get; init; } = "";
+  public string Section { get; init; } = "";
+
+  internal Dokime.TraceabilityEntry ToWire() => new()
+  {
+    Metadata = new Metadata { Identifier = Identifier, Label = Label },
+    Value = Scalars.Encode(Value),
+    Unit = Unit,
+    Section = Section
+  };
+}
+
 public class Context
 {
   internal Context(Dokime.Plugin plugin, Harmos.Plugins.Context transport)
