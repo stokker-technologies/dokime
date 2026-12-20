@@ -52,7 +52,8 @@ const IMPORT_PAGE: i64 = 4096;
 /// Host Republishes Into Its Native Files, Copied From the Same Archive.
 pub struct Imported<R> {
     pub execution: String,
-    pub created: bool,
+    /// The Seal Time to Apply Once the Caller Has Restored the Artifacts and Notes; None When the Sealed Copy Was Already Here.
+    pub seal: Option<Timestamp>,
     pub artifacts: Vec<ImportedArtifact>,
     pub notes: Vec<OperatorNote>,
     archive: ZipArchive<R>,
@@ -96,6 +97,9 @@ impl Store {
     /// against the size and SHA-256 the catalog lists as it is read. The execution keeps its identity, origin,
     /// evidence, samples, outcome and seal time; this store seals its own copy and records the running host and its
     /// seal as provenance. Importing the same sealed execution again changes nothing.
+    ///
+    /// A new copy stays an interrupted import until the caller restores its artifacts and notes and seals it with
+    /// [`Imported::seal`], so a failure before then never leaves a partial copy that reads as sealed.
     pub async fn import_execution<R: Read + Seek>(&self, archive: R, imported_at: Timestamp) -> Result<Imported<R>> {
         let mut archive = ZipArchive::new(archive)?;
         let directory = self.scratch()?;
@@ -128,7 +132,7 @@ impl Store {
                 if cut.state == ExecutionState::Sealed && stored == seal.as_slice() {
                     return Ok(Imported {
                         execution: identifier,
-                        created: false,
+                        seal: None,
                         artifacts,
                         notes,
                         archive,
@@ -185,10 +189,9 @@ impl Store {
         }
         self.close_streams(&identifier)?;
         self.close(&identifier, termination, outcome).await?;
-        self.seal(&identifier, sealed_at)?;
         Ok(Imported {
             execution: identifier,
-            created: true,
+            seal: Some(sealed_at),
             artifacts,
             notes,
             archive,

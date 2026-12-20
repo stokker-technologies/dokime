@@ -85,6 +85,8 @@ public abstract record Plot : ICard
   {
     get; init;
   }
+  /// <summary>One Sentence on What the Plot Shows, Under Its Title.</summary>
+  public string Description { get; init; } = "";
   /// <summary>The Plotted Values, One Trace Each; an Expression Converts Into a Left-Axis Trace.</summary>
   public IReadOnlyList<Trace> Y { get; init; } = [];
   public string Unit { get; init; } = "";
@@ -111,6 +113,7 @@ public abstract record Plot : ICard
     Options(plot);
     var named = plot.Traces.FirstOrDefault() is { } first ? first.Z ?? first.Y : plot.X;
     plot.Metadata = Labels.Metadata(Label ?? (named is null ? "Plot" : Labels.Of(named)), Id);
+    plot.Metadata.Description = Description;
     return plot;
   }
 

@@ -139,6 +139,8 @@ pub struct Context {
     pub inputs: Arc<Admissions>,
     /// Admits One Execution Import at a Time, So a Failed Import Discards Only Its Own Partial Copy.
     pub imports: Arc<Mutex<()>>,
+    /// The Uploads Each Execution's Plugin Opened, So Plugins Reach Only Their Own.
+    pub uploads: Arc<files::uploads::Owners>,
     pub sync: Arc<sync::Shared>,
     pub host: Arc<dyn Host>,
     pub settings: ClientSettings,

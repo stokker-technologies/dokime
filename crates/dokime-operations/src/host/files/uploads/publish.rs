@@ -46,6 +46,7 @@ pub const ID: &str = "dokime.host.v1.files.Uploads/Publish";
 
 pub async fn handle(context: &Context, request: UploadsPublishRequest) -> Result<UploadsPublishResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
+        super::authorize(context, request.upload.as_ref())?;
         let session = transfer::session(request.upload)?;
         let mutation = transfer::mutation(context, ID, &request.request_id).await?;
         let native = PublishFileProductionRequest {

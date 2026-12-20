@@ -96,6 +96,9 @@ pub(crate) async fn derived(context: &Context, request: UploadsCreateRequest) ->
         })
         .await?;
         let upload = response.production.map(transfer::upload);
+        if let (Some(caller), Some(upload)) = (&context.caller, &upload) {
+            context.uploads.record(&caller.execution, &upload.id);
+        }
         Ok(UploadsCreateResponse {
             upload,
             receipt: response.receipt,
