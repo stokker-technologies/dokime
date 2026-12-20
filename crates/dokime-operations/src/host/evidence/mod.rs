@@ -31,7 +31,7 @@ use std::num::NonZeroUsize;
 // Third Party Imports
 
 // Local Imports
-use crate::host::{Context, execution_state};
+use crate::host::Context;
 use crate::{Error, Result};
 use dokime_storage::ExecutionState;
 
@@ -51,17 +51,19 @@ use dokime_storage::ExecutionState;
 
 /* === Public Functions === */
 
+pub(crate) fn require_open_execution(context: &Context, execution: &str) -> Result<String> {
+    let (cycle, state) = context.host.store().execution_owner(execution)?;
+    if state != ExecutionState::Open {
+        return Err(Error::Precondition("Execution Is Sealed".into()));
+    }
+    Ok(cycle)
+}
+
 pub(crate) async fn require_open(context: &Context, cycle: Option<&str>, execution: Option<&str>, action: &str) -> Result<()> {
     let cycle = if let Some(execution) = execution {
-        let snapshot = execution_state::read(context, execution)?;
-        let owner = snapshot.execution.cycle;
+        let owner = require_open_execution(context, execution)?;
         if cycle.is_some_and(|cycle| cycle != owner) {
             return Err(Error::Invalid(format!("{action}: Select Execution {execution} in Its Own Cycle {owner}")));
-        }
-        if snapshot.state != ExecutionState::Open {
-            return Err(Error::Invalid(format!(
-                "{action}: Execution {execution} Is Closed or Sealed; Attach New Evidence to Its Unsealed Cycle {owner}"
-            )));
         }
         owner
     } else {

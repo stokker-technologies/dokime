@@ -603,27 +603,24 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
             1
         );
 
-        // Rename and Archive Without Changing the Execution Seal
-        let current = execution.get_with(identifier.clone(), ExecutionsGetOptions { at: None, ..Default::default() }).await?;
-        let seal = current.execution.as_ref().unwrap().seal.clone();
+        // Refuse a Rename Atomically, Even When the Same Request Also Archives.
+        let current = execution.get(identifier.clone()).await?;
+        let seal = current.execution.unwrap().seal;
         let mut value = current.value.unwrap();
-        value.label = Uuid::now_v7().to_string();
+        let mut renamed = value.clone();
+        renamed.label = Uuid::now_v7().to_string();
+        for archived in [false, true] {
+            renamed.archived = archived;
+            let error = execution.set(identifier.clone(), renamed.clone(), current.revision.clone()).await.unwrap_err();
+            assert_eq!(error.code(), Code::FailedPrecondition);
+            assert_eq!(error.message(), "Execution Is Sealed");
+            assert_eq!(execution.get(identifier.clone()).await?.value.as_ref(), Some(&value));
+        }
         value.archived = true;
-        execution
-            .set_with(
-                identifier.clone(),
-                value,
-                current.revision,
-                ExecutionsSetOptions {
-                    request_id: Some("review-execution".into()),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        assert_eq!(
-            execution.get_with(identifier.clone(), ExecutionsGetOptions { at: None, ..Default::default() }).await?.execution.unwrap().seal,
-            seal
-        );
+        execution.set(identifier.clone(), value.clone(), current.revision).await?;
+        let archived = execution.get(identifier.clone()).await?;
+        assert_eq!(archived.value, Some(value));
+        assert_eq!(archived.execution.unwrap().seal, seal);
         let cycles = Client::from_channel(channel.clone(), super::support::client_settings())?.cycles.clone();
         let current = cycles.get_with(cycle.cycle_id.clone(), CyclesGetOptions { at: None, ..Default::default() }).await?;
         let mut value = current.value.unwrap();
