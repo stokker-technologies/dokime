@@ -328,10 +328,8 @@ impl Store {
         Ok((binned(&bins, boolean), summary, count))
     }
     /// The Window's Values in `bins` Equal Bins From Its Lowest to Its Highest Value, With Its Moments and Median.
+    /// Zero Bins Follow the Sample Count.
     pub fn histogram_window(&self, window: NumericWindow<'_>, bins: usize) -> Result<PlotHistogramSeries> {
-        if bins == 0 {
-            return Err(Error::Data("supply at least one histogram bin"));
-        }
         let selected = self.selected(window, false, true)?;
         histogram(&selected.moments, &selected.median, selected.grid.as_ref(), bins)
     }
@@ -521,12 +519,19 @@ pub(crate) fn binned(bins: &[NumericBin], boolean: bool) -> PlotColumn {
     }
 }
 
+/// Readable Bins for a Sample Count.
+pub fn default_bins(samples: u64) -> usize {
+    ((samples as f64).sqrt().ceil() as usize).clamp(5, 30)
+}
+
+/// Zero `bins` Follow the Sample Count.
 pub(crate) fn histogram(
     summary: &NumericSummary, median: &Option<ScalarValue>, grid: Option<&Grid>, bins: usize,
 ) -> Result<PlotHistogramSeries> {
     let Some(grid) = grid.filter(|_| summary.count > 0) else {
         return Ok(Default::default());
     };
+    let bins = if bins == 0 { default_bins(summary.count) } else { bins };
     Ok(PlotHistogramSeries {
         bins: grid
             .bins(bins)

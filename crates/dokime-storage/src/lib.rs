@@ -59,6 +59,7 @@ pub use import::{Imported, ImportedArtifact};
 pub use outcome::OutcomeCounts;
 pub use plot_kinds::{CartesianRead, KindWindow, SummarizedRead};
 pub use plot_selection::{PlotGroup, PlotSelection};
+pub use plot_windows::default_bins;
 pub use query::{ExecutionCut, StatisticsRead};
 pub use resource_values::ResourceValue;
 pub use store::{DATABASE, EVIDENCE, HOST_ENTRIES, IDENTITY, LEASE, LOGS, PLUGINS, ReadCancellation, Store, Tally};

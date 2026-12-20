@@ -321,13 +321,9 @@ async fn batch(
         .collect()
 }
 
-fn default_bins(samples: u64) -> usize {
-    ((samples as f64).sqrt().ceil() as usize).clamp(5, 30)
-}
-
 fn contour_bins(request: &PlotRequest, limit: usize, samples: u64) -> (usize, usize) {
     // Reserve the axes and colour bar, using the standard panel height for frozen reports.
-    let bins = default_bins(samples).min((limit as f64).sqrt() as usize);
+    let bins = dokime_storage::default_bins(samples).min((limit as f64).sqrt() as usize);
     let columns = (request.panel_width.unwrap_or(420).saturating_sub(120) as usize / 10).clamp(1, bins);
     let rows = (request.panel_height.unwrap_or(300).saturating_sub(100) as usize / 10).clamp(1, bins);
     (columns, rows)
@@ -612,19 +608,11 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         };
 
         let histogram = |window, limit: usize, live: bool| -> Result<_> {
-            let read = |bins| -> Result<_> {
-                if live && let Some(series) = store.live_histogram_window(window, bins)? {
-                    return Ok(series);
-                }
-                Ok(store.histogram_window(window, bins)?)
-            };
-            if let Some(bins) = request.histogram.as_ref().map(|h| h.bins as usize).filter(|n| *n > 0) {
-                return read(bins.min(limit));
+            let bins = request.histogram.as_ref().map_or(0, |h| h.bins as usize).min(limit);
+            if live && let Some(series) = store.live_histogram_window(window, bins)? {
+                return Ok(series);
             }
-            // Large streams need only one read, including the incremental live fold.
-            let series = read(30)?;
-            let bins = default_bins(series.count);
-            if bins == 30 || series.count == 0 { Ok(series) } else { read(bins) }
+            Ok(store.histogram_window(window, bins)?)
         };
         let mut column_groups = None;
         let frame_start = frame.series.len();
@@ -1158,7 +1146,7 @@ fn bins_follow_sample_count_and_available_space() {
     assert_eq!(contour_bins(&request, 4096, 250), (16, 16));
     request.panel_width = Some(240);
     assert_eq!(contour_bins(&request, 4096, 10000), (12, 20));
-    assert_eq!([1, 6, 100000].map(default_bins), [5, 5, 30]);
+    assert_eq!([1, 6, 100000].map(dokime_storage::default_bins), [5, 5, 30]);
 }
 
 #[cfg(test)]
