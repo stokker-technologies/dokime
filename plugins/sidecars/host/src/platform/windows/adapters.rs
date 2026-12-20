@@ -24,13 +24,13 @@ use std::time::{Duration, Instant};
 // Third Party Imports
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
 use windows::Win32::NetworkManagement::IpHelper::{
-    FreeMibTable, GAA_FLAG_INCLUDE_ALL_INTERFACES, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_INCLUDE_PREFIX, GetAdaptersAddresses, GetIfEntry2,
-    GetIpForwardTable2, IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, IF_TYPE_WWANPP,
+    FreeMibTable, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_INCLUDE_PREFIX, GetAdaptersAddresses, GetIfEntry2, GetIpForwardTable2,
+    IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211, IF_TYPE_PROP_VIRTUAL, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, IF_TYPE_WWANPP,
     IF_TYPE_WWANPP2, IP_ADAPTER_ADDRESSES_LH, IP_ADAPTER_DHCP_ENABLED, MIB_IF_ROW2,
 };
 use windows::Win32::NetworkManagement::Ndis::{
     IF_OPER_STATUS, IfOperStatusDormant, IfOperStatusDown, IfOperStatusLowerLayerDown, IfOperStatusNotPresent, IfOperStatusTesting,
-    IfOperStatusUnknown, IfOperStatusUp,
+    IfOperStatusUnknown, IfOperStatusUp, NdisMediumCoWan, NdisMediumWan,
 };
 use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6};
 
@@ -39,6 +39,11 @@ use crate::adapters::{Adapter, AdapterKind, AdapterStatus, Address, Snapshot};
 use dokime::{Error, Result};
 
 /* === Constants === */
+
+// MIB_IF_ROW2.InterfaceAndOperStatusFlags
+const HARDWARE_INTERFACE: u8 = 1;
+const FILTER_INTERFACE: u8 = 1 << 1;
+const CONNECTOR_PRESENT: u8 = 1 << 2;
 
 /* === Macros === */
 
@@ -54,11 +59,11 @@ use dokime::{Error, Result};
 
 /* === Public Functions === */
 
-/// Every Adapter Through the IP Helper API, Retrying a Growing Buffer Within the Probe Timeout.
+/// IP Adapters Through the IP Helper API, Retrying a Growing Buffer Within the Probe Timeout.
 pub fn snapshot(timeout: Duration) -> Result<Snapshot> {
     // u64 Storage Preserves the Native Structure's Alignment Across Buffer Resizes.
     let deadline = Instant::now() + timeout;
-    let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_INCLUDE_PREFIX | GAA_FLAG_INCLUDE_ALL_INTERFACES;
+    let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_INCLUDE_PREFIX;
     let mut bytes = 0;
     // SAFETY: A Null Buffer Asks Only for the Required Byte Size.
     unsafe { GetAdaptersAddresses(u32::from(AF_UNSPEC.0), flags, None, None, &mut bytes) };
@@ -83,6 +88,16 @@ pub fn snapshot(timeout: Duration) -> Result<Snapshot> {
         while !current.is_null() {
             // SAFETY: All Linked Entries and Strings Belong to the Live API Buffer.
             let entry = unsafe { &*current };
+            current = entry.Next;
+            let mut interface = MIB_IF_ROW2 {
+                InterfaceLuid: entry.Luid,
+                ..Default::default()
+            };
+            // SAFETY: The Row Names Its Interface by LUID.
+            unsafe { GetIfEntry2(&mut interface) }.ok().map_err(probe)?;
+            let Some(kind) = adapter_kind(&interface, !entry.FirstUnicastAddress.is_null()) else {
+                continue;
+            };
             let id = unsafe { entry.AdapterName.to_string() }.map_err(probe)?.to_lowercase();
             let name = unsafe { entry.FriendlyName.to_string() }.map_err(probe)?;
             let description = unsafe { entry.Description.to_string() }.map_err(probe)?;
@@ -128,25 +143,6 @@ pub fn snapshot(timeout: Duration) -> Result<Snapshot> {
                 dns = address.Next;
             }
 
-            // Kind: Ethernet Without a Hardware Interface Is Virtual
-            let mut kind = match entry.IfType {
-                IF_TYPE_ETHERNET_CSMACD => AdapterKind::Ethernet,
-                IF_TYPE_IEEE80211 => AdapterKind::Wifi,
-                IF_TYPE_WWANPP | IF_TYPE_WWANPP2 => AdapterKind::Cellular,
-                IF_TYPE_SOFTWARE_LOOPBACK => AdapterKind::Loopback,
-                IF_TYPE_TUNNEL => AdapterKind::Virtual,
-                _ => AdapterKind::Other,
-            };
-            let mut interface = MIB_IF_ROW2 {
-                InterfaceLuid: entry.Luid,
-                ..Default::default()
-            };
-            let read = unsafe { GetIfEntry2(&mut interface) } == ERROR_SUCCESS;
-            let hardware = interface.InterfaceAndOperStatusFlags._bitfield & 1 != 0;
-            if read && !hardware && kind == AdapterKind::Ethernet {
-                kind = AdapterKind::Virtual;
-            }
-
             let length = (entry.PhysicalAddressLength as usize).min(entry.PhysicalAddress.len());
             let mac = (length != 0)
                 .then(|| entry.PhysicalAddress[..length].iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().join(":"));
@@ -169,7 +165,6 @@ pub fn snapshot(timeout: Duration) -> Result<Snapshot> {
                 dhcp: Some(dhcp),
                 primary,
             });
-            current = entry.Next;
         }
         adapters.sort_by(|left, right| left.id.cmp(&right.id));
         return Ok(Snapshot { adapters });
@@ -201,6 +196,23 @@ pub unsafe fn socket_address(address: *const SOCKADDR) -> Option<(String, Option
 }
 
 /* === Private Functions === */
+
+fn adapter_kind(row: &MIB_IF_ROW2, has_address: bool) -> Option<AdapterKind> {
+    let flags = row.InterfaceAndOperStatusFlags._bitfield;
+    if flags & FILTER_INTERFACE != 0 || [NdisMediumWan, NdisMediumCoWan].contains(&row.MediaType) {
+        return None;
+    }
+    let physical = flags & (HARDWARE_INTERFACE | CONNECTOR_PRESENT) != 0;
+    match row.Type {
+        IF_TYPE_SOFTWARE_LOOPBACK => None,
+        // Wi-Fi Direct Pseudo Interfaces Can Have an Address Even While Disconnected.
+        IF_TYPE_IEEE80211 => physical.then_some(AdapterKind::Wifi),
+        kind if !physical || matches!(kind, IF_TYPE_TUNNEL | IF_TYPE_PROP_VIRTUAL) => has_address.then_some(AdapterKind::Virtual),
+        IF_TYPE_ETHERNET_CSMACD => Some(AdapterKind::Ethernet),
+        IF_TYPE_WWANPP | IF_TYPE_WWANPP2 => Some(AdapterKind::Cellular),
+        _ => Some(AdapterKind::Other),
+    }
+}
 
 fn adapter_status(value: IF_OPER_STATUS) -> Result<AdapterStatus> {
     if value == IfOperStatusUp {
@@ -242,6 +254,42 @@ fn probe(error: impl std::fmt::Display) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::NetworkManagement::IpHelper::{IF_TYPE_PPP, MIB_IF_ROW2_0};
+
+    fn interface(kind: u32, flags: u8) -> MIB_IF_ROW2 {
+        MIB_IF_ROW2 {
+            Type: kind,
+            InterfaceAndOperStatusFlags: MIB_IF_ROW2_0 { _bitfield: flags },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn filters_miniports_loopback_and_wifi_direct_are_not_adapters() {
+        let miniport = MIB_IF_ROW2 {
+            MediaType: NdisMediumCoWan,
+            ..interface(IF_TYPE_PPP, 0)
+        };
+        assert_eq!(adapter_kind(&miniport, true), None);
+        assert_eq!(adapter_kind(&interface(IF_TYPE_ETHERNET_CSMACD, FILTER_INTERFACE | HARDWARE_INTERFACE), true), None);
+        assert_eq!(adapter_kind(&interface(IF_TYPE_SOFTWARE_LOOPBACK, 0), true), None);
+        assert_eq!(adapter_kind(&interface(IF_TYPE_IEEE80211, 0), true), None);
+    }
+
+    #[test]
+    fn physical_ethernet_and_wifi_need_no_address() {
+        assert_eq!(adapter_kind(&interface(IF_TYPE_ETHERNET_CSMACD, CONNECTOR_PRESENT), false), Some(AdapterKind::Ethernet));
+        assert_eq!(adapter_kind(&interface(IF_TYPE_IEEE80211, HARDWARE_INTERFACE), false), Some(AdapterKind::Wifi));
+    }
+
+    #[test]
+    fn hyper_v_and_vpn_interfaces_need_a_unicast_address() {
+        for kind in [IF_TYPE_ETHERNET_CSMACD, IF_TYPE_PROP_VIRTUAL, IF_TYPE_TUNNEL] {
+            let row = interface(kind, 0);
+            assert_eq!(adapter_kind(&row, false), None);
+            assert_eq!(adapter_kind(&row, true), Some(AdapterKind::Virtual));
+        }
+    }
 
     #[test]
     fn native_status_maps_every_operational_state() {

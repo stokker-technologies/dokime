@@ -87,11 +87,14 @@ fn machine() -> Vec<TraceabilityEntry> {
     entries
 }
 
-/// Physical Adapters That Are Up or Hold an Address; Loopback and Virtual Adapters Say Nothing About the Bench.
+/// Windows Already Filters the Inventory and Accepts Either Address Family.
 fn connected(adapter: &Adapter) -> bool {
-    !adapter.is(AdapterKind::Loopback)
-        && !adapter.is(AdapterKind::Virtual)
-        && (adapter.status == adapters::AdapterStatus::Up.as_str() || !adapter.ipv4.is_empty())
+    let up_or_ipv4 = adapter.status == adapters::AdapterStatus::Up.as_str() || !adapter.ipv4.is_empty();
+    if cfg!(windows) {
+        up_or_ipv4 || !adapter.ipv6.is_empty()
+    } else {
+        up_or_ipv4 && !adapter.is(AdapterKind::Loopback) && !adapter.is(AdapterKind::Virtual)
+    }
 }
 
 /// One Adapter's Section: Its Kind, Addresses, Routing and Link.
@@ -125,6 +128,7 @@ fn kind(kind: &str) -> &'static str {
         "ethernet" => "Ethernet",
         "wifi" => "Wi-Fi",
         "cellular" => "Cellular",
+        "virtual" => "Virtual",
         _ => "Other",
     }
 }
@@ -171,3 +175,18 @@ fn list(values: Vec<String>) -> Option<Value> {
 }
 
 /* === Tests === */
+
+#[cfg(all(test, windows))]
+#[test]
+fn an_ipv6_only_virtual_adapter_contributes_to_traceability() {
+    let adapter = Adapter {
+        kind: AdapterKind::Virtual.as_str().into(),
+        ipv6: vec![adapters::Address {
+            address: "2001:db8::1".into(),
+            prefix: 64,
+            scope: Some(0),
+        }],
+        ..Default::default()
+    };
+    assert!(connected(&adapter));
+}
