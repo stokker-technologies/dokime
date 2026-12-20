@@ -9,6 +9,7 @@
 //! The one compact table style: records, steps, statistics, comparisons and every other list of
 //! rows use these pieces, so headers, row heights and borders read the same everywhere.
 
+use component::scroll::ScrollableElement as _;
 use component::{ActiveTheme, WindowExt, h_flex, v_flex};
 use gpui_kit::{
     base::{SelectableText, TestSupportExt, TestTextExt},
@@ -108,15 +109,17 @@ fn details(labels: &Rc<[SharedString]>, cells: &[Cell]) -> Option<Open> {
 }
 
 /// Label and value pairs, each value selectable, for detail dialogs.
-pub fn fields(id: &'static str, pairs: &[(SharedString, SharedString)], cx: &App) -> Stateful<Div> {
-    v_flex().id(id).max_h(rems(28.)).overflow_y_scroll().gap_2().text_sm().children(pairs.iter().enumerate().map(|(i, (label, value))| {
-        h_flex()
-            .w_full()
-            .items_start()
-            .gap_3()
-            .child(div().w(relative(0.34)).flex_shrink_0().text_color(cx.theme().muted_foreground).child(label.clone()))
-            .child(div().flex_1().min_w_0().child(SelectableText::new((id, i), value.clone()).test_text(value.clone())))
-    }))
+pub fn fields(id: &'static str, pairs: &[(SharedString, SharedString)], cx: &App) -> impl IntoElement + use<> {
+    v_flex().id(id).max_h(rems(28.)).overflow_y_scrollbar().gap_2().text_sm().children(pairs.iter().enumerate().map(
+        |(i, (label, value))| {
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap_3()
+                .child(div().w(relative(0.34)).flex_shrink_0().text_color(cx.theme().muted_foreground).child(label.clone()))
+                .child(div().flex_1().min_w_0().child(SelectableText::new((id, i), value.clone()).test_text(value.clone())))
+        },
+    ))
 }
 
 /// The bordered box around a table.

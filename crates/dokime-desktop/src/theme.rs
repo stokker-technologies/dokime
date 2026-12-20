@@ -28,6 +28,8 @@ pub fn install(cx: &mut App) {
         theme.mono_font_family = "Roboto Mono".into();
         theme.radius = px(2.);
         theme.radius_lg = px(2.);
+        // A visible scrollbar tells the operator there is more below, on touch and desktop alike.
+        theme.scrollbar_mode = gpui_kit::base::ScrollbarMode::Always;
         let dark = theme.mode == ThemeMode::Dark;
         let color = |light, night| Hsla::from(rgb(if dark { night } else { light }));
         let plot = if dark { dokime_plots::Theme::dark() } else { dokime_plots::Theme::light() };

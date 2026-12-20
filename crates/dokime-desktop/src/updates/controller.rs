@@ -11,6 +11,7 @@ use super::{
     policy::{self, PolicySource},
 };
 use crate::{client, paths::ApplicationPaths, settings_page::file};
+use component::scroll::ScrollableElement as _;
 use gpui_kit::{
     component::{
         WindowExt,
@@ -247,7 +248,7 @@ impl Updates {
             }
             if let Some(release) = &state.offer {
                 if !release.notes.is_empty() {
-                    body = body.child(div().id("release-notes").max_h(px(240.)).overflow_y_scroll().child(release.notes.clone()));
+                    body = body.child(div().id("release-notes").max_h(px(240.)).overflow_y_scrollbar().child(release.notes.clone()));
                 }
                 if state.ready {
                     let owner = owner.clone();

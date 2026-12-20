@@ -16,6 +16,7 @@ use crate::{
     route::{Command, Route},
     settings_page::file::Theme,
 };
+use component::scroll::ScrollableElement as _;
 use component::{
     ActiveTheme, Icon, Selectable, Sizable,
     button::{Button, ButtonVariants},
@@ -72,7 +73,7 @@ impl Shell {
             .id("sidebar-pages")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p_2()
             .gap_1()
             .when(collapsed, |top| top.child(nav("Cycles", IconName::ListChecks, Command::OpenCycles, *current == Route::Cycles)))

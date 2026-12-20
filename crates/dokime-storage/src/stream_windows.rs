@@ -102,7 +102,7 @@ impl Store {
         Ok(statement.query_map([execution], |row| row.get(0))?.collect::<std::result::Result<_, _>>()?)
     }
 
-    #[tracing::instrument(name = "plot.bounds", skip_all)]
+    #[tracing::instrument(level = "debug", name = "plot.bounds", skip_all)]
     pub fn numeric_bounds(&self, execution: &str, stream: &str, field: &str, through: u64) -> Result<Option<(i64, i64)>> {
         let window = NumericWindow {
             execution,

@@ -14,6 +14,7 @@ use crate::{
 };
 use crate::{cycle::data::executions, shell::Shell};
 use component::date_picker::{DatePickerEvent, DatePickerState};
+use component::scroll::ScrollableElement as _;
 use component::{
     ActiveTheme, h_flex,
     input::{Input, InputEvent, InputState},
@@ -211,7 +212,7 @@ impl Render for Picker {
             return body.child(div().id("empty-cycles").aria_label(empty).child(empty).test_support());
         }
         let query = self.search.read(cx).value().trim().to_lowercase();
-        let mut list = v_flex().id("open-cycles").max_h(rems(12.)).overflow_y_scroll();
+        let mut list = v_flex().id("open-cycles").max_h(rems(12.)).overflow_y_scrollbar();
         let mut found = false;
         for c in rows {
             let name = c.metadata.as_ref().map_or("Untitled Cycle", |m| &m.label);

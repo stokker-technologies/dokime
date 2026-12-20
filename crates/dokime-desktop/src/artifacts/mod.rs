@@ -17,6 +17,7 @@ use crate::{
     components::empty_state,
     state::{Change, Projection, Session},
 };
+use component::scroll::ScrollableElement as _;
 use dokime_presentation::artifacts::{self, Folder};
 use dokime_sdk::ArtifactMetadata;
 use gpui_kit::prelude::FluentBuilder;
@@ -188,13 +189,13 @@ impl Artifacts {
             let scale = if size.width <= px(850.) { 1. } else { 0.9 };
             let owner = owner.clone();
             let file = file.clone();
-            d.centered().close_button(false).p_0().w(size.width * scale).child(
+            d.centered().close_button(false).w(size.width * scale).child(
                 v_flex()
                     .h((size.height * scale).min(size.height - px(40.)))
                     .overflow_hidden()
+                    .gap_2()
                     .child(
                         h_flex()
-                            .px_3()
                             .gap_1()
                             .flex_shrink_0()
                             .child(div().flex_1().truncate().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
@@ -344,7 +345,7 @@ impl Render for Picture {
                 .id("picture")
                 .flex_1()
                 .min_h_0()
-                .overflow_scroll()
+                .overflow_scrollbar()
                 .when(!self.thumb, |d| d.bg(if self.dark { black() } else { white() }))
                 .child(img(image).object_fit(ObjectFit::Contain).map(|i| match self.zoom {
                     None => i.size_full(),

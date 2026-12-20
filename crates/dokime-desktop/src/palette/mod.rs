@@ -13,6 +13,7 @@ use crate::{
     route::{Command, MENUS, Route, Section, commands},
     settings_page::row_height,
 };
+use component::scroll::ScrollableElement as _;
 use dokime_client_internal as api;
 use dokime_presentation::cycle;
 use gpui_kit::base::actions::Cancel;
@@ -273,7 +274,7 @@ fn item(title: String, detail: String, icon: &'static str, bindings: &'static [&
 
 fn shortcuts(w: &mut Window, cx: &mut App) {
     w.open_dialog(cx, |dialog, w, cx| {
-        let mut body = v_flex().id("shortcuts").h(px(440.).min(w.viewport_size().height - px(192.))).overflow_y_scroll().gap_3().pr_2();
+        let mut body = v_flex().id("shortcuts").h(px(440.).min(w.viewport_size().height - px(192.))).overflow_y_scrollbar().gap_3().pr_2();
         for menu in MENUS {
             let mut entries: Vec<_> = commands().filter(|e| e.menu == menu && !e.keys.is_empty()).collect();
             if entries.is_empty() {

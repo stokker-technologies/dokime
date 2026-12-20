@@ -22,6 +22,7 @@ use crate::{
     state::{Change, Projection, Session},
 };
 use actions::Action;
+use component::scroll::ScrollableElement as _;
 use component::{
     ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
@@ -634,9 +635,9 @@ impl Render for Cycle {
             .min_h_0()
             .flex_1()
             .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))))
-            .overflow_y_scroll()
             .child(content.flex_none().pb_6())
             .test_support()
+            .overflow_y_scrollbar()
             .into_any_element()
     }
 }

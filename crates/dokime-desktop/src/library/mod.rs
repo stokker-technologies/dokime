@@ -14,6 +14,7 @@ use crate::{
     route::Route,
     state::{Change, Projection, Session},
 };
+use component::scroll::ScrollableElement as _;
 use component::{
     ActiveTheme, Disableable, Icon, Sizable,
     button::{Button, ButtonVariants},
@@ -275,10 +276,10 @@ impl Render for Library {
                 .track_scroll(&self.scroll)
                 .gap_6()
                 .size_full()
-                .overflow_y_scroll()
                 .children(failed.map(|e| crate::components::notice(crate::components::Notice::Failed(e), cx)))
                 .children(sections)
                 .test_support()
+                .overflow_y_scrollbar()
                 .into_any_element(),
             Err(message) => {
                 div().id("library-state").aria_label(message.clone()).child(empty_state(message, "")).test_support().into_any_element()

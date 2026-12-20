@@ -95,12 +95,15 @@ pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mu
             error: None,
             busy: false,
             disconnected: false,
+            width: px(0.),
         }
     });
     window.open_dialog(cx, move |dialog, window, cx| {
         let footer = form.update(cx, |form, cx| form.footer(cx));
         let owner = form.clone();
-        dialog.centered().width(window.rem_size() * 36.).title(title.clone()).child(form.clone()).footer(footer).on_ok(move |_, w, cx| {
+        let width = (window.rem_size() * 56.).min(window.viewport_size().width - px(48.));
+        form.update(cx, |form, _| form.width = width);
+        dialog.centered().width(width).title(title.clone()).child(form.clone()).footer(footer).on_ok(move |_, w, cx| {
             owner.update(cx, |form, cx| form.next(w, cx));
             false
         })
@@ -118,6 +121,8 @@ struct Form {
     busy: bool,
     disconnected: bool,
     error: Option<String>,
+    /// The dialog's width, which decides how many columns the fields take.
+    width: Pixels,
 }
 impl Form {
     fn selection(&self, cx: &App) -> Result<api::RegisteredSelection, String> {
@@ -254,7 +259,7 @@ impl Form {
         let t = &self.template;
         let mut body = v_flex().gap_3().child(t.metadata.description.clone());
         if !t.parameters.is_empty() {
-            body = body.child(self.editor.render(error, self.busy, cx)).child(
+            body = body.child(self.editor.render(error, self.busy, self.columns(cx), cx)).child(
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
@@ -305,6 +310,11 @@ impl Form {
         }
 
         body
+    }
+    /// Two columns of fields while the dialog is wide enough and the density isn't Touch.
+    fn columns(&self, cx: &App) -> u16 {
+        let touch = matches!(cx.try_global::<crate::settings_page::file::Density>(), Some(crate::settings_page::file::Density::Touch));
+        if touch || self.width < cx.theme().font_size * 44. || self.template.parameters.len() < 4 { 1 } else { 2 }
     }
     fn footer(&self, cx: &Context<Self>) -> Div {
         let footer = h_flex().justify_end().gap_2();
