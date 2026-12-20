@@ -25,7 +25,7 @@ use gpui_kit::{
     assets::IconName,
     base::TestTextExt,
     component::{
-        ActiveTheme, Selectable, Sizable, ThemeMode, WindowExt, button::Button, button::ButtonVariants, checkbox::Checkbox, h_flex,
+        ActiveTheme, Disableable, Selectable, Sizable, ThemeMode, WindowExt, button::Button, button::ButtonVariants, h_flex,
         menu::DropdownMenu, v_flex,
     },
     *,
@@ -310,9 +310,9 @@ impl Panels {
     }
 
     pub(crate) fn panel(
-        &self, def: &DocumentPlotDefinition, heading: Option<&str>, choices: &std::sync::Arc<[dokime_sdk::DataExpression]>,
-        cx: &mut Context<Document>,
+        &self, def: &DocumentPlotDefinition, heading: Option<&str>, target: Option<Target>, cx: &mut Context<Document>,
     ) -> Div {
+        let original = def.clone();
         let mut def = def.clone();
         let Some(request) = def.request.as_mut() else { return div().child("Plot Unavailable") };
         let Some(id) = request.plot_id.clone() else { return div().child("Plot Unavailable") };
@@ -322,11 +322,15 @@ impl Panels {
         request.at = None;
         if let Some(settings) = self.settings.get(&id) {
             request.window_s = settings.seconds;
-            for y in &settings.added {
-                if !request.y_expressions.contains(y) {
-                    request.y_expressions.push(y.clone());
-                    def.traces.push(dokime_sdk::Trace { y: Some(y.clone()), ..Default::default() });
-                }
+            // The viewer's traces replace the document's in this plot's own request only.
+            if let Some(traces) = &settings.traces {
+                request.y_expressions = traces.iter().filter_map(|t| t.y.clone()).collect();
+                request.color_expressions = if traces.iter().any(|t| t.color.is_some()) {
+                    traces.iter().filter(|t| t.y.is_some()).map(|t| t.color.clone().unwrap_or_default()).collect()
+                } else {
+                    vec![]
+                };
+                def.traces = traces.clone();
             }
         }
         if let Some(viewport) = view.map(|v| v.read(cx).viewport()).filter(|v| v.holds_x()) {
@@ -378,12 +382,12 @@ impl Panels {
         }
         let stats = card.and_then(|c| c.stats.clone());
         let mut actions: Vec<(&'static str, IconName, Action)> = vec![];
-        let (doc, key, choices) = (cx.weak_entity(), id.clone(), choices.clone());
+        let (doc, key) = (cx.weak_entity(), id.clone());
         actions.push((
             "Plot Settings",
             IconName::Settings,
             Rc::new(move |window, cx| {
-                let view = cx.new(|cx| PlotSettings::new(doc.clone(), key.clone(), choices.clone(), cx));
+                let view = cx.new(|cx| PlotSettings::new(doc.clone(), key.clone(), original.clone(), target.clone(), cx));
                 window.open_dialog(cx, move |d, _, _| d.centered().title("Plot Settings").child(view.clone()));
             }),
         ));
@@ -454,20 +458,40 @@ impl Panels {
 }
 
 type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+/// Applies a value picked from a trace row menu.
+type Pick = Rc<dyn Fn(&str, &mut App)>;
 
-/// The Plot Settings dialog: it stays open while the viewer picks a window and traces.
+/// Where a plot's viewer settings are saved: the document's scope and id on the host.
+#[derive(Clone)]
+pub(crate) struct Target {
+    pub scope: dokime_client_internal::DocumentScope,
+    pub document_id: String,
+}
+
+/// The Plot Settings dialog: it stays open while the viewer picks a window and edits traces.
+/// Trace edits are saved with the document on the host, so the sealed report draws the same.
 struct PlotSettings {
     doc: WeakEntity<Document>,
     key: String,
-    choices: std::sync::Arc<[dokime_sdk::DataExpression]>,
+    def: DocumentPlotDefinition,
+    target: Option<Target>,
+    saving: bool,
+    error: Option<String>,
 }
 
 impl PlotSettings {
-    fn new(doc: WeakEntity<Document>, key: String, choices: std::sync::Arc<[dokime_sdk::DataExpression]>, cx: &mut Context<Self>) -> Self {
+    fn new(doc: WeakEntity<Document>, key: String, def: DocumentPlotDefinition, target: Option<Target>, cx: &mut Context<Self>) -> Self {
         if let Some(document) = doc.upgrade() {
             cx.observe(&document, |_, _, cx| cx.notify()).detach();
         }
-        Self { doc, key, choices }
+        Self {
+            doc,
+            key,
+            def,
+            target,
+            saving: false,
+            error: None,
+        }
     }
 
     fn change(&self, cx: &mut App, change: impl FnOnce(&mut Settings)) {
@@ -477,10 +501,70 @@ impl PlotSettings {
             cx.notify();
         });
     }
+
+    /// The traces shown now: the viewer's latest edit, else the document's binding.
+    fn traces(&self, cx: &App) -> Vec<dokime_sdk::Trace> {
+        self.doc
+            .upgrade()
+            .and_then(|d| d.read(cx).panels.settings.get(&self.key)?.traces.clone())
+            .unwrap_or_else(|| self.def.traces.clone())
+    }
+
+    /// Saves `traces` (`None` restores the document's) and shows them at once; only this plot's
+    /// watch restarts, since only its request changes.
+    fn save(&mut self, traces: Option<Vec<dokime_sdk::Trace>>, cx: &mut Context<Self>) {
+        let Some(target) = self.target.clone() else { return };
+        let Some(host) = self.doc.upgrade().and_then(|d| d.read(cx).session.read(cx).client.clone()) else { return };
+        let shown = traces.clone().unwrap_or_else(|| self.def.document_traces.clone());
+        self.change(cx, |s| s.traces = Some(shown));
+        self.saving = true;
+        self.error = None;
+        let plot = self.key.clone();
+        cx.spawn(async move |this, cx| {
+            let result = async {
+                let settings = &host.client().plots.settings;
+                let current = settings
+                    .get_with(
+                        target.scope.clone(),
+                        target.document_id.clone(),
+                        plot.clone(),
+                        dokime_client_internal::PlotsSettingsGetOptions {
+                            context: context(&host)?,
+                            ..Default::default()
+                        },
+                    )
+                    .await?;
+                let mut value = current.value.unwrap_or_default();
+                value.traces = traces.unwrap_or_default();
+                settings
+                    .set_with(
+                        target.scope,
+                        target.document_id,
+                        plot,
+                        value,
+                        current.revision,
+                        dokime_client_internal::PlotsSettingsSetOptions {
+                            context: context(&host)?,
+                            ..Default::default()
+                        },
+                    )
+                    .await
+            }
+            .await;
+            let _ = this.update(cx, |this, cx| {
+                this.saving = false;
+                this.error = result.err().map(|e| e.message().to_owned());
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
 }
 
 impl Render for PlotSettings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use dokime_presentation::plots::traces;
         let current = self.doc.upgrade().and_then(|d| d.read(cx).panels.settings.get(&self.key).cloned()).unwrap_or_default();
         let this = cx.weak_entity();
         let windows = h_flex().gap_2().flex_wrap().children([None, Some(5usize), Some(30), Some(60)].into_iter().map(|seconds| {
@@ -494,26 +578,6 @@ impl Render for PlotSettings {
                     let _ = this.update(cx, |this, cx| this.change(cx, |s| s.seconds = value));
                 })
         }));
-        let traces = v_flex().id("traces").max_h(rems(20.)).overflow_y_scrollbar().gap_1().children(self.choices.iter().enumerate().map(
-            |(i, y)| {
-                let (this, y) = (this.clone(), y.clone());
-                Checkbox::new(("trace", i))
-                    .min_h(crate::settings_page::row_height(cx))
-                    .label(y.label.clone())
-                    .checked(current.added.contains(&y))
-                    .on_click(move |on: &bool, _, cx| {
-                        let (on, y) = (*on, y.clone());
-                        let _ = this.update(cx, |this, cx| {
-                            this.change(cx, |s| {
-                                s.added.retain(|a| a != &y);
-                                if on {
-                                    s.added.push(y);
-                                }
-                            })
-                        });
-                    })
-            },
-        ));
         let field = |title: &'static str, subtitle: &'static str, body: AnyElement| {
             v_flex()
                 .gap_2()
@@ -524,18 +588,152 @@ impl Render for PlotSettings {
                 )
                 .child(body)
         };
-        v_flex().gap_4().child(field("Time Window", "How much of the run the plot shows.", windows.into_any_element())).child(field(
-            "Added Traces",
-            "Values shown beside the plot's own traces.",
-            traces.into_any_element(),
-        ))
+        let mut body = v_flex().gap_4().child(field("Time Window", "How much of the run the plot shows.", windows.into_any_element()));
+        let request = self.def.request.as_ref();
+        let split = request.is_some_and(|r| r.series_by.is_some() || r.series_by_expression.is_some());
+        let choices = self.def.trace_choices.clone();
+        if self.target.is_none() || split || choices.is_empty() || self.def.traces.is_empty() {
+            return body;
+        }
+        let kind = request.map_or(dokime_sdk::PlotKind::TimeSeries, |r| r.plot_type());
+        let (axes, coloring) = traces::editable(kind);
+        let shown = self.traces(cx);
+        let label = |f: &str| choices.iter().find(|c| traces::field(c) == Some(f)).map_or_else(|| f.to_owned(), |c| c.label.clone());
+        let options: Vec<(String, String)> = choices.iter().filter_map(|c| traces::field(c).map(|f| (f.to_owned(), label(f)))).collect();
+        let edit = {
+            let (this, shown) = (this.clone(), shown.clone());
+            move |index: usize, next: Option<dokime_sdk::Trace>| {
+                let (this, shown) = (this.clone(), shown.clone());
+                move |cx: &mut App| {
+                    let mut traces = shown.clone();
+                    match next.clone() {
+                        Some(t) => traces[index] = t,
+                        None => {
+                            traces.remove(index);
+                        }
+                    }
+                    let _ = this.update(cx, |this, cx| this.save(Some(traces), cx));
+                }
+            }
+        };
+        let picker = |id: SharedString, current: String, options: Vec<(String, String)>, pick: Pick| {
+            Button::new(id)
+                .small()
+                .outline()
+                .min_h(crate::settings_page::control_height(cx))
+                .label(current)
+                .dropdown_caret(true)
+                .dropdown_menu(move |menu, _, _| {
+                    options.iter().fold(menu.scrollable(true), |menu, (value, title)| {
+                        let (pick, value) = (pick.clone(), value.clone());
+                        menu.item(crate::components::menu_item(title.clone()).on_click(move |_, _, cx| pick(&value, cx)))
+                    })
+                })
+        };
+        let plotted: Vec<String> = shown.iter().filter_map(|t| t.y.as_ref().and_then(traces::field).map(str::to_owned)).collect();
+        let rows = shown.iter().enumerate().map(|(i, trace)| {
+            let at = trace.y.as_ref().and_then(traces::field).unwrap_or_default().to_owned();
+            let free: Vec<_> = options.iter().filter(|(f, _)| *f == at || !plotted.contains(f)).cloned().collect();
+            let retarget: Pick = {
+                let (trace, edit) = (trace.clone(), edit.clone());
+                Rc::new(move |f, cx| {
+                    let next = dokime_sdk::Trace {
+                        y: trace.y.as_ref().map(|y| traces::retargeted(y, f)),
+                        ..trace.clone()
+                    };
+                    edit(i, Some(next))(cx)
+                })
+            };
+            let mut row = h_flex().gap_2().flex_wrap().min_h(crate::settings_page::row_height(cx)).child(picker(
+                format!("trace-{i}").into(),
+                label(&at),
+                free,
+                retarget,
+            ));
+            if axes {
+                let right = trace.axis == dokime_sdk::TraceAxis::Right as i32;
+                let (trace, edit) = (trace.clone(), edit.clone());
+                row = row.child(
+                    Button::new(("axis", i))
+                        .small()
+                        .outline()
+                        .min_h(crate::settings_page::control_height(cx))
+                        .label(if right { "Right Axis" } else { "Left Axis" })
+                        .on_click(move |_, _, cx| {
+                            let axis = if right { dokime_sdk::TraceAxis::Left } else { dokime_sdk::TraceAxis::Right };
+                            edit(i, Some(dokime_sdk::Trace { axis: axis as i32, ..trace.clone() }))(cx)
+                        }),
+                );
+            }
+            if coloring {
+                let colour = trace.color.as_ref().and_then(traces::field).map(&label).unwrap_or_else(|| "No Colour".into());
+                let mut by = vec![(String::new(), "No Colour".to_owned())];
+                by.extend(options.iter().cloned());
+                let recolor: Pick = {
+                    let (trace, edit) = (trace.clone(), edit.clone());
+                    Rc::new(move |f, cx| edit(i, Some(traces::recolored(&trace, (!f.is_empty()).then_some(f))))(cx))
+                };
+                row = row.child(picker(format!("colour-{i}").into(), colour, by, recolor));
+            }
+            let remove = edit.clone();
+            row.child(div().flex_1()).child(
+                Button::new(("remove", i))
+                    .small()
+                    .ghost()
+                    .icon(IconName::Delete)
+                    .tooltip("Remove Trace")
+                    .disabled(self.saving || shown.len() < 2)
+                    .on_click(move |_, _, cx| remove(i, None)(cx)),
+            )
+        });
+        let next = traces::added(&shown, &choices);
+        let add = {
+            let (this, shown) = (this.clone(), shown.clone());
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                if let Some(next) = next.clone() {
+                    let mut traces = shown.clone();
+                    traces.push(next);
+                    let _ = this.update(cx, |this, cx| this.save(Some(traces), cx));
+                }
+            }
+        };
+        let mut actions = h_flex().gap_2().child(
+            Button::new("add-trace")
+                .small()
+                .ghost()
+                .icon(IconName::Plus)
+                .label("Add Trace")
+                .disabled(self.saving || traces::added(&shown, &choices).is_none())
+                .on_click(add),
+        );
+        if !traces::same(&shown, &self.def.document_traces) {
+            let this = this.clone();
+            actions = actions.child(
+                Button::new("reset-traces").small().ghost().icon(IconName::RotateCcw).label("Reset Traces").disabled(self.saving).on_click(
+                    move |_, _, cx| {
+                        let _ = this.update(cx, |this, cx| this.save(None, cx));
+                    },
+                ),
+            );
+        }
+        let mut editor = v_flex().gap_1().children(rows).child(actions);
+        if let Some(error) = self.error.clone() {
+            editor = editor.child(div().text_sm().text_color(cx.theme().danger).child(error));
+        }
+        body = body.child(field(
+            "Traces",
+            "The values this plot draws. Saved with the run, so its report draws them too.",
+            editor.into_any_element(),
+        ));
+        body
     }
 }
 
 #[derive(Default, Clone)]
 struct Settings {
     seconds: Option<f64>,
-    added: Vec<dokime_sdk::DataExpression>,
+    /// The viewer's saved traces, shown before the document re-reads them.
+    traces: Option<Vec<dokime_sdk::Trace>>,
 }
 
 #[derive(Default)]
@@ -589,7 +787,7 @@ mod tests {
         struct Panel(Entity<Document>, DocumentPlotDefinition);
         impl Render for Panel {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                self.0.update(cx, |doc, cx| doc.panels.panel(&self.1, Some("Signal"), &Default::default(), cx))
+                self.0.update(cx, |doc, cx| doc.panels.panel(&self.1, Some("Signal"), None, cx))
             }
         }
         let (window, doc) = open(cx, String::new(), 340.);
@@ -687,7 +885,7 @@ mod tests {
                     let mut panel = |name: &str| {
                         let mut def = DocumentPlotDefinition::default();
                         def.request.get_or_insert_default().plot_id = Some(name.into());
-                        doc.panels.panel(&def, Some(name), &Default::default(), cx).flex_shrink_0()
+                        doc.panels.panel(&def, Some(name), None, cx).flex_shrink_0()
                     };
                     v_flex()
                         .id("story")
