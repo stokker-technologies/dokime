@@ -444,6 +444,9 @@ pub fn plot(model: Plot, theme: Theme, cursor: Cursor, description: Option<Strin
             }
           }
           on:pointerdown=move|e|chart.update(|c|c.down(&e))
+          // The browser starts its own autoscroll on a middle press, which cancels the pan.
+          on:mousedown=move|e|if e.button()==1{e.prevent_default()}
+          on:auxclick=move|e|if e.button()==1{e.prevent_default()}
           on:pointermove=move|e|chart.update(|c|c.moved(&e))
           on:pointerup=move|e|chart.update(|c|c.up(&e))
           on:pointercancel=move|_|chart.update(Chart::cancel)
