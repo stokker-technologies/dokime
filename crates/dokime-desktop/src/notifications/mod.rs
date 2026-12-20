@@ -17,6 +17,7 @@ use component::{
     notification::Notification,
     v_flex,
 };
+use component::scroll::ScrollableElement as _;
 use gpui_kit::{assets::IconName, base::SelectableText, prelude::FluentBuilder, *};
 
 const TONE: Width = Width::Rems(1.75);
@@ -49,7 +50,7 @@ impl Notice {
                 v_flex()
                     .id("details")
                     .max_h(rems(28.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .gap_3()
                     .child(SelectableText::new("notice-message", notice.message.clone()))
                     .children(notice.details.clone().map(|text| crate::components::path_pill(text, cx))),

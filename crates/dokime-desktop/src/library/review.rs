@@ -12,6 +12,7 @@ use component::{Disableable, Sizable, WindowExt, button::Button, h_flex, notific
 use dokime_client_internal as api;
 use dokime_presentation::{cycle, format};
 use dokime_sdk::{Parameter, origin, parameter_expression};
+use component::scroll::ScrollableElement as _;
 use gpui_kit::{assets::IconName, base::TestSupportExt, prelude::FluentBuilder, *};
 use tonic::Status;
 
@@ -22,7 +23,7 @@ pub(super) struct Review {
 
 impl Review {
     pub fn render(&self, picker: Entity<Picker>, session: Entity<Session>, busy: bool, cx: &App) -> Div {
-        let cases = v_flex().id("review").max_h(rems(10.)).gap_1().overflow_y_scroll().children(self.lines.iter().enumerate().map(
+        let cases = v_flex().id("review").max_h(rems(10.)).gap_1().overflow_y_scrollbar().children(self.lines.iter().enumerate().map(
             |(i, changes)| {
                 let summary = if changes.is_empty() { "Defaults".into() } else { changes.join(", ") };
                 h_flex()

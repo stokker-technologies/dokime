@@ -10,6 +10,7 @@
 //! rows use these pieces, so headers, row heights and borders read the same everywhere.
 
 use component::{ActiveTheme, WindowExt, h_flex, v_flex};
+use component::scroll::ScrollableElement as _;
 use gpui_kit::{
     base::{SelectableText, TestSupportExt, TestTextExt},
     prelude::FluentBuilder,
@@ -108,8 +109,8 @@ fn details(labels: &Rc<[SharedString]>, cells: &[Cell]) -> Option<Open> {
 }
 
 /// Label and value pairs, each value selectable, for detail dialogs.
-pub fn fields(id: &'static str, pairs: &[(SharedString, SharedString)], cx: &App) -> Stateful<Div> {
-    v_flex().id(id).max_h(rems(28.)).overflow_y_scroll().gap_2().text_sm().children(pairs.iter().enumerate().map(|(i, (label, value))| {
+pub fn fields(id: &'static str, pairs: &[(SharedString, SharedString)], cx: &App) -> impl IntoElement + use<> {
+    v_flex().id(id).max_h(rems(28.)).overflow_y_scrollbar().gap_2().text_sm().children(pairs.iter().enumerate().map(|(i, (label, value))| {
         h_flex()
             .w_full()
             .items_start()

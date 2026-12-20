@@ -29,7 +29,7 @@ use harmos_query::config::QueryAccumulatorSettings;
 use harmos_query::scalar::Agg;
 use harmos_query::transform::{FieldPath, FieldPathExecution};
 use harmos_query::{Accumulator, Aggregate, Number, Totals};
-use tracing::info_span;
+use tracing::debug_span;
 
 // Local Imports
 use crate::scalar::ScalarValue;
@@ -207,7 +207,7 @@ impl Ranked {
 
     /// The Library's Exact Ranks; Floats Are Selected in Linear Time With the Library's Interpolation.
     pub(crate) fn finish(self, statistics: &[Aggregate]) -> Result<Vec<ScalarValue>> {
-        let _completion = info_span!("plot.order_statistics.finish").entered();
+        let _completion = debug_span!("plot.order_statistics.finish").entered();
         let Some(mut floats) = self.floats else {
             return Ok(self.accumulator.finish_ranks(statistics, &mut || Ok(()))?);
         };
@@ -323,7 +323,7 @@ pub(crate) fn rank_values(
     read: impl FnOnce(&mut dyn FnMut(ScalarValue) -> Result<()>) -> Result<()>, statistics: &[Aggregate], memory_bytes: usize,
 ) -> Result<Vec<ScalarValue>> {
     let mut ranked = Ranked::new(memory_bytes);
-    let input = info_span!("plot.order_statistics.input").entered();
+    let input = debug_span!("plot.order_statistics.input").entered();
     read(&mut |value| ranked.push(&value))?;
     drop(input);
     ranked.finish(statistics)

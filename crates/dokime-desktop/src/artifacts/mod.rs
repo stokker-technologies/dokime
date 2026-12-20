@@ -19,6 +19,7 @@ use crate::{
 };
 use dokime_presentation::artifacts::{self, Folder};
 use dokime_sdk::ArtifactMetadata;
+use component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     assets::IconName,
@@ -344,7 +345,7 @@ impl Render for Picture {
                 .id("picture")
                 .flex_1()
                 .min_h_0()
-                .overflow_scroll()
+                .overflow_scrollbar()
                 .when(!self.thumb, |d| d.bg(if self.dark { black() } else { white() }))
                 .child(img(image).object_fit(ObjectFit::Contain).map(|i| match self.zoom {
                     None => i.size_full(),

@@ -20,6 +20,7 @@ use dokime_plots::{
     view::{Mode, Viewport},
 };
 use dokime_presentation::plots::{self, live::LivePlot};
+use component::scroll::ScrollableElement as _;
 use gpui_kit::{
     assets::IconName,
     base::TestTextExt,
@@ -494,7 +495,7 @@ impl Render for PlotSettings {
                 })
         }));
         let traces =
-            v_flex().id("traces").max_h(rems(20.)).overflow_y_scroll().gap_1().children(self.choices.iter().enumerate().map(|(i, y)| {
+            v_flex().id("traces").max_h(rems(20.)).overflow_y_scrollbar().gap_1().children(self.choices.iter().enumerate().map(|(i, y)| {
                 let (this, y) = (this.clone(), y.clone());
                 Checkbox::new(("trace", i))
                     .min_h(crate::settings_page::row_height(cx))
@@ -564,7 +565,7 @@ impl Render for Statistics {
                 open: None,
             })
             .collect();
-        div().id("statistics").max_h(rems(24.)).overflow_y_scroll().child(
+        div().id("statistics").max_h(rems(24.)).overflow_y_scrollbar().child(
             CompactTable {
                 id: "statistics-table".into(),
                 columns,

@@ -24,6 +24,7 @@ use component::{
 };
 use dokime_client_internal::{SuitesListOptions, SuitesListResponse};
 use dokime_sdk::{FileParameter, Metadata, Parameter};
+use component::scroll::ScrollableElement as _;
 use gpui_kit::*;
 use gpui_kit::{assets::IconName, base::TestSupportExt, prelude::FluentBuilder};
 pub(crate) use new_cycle::new_cycle;
@@ -275,10 +276,10 @@ impl Render for Library {
                 .track_scroll(&self.scroll)
                 .gap_6()
                 .size_full()
-                .overflow_y_scroll()
                 .children(failed.map(|e| crate::components::notice(crate::components::Notice::Failed(e), cx)))
                 .children(sections)
                 .test_support()
+                .overflow_y_scrollbar()
                 .into_any_element(),
             Err(message) => {
                 div().id("library-state").aria_label(message.clone()).child(empty_state(message, "")).test_support().into_any_element()

@@ -15,6 +15,7 @@ use crate::{
 use component::button::Button;
 use dokime_client_internal as api;
 use dokime_presentation::cycle;
+use component::scroll::ScrollableElement as _;
 use gpui_kit::*;
 
 pub struct Comparison {
@@ -136,6 +137,6 @@ impl Render for Comparison {
         }
         rows.push(Row { cells: open, open: None });
         let table = CompactTable { id: "comparison".into(), columns, rows }.render(cx);
-        div().id("compare-scroll").size_full().overflow_y_scroll().child(table)
+        div().id("compare-scroll").size_full().overflow_y_scrollbar().child(table)
     }
 }

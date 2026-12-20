@@ -613,7 +613,7 @@ impl Store {
         Ok((grid, count))
     }
 
-    #[tracing::instrument(name = "plot.grid", skip_all)]
+    #[tracing::instrument(level = "debug", name = "plot.grid", skip_all)]
     pub fn grid_window(&self, request: KindWindow<'_>, definition: &GridChart, reduction: Reduction) -> Result<(GridFrames, u64)> {
         let frame_key = |input: &Input| -> FrameKey {
             if request.group.is_none() {

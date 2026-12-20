@@ -31,6 +31,7 @@ use data::{Node, Plan};
 use dokime_client_internal as api;
 use dokime_presentation::cycle as model;
 use evidence::Evidence;
+use component::scroll::ScrollableElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::prelude::FluentBuilder;
@@ -634,9 +635,9 @@ impl Render for Cycle {
             .min_h_0()
             .flex_1()
             .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))))
-            .overflow_y_scroll()
             .child(content.flex_none().pb_6())
             .test_support()
+            .overflow_y_scrollbar()
             .into_any_element()
     }
 }

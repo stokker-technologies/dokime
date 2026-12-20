@@ -15,6 +15,7 @@ use crate::{
     state::Session,
 };
 use component::{ActiveTheme, Disableable, Sizable, button::Button, button::ButtonVariants as _, v_flex};
+use component::scroll::ScrollableElement as _;
 use gpui_kit::*;
 
 pub struct Connection {
@@ -257,6 +258,6 @@ impl Render for Connection {
                 }),
             ));
         }
-        v_flex().id("connect").size_full().overflow_y_scroll().items_center().justify_center().child(body)
+        v_flex().id("connect").size_full().overflow_y_scrollbar().items_center().justify_center().child(body)
     }
 }

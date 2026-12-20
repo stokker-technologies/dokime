@@ -110,7 +110,7 @@ struct PlotRead<'a> {
 
 /// Serve One Page. A Reply That Fits One Page Holds No View, So Live Refreshes Never Evict Paged Reads: Only a Reply
 /// Spanning Pages Is Continued, and Any Other Cut Asks a Later `at` Read to Resynchronize.
-#[tracing::instrument(name = "plot.operation", skip_all)]
+#[tracing::instrument(level = "debug", name = "plot.operation", skip_all)]
 pub async fn handle(context: &Context, request: SnapshotsListRequest) -> Result<SnapshotsListResponse> {
     host::complete(ID, context.settings.read_timeout, read(context, request)).await
 }

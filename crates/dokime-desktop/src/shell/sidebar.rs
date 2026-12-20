@@ -24,6 +24,7 @@ use component::{
     v_flex,
 };
 use dokime_client_internal::CycleSummary;
+use component::scroll::ScrollableElement as _;
 use gpui_kit::{assets::IconName, prelude::FluentBuilder, *};
 pub(super) use tree::Tree;
 use tree::slot;
@@ -72,7 +73,7 @@ impl Shell {
             .id("sidebar-pages")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p_2()
             .gap_1()
             .when(collapsed, |top| top.child(nav("Cycles", IconName::ListChecks, Command::OpenCycles, *current == Route::Cycles)))
