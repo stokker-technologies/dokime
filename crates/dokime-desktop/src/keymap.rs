@@ -122,6 +122,16 @@ mod tests {
     }
 
     #[test]
+    fn platform_keys_override_equivalent_sequences() {
+        let modifier = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+        let mut table: Table = toml::from_str("[Global]\n'secondary-k' = 'Search'\n'secondary-k secondary-shift-p' = 'Quit'").unwrap();
+        let user = format!("[Global]\n'{modifier}-k' = 'GoBack'\n'{modifier}-k shift-{modifier}-p' = ''");
+        merge(&mut table, toml::from_str(&user).unwrap());
+        assert_eq!(table["Global"].len(), 1);
+        assert_eq!(table["Global"][&format!("{modifier}-k")], "GoBack");
+    }
+
+    #[test]
     fn user_bindings_replace_and_remove_defaults() {
         let mut table: Table = toml::from_str(DEFAULT).unwrap();
         merge(&mut table, toml::from_str("[Global]\n\"secondary-q\" = \"\"\n\"secondary-=\" = \"DecreaseTextSize\"\n").unwrap());
