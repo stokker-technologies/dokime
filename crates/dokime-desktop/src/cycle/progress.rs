@@ -103,38 +103,36 @@ impl Progress {
         ))
     }
 
-    pub fn step(&self, cx: &App) -> Option<Div> {
-        let mut row = v_flex().gap_2();
-        if let Some(e) = self.execution(cx)
-            && let Some(p) = self.frame.as_ref().and_then(|f| f.value.as_ref()).or(e.progress.as_ref())
-        {
-            let show_label = e.finished_at.is_none() && !p.label.trim().is_empty();
-            if !show_label && p.total == 0 {
-                return None;
-            }
-            if show_label {
-                row = row.child(p.label.clone())
-            }
-            if p.total > 0 {
-                let done = p.completed.min(p.total);
-                row = row.child(
-                    h_flex()
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex_1()
-                                .rounded_full()
-                                .overflow_hidden()
-                                .bg(cx.theme().muted)
-                                .h_2()
-                                .child(div().h_full().bg(cx.theme().primary).w(relative(done as f32 / p.total as f32))),
-                        )
-                        .child(div().text_sm().child(format!("{done}/{}", p.total))),
-                );
-            }
-            return Some(row);
+    /// What the run is doing now, such as "Step 3 of 8 · Rotate Antenna", while it runs.
+    pub fn step_label(&self, cx: &App) -> Option<String> {
+        let e = self.execution(cx)?;
+        let p = self.frame.as_ref().and_then(|f| f.value.as_ref()).or(e.progress.as_ref())?;
+        let label = p.label.trim();
+        (e.finished_at.is_none() && !label.is_empty()).then(|| label.to_owned())
+    }
+    /// The run's progress bar with its count, while its total is known.
+    pub fn bar(&self, cx: &App) -> Option<Div> {
+        let e = self.execution(cx)?;
+        let p = self.frame.as_ref().and_then(|f| f.value.as_ref()).or(e.progress.as_ref())?;
+        if p.total == 0 {
+            return None;
         }
-        None
+        let done = p.completed.min(p.total);
+        Some(
+            h_flex()
+                .gap_3()
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .rounded(cx.theme().radius)
+                        .overflow_hidden()
+                        .bg(cx.theme().muted)
+                        .h_1p5()
+                        .child(div().h_full().bg(cx.theme().info).w(relative(done as f32 / p.total as f32))),
+                )
+                .child(div().text_sm().text_color(cx.theme().muted_foreground).child(format!("{done}/{}", p.total))),
+        )
     }
     pub fn execution<'a>(&'a self, cx: &'a App) -> Option<&'a api::ExecutionDetail> {
         self.detail.read(cx).value.as_ref()?.execution.as_ref()
