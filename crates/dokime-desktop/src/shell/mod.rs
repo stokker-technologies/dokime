@@ -496,9 +496,6 @@ impl Render for Shell {
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 /// `title`, with the first keys bound to the command `name` (as the keybindings files have them).
 fn shortcut_tooltip(title: &str, name: &str, cx: &App) -> String {
     let keys = cx.try_global::<crate::keymap::Shortcuts>().and_then(|s| s.keys(name).next());
@@ -519,3 +516,6 @@ fn shortcut_tooltip(title: &str, name: &str, cx: &App) -> String {
         .join(" ");
     format!("{title} ({label})")
 }
+
+#[cfg(test)]
+mod tests;
