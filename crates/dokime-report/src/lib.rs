@@ -6,15 +6,18 @@
 //
 // ***
 
-//! Client-only reader for the capture embedded by Reports.Create.
+//! Offline report capture format and browser reader.
 
 use dokime_protocol::host::ReportCapture;
 use prost::Message;
 
 #[cfg(target_arch = "wasm32")]
 mod canvas;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod detail;
 #[cfg(target_arch = "wasm32")]
 mod view;
+pub mod zoom;
 
 pub fn decode(bytes: &[u8]) -> Result<ReportCapture, &'static str> {
     ReportCapture::decode(bytes).map_err(|_| "Invalid Report Capture")

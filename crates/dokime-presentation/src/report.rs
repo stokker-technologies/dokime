@@ -446,15 +446,16 @@ pub fn trace(executions: &[ReportExecution]) -> Vec<TraceGroup> {
         .collect()
 }
 
-pub struct Chart {
+pub struct Chart<'a> {
+    pub context: Option<&'a dokime_protocol::model::Value>,
     pub plot: dokime_plots::Plot,
     pub statistics: Vec<Vec<String>>,
 }
 
 pub fn chart<'a>(
-    notes: impl Iterator<Item = &'a evidence::OperatorNote>, e: Option<&ReportExecution>, definition: &DocumentPlotDefinition,
+    notes: impl Iterator<Item = &'a evidence::OperatorNote>, e: Option<&'a ReportExecution>, definition: &DocumentPlotDefinition,
     id: Option<&str>, theme: &dokime_plots::Theme,
-) -> Result<Chart, String> {
+) -> Result<Chart<'a>, String> {
     use crate::plots;
     let descriptor = plots::descriptor(definition).ok_or("Plot Unavailable · Data was not saved with the report.")?;
     let key = definition.request.as_ref().and_then(|r| r.plot_id.as_deref()).or(id).ok_or("Missing Plot Binding")?;
@@ -500,7 +501,11 @@ pub fn chart<'a>(
     }
     plots::add_markers(&mut plot, &markers);
     let statistics = plots::statistics(&descriptor, data).into_iter().map(|s| std::iter::once(s.label).chain(s.cells).collect()).collect();
-    Ok(Chart { plot, statistics })
+    Ok(Chart {
+        plot,
+        statistics,
+        context: data.context.as_ref(),
+    })
 }
 
 fn play_samples(plot: &mut dokime_plots::Plot, frame: &plots::PlotFrame) {

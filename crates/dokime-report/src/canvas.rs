@@ -165,6 +165,8 @@ fn point(e: &PointerEvent) -> Point {
 
 struct Chart {
     model: Plot,
+    detail: Option<crate::detail::Detail>,
+    last: usize,
     view: Viewport,
     theme: Theme,
     area: Rect,
@@ -324,6 +326,9 @@ impl Chart {
         if w < 1. || h < 1. {
             return;
         }
+        if let Some(detail) = &mut self.detail {
+            detail.update(&mut self.model, &self.view, f64::from(w) * scale, index < self.last);
+        }
         match &mut self.model {
             Plot::Xy(x) => x.shown_until = Some(index + 1),
             Plot::GridChart(g) => g.selected = index,
@@ -383,7 +388,9 @@ impl Chart {
 
 /// A plot as one card's body: the chart, its playback controls, the description, then the
 /// statistics table that doubles as the legend (swatch, cursor values, whole-run statistics).
-pub fn plot(model: Plot, theme: Theme, cursor: Cursor, description: Option<String>, statistics: Vec<Vec<String>>) -> AnyView {
+pub fn plot(chart: report::Chart<'_>, theme: Theme, cursor: Cursor, description: Option<String>) -> AnyView {
+    let report::Chart { plot: mut model, statistics, context } = chart;
+    let detail = crate::zoom::Pyramid::read(context).and_then(|p| crate::detail::Detail::new(&mut model, p));
     let readout = RwSignal::new(Readout::default());
     let last = report::samples(&model).saturating_sub(1);
     let index = RwSignal::new(last);
@@ -391,6 +398,8 @@ pub fn plot(model: Plot, theme: Theme, cursor: Cursor, description: Option<Strin
     let speed = RwSignal::new(1.);
     let visible = RwSignal::new(false);
     let chart = RwSignal::new(Chart {
+        detail,
+        last,
         model,
         theme,
         cursor,

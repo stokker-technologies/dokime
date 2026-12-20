@@ -116,6 +116,7 @@ canvas { width: 100%; height: clamp(270px,35vh,460px); display: block; cursor: c
   article { padding: 10px }
 }
 @media print {
+  details.group::details-content { content-visibility: visible }
   :root,.dark { color-scheme: light; --background: white; --card: white; --foreground: black; --muted: #eee; --muted-foreground: #444; --border: #ccc }
   nav,button,input,select,.tabs,.pager,.controls { display: none }
   main,.shell,.grid { display: block; padding: 0 }
