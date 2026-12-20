@@ -451,6 +451,10 @@ fn main() {
     tracing::subscriber::set_global_default(tracing_subscriber::registry().with(report_times.clone())).unwrap();
     report::adapter("dokime");
     let filter = env::args().skip(1).find(|argument| !argument.starts_with('-'));
+    if filter.as_deref() == Some("large-refresh") {
+        live::large_refresh(&executor);
+        return;
+    }
     let shared = |group: &str| filter.as_deref().is_none_or(|filter| group.contains(filter) || filter.contains(group));
     if shared("workload") {
         shared::workload(&executor);

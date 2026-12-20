@@ -85,7 +85,7 @@ use crate::gate::{self, ReadGate};
 /// A Stream File Unwritten This Long Is Closed Until Its Next Append.
 const STREAM_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
 
-const FORMAT: &str = "dokime.columnar.v7";
+const FORMAT: &str = "dokime.columnar.v8";
 /// Concurrent Snapshot Reads Beside the Single Writer.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
@@ -997,6 +997,7 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE INDEX IF NOT EXISTS arrow_source ON arrow_chunks(source,last,first);
             CREATE INDEX IF NOT EXISTS arrow_file ON arrow_chunks(file,first);
             CREATE INDEX IF NOT EXISTS arrow_file_end ON arrow_chunks(file,end_ns,first);
+            CREATE TABLE IF NOT EXISTS arrow_batches(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id) ON DELETE CASCADE,first INTEGER NOT NULL,last INTEGER NOT NULL,start_ns INTEGER,end_ns INTEGER,offset INTEGER NOT NULL,metadata INTEGER NOT NULL,body INTEGER NOT NULL,rows INTEGER NOT NULL,digest BLOB NOT NULL,PRIMARY KEY(chunk,last)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS stream_previews(file INTEGER NOT NULL REFERENCES storage_stream_files(id),field TEXT NOT NULL,through INTEGER NOT NULL,start_ns INTEGER NOT NULL,end_ns INTEGER NOT NULL,encoding INTEGER NOT NULL CHECK(encoding=1),payload BLOB NOT NULL,PRIMARY KEY(file,field));
             CREATE TABLE IF NOT EXISTS chunk_buckets(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id) ON DELETE CASCADE,field TEXT NOT NULL,width INTEGER NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(chunk,field,width)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS deleted_files(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);

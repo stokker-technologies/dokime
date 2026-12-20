@@ -107,7 +107,9 @@ impl Store {
             return Err(Error::Data("supply a positive raw limit or at least three LTTB vertices"));
         }
         let boolean = self.boolean_window(window)?;
-        let (summary, bins) = self.series_window(window, boolean)?;
+        // Raw and numeric LTTB read their points directly. Neither consumes a MinMax preview.
+        let draw_bins = technique != Downsample::Raw && (boolean || technique != Downsample::Lttb);
+        let (summary, bins) = self.series_window(window, boolean, draw_bins)?;
         let count = summary.count;
         if count > limit as u64 && !boolean && technique == Downsample::Lttb && limit < 3 {
             return Err(Error::Data("supply at least three LTTB vertices or include every selected sample"));
@@ -115,7 +117,7 @@ impl Store {
         if technique == Downsample::Raw && count > limit as u64 {
             return Err(Error::Data("narrow the raw plot window or select downsampling"));
         }
-        if count > limit as u64 && (boolean || !matches!(technique, Downsample::Raw | Downsample::Lttb)) {
+        if count > limit as u64 && draw_bins {
             return Ok((binned(&bins, boolean), summary, count));
         }
         let schema = Arc::new(Schema::new(vec![
@@ -203,8 +205,8 @@ impl Store {
         series(&self.selected(*window, false, false)?, self.boolean_window(*window)?)
     }
     #[tracing::instrument(level = "debug", name = "plot.preview", skip_all)]
-    fn series_window(&self, window: NumericWindow<'_>, boolean: bool) -> Result<(PlotSeriesSummary, Vec<NumericBin>)> {
-        let selected = self.selected(window, true, false)?;
+    fn series_window(&self, window: NumericWindow<'_>, boolean: bool, bins: bool) -> Result<(PlotSeriesSummary, Vec<NumericBin>)> {
+        let selected = self.selected(window, bins, false)?;
         Ok((series(&selected, boolean)?, selected.bins))
     }
     /// A Window's Moments, Exact Median and, When Asked, Display Bins or Value Histogram: the Field's Incremental
@@ -323,7 +325,7 @@ impl Store {
     }
     pub fn time_series_window(&self, window: NumericWindow<'_>) -> Result<(PlotColumn, PlotSeriesSummary, u64)> {
         let boolean = self.boolean_window(window)?;
-        let (summary, bins) = self.series_window(window, boolean)?;
+        let (summary, bins) = self.series_window(window, boolean, true)?;
         let count = summary.count;
         Ok((binned(&bins, boolean), summary, count))
     }
