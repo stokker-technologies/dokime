@@ -438,15 +438,15 @@ impl Shell {
             let search = page.search.clone();
             let loading = r.task.is_some() || open.loading();
             body = body
-                .child(crate::components::empty_state(
+                .child(crate::components::notice(
                     if loading {
-                        "Loading…"
+                        crate::components::Notice::Loading
                     } else if *f == Default::default() {
-                        "No Cycles"
+                        crate::components::Notice::Empty("No Cycles".into())
                     } else {
-                        "No Matching Cycles"
+                        crate::components::Notice::Empty("No Matching Cycles".into())
                     },
-                    "",
+                    cx,
                 ))
                 .when(!loading && *f != Default::default(), |d| {
                     d.child(Button::new("clear-filters").min_h(crate::settings_page::control_height(cx)).label("Clear Filters").on_click(

@@ -407,11 +407,11 @@ impl Cycle {
             }
         }
         let body = if let Some(error) = &history.error {
-            components::notice(Notice::Failed(message(error).into()), cx).into_any_element()
+            components::notice_card(Notice::Failed(message(error).into()), cx).into_any_element()
         } else if history.value.is_none() {
-            components::notice(Notice::Loading, cx).into_any_element()
+            components::notice_card(Notice::Loading, cx).into_any_element()
         } else if rows.is_empty() {
-            components::notice(Notice::Empty("No Answers".into()), cx).into_any_element()
+            components::notice_card(Notice::Empty("No Answers".into()), cx).into_any_element()
         } else {
             CompactTable {
                 id: "prompt-history".into(),
@@ -459,7 +459,7 @@ impl Render for Cycle {
                 .id("cycle-state")
                 .size_full()
                 .aria_label(title)
-                .child(components::empty_state(title, description))
+                .child(components::empty_state(title, description, cx))
                 .test_support()
                 .into_any_element();
         };
@@ -587,7 +587,7 @@ impl Render for Cycle {
                 div()
                     .id("cycle-state")
                     .aria_label("No Cases")
-                    .child(components::empty_state("No Cases", "Add cases from the library."))
+                    .child(components::empty_state("No Cases", "Add cases from the library.", cx))
                     .test_support(),
             )
         }

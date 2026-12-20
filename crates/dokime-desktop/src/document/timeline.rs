@@ -424,8 +424,9 @@ impl Render for Timeline {
         let mut body = v_flex().w_full().min_w_0().gap_2().children(self.error.clone().map(|e| e.clone().test_text(e)));
         if self.entries.is_empty() {
             return body.when(self.error.is_none(), |el| {
-                let status = if self.loading { "Loading Records" } else { "No Records" };
-                el.child(crate::components::empty_line(status, cx))
+                let notice =
+                    if self.loading { crate::components::Notice::Loading } else { crate::components::Notice::Empty("No Records".into()) };
+                el.child(crate::components::notice_card(notice, cx))
             });
         }
         body = body.child(self.controls(window, cx));

@@ -227,7 +227,7 @@ fn live_records(cx: &mut TestAppContext) {
     let shows = |w: &Window, text: &str| gpui_kit::base::test_support::texts(w).iter().any(|s| s.visible() && s.text() == text);
     act(window, cx, |w, _| assert!(shows(w, "No Records")));
     timeline.update(cx, |t, cx| t.sample_status(true, None, cx));
-    act(window, cx, |w, _| assert!(shows(w, "Loading Records")));
+    act(window, cx, |w, _| assert!(shows(w, "Loading…")));
     timeline.update(cx, |t, cx| t.sample_status(false, Some("Records Unavailable"), cx));
     act(window, cx, |w, _| assert!(shows(w, "Records Unavailable")));
     timeline.update(cx, |t, cx| {

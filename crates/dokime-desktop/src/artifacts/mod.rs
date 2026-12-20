@@ -14,7 +14,6 @@ mod tree;
 
 use crate::{
     client,
-    components::empty_state,
     state::{Change, Projection, Session},
 };
 use component::scroll::ScrollableElement as _;

@@ -354,7 +354,7 @@ impl Form {
         let groups = crate::parameters::groups(self.editor.parameters(), &query, |i| !changed_only || self.editor.changed(i, cx));
         let mut out = v_flex().gap_4();
         if groups.is_empty() {
-            return out.child(crate::components::empty_line("No Parameters Match", cx));
+            return out.child(crate::components::notice_card(crate::components::Notice::Empty("No Parameters Match".into()), cx));
         }
         let titled = groups.len() > 1 || groups.iter().any(|(g, _)| !g.is_empty());
         let columns = self.columns(cx);

@@ -141,7 +141,7 @@ impl Render for Notifications {
         let inbox = self.inbox.clone();
         let entries = &self.inbox.read(cx).entries;
         if entries.is_empty() {
-            return empty_state("No Notifications", "New messages will appear here.").into_any_element();
+            return empty_state("No Notifications", "New messages will appear here.", cx).into_any_element();
         }
         v_flex()
             .id("notifications")

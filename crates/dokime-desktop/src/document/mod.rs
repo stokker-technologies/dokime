@@ -15,7 +15,7 @@ pub(crate) mod tests;
 
 use crate::{
     artifacts::Artifacts,
-    components::{self, Cell, Column, CompactTable, Notice, Row, Width, card, empty_state, markdown, metric},
+    components::{self, Cell, Column, CompactTable, Notice, Row, Width, card, markdown, metric},
     connection::host,
     plots::data::Panels,
     state::{Change, Projection, Session},
@@ -274,7 +274,7 @@ impl Document {
                         section = if let Some(reason) = unavailable {
                             section.child(reason.to_string())
                         } else if *loading {
-                            section.child("Loading…")
+                            section.child(components::notice_card(Notice::Loading, cx))
                         } else {
                             section.child(self.grid(children, data, &key, w, cx))
                         }
@@ -379,7 +379,7 @@ impl Document {
     fn render_section(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let capture = self.capture.read(cx);
         let Some(data) = capture.value.clone() else {
-            return notice(capture.error.as_ref().map(|e| e.message()));
+            return notice(capture.error.as_ref().map(|e| e.message()), cx);
         };
         let (title, subtitle, body) = match section {
             Section::Artifacts => {
@@ -397,11 +397,11 @@ impl Document {
                 self.panels.annotations(&data.prompts, notes, cx);
                 self.panels.begin(self.session.read(cx).client.clone(), window, cx);
                 if self.pages.is_empty() {
-                    return notice(self.error.as_deref());
+                    return notice(self.error.as_deref(), cx);
                 }
                 let doc = match assemble(&self.pages) {
                     Ok(doc) => doc,
-                    Err(e) => return notice(Some(e)),
+                    Err(e) => return notice(Some(e), cx),
                 };
                 let mut report = v_flex().gap_3().children(self.error.clone()).children(doc.warnings.iter().map(|w| w.message.clone()));
                 if doc.nodes.iter().any(report_node) {
@@ -414,7 +414,7 @@ impl Document {
                         cx,
                     ));
                 } else if data.live {
-                    report = report.child("No Report Data Yet");
+                    report = report.child(components::notice_card(Notice::Waiting("No Report Data Yet".into()), cx));
                 } else if doc.warnings.is_empty() {
                     return div().into_any_element();
                 }
@@ -427,7 +427,7 @@ impl Document {
                         let groups = dokime_presentation::traceability::groups(&page.snapshots);
                         if groups.is_empty() {
                             // An empty section still reads as a card, like every other section.
-                            components::frame(cx).p_3().child(components::notice(Notice::Empty("No Traceability Recorded".into()), cx))
+                            components::notice_card(Notice::Empty("No Traceability Recorded".into()), cx)
                         } else {
                             v_flex().gap_3().children(groups.into_iter().enumerate().map(|(i, group)| {
                                 CompactTable {
@@ -477,7 +477,7 @@ impl Render for Document {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let capture = self.capture.read(cx);
         if capture.value.is_none() {
-            return notice(capture.error.as_ref().map(|e| e.message()));
+            return notice(capture.error.as_ref().map(|e| e.message()), cx);
         }
         let mut view = v_flex().id("document").size_full().overflow_y_scroll().p_4().gap_4();
         for section in [Section::Artifacts, Section::Report, Section::Records, Section::Traceability] {
@@ -487,18 +487,14 @@ impl Render for Document {
     }
 }
 
-fn notice(error: Option<&str>) -> AnyElement {
+fn notice(error: Option<&str>, cx: &App) -> AnyElement {
     let state = match error {
-        Some(message) => empty_state("Document Unavailable", message.to_owned()),
-        None => empty_state("Loading Document", String::new()),
+        Some(message) => components::notice_card_with(Notice::Failed("Document Unavailable".into()), Some(message.to_owned().into()), cx),
+        None => components::notice_card(Notice::Loading, cx),
     };
     div()
         .id("document-notice")
         .w_full()
-        .min_h(px(128.))
-        .flex()
-        .items_center()
-        .justify_center()
         .child(state)
         .test_support()
         .aria_label(if error.is_some() { "Document Unavailable" } else { "Loading Document" })
