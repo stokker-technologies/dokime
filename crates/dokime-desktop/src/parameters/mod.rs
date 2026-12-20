@@ -42,8 +42,8 @@ impl Editor {
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &Entity<InputState>> {
         self.0.iter().map(|(_, input)| input)
     }
-    /// The parameter fields in `columns` columns. Each field stacks its label, its control and
-    /// a hint under the control, so controls line up whatever the label's length; flags are switches.
+    /// The parameter fields in `columns` columns. Each field stacks its label, its control (a
+    /// switch for flags) and a hint line, so controls line up whatever the label's length.
     pub(crate) fn render(&self, error: Option<(&str, &str)>, busy: bool, columns: u16, cx: &App) -> Div {
         div().grid().grid_cols(columns).gap_x_6().gap_y_4().children(self.0.iter().enumerate().map(|(i, (p, input))| {
             let flag = p.r#type() == ValueType::Boolean && p.choices.is_empty();
@@ -105,12 +105,13 @@ impl Editor {
                         )
                     })
                 });
-                v_flex().gap_1().child(
+                // The switch sits where a text field's box would, under the label.
+                v_flex().gap_1().child(label).child(
                     h_flex()
                         .min_h(crate::settings_page::control_height(cx))
-                        .gap_2()
-                        .child(label.flex_1().min_w_0())
-                        .child(switch)
+                        .gap_1()
+                        .items_center()
+                        .child(div().flex_1().min_w_0().child(switch))
                         .child(reset),
                 )
             } else {
@@ -133,7 +134,8 @@ impl Editor {
                         .filter(|(id, _)| p.metadata.as_ref().is_some_and(|m| m.identifier == *id))
                         .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
                 )
-                .children((!hints.is_empty()).then(|| div().text_xs().text_color(cx.theme().muted_foreground).child(hints.join(" · "))))
+                // Every field keeps its hint line, empty or not, so rows line up across columns.
+                .child(div().min_h(rems(1.)).text_xs().text_color(cx.theme().muted_foreground).child(hints.join(" · ")))
         }))
     }
     pub(crate) fn overrides(&self, cx: &App) -> std::collections::BTreeMap<String, crate::settings::Value> {
