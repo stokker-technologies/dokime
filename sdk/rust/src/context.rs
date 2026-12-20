@@ -721,6 +721,7 @@ impl Context {
             value: Some(value),
             source: options.source,
             unit: options.unit,
+            section: options.section,
         };
         host.evidence
             .traceability

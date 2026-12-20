@@ -62,6 +62,7 @@ use crate::stream::{self, Sampler};
 use crate::sync::SyncStore;
 use crate::template::validate_names;
 use crate::testing::Selected;
+pub use crate::traceability::Traceability;
 use crate::{Declarations, Error, Lane, Message, Payload, RecordContract, Result};
 use crate::{PromptDefinitions, RecordContracts, Suites};
 use crate::{Setting, SettingDeclaration};
@@ -102,6 +103,8 @@ pub struct Plugin {
     pub store: Option<SyncStore>,
     /// The settings page this plugin composes for itself, in place of the generic settings list.
     pub page: Option<Page>,
+    /// The entries this plugin contributes to every execution's traceability.
+    pub traceability: Option<Traceability>,
 }
 
 /// Plugin-lived state shared with every operation.
@@ -569,6 +572,7 @@ impl Plugin {
             secrets: Vec::new(),
             store: None,
             page: None,
+            traceability: None,
         }
     }
 
@@ -605,6 +609,12 @@ impl Plugin {
                 .assembly
                 .registrations
                 .push(Box::new(move |inner, executions, identifier| store.register(identifier, executions, inner)));
+        }
+        if let Some(traceability) = self.traceability {
+            assembled
+                .assembly
+                .registrations
+                .push(Box::new(move |inner, executions, identifier| traceability.register(inner, executions, identifier)));
         }
         if let Some(page) = self.page {
             assembled

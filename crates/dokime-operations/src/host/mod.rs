@@ -146,6 +146,8 @@ pub struct Context {
     pub follows: Arc<files::follows::Follows>,
     pub views: Arc<views::Retained>,
     pub artifacts: Arc<content::Catalog>,
+    /// Default Traceability Facts, Read Once per Host and per Plugin Start.
+    pub traceability: Arc<evidence::traceability::defaults::Defaults>,
 }
 #[derive(Clone, Debug)]
 pub struct Progress {

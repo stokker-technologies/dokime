@@ -1600,6 +1600,14 @@ pub struct TraceabilityEntry {
     pub source: ::prost::alloc::string::String,
     #[prost(string, tag = "4")]
     pub unit: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub section: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TraceabilityContribution {
+    #[prost(string, tag = "1")]
+    pub read: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

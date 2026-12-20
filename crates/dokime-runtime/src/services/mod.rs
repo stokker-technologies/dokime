@@ -79,6 +79,7 @@ use dokime_operations::host::Context;
 use dokime_operations::host::HostIdentity;
 use dokime_operations::host::content;
 use dokime_operations::host::credentials::{CredentialNamespace, Vault};
+use dokime_operations::host::evidence::traceability::defaults::Defaults;
 use dokime_operations::host::executions::commands;
 use dokime_operations::host::files::captures::Captures;
 use dokime_operations::host::files::follows::Follows;
@@ -355,6 +356,13 @@ async fn open(
 
 /* === Private Functions === */
 
+/// One Key of the User's Global Git Configuration, Absent When Git or the Key Is Missing.
+fn git_config(key: &str) -> Option<String> {
+    let output = crate::process::command("git").args(["config", "--global", "--get", key]).output().ok()?;
+    let value = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (output.status.success() && !value.is_empty()).then_some(value)
+}
+
 pub(crate) struct Assembly {
     pub runtime: Arc<Runtime<Application>>,
     pub context: Arc<Context>,
@@ -418,6 +426,7 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
         follows: Arc::new(Follows::new(host.settings.capture.clone(), sources)),
         views: Arc::default(),
         artifacts: Arc::default(),
+        traceability: Arc::new(Defaults::new(git_config)),
     });
     host.executions.bind_context(&context)?;
     host.executions

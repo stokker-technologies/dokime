@@ -32,7 +32,7 @@ use dokime::Error;
 use dokime::operations;
 use dokime::parameters::Number;
 use dokime::plugin::Suite;
-use dokime::templates::Context;
+use dokime::templates::{Context, TraceabilitySetOptions};
 use dokime::{Parameter, Result, Value};
 
 /* === Constants === */
@@ -174,9 +174,17 @@ pub async fn attach(ctx: &Context, filename: &str, content_type: &str, bytes: &[
     Ok(())
 }
 
-/// Replace One Execution Traceability Entry at Its Current Revision.
+/// Replace One Execution Traceability Entry at Its Current Revision, Shown Under the Device or Bench Section.
 pub async fn trace(ctx: &Context, id: &str, label: &str, value: Value, unit: &str, source: &str) -> Result<()> {
-    ctx.traceability(id, value, label, source, unit).await
+    let section = if source == "bench" { "Bench" } else { "Device" };
+    let options = TraceabilitySetOptions {
+        label: label.into(),
+        source: source.into(),
+        unit: unit.into(),
+        section: section.into(),
+        ..Default::default()
+    };
+    ctx.traceability_with(id, value, options).await
 }
 
 /* === Private Functions === */

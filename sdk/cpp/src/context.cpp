@@ -111,7 +111,8 @@ void Context::progress(std::uint64_t completed, std::uint64_t total, string labe
   options.request_id = dokime::detail::mutation_identity(move(request_id));
   host().executions.progress.set(value, current.revision(), options);
 }
-void Context::traceability(string identifier, Value value, string label, string source, string unit, optional<string> request_id) {
+void Context::traceability(string identifier, Value value, string label, string source, string unit, string section,
+                           optional<string> request_id) {
   HostEvidenceTraceabilityGetOptions options;
   options.entry = identifier;
   const auto current = host().evidence.traceability.get(options);
@@ -121,6 +122,7 @@ void Context::traceability(string identifier, Value value, string label, string 
   *entry.mutable_value() = move(value);
   entry.set_source(move(source));
   entry.set_unit(move(unit));
+  entry.set_section(move(section));
   HostEvidenceTraceabilitySetOptions replacing;
   replacing.request_id = dokime::detail::mutation_identity(move(request_id));
   host().evidence.traceability.set(entry, current.revision(), identifier, replacing);

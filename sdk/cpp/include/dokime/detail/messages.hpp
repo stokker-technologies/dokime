@@ -310,6 +310,7 @@ using ::dokime::host::v1::executions::ProgressGetResponse;
 using ::dokime::model::v1::CapturedArtifact;
 using ::dokime::model::v1::CaptureGap;
 using ::dokime::model::v1::CaptureGapReason;
+using ::dokime::model::v1::TraceabilityContribution;
 using ::dokime::model::v1::TraceabilityEntry;
 inline constexpr auto CAPTURE_GAP_REASON_UNSPECIFIED = static_cast<::dokime::model::v1::CaptureGapReason>(0);
 inline constexpr auto CAPTURE_GAP_REASON_TRUNCATED = static_cast<::dokime::model::v1::CaptureGapReason>(1);

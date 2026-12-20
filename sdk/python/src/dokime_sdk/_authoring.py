@@ -32,6 +32,7 @@ from dokime_sdk._generated.proto.model.v1.suites_pb2 import TestCaseTemplate
 from ._generated.proto.model.v1.execution_pb2 import Step as StepMessage
 from ._generated.proto.model.v1.prompts_pb2 import PROMPT_ARCHETYPE_CHOICE, Prompt
 from ._generated.proto.model.v1.suites_pb2 import Suite as SuiteMessage
+from ._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry as TraceabilityEntryMessage
 from ._parameters import Parameter, Parameters
 from ._payloads import Payload, message_type
 from ._values import Scalar, encode
@@ -135,6 +136,25 @@ class Record[T: Payload]:
 
     def time_since(self, other: "Record[Any]") -> "Expression":
         return self.field()._transform(TransformExpression(time_between=other.identifier))
+
+
+@dataclass(frozen=True)
+class TraceabilityEntry:
+    identifier: str
+    _: KW_ONLY
+    value: Scalar
+    label: str = ""
+    unit: str = ""
+    section: str = ""
+
+    def _definition(self, *, source: str = "") -> TraceabilityEntryMessage:
+        return TraceabilityEntryMessage(
+            metadata={"identifier": self.identifier, "label": self.label or self.identifier},
+            value=encode(self.value),
+            source=source,
+            unit=self.unit,
+            section=self.section,
+        )
 
 
 @dataclass(frozen=True)

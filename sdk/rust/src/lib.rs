@@ -46,6 +46,7 @@ mod suite;
 pub mod sync;
 mod template;
 pub mod testing;
+mod traceability;
 mod transfers;
 
 /* === Re-Exports === */

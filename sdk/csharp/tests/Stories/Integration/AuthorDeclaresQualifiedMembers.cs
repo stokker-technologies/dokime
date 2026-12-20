@@ -113,6 +113,56 @@ public sealed class AuthorDeclaresQualifiedMembers
   }
 
   [Fact]
+  public async Task TraceabilityOverrideDeclaresAProtectedReaderAndEncodesEntries()
+  {
+    var plugin = new TraceabilityPlugin();
+    await using var server = await PluginServer.StartAsync(plugin);
+    var description = await server.Wire.DescribeAsync();
+    var section = Assert.Single(description.Declarations.Sections, item => item.Type == TraceabilityContribution.Descriptor.FullName);
+    var read = TraceabilityContribution.Parser.ParseFrom(section.Payload).Read;
+    Assert.Equal($"{plugin.Identifier}.traceability.read", read);
+    Assert.Equal(Harmos.Visibility.Protected, Assert.Single(description.Declarations.Operations, item => item.Id == read).Visibility);
+    var response = await server.Wire.InvokeAsync<TraceabilityReadResponse>(description, read, new TraceabilityReadRequest());
+    Assert.Collection(response.Entries,
+      entry =>
+      {
+        Assert.Equal(new Metadata { Identifier = "voltage", Label = "Voltage" }, entry.Metadata);
+        Assert.Equal(new Dokime.Value { Number = 3.3 }, entry.Value);
+        Assert.Equal("V", entry.Unit);
+        Assert.Equal("Supply", entry.Section);
+        Assert.Empty(entry.Source);
+      },
+      entry =>
+      {
+        Assert.Equal("serial", entry.Metadata.Identifier);
+        Assert.Equal(new Dokime.Value { Text = "A123" }, entry.Value);
+      });
+  }
+
+  [Fact]
+  public async Task PluginWithoutTraceabilityDeclaresNeitherSectionNorReader()
+  {
+    var plugin = new LifecyclePlugin();
+    await using var server = await PluginServer.StartAsync(plugin);
+    var description = await server.Wire.DescribeAsync();
+    Assert.DoesNotContain(description.Declarations.Sections, item => item.Type == TraceabilityContribution.Descriptor.FullName);
+    Assert.DoesNotContain(description.Declarations.Operations, item => item.Id == $"{plugin.Identifier}.traceability.read");
+  }
+
+  private sealed class TraceabilityPlugin : Dokime.Plugin
+  {
+    public override Task<IReadOnlyList<Dokime.Operations.TraceabilityEntry>> TraceabilityAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default)
+    {
+      Assert.Same(this, context.Plugin);
+      Assert.Equal(context.CancellationToken, cancellationToken);
+      return Task.FromResult<IReadOnlyList<Dokime.Operations.TraceabilityEntry>>([
+        new() { Identifier = "voltage", Value = 3.3, Label = "Voltage", Unit = "V", Section = "Supply" },
+        new() { Identifier = "serial", Value = "A123" }
+      ]);
+    }
+  }
+
+  [Fact]
   public void ClassesDeclareQualifiedMembersWithoutRunningThem()
   {
     var plugin = new ExamplePlugin();
