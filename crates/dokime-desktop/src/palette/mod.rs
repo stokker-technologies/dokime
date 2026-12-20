@@ -250,7 +250,7 @@ impl Shell {
                 .child(
                     div()
                         .w((w.rem_size() * (620. / 15.)).min(w.viewport_size().width - px(48.)))
-                        .rounded_md()
+                        .rounded(cx.theme().radius)
                         .shadow_lg()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(list),
@@ -292,7 +292,7 @@ fn shortcuts(w: &mut Window, cx: &mut App) {
                     h_flex()
                         .min_h(row_height(cx))
                         .px_2()
-                        .rounded_sm()
+                        .rounded(cx.theme().radius)
                         .hover(|r| r.bg(cx.theme().muted))
                         .child(div().flex_1().text_size(rems(0.9)).child(e.title))
                         .child(keys(e.keys))

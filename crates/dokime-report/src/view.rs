@@ -159,7 +159,7 @@ fn page(r: Saved, index: usize) -> AnyView {
             content.push(section("Traceability", "Execution Context", move || {
                 let groups = report::trace(executions);
                 if groups.is_empty() {
-                    return view! {<p>"No Traceability Recorded"</p>}.into_any();
+                    return view! {<div class="card"><p class="empty">"No Traceability Recorded"</p></div>}.into_any();
                 }
                 groups.into_iter().map(|(name, values)| view! {<h3>{name}</h3>{pairs(values)}}).collect_view().into_any()
             }));
@@ -245,13 +245,15 @@ fn files(r: Saved, s: Page) -> AnyView {
     let files = StoredValue::new(items.into_iter().map(|a| (a.metadata.artifact_id.as_str(), a)).collect());
     let gallery = RwSignal::new(false);
     view! {
-        <div class="tabs">
-            <button class:active=move||!gallery.get() on:click=move|_|gallery.set(false)>"Files "{count}</button>
-            <button class:active=move||gallery.get() on:click=move|_|gallery.set(true)>"Media "{media_count}</button>
-        </div>
-        <div hidden=move||gallery.get()>{folder(r,files,tree)}</div>
-        <div class="gallery" hidden=move||!gallery.get()>
-            {paged(media_count,0,move|i|file(r,files,&media[i].artifact_id,None))}
+        <div class="card browser">
+            <div class="tabs">
+                <button class:active=move||!gallery.get() on:click=move|_|gallery.set(false)>"Files "{count}</button>
+                <button class:active=move||gallery.get() on:click=move|_|gallery.set(true)>"Media "{media_count}</button>
+            </div>
+            <div class="body" hidden=move||gallery.get()>{folder(r,files,tree)}</div>
+            <div class="body gallery" hidden=move||!gallery.get()>
+                {paged(media_count,0,move|i|file(r,files,&media[i].artifact_id,None))}
+            </div>
         </div>
     }
     .into_any()

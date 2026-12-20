@@ -375,6 +375,18 @@ impl Render for Shell {
                     .on_click(cx.listener(move |this, _, window, cx| this.travel(forward, window, cx))),
             );
         }
+        // Focus mode is a view of the whole window, so it lives in the app bar beside navigation.
+        if let Route::Cycle { focus, .. } = self.history.current {
+            bar = bar.child(
+                Button::new("focus-mode")
+                    .ghost()
+                    .small()
+                    .size(height)
+                    .icon(if focus { IconName::Minimize2 } else { IconName::Maximize2 })
+                    .tooltip(if focus { "Exit Focus Mode (F11)" } else { "Focus Mode (F11)" })
+                    .on_click(cx.listener(|this, _, w, cx| this.toggle_focus(w, cx))),
+            );
+        }
         if let Some(label) = self.updates.read(cx).badge {
             bar = bar.child(div().flex_1()).child(Button::new("update-badge").small().min_h(height).label(label).on_click(cx.listener(
                 |this, _, w, cx| {
@@ -403,32 +415,20 @@ impl Render for Shell {
         use crate::settings_page::file::Density;
         let touch = matches!(cx.try_global::<Density>(), Some(Density::Touch));
         let sidebar = if touch && self.layout.sidebar == Layout::default().sidebar { 280. } else { self.layout.sidebar };
-        let sidebar_width = if narrow {
-            px(0.)
-        } else if self.layout.collapsed {
-            crate::settings_page::row_height(cx) + w.rem_size() + px(1.)
-        } else {
-            px(sidebar)
-        };
-        let page = v_flex()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .map(|p| {
-                if self.console.read(cx).visible {
-                    // The console's height is dragged from its top edge, like the sidebar's width.
-                    p.child(
-                        div().flex_1().min_h_0().child(
-                            v_resizable("console-split")
-                                .child(resizable_panel().child(page.size_full().min_h_0()))
-                                .child(resizable_panel().size(px(260.)).size_range(px(120.)..px(900.)).child(self.console.clone())),
-                        ),
-                    )
-                } else {
-                    p.child(page.min_h_0())
-                }
-            })
-            .child(self.status(w.viewport_size().width - sidebar_width, cx));
+        let page = v_flex().flex_1().min_w_0().h_full().map(|p| {
+            if self.console.read(cx).visible {
+                // The console's height is dragged from its top edge, like the sidebar's width.
+                p.child(
+                    div().flex_1().min_h_0().child(
+                        v_resizable("console-split")
+                            .child(resizable_panel().child(page.size_full().min_h_0()))
+                            .child(resizable_panel().size(px(260.)).size_range(px(120.)..px(900.)).child(self.console.clone())),
+                    ),
+                )
+            } else {
+                p.child(page.min_h_0())
+            }
+        });
         let body = if narrow {
             page.into_any_element()
         } else if self.layout.collapsed {
@@ -466,6 +466,8 @@ impl Render for Shell {
         })
         .child(bar)
         .child(div().flex_1().min_h_0().child(body))
+        // The status bar spans the whole window, under the sidebar too.
+        .child(self.status(w.viewport_size().width, cx))
         .when(self.drawer && narrow, |root| {
             root.child(
                 div()

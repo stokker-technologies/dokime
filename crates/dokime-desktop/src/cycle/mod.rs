@@ -51,7 +51,6 @@ fn message(error: &Status) -> String {
 pub struct Cycle {
     session: Entity<Session>,
     id: String,
-    focus: bool,
     pub(crate) selected: Option<String>,
     pub(crate) marked: HashSet<String>,
     pub(crate) follow: bool,
@@ -68,7 +67,7 @@ pub struct Cycle {
 
 impl Cycle {
     pub fn new(session: Entity<Session>, route: Route, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let Route::Cycle { cycle, case, execution, focus } = route else { unreachable!() };
+        let Route::Cycle { cycle, case, execution, .. } = route else { unreachable!() };
         let id = cycle.clone();
         let plan = Projection::load(&session, &[Change::Runtime], move |host| data::plan(host, cycle.clone()), cx);
         let mut previous = None;
@@ -134,7 +133,6 @@ impl Cycle {
         Self {
             session,
             id,
-            focus,
             selected: execution.or(case),
             marked: HashSet::new(),
             follow: false,
@@ -521,13 +519,6 @@ impl Render for Cycle {
                     .on_click(cx.listener(move |this, _, _, cx| this.download(id.clone(), archive, cx))),
             );
         }
-        actions = actions.child(
-            Button::new("focus")
-                .min_h(crate::settings_page::control_height(cx))
-                .icon(if self.focus { IconName::Minimize2 } else { IconName::Maximize2 })
-                .tooltip(if self.focus { "Exit Focus Mode" } else { "Focus Mode" })
-                .on_click(cx.listener(|this, _, w, cx| this.perform(Action::Focus, "Focus Mode", None, w, cx))),
-        );
         let mut content = v_flex().w_full().gap_5().child(header.child(actions.mt_2()));
         if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
             content = content.child(div().text_color(cx.theme().danger).child(error))

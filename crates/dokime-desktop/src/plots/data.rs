@@ -341,7 +341,7 @@ impl Panels {
             .bg(cx.theme().popover)
             .border_1()
             .border_color(cx.theme().border)
-            .rounded_md();
+            .rounded(cx.theme().radius);
         let title = heading.or_else(|| def.metadata.as_ref().map(|m| m.label.as_str())).unwrap_or_default().to_owned();
         let next = self.next.clone();
         panel = panel.child(

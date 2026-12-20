@@ -188,38 +188,17 @@ impl Shell {
                     .label(name)
                     .on_click(cx.listener(move |this, _, w, cx| this.visit(route.clone(), w, cx))),
             );
-        } else {
-            bar = bar.child(div().min_w_0().truncate().child(if self.cycles.read(cx).error.is_some() {
-                "Execution Status Unavailable"
-            } else if self.cycles.read(cx).loading() {
-                "Loading Executions…"
-            } else {
-                "No Active Execution"
-            }));
+        } else if self.cycles.read(cx).error.is_some() {
+            bar = bar.child(div().px_1p5().min_w_0().truncate().child("Execution Status Unavailable"));
         }
         bar = bar.child(
             button("connection-status")
                 .tooltip(connection.clone())
                 .accessibility_label(connection.clone())
                 .child(div().rounded_full().flex_shrink_0().size(rems(0.4)).bg(color))
-                .when(room >= 39., |b| b.child(div().max_w(rems(12.)).truncate().child(backend.to_owned())))
                 .child(state)
                 .on_click(cx.listener(|this, _, w, cx| this.visit(Route::Settings(Section::Backends), w, cx))),
         );
-        if room >= 67. {
-            let sources = settings
-                .sources
-                .read(cx)
-                .value
-                .as_ref()
-                .and_then(|s| s.value.as_ref())
-                .map(|s| s.sources.iter().filter(|source| source.enabled).count());
-            bar = bar.child(div().px_2().child(match sources {
-                None => "Storage Unknown".into(),
-                Some(1) => "1 Source Enabled".into(),
-                Some(n) => format!("{n} Sources Enabled"),
-            }));
-        }
         bar = bar.child(div().flex_1());
         if let Some(first) = operations.first() {
             let title = if operations.len() > 1 { format!("{} Operations", operations.len()) } else { first.clone() };
@@ -262,34 +241,39 @@ impl Shell {
             let options: Vec<_> =
                 open.iter().map(|c| (sidebar::label(c), c.cycle_id.clone(), current.is_some_and(|a| a.cycle_id == c.cycle_id))).collect();
             let owner = cx.weak_entity();
-            bar = bar.child(button("active-cycle").max_w(rems(13.)).label(label).dropdown_menu_with_anchor(
-                Anchor::BottomRight,
-                move |menu, _, _| {
-                    options.iter().fold(menu.scrollable(true), |menu, (name, id, checked)| {
-                        let (owner, id) = (owner.clone(), id.clone());
-                        menu.item(crate::components::menu_item(name.clone()).checked(*checked).on_click(move |_, w, cx| {
-                            let _ = owner.update(cx, |this, cx| {
-                                this.visit(
-                                    Route::Cycle {
-                                        cycle: id.clone(),
-                                        case: None,
-                                        execution: None,
-                                        focus: false,
-                                    },
-                                    w,
-                                    cx,
-                                )
-                            });
-                        }))
-                    })
-                },
-            ));
+            bar = bar.child(
+                button("active-cycle")
+                    .max_w(rems(13.))
+                    .icon(IconName::FolderOpen)
+                    .tooltip("Active Cycle")
+                    .label(label)
+                    .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
+                        options.iter().fold(menu.scrollable(true), |menu, (name, id, checked)| {
+                            let (owner, id) = (owner.clone(), id.clone());
+                            menu.item(crate::components::menu_item(name.clone()).checked(*checked).on_click(move |_, w, cx| {
+                                let _ = owner.update(cx, |this, cx| {
+                                    this.visit(
+                                        Route::Cycle {
+                                            cycle: id.clone(),
+                                            case: None,
+                                            execution: None,
+                                            focus: false,
+                                        },
+                                        w,
+                                        cx,
+                                    )
+                                });
+                            }))
+                        })
+                    }),
+            );
         }
         bar.child(
             button("console")
                 .icon(IconName::Terminal)
                 .selected(self.console.read(cx).visible)
-                .label(if unseen > 0 { format!("Console ({unseen})") } else { "Console".into() })
+                .tooltip("Console")
+                .when(unseen > 0, |b| b.child(div().rounded_full().size(rems(0.4)).bg(cx.theme().primary)))
                 .on_click(cx.listener(|this, _, w, cx| this.toggle_console(w, cx))),
         )
     }

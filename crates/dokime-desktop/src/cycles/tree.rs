@@ -606,7 +606,7 @@ impl Shell {
             .gap_1()
             .text_sm()
             .h(row_height(cx))
-            .rounded_md()
+            .rounded(cx.theme().radius)
             .cursor_pointer()
             .when(self.history.current == Route::Cycles, |r| r.bg(cx.theme().accent))
             .child(
@@ -692,7 +692,7 @@ impl Shell {
                     .h(row_height(cx))
                     .w_full()
                     .pr_1()
-                    .rounded_sm()
+                    .rounded(cx.theme().radius)
                     .text_sm()
                     .when(selected, |d| d.bg(cx.theme().accent).font_weight(FontWeight::SEMIBOLD))
                     .when(t.focus[full as usize].is_focused(w) && t.cursor == index, |d| d.bg(cx.theme().secondary));

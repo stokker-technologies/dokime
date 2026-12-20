@@ -441,7 +441,8 @@ impl Document {
                     Ok(page) => {
                         let groups = dokime_presentation::traceability::groups(&page.snapshots);
                         if groups.is_empty() {
-                            components::notice(Notice::Empty("No Traceability Recorded".into()), cx)
+                            // An empty section still reads as a card, like every other section.
+                            components::frame(cx).p_3().child(components::notice(Notice::Empty("No Traceability Recorded".into()), cx))
                         } else {
                             v_flex().gap_3().children(groups.into_iter().enumerate().map(|(i, group)| {
                                 CompactTable {

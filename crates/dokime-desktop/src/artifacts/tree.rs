@@ -212,7 +212,7 @@ impl Render for Artifacts {
             .flex_shrink_0()
             .border_1()
             .border_color(theme.border)
-            .rounded_md()
+            .rounded(cx.theme().radius)
             .overflow_hidden()
             .when(writable, |d| d.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.upload(paths.paths().to_vec(), cx))))
             .child(
@@ -221,7 +221,7 @@ impl Render for Artifacts {
                     .gap_2()
                     .border_b_1()
                     .border_color(theme.border)
-                    .child(h_flex().bg(theme.muted).p_1().rounded_md().children(
+                    .child(h_flex().bg(theme.muted).p_1().rounded(cx.theme().radius).children(
                         [("Files", items.len(), false), ("Media", media.len(), true)].into_iter().map(|(label, n, media)| {
                             Button::new(label)
                                 .h(crate::settings_page::control_height(cx))

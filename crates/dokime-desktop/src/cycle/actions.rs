@@ -26,7 +26,6 @@ pub(super) enum Action {
     Rerun(String, bool),
     Follow,
     Library(String),
-    Focus,
 }
 
 impl Cycle {
@@ -90,15 +89,6 @@ impl Cycle {
                 self.follow = !self.follow;
                 self.sync(w, cx)
             }
-            Action::Focus => self.navigate(
-                Route::Cycle {
-                    cycle,
-                    case: None,
-                    execution: self.selected.clone(),
-                    focus: !self.focus,
-                },
-                cx,
-            ),
             Action::Library(label) => self.navigate(crate::library::add_cases(cycle, label, cx), cx),
             Action::Settings(name, automatic) => self.settings(id, name, automatic, w, cx),
             Action::Archive(archive) => self.edit(id, None, None, Some(archive), cx),
