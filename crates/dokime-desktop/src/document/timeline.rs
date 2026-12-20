@@ -387,9 +387,10 @@ fn level(entry: &Entry, cx: &App) -> Div {
     let (color, icon) = match entry.severity {
         Severity::Warning => (cx.theme().warning, Some(IconName::TriangleAlert)),
         Severity::Failure => (cx.theme().danger, Some(IconName::CircleAlert)),
+        Severity::Info => (cx.theme().info, None),
         _ => (cx.theme().muted_foreground, None),
     };
-    h_flex().gap_1().text_color(color).children(icon.map(|i| Icon::new(i).xsmall())).child(entry.level)
+    h_flex().gap_1().text_color(color).children(icon.map(|i| Icon::new(i).xsmall())).child(entry.level.to_uppercase())
 }
 
 fn details(entry: Arc<Entry>, weak: WeakEntity<Timeline>, window: &mut Window, cx: &mut App) {
@@ -397,9 +398,17 @@ fn details(entry: Arc<Entry>, weak: WeakEntity<Timeline>, window: &mut Window, c
     window.open_dialog(cx, move |dialog, _, cx| {
         let weak = weak.clone();
         let record = &entry.record;
+        // Level, title, then the time: what happened reads first, when it happened stays quiet.
+        let title = h_flex()
+            .w_full()
+            .gap_2()
+            .pr_6()
+            .child(level(&entry, cx).text_xs().font_weight(FontWeight::SEMIBOLD))
+            .child(div().flex_1().min_w_0().truncate().child(record.title.clone()))
+            .child(div().text_xs().font_weight(FontWeight::NORMAL).text_color(cx.theme().muted_foreground).child(entry.at.clone()));
         dialog
             .centered()
-            .title(record.title.clone())
+            .title(title)
             .on_close(move |_, _, cx| {
                 _ = weak.update(cx, |this, cx| {
                     this.dialog = false;
@@ -411,7 +420,6 @@ fn details(entry: Arc<Entry>, weak: WeakEntity<Timeline>, window: &mut Window, c
                     .id("record-details")
                     .gap_2()
                     .text_sm()
-                    .child(h_flex().gap_3().child(entry.at.clone()).child(level(&entry, cx)))
                     .when(!record.message.is_empty(), |el| el.child(SelectableText::new("record-message", record.message.clone())))
                     .child(crate::components::fields(
                         "record-fields",

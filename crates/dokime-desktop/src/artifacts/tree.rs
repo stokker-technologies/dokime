@@ -244,20 +244,22 @@ impl Render for Artifacts {
                         )
                     }),
             );
+        // One fixed height for both tabs, so switching between Files and Media never moves the page.
+        let mut body = v_flex().id("artifact-body").w_full().h(crate::settings_page::row_height(cx) * 12.).overflow_y_scroll();
         if let Some(e) = error {
-            card = card.child(div().p_3().text_color(theme.danger).child(e.clone()).test_text(e))
+            body = body.child(div().p_3().text_color(theme.danger).child(e.clone()).test_text(e))
         } else if files.is_none() {
-            card = card.child(div().p_3().child("Loading Artifacts…").test_text("Loading Artifacts…"))
+            body = body.child(div().p_3().child("Loading Artifacts…").test_text("Loading Artifacts…"))
         }
         if files.is_some() {
             if self.media {
-                card = card.child(if media.is_empty() {
+                body = body.child(if media.is_empty() {
                     empty_state("No Media", "").test_text("No Media").into_any_element()
                 } else {
                     self.gallery(media, cx).into_any_element()
                 });
             } else if items.is_empty() {
-                card = card.child(
+                body = body.child(
                     empty_state(
                         "No Files",
                         if writable { "Drop files here to upload them." } else { "No files were attached to this execution." },
@@ -269,7 +271,7 @@ impl Render for Artifacts {
                 flatten(&tree, "", 0, &self.closed, &mut rows);
                 let rows = std::rc::Rc::new(rows);
                 let visible = rows.clone();
-                card = card.child(
+                body = body.child(
                     v_flex()
                         .id("file-tree")
                         .w_full()
@@ -285,7 +287,7 @@ impl Render for Artifacts {
                             )
                             .track_scroll(&self.scroll)
                             .w_full()
-                            .h(crate::settings_page::row_height(cx) * rows.len().min(12) as f32),
+                            .h(crate::settings_page::row_height(cx) * 12.),
                         )
                         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, w, cx| {
                             let current = rows.iter().position(|r| Some(&r.key) == this.selected.as_ref());
@@ -308,6 +310,7 @@ impl Render for Artifacts {
                 );
             }
         }
+        card = card.child(body);
         v_flex().id("artifacts").w_full().child(card)
     }
 }

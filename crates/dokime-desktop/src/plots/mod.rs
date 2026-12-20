@@ -95,6 +95,8 @@ pub struct PlotView {
     legend: Vec<(Bounds<Pixels>, usize)>,
     hovered: bool,
     linked: Option<f64>,
+    /// A cursor a click locked in place, in data coordinates; another click releases it.
+    locked: Option<[f64; 2]>,
     /// The plot area of the last frame, in window coordinates.
     area: Bounds<Pixels>,
     stats: FrameStats,
@@ -120,6 +122,7 @@ impl PlotView {
             legend: Vec::new(),
             hovered: false,
             linked: None,
+            locked: None,
             area: Bounds::default(),
             stats: FrameStats::default(),
         }
@@ -179,7 +182,13 @@ impl PlotView {
             size: [bounds.size.width.into(), bounds.size.height.into()],
             scale: window.scale_factor(),
             zoom: crate::settings_page::plot_zoom(cx),
-            hover: if self.hovered && self.drag.is_none() && bounds.contains(&cursor) {
+            hover: if let Some([x, y]) = self.locked {
+                Some([
+                    f32::from(self.area.left() - bounds.left()) + self.viewport.x.fraction(x) as f32 * f32::from(self.area.size.width),
+                    f32::from(self.area.top() - bounds.top())
+                        + (1. - self.viewport.y.fraction(y) as f32) * f32::from(self.area.size.height),
+                ])
+            } else if self.hovered && self.drag.is_none() && bounds.contains(&cursor) {
                 Some(local)
             } else {
                 self.linked.map(|x| {
@@ -376,6 +385,8 @@ impl PlotView {
             && matches!(event.button, MouseButton::Left | MouseButton::Middle)
         {
             if event.click_count == 2 && event.button == MouseButton::Left {
+                // A double click resets the view and drops any lock its first click made.
+                self.locked = None;
                 self.reset(cx);
             } else {
                 self.drag = Some(Drag {
@@ -426,6 +437,17 @@ impl PlotView {
             let old = self.viewport;
             area.apply_selection(selection, &mut self.viewport);
             self.report(old, cx);
+        } else if !drag.pan && drag.button == MouseButton::Left && event.click_count == 1 {
+            // A click without a drag locks the cursor where it is, or releases a locked one.
+            self.locked = match self.locked {
+                Some(_) => None,
+                None => {
+                    let [x, y] = position(event.position);
+                    let fx = f64::from((x - area.x) / area.w);
+                    let fy = f64::from((y - area.y) / area.h);
+                    Some([self.viewport.x.at(fx), self.viewport.y.at(1. - fy)])
+                }
+            };
         }
         cx.notify();
     }

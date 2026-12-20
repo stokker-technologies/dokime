@@ -251,7 +251,7 @@ pub fn value(v: &Value, f: Option<&ValueFormat>) -> String {
                     _ => value(v, f),
                 })
                 .collect::<Vec<_>>()
-                .join(",")
+                .join(", ")
         ),
         _ => "-".into(),
     }

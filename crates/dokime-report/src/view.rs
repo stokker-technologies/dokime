@@ -314,10 +314,10 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
     let children=items.into_iter().filter_map(|node|{
         let style=report::span(&node,tracks);
         let body=match node {
-            Node::Section{metadata,collapsed,loading,unavailable,children}=>{
+            Node::Section{metadata,loading,unavailable,children,..}=>{
                 let message=unavailable.or(loading.then_some("Section Unavailable"));
                 let inner=nodes(r,s,children,&[]);
-                view!{<details class="group" open=!collapsed><summary><h3>{metadata.label.as_str()}</h3><small>{metadata.description.as_str()}</small></summary>{message}{inner}</details>}.into_any()
+                view!{<details class="group"><summary><h3>{metadata.label.as_str()}</h3><small>{metadata.description.as_str()}</small></summary>{message}{inner}</details>}.into_any()
             }
             Node::Grid{layout,children}=>nodes(r,s,children,&layout.widths),
             Node::Card{source,binding,rows,groups,..}=>{

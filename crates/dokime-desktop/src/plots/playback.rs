@@ -157,15 +157,18 @@ impl PlotView {
             div()
                 .flex()
                 .items_center()
-                .gap_2()
+                .gap_3()
                 .px_3()
-                .pb_2()
+                .py_2()
                 .flex_shrink_0()
                 .text_xs()
                 .text_color(super::hsla(self.theme.foreground))
                 .children([toggle, replay, latest])
                 .child(div().flex_1().min_w_0().child(Slider::new(slider).accessibility_label("Playback Position").disabled(disabled)))
-                .child(label)
+                .child(
+                    // A fixed, right-aligned width keeps the slider still while the sample number grows.
+                    div().w(gpui_kit::rems(7.)).flex_shrink_0().ml_1().text_right().font_family("Roboto Mono").child(label),
+                )
                 .child(speed),
         )
     }

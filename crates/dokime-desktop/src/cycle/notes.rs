@@ -297,7 +297,7 @@ impl Render for Notes {
             title: "Operator Notes".into(),
             subtitle: "Observations and context for this case.".into(),
             actions: vec![],
-            body: components::card(body, cx).into_any_element(),
+            body: body.into_any_element(),
         }
         .render(cx)
     }
