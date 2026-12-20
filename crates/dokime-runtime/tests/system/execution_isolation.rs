@@ -64,7 +64,7 @@ use dokime_protocol::host::{EvidenceStatisticsRequest, EvidenceStatisticsRespons
 use dokime_protocol::model::Suite;
 use dokime_protocol::plugin::{StepsExecuteRequest, StepsExecuteResponse, TestCasesMaterializeRequest, TestCasesMaterializeResponse};
 use dokime_runtime::{Host, services};
-use dokime_storage::{Execution, Sample, Store};
+use dokime_storage::{Execution, ExecutionState, Sample, Store};
 use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 
 /* === Constants === */
@@ -620,7 +620,15 @@ fn execution_isolation() -> Result<(), Box<dyn Error>> {
                 prompts.push(host.next_prompt(execution).await?);
             }
             assert_ne!(cycle.identifier, other.identifier);
-            for (execution, prompt) in executions.into_iter().zip(prompts) {
+            // The First Execution Seals and Freezes Its Report While Its Sibling Still Waits for an Answer.
+            support::answer(&host, executions[0], prompts.remove(0))?;
+            let mut changes = host.changes();
+            while host.report(executions[0]).await?.is_none() {
+                changes.changed().await?;
+            }
+            assert_eq!(host.store().cut(executions[0])?.state, ExecutionState::Sealed);
+            assert!(host.execution_controls(executions[1])?.running);
+            for (execution, prompt) in executions.into_iter().skip(1).zip(prompts) {
                 support::answer(&host, execution, prompt)?;
             }
 

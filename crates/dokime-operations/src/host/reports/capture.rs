@@ -75,7 +75,7 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
             }
             let cut = reader.cut(&id)?;
             if cut.state != ExecutionState::Sealed {
-                return Err(Error::Precondition(format!("Create Report: Wait until Execution {id} Is Sealed")));
+                return Err(Error::Precondition("Create Report: Wait Until the Execution Is Sealed".into()));
             }
             cuts.push(cut);
         }
@@ -514,7 +514,7 @@ async fn frozen_capture(context: &Context, execution: &str) -> Result<host::Repo
     let file = super::create::frozen(context, execution)
         .await?
         .and_then(|report| report.file)
-        .ok_or_else(|| Error::Precondition(format!("Create Report: Freeze Execution {execution}'s Report First")))?;
+        .ok_or_else(|| Error::Precondition("Create Report: Freeze the Execution's Report First".into()))?;
     embedded(&html(context, &file).await?)
 }
 

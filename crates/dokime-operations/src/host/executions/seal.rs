@@ -67,20 +67,17 @@ pub async fn handle(context: &Context, request: ExecutionsSealRequest) -> Result
 /* === Private Functions === */
 
 fn sealed_outcome(cut: &ExecutionCut, admitted: bool) -> Result<ExecutionOutcome> {
-    let name = &cut.execution.identifier;
     if cut.state != ExecutionState::Sealed {
         if !admitted && cut.frontier == 0 {
-            return Err(Error::Precondition(format!(
-                "Seal Execution {name}: It Has Not Run; Start It Before Requesting Its Sealed Outcome"
-            )));
+            return Err(Error::Precondition("Seal Execution: Start the Execution Before Requesting Its Sealed Outcome".into()));
         }
-        return Err(Error::Precondition(format!("Seal Execution {name}: Wait Until Its Run Is Sealed, Then Request Its Outcome")));
+        return Err(Error::Precondition("Seal Execution: Wait Until the Execution Is Sealed Before Requesting Its Outcome".into()));
     }
     cut.execution
         .outcome
         .clone()
         .filter(|outcome| outcome.attribution.is_some())
-        .ok_or_else(|| Error::Precondition(format!("Seal Execution {name}: Restore Its Stored Outcome Before Requesting It")))
+        .ok_or_else(|| Error::Precondition("Seal Execution: Restore the Stored Outcome Before Requesting It".into()))
 }
 
 /* === Tests === */
