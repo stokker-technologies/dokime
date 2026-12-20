@@ -665,7 +665,11 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         };
         states.push(RunState::Initializing);
         host.set_run_phase(&execution, "initializing")?;
-        dokime_operations::host::evidence::traceability::defaults::write(&dispatch.resources).await;
+        tokio::select! {
+            biased;
+            _ = dispatch.cancellation.cancelled() => {},
+            _ = dokime_operations::host::evidence::traceability::defaults::write(&dispatch.resources) => {},
+        }
         let mut initialization_started = template.initialize.is_none();
         // Sample Demand Opens After Initialization, Closes While Paused and Before Evaluation.
         let demand = tokio::sync::Mutex::new(Demand::default());

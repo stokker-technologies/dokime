@@ -26,7 +26,7 @@ use crate::operations;
 use crate::stream::Registration;
 use crate::wire::model::{TraceabilityContribution, TraceabilityEntry};
 use crate::wire::plugin::{TraceabilityReadRequest, TraceabilityReadResponse};
-use crate::{Result, authoring, operation};
+use crate::{Result, operation};
 
 /* === Constants === */
 
@@ -39,7 +39,7 @@ use crate::{Result, authoring, operation};
 /// Entries the Host Writes Into Every Execution, Whichever Plugin Runs It.
 ///
 /// The host reads them once per plugin start, so `read` may do expensive work such as querying hardware. Entry
-/// identifiers are local to the plugin; a template writing the same identifier replaces the default.
+/// identifiers are local to the plugin. A template replaces a default by writing its qualified identifier, `<plugin id>.<entry id>`.
 pub struct Traceability(Registration);
 
 /* === Enums === */
@@ -55,7 +55,7 @@ impl Traceability {
     {
         Self(Box::new(move |inner, executions, identifier| {
             let contribution = TraceabilityContribution {
-                read: authoring::plugin_member(identifier, "traceability.read"),
+                read: format!("{identifier}.traceability.read"),
             };
             let operation = operation::wire(
                 contribution.read.clone(),

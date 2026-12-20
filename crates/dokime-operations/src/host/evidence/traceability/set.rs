@@ -25,8 +25,7 @@ use crate::Error;
 use crate::{Resources, Result};
 use dokime_protocol::host::evidence::TraceabilitySetRequest;
 use dokime_protocol::host::evidence::TraceabilitySetResponse;
-use dokime_protocol::model::Value;
-use dokime_protocol::model::value;
+use dokime_protocol::model::{TraceabilityEntry, Value, value};
 
 /* === Constants === */
 
@@ -50,14 +49,7 @@ pub async fn handle(resources: &Resources, request: TraceabilitySetRequest) -> R
     let execution = resources.resolve_execution(request.name.as_deref(), ID)?;
     resources.check_action_scope(execution, ID)?;
     let value = request.value.ok_or_else(|| Error::Invalid("Set Traceability: Supply the Whole Writable Value".into()))?;
-    if request.entry.is_empty() || value.metadata.as_ref().is_none_or(|metadata| metadata.identifier != request.entry) {
-        return Err(Error::Invalid("Set Traceability: Match the Whole Value to Its Named Entry".into()));
-    }
-    if value.value.as_ref().is_none_or(|value| !valid_value(value))
-        || value.metadata.as_ref().unwrap().attributes.values().any(|value| !valid_value(value))
-    {
-        return Err(Error::Invalid("Set Traceability: Supply Typed Values; Use Explicit Null to Clear a Scalar".into()));
-    }
+    validate(&request.entry, &value)?;
     let now = resources.clock.now_ns();
     let (saved, receipt) = resources
         .store
@@ -83,6 +75,18 @@ pub async fn handle(resources: &Resources, request: TraceabilitySetRequest) -> R
         revision: saved.revision,
         receipt: Some(receipt),
     })
+}
+
+pub(super) fn validate(identifier: &str, value: &TraceabilityEntry) -> Result<()> {
+    if identifier.is_empty() || value.metadata.as_ref().is_none_or(|metadata| metadata.identifier != identifier) {
+        return Err(Error::Invalid("Set Traceability: Match the Whole Value to Its Named Entry".into()));
+    }
+    if value.value.as_ref().is_none_or(|value| !valid_value(value))
+        || value.metadata.as_ref().unwrap().attributes.values().any(|value| !valid_value(value))
+    {
+        return Err(Error::Invalid("Set Traceability: Supply Typed Values; Use Explicit Null to Clear a Scalar".into()));
+    }
+    Ok(())
 }
 
 /* === Private Functions === */
