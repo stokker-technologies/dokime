@@ -244,8 +244,8 @@ impl Render for Artifacts {
                         )
                     }),
             );
-        // One fixed height for both tabs, so switching between Files and Media never moves the page.
-        let mut body = v_flex().id("artifact-body").w_full().h(crate::settings_page::row_height(cx) * 12.).overflow_y_scroll();
+        // Each tab is as tall as its content; a long file list scrolls past FILE_ROWS rows.
+        let mut body = v_flex().id("artifact-body").w_full();
         if let Some(e) = error {
             body = body.child(crate::components::notice(crate::components::Notice::Failed(e.clone().into()), cx))
         } else if files.is_none() {
@@ -267,6 +267,7 @@ impl Render for Artifacts {
             } else {
                 let mut rows = vec![];
                 flatten(&tree, "", 0, &self.closed, &mut rows);
+                let visible_rows = rows.len().min(FILE_ROWS);
                 let rows = std::rc::Rc::new(rows);
                 let visible = rows.clone();
                 body = body.child(
@@ -287,7 +288,7 @@ impl Render for Artifacts {
                             )
                             .track_scroll(&self.scroll)
                             .w_full()
-                            .h(crate::settings_page::row_height(cx) * 12.),
+                            .h(crate::settings_page::row_height(cx) * visible_rows as f32),
                         )
                         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, w, cx| {
                             let current = rows.iter().position(|r| Some(&r.key) == this.selected.as_ref());
@@ -314,3 +315,6 @@ impl Render for Artifacts {
         v_flex().id("artifacts").w_full().child(card)
     }
 }
+
+/// The most file rows shown before the list scrolls.
+const FILE_ROWS: usize = 24;

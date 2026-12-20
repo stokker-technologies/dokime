@@ -173,6 +173,9 @@ pub struct Viewport {
     pub y: Range,
     /// The right y axis of a time series.
     pub right: Range,
+    /// Whether the plot draws its own legend. A host that shows the readout beside the plot
+    /// (a statistics table with swatches) turns it off.
+    pub legend: bool,
 }
 
 /// The data's extent along each axis, which a fitted or following viewport tracks.
@@ -192,6 +195,7 @@ impl Viewport {
             x: Range::UNIT,
             y: Range::UNIT,
             right: Range::UNIT,
+            legend: true,
         }
     }
 

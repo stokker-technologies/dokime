@@ -118,9 +118,27 @@ pub enum Primitive {
     Text(Text),
 }
 
+/// One trace as the legend shows it: its name, colour and the value under the cursor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReadoutEntry {
+    pub label: String,
+    pub color: Color,
+    pub value: Option<String>,
+}
+
+/// What the cursor reads, for a host that shows it outside the plot.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Readout {
+    /// The cursor's x, formatted like the axis.
+    pub x: Option<String>,
+    pub entries: Vec<ReadoutEntry>,
+}
+
 /// A plot ready to paint: primitives under the data, the data clipped to `area`, and primitives over it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
+    /// The legend's entries and the cursor's reading, drawn or not.
+    pub readout: Readout,
     /// Legend rectangles paired with trace keys.
     pub legend: Vec<(Rect, usize)>,
     pub area: Rect,
