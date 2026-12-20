@@ -1,7 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { formatValue } from "../../lib/dashboard";
-  import { isStatedGroup } from "../../lib/traceability";
   import type { TraceabilitySnapshot } from "../../lib/types";
   import CopyableTraceabilityValue from "../traceability/CopyableTraceabilityValue.svelte";
 
@@ -20,7 +19,7 @@
           {/if}
         </div>
         <dl class="grid min-w-0 gap-2">
-          {#each isStatedGroup(group) ? group.items : group.items.slice(0, 8) as item}
+          {#each group.items as item}
             <div class="grid min-w-0 grid-cols-2 gap-2">
               <dt class="truncate text-xs text-muted-foreground" title={item.label}>{item.label}</dt>
               <dd class="min-w-0 text-right">
