@@ -138,8 +138,7 @@ TEST_CASE("Author Classes Describe Explicit Suite and Template Membership") {
 }
 
 TEST_CASE("Plugin Metadata Requires a Label and Derives It Only When Absent") {
-  auto plugin = Plugin::from<ExamplePlugin>(
-      "1.0.0", {.description = "Reads voltage.", .tags = {"bench"}, .attributes = {{"bus", dokime::Scalar{string("can")}}}}, "meter");
+  auto plugin = Plugin::from<ExamplePlugin>("1.0.0", {}, "meter");
   const Plugin moved(std::move(plugin));
   REQUIRE(moved.describe().label == "Example");
   REQUIRE(Plugin("power_meter", "1.0.0").describe().label == "Power Meter");

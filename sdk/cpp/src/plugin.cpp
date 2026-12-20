@@ -125,8 +125,9 @@ Value encode_scalar(const Scalar &value) {
         } else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::chrono::sys_time<nanoseconds>>) {
           *result.mutable_datetime() = timestamp(item);
         } else {
+          auto *list = result.mutable_list();
           for (const auto &element : item)
-            *result.mutable_list()->add_values() = encode_scalar(element);
+            *list->add_values() = encode_scalar(element);
         }
       },
       value.value);
