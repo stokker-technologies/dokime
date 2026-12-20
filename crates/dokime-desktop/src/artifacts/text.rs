@@ -118,6 +118,8 @@ impl Cache {
 
 // Virtualize blocks so wrapped lines can grow without a layout entry per log line.
 const BLOCK: usize = 32;
+/// One log line's height in pixels: dense, since log lines are read rather than tapped.
+const LINE: f32 = 17.;
 
 #[derive(Default)]
 struct Page {
@@ -255,7 +257,7 @@ impl Viewer {
         }
         if new > old {
             if self.scroll.is_following_tail() && (old == 0 || new.ilog2() != old.ilog2()) {
-                self.scroll.reset_with_uniform_height(new, px(BLOCK as f32 * 20.));
+                self.scroll.reset_with_uniform_height(new, px(BLOCK as f32 * LINE));
             } else {
                 self.scroll.splice(old..old, new - old);
             }
@@ -365,9 +367,9 @@ impl Viewer {
                 cx.notify()
             }));
         }
-        let mut body = v_flex().w_full().font_family("Roboto Mono").text_size(px(13.)).line_height(px(20.));
+        let mut body = v_flex().w_full().font_family("Roboto Mono").text_size(px(12.)).line_height(px(LINE));
         if page.rows.is_empty() {
-            return body.h(px(20. * (end - start) as f32)).px_3().child("Loading…");
+            return body.h(px(LINE * (end - start) as f32)).px_3().child("Loading…");
         }
         let mut needle = self.query.read(cx).value().to_string();
         if !self.case {
@@ -405,7 +407,7 @@ impl Viewer {
                 }
             }
             let mut content = SelectableText::new(("text", line), text.clone()).document_order(line as u64).highlights(highlights);
-            let mut row = h_flex().items_start().min_h(px(20.)).w_full();
+            let mut row = h_flex().items_start().min_h(px(LINE)).w_full();
             let active = current.is_some();
             if let Some(range) = current {
                 content = content.reveal_range(range);
@@ -414,7 +416,7 @@ impl Viewer {
             body = body.child(
                 row.child(
                     div()
-                        .w(px(84.))
+                        .w(px(64.))
                         .pr_3()
                         .flex_shrink_0()
                         .text_right()
@@ -486,14 +488,14 @@ impl Render for Viewer {
                     .keep_text_selection("toolbar")
                     .flex_shrink_0()
                     .gap_1()
-                    .px_3()
                     .pb_2()
                     .when(narrow, |d| d.flex_wrap())
                     .child(
                         div()
-                            .flex_1()
+                            .w(rems(20.))
                             .min_w(px(100.))
-                            .child(Input::new(&self.query).id("find-text").large().min_h(crate::settings_page::control_height(cx))),
+                            .flex_shrink(1.)
+                            .child(Input::new(&self.query).id("find-text").small().min_h(crate::settings_page::control_height(cx))),
                     )
                     .child(div().text_sm().text_color(theme.muted_foreground).child(count.clone()).test_text(count))
                     .child(
@@ -510,6 +512,7 @@ impl Render for Viewer {
                             this.reset_search(cx)
                         },
                     )))
+                    .child(div().flex_1())
                     .child(
                         Button::new("follow")
                             .h(crate::settings_page::control_height(cx))
@@ -552,9 +555,8 @@ impl Render for Viewer {
             )
             .child(
                 div()
-                    .px_3()
                     .pb_2()
-                    .text_sm()
+                    .text_xs()
                     .text_color(if self.error.is_some() { theme.danger } else { theme.muted_foreground })
                     .child(status.clone())
                     .test_text(status),
@@ -573,8 +575,11 @@ impl Render for Viewer {
                         .size_full(),
                     )
                     .child(Scrollbar::vertical(&self.scroll))
-                    .border_t_1()
+                    .py_1()
+                    .bg(theme.popover)
+                    .border_1()
                     .border_color(theme.border)
+                    .rounded(theme.radius)
                     .test_support(),
             )
     }

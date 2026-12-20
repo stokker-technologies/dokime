@@ -189,13 +189,13 @@ impl Artifacts {
             let scale = if size.width <= px(850.) { 1. } else { 0.9 };
             let owner = owner.clone();
             let file = file.clone();
-            d.centered().close_button(false).p_0().w(size.width * scale).child(
+            d.centered().close_button(false).w(size.width * scale).child(
                 v_flex()
                     .h((size.height * scale).min(size.height - px(40.)))
                     .overflow_hidden()
+                    .gap_2()
                     .child(
                         h_flex()
-                            .px_3()
                             .gap_1()
                             .flex_shrink_0()
                             .child(div().flex_1().truncate().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
