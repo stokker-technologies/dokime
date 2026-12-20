@@ -180,7 +180,9 @@ impl Cycle {
             cx.notify();
             return;
         };
-        let node = self.selected.as_deref().and_then(|key| plan.rows.iter().find(|r| r.key() == key || r.newest && r.case.case_id == key));
+        let node = self.selected.as_deref().and_then(|key| plan.rows.iter().find(|r| r.key() == key));
+        // A case that has run opens its own view: its parameters and notes, and its executions.
+        let case = node.is_none().then(|| case_runs(plan, self.selected.as_deref()).first().map(|n| n.case.clone())).flatten();
         // Nothing in an ended execution or a sealed cycle is editable, notes included.
         let ended = node.is_some_and(|n| n.sealed()) || plan.cycle.sealed;
         if let Some(node) = node {
@@ -204,6 +206,11 @@ impl Cycle {
                     view
                 });
                 self.evidence = Some(cx.new(|cx| Evidence::new(&self.session, self.id.clone(), case, id, w, cx)));
+            }
+        } else if let Some(case) = case {
+            self.progress = None;
+            if self.evidence.as_ref().is_none_or(|e| e.read(cx).key != case.case_id) {
+                self.evidence = Some(cx.new(|cx| Evidence::new(&self.session, self.id.clone(), case, None, w, cx)));
             }
         } else {
             self.evidence = None;
@@ -465,6 +472,11 @@ impl Render for Cycle {
                 .into_any_element();
         };
         let node = plan.rows.iter().find(|n| Some(n.key()) == self.selected.as_deref());
+        let runs = if node.is_none() { case_runs(plan, self.selected.as_deref()) } else { vec![] };
+        if !runs.is_empty() {
+            let content = self.case_view(plan, &runs, cx);
+            return self.page(content);
+        }
         let id = node.and_then(Node::id).map(str::to_owned);
         let title = if let Some(n) = node {
             self.progress.as_ref().and_then(|p| p.read(cx).label(cx)).unwrap_or(&n.title).to_owned()
@@ -552,6 +564,8 @@ impl Render for Cycle {
         // A cycle's report needs every execution ended; offer it once they have, rather than
         // letting the click fail.
         let ongoing = node.is_none() && plan.rows.iter().any(|n| n.status().active());
+        // An ended execution's evidence seals moments later; its outputs wait for that.
+        let saving = node.is_some_and(|n| n.sealed() && !n.evidence_sealed());
         if sealed || node.is_none() {
             for (label, key, icon, archive) in [
                 (if id.is_some() { "Save Report" } else { "Download Report" }, "Report.html", IconName::Download, false),
@@ -563,8 +577,9 @@ impl Render for Cycle {
                         .min_h(crate::settings_page::control_height(cx))
                         .icon(icon)
                         .label(label)
-                        .disabled(self.busy.contains(key) || ongoing || (!sealed && (archive || node.is_some())))
+                        .disabled(self.busy.contains(key) || ongoing || saving || (!sealed && (archive || node.is_some())))
                         .when(ongoing, |b| b.tooltip("Available once all executions have ended"))
+                        .when(saving, |b| b.tooltip("Available once its evidence is sealed"))
                         .on_click(cx.listener(move |this, _, _, cx| this.download(id.clone(), archive, cx))),
                 );
             }
@@ -606,6 +621,13 @@ impl Render for Cycle {
                     .test_support(),
             )
         }
+        self.page(content)
+    }
+}
+
+impl Cycle {
+    /// The page's one scrolling column.
+    fn page(&self, content: Div) -> AnyElement {
         v_flex()
             .w_full()
             .min_h_0()
@@ -618,6 +640,114 @@ impl Render for Cycle {
             .overflow_y_scrollbar()
             .into_any_element()
     }
+
+    /// A case that has run: its name and latest status, Re-Run, its executions (a row opens
+    /// one), then the case's parameters and notes.
+    fn case_view(&self, plan: &Plan, runs: &[&Node], cx: &Context<Self>) -> Div {
+        use components::{Cell, Column, CompactTable, Row, Width};
+        let first = runs[0];
+        let newest = runs.iter().copied().find(|n| n.newest).unwrap_or(runs[runs.len() - 1]);
+        let title_row = h_flex()
+            .w_full()
+            .gap_2()
+            .items_center()
+            .child(components::title(first.title.clone()).min_w_0().truncate())
+            .child(h_flex().ml_auto().child(components::status_pill(newest.status(), cx)));
+        let mut header = v_flex().gap_1().child(title_row).child(div().text_color(cx.theme().muted_foreground).child(match runs.len() {
+            1 => "1 Execution".to_owned(),
+            n => format!("{n} Executions"),
+        }));
+        if newest.can_create(&plan.cycle) {
+            let case = first.case.case_id.clone();
+            let stale = self.session.read(cx).stale;
+            header = header.child(
+                h_flex().mt_3().child(
+                    Button::new("new")
+                        .min_h(crate::settings_page::control_height(cx))
+                        .w(rems(12.))
+                        .icon(IconName::Plus)
+                        .label("Re-Run")
+                        .primary()
+                        .disabled(stale || self.busy.contains(&case))
+                        .on_click(cx.listener(move |this, _, w, cx| this.perform(Action::New(case.clone()), "Re-Run", None, w, cx))),
+                ),
+            );
+        }
+        let now = std::time::SystemTime::now().into();
+        let rows = runs
+            .iter()
+            .map(|n| {
+                let e = n.execution.as_ref();
+                let started = e.and_then(|e| e.started_at.as_ref()).map(|t| started(t.seconds)).unwrap_or_default();
+                let elapsed = e.map(|e| dokime_presentation::cycle::progress(e, &[], Some(&now))).unwrap_or_default();
+                let route = crate::route::Route::Cycle {
+                    cycle: self.id.clone(),
+                    case: Some(n.case.case_id.clone()),
+                    execution: n.id().map(str::to_owned),
+                    focus: false,
+                };
+                let session = self.session.clone();
+                Row {
+                    cells: vec![
+                        Cell::Text(format!("Execution {}", n.ordinal).into()),
+                        Cell::Element(components::status_pill(n.status(), cx).into_any_element()),
+                        Cell::Mono(elapsed.into()),
+                        Cell::Mono(started.into()),
+                    ],
+                    open: Some(std::rc::Rc::new(move |_, cx| session.update(cx, |_, cx| cx.emit(route.clone())))),
+                }
+            })
+            .collect();
+        let table = CompactTable {
+            id: "case-executions".into(),
+            selected: None,
+            columns: vec![
+                Column {
+                    label: "Execution".into(),
+                    width: Width::Rest,
+                },
+                Column {
+                    label: "Status".into(),
+                    width: Width::Rems(8.),
+                },
+                Column {
+                    label: "Duration".into(),
+                    width: Width::Rems(8.),
+                },
+                Column {
+                    label: "Started".into(),
+                    width: Width::Rems(10.),
+                },
+            ],
+            rows,
+        }
+        .render(cx);
+        let executions = components::Section {
+            title: "Executions".into(),
+            subtitle: "Every run of this case. Open one to see its document.".into(),
+            actions: vec![],
+            body: table.into_any_element(),
+        }
+        .render(cx);
+        let mut content = v_flex().w_full().gap_5().child(header).child(executions);
+        if let Some(error) = self.error.clone() {
+            content = content.child(components::notice_card(components::Notice::Failed(error.into()), cx))
+        }
+        content.children(self.evidence.clone())
+    }
+}
+
+/// The case's executions, oldest first, when the selection names a case that has run.
+fn case_runs<'a>(plan: &'a Plan, key: Option<&str>) -> Vec<&'a Node> {
+    let Some(key) = key else { return vec![] };
+    plan.rows.iter().filter(|r| r.case.case_id == key && r.execution.is_some()).collect()
+}
+
+/// When an execution started, in local time; the date only once it is not today.
+fn started(seconds: i64) -> String {
+    use chrono::{Local, TimeZone};
+    let Some(time) = Local.timestamp_opt(seconds, 0).single() else { return String::new() };
+    time.format(if time.date_naive() == Local::now().date_naive() { "%H:%M:%S" } else { "%Y-%m-%d %H:%M" }).to_string()
 }
 
 #[cfg(test)]

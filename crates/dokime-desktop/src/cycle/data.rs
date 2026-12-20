@@ -29,6 +29,10 @@ impl Node {
     pub fn sealed(&self) -> bool {
         self.execution.as_ref().and_then(|e| e.summary.as_ref()).is_some_and(|s| s.state() != api::ExecutionState::Open)
     }
+    /// Whether its evidence is sealed, so its report and archive can be made.
+    pub fn evidence_sealed(&self) -> bool {
+        self.execution.as_ref().and_then(|e| e.summary.as_ref()).is_some_and(|s| s.state() == api::ExecutionState::Sealed)
+    }
     pub fn can_create(&self, cycle: &api::CycleSummary) -> bool {
         self.newest && !cycle.sealed && (self.execution.is_none() || self.sealed())
     }
