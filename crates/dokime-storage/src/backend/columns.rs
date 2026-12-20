@@ -568,7 +568,8 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         batches.push(if indices.len() < batch.num_rows() { columnar::take(&batch, &indices)? } else { batch });
     }
     let batch = match batches.len() {
-        0 => columnar::flatten(&empty)?,
+        // Batch Pruning Can Leave a Gap Inside a Chunk. The Empty Schema Is Already Flat.
+        0 => empty,
         1 => batches.pop().unwrap(),
         _ => {
             let joined = arrow_select::concat::concat_batches(&batches[0].schema(), &batches)
