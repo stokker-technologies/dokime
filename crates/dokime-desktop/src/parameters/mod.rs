@@ -44,99 +44,108 @@ impl Editor {
     }
     /// The parameter fields in `columns` columns. Each field stacks its label, its control (a
     /// switch for flags) and a hint line, so controls line up whatever the label's length.
-    pub(crate) fn render(&self, error: Option<(&str, &str)>, busy: bool, columns: u16, cx: &App) -> Div {
-        div().grid().grid_cols(columns).gap_x_6().gap_y_4().children(self.0.iter().enumerate().map(|(i, (p, input))| {
-            let flag = p.r#type() == ValueType::Boolean && p.choices.is_empty();
-            let mut hints = if flag { vec![] } else { format::parameter_choices(p) };
-            if let Some((_, hint)) = format::expansion(p) {
-                hints.push(hint.into())
-            }
-            if let Some(min) = p.min {
-                hints.push(format!("Minimum {min}"))
-            }
-            if let Some(max) = p.max {
-                hints.push(format!("Maximum {max}"))
-            }
-            let raw = input.read(cx).value().trim().to_lowercase();
-            let mut reset = div().w_8().flex_shrink_0();
-            if !raw.is_empty() {
-                let input = input.clone();
-                reset = reset.child(
-                    Button::new(("reset", i))
-                        .min_h(crate::settings_page::control_height(cx))
-                        .small()
-                        .ghost()
-                        .disabled(busy)
-                        .icon(Icon::empty().path("icons/undo-2.svg"))
-                        .tooltip("Reset to Default")
-                        .on_click(move |_, w, cx| input.update(cx, |s, cx| s.set_value("", w, cx))),
-                );
-            }
-            let unit = format::symbol(&p.unit);
-            let label = h_flex()
-                .gap_1()
-                .text_sm()
-                .child(div().min_w_0().line_clamp(2).child(label(p)))
-                .children((!unit.is_empty()).then(|| div().flex_none().text_color(cx.theme().muted_foreground).child(unit)));
-            let field = if flag {
-                let fallback = matches!(
-                    p.expression.as_ref().and_then(|e| e.kind.as_ref()),
-                    Some(parameter_expression::Kind::Literal(Value { kind: Some(Kind::Boolean(true)), .. }))
-                );
-                let on = match raw.as_str() {
-                    "true" => true,
-                    "false" => false,
-                    _ => fallback,
+    pub(crate) fn render(&self, error: Option<(&str, &str)>, busy: bool, columns: u16, shown: &[usize], cx: &App) -> Div {
+        div().grid().grid_cols(columns).gap_x_6().gap_y_4().children(shown.iter().filter_map(|&i| self.0.get(i).map(|f| (i, f))).map(
+            |(i, (p, input))| {
+                let flag = p.r#type() == ValueType::Boolean && p.choices.is_empty();
+                let mut hints = if flag { vec![] } else { format::parameter_choices(p) };
+                if let Some((_, hint)) = format::expansion(p) {
+                    hints.push(hint.into())
+                }
+                if let Some(min) = p.min {
+                    hints.push(format!("Minimum {min}"))
+                }
+                if let Some(max) = p.max {
+                    hints.push(format!("Maximum {max}"))
+                }
+                let raw = input.read(cx).value().trim().to_lowercase();
+                let mut reset = div().w_8().flex_shrink_0();
+                if !raw.is_empty() {
+                    let input = input.clone();
+                    reset = reset.child(
+                        Button::new(("reset", i))
+                            .min_h(crate::settings_page::control_height(cx))
+                            .small()
+                            .ghost()
+                            .disabled(busy)
+                            .icon(Icon::empty().path("icons/undo-2.svg"))
+                            .tooltip("Reset to Default")
+                            .on_click(move |_, w, cx| input.update(cx, |s, cx| s.set_value("", w, cx))),
+                    );
+                }
+                let unit = format::symbol(&p.unit);
+                let label = h_flex()
+                    .gap_1()
+                    .text_sm()
+                    .child(div().min_w_0().line_clamp(2).child(label(p)))
+                    .children((!unit.is_empty()).then(|| div().flex_none().text_color(cx.theme().muted_foreground).child(unit)));
+                let field = if flag {
+                    let fallback = matches!(
+                        p.expression.as_ref().and_then(|e| e.kind.as_ref()),
+                        Some(parameter_expression::Kind::Literal(Value { kind: Some(Kind::Boolean(true)), .. }))
+                    );
+                    let on = match raw.as_str() {
+                        "true" => true,
+                        "false" => false,
+                        _ => fallback,
+                    };
+                    let input = input.clone();
+                    let switch = Switch::new(("flag", i)).checked(on).disabled(busy).on_change(move |on: &bool, w, cx| {
+                        let on = *on;
+                        input.update(cx, |s, cx| {
+                            s.set_value(
+                                if on == fallback {
+                                    ""
+                                } else if on {
+                                    "true"
+                                } else {
+                                    "false"
+                                },
+                                w,
+                                cx,
+                            )
+                        })
+                    });
+                    // The switch sits where a text field's box would, under the label.
+                    v_flex().gap_1().child(label).child(
+                        h_flex()
+                            .min_h(crate::settings_page::control_height(cx))
+                            .gap_1()
+                            .items_center()
+                            .child(div().flex_1().min_w_0().child(switch))
+                            .child(reset),
+                    )
+                } else {
+                    v_flex().gap_1().child(label).child(
+                        h_flex()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(Input::new(input).min_h(crate::settings_page::control_height(cx)).disabled(busy)),
+                            )
+                            .child(reset),
+                    )
                 };
-                let input = input.clone();
-                let switch = Switch::new(("flag", i)).checked(on).disabled(busy).on_change(move |on: &bool, w, cx| {
-                    let on = *on;
-                    input.update(cx, |s, cx| {
-                        s.set_value(
-                            if on == fallback {
-                                ""
-                            } else if on {
-                                "true"
-                            } else {
-                                "false"
-                            },
-                            w,
-                            cx,
-                        )
-                    })
-                });
-                // The switch sits where a text field's box would, under the label.
-                v_flex().gap_1().child(label).child(
-                    h_flex()
-                        .min_h(crate::settings_page::control_height(cx))
-                        .gap_1()
-                        .items_center()
-                        .child(div().flex_1().min_w_0().child(switch))
-                        .child(reset),
-                )
-            } else {
-                v_flex().gap_1().child(label).child(
-                    h_flex()
-                        .gap_1()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(Input::new(input).min_h(crate::settings_page::control_height(cx)).disabled(busy)),
-                        )
-                        .child(reset),
-                )
-            };
-            field
-                .min_w_0()
-                .children(
-                    error
-                        .filter(|(id, _)| p.metadata.as_ref().is_some_and(|m| m.identifier == *id))
-                        .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
-                )
-                // Every field keeps its hint line, empty or not, so rows line up across columns.
-                .child(div().min_h(rems(1.)).text_xs().text_color(cx.theme().muted_foreground).child(hints.join(" · ")))
-        }))
+                field
+                    .min_w_0()
+                    .children(
+                        error
+                            .filter(|(id, _)| p.metadata.as_ref().is_some_and(|m| m.identifier == *id))
+                            .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
+                    )
+                    // Every field keeps its hint line, empty or not, so rows line up across columns.
+                    .child(div().min_h(rems(1.)).text_xs().text_color(cx.theme().muted_foreground).child(hints.join(" · ")))
+            },
+        ))
+    }
+    pub(crate) fn parameters(&self) -> impl Iterator<Item = &Parameter> {
+        self.0.iter().map(|(p, _)| p)
+    }
+    /// Whether the field at `index` holds a value other than its default.
+    pub(crate) fn changed(&self, index: usize, cx: &App) -> bool {
+        self.0.get(index).is_some_and(|(_, input)| !input.read(cx).value().trim().is_empty())
     }
     pub(crate) fn overrides(&self, cx: &App) -> std::collections::BTreeMap<String, crate::settings::Value> {
         self.0
@@ -302,9 +311,63 @@ fn range(raw: &str) -> Option<Vec<String>> {
     Some((0..count as usize).map(|i| (a[0] + i as f64 * step).to_string()).collect())
 }
 
+/// The fields to show, grouped by each parameter's declared group in first-seen order: those
+/// whose label, identifier, description or group holds every word of `query`, and only `changed`
+/// ones when asked.
+pub(crate) fn groups<'a>(
+    parameters: impl Iterator<Item = &'a Parameter>, query: &str, changed: impl Fn(usize) -> bool,
+) -> Vec<(String, Vec<usize>)> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let mut out: Vec<(String, Vec<usize>)> = vec![];
+    for (i, p) in parameters.enumerate() {
+        let m = p.metadata.clone().unwrap_or_default();
+        let text = format!("{} {} {} {}", m.label, m.identifier, m.description, p.group).to_lowercase();
+        if !words.iter().all(|w| text.contains(w.as_str())) || !changed(i) {
+            continue;
+        }
+        match out.iter_mut().find(|(g, _)| *g == p.group) {
+            Some((_, items)) => items.push(i),
+            None => out.push((p.group.clone(), vec![i])),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Parameter, ValueType, parse, range};
+    use super::{Kind, Parameter, ValueType, groups, parse, range};
+    use dokime_sdk::Metadata;
+
+    fn fixture() -> Vec<Parameter> {
+        let types = [ValueType::Number, ValueType::Integer, ValueType::Boolean, ValueType::Text, ValueType::List];
+        (0..40)
+            .map(|i| Parameter {
+                metadata: Some(Metadata {
+                    identifier: format!("setting_{i}"),
+                    label: format!("Setting {i}"),
+                    ..Default::default()
+                }),
+                r#type: types[i % types.len()] as i32,
+                group: ["Supply", "Timing", ""][i % 3].into(),
+                ..Default::default()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn forty_settings_group_filter_and_narrow_to_changed() {
+        let parameters = fixture();
+        let all = groups(parameters.iter(), "", |_| true);
+        assert_eq!(all.iter().map(|(g, _)| g.as_str()).collect::<Vec<_>>(), ["Supply", "Timing", ""]);
+        assert_eq!(all.iter().map(|(_, i)| i.len()).sum::<usize>(), 40);
+        let found: Vec<usize> = groups(parameters.iter(), "setting_1", |_| true).into_iter().flat_map(|(_, i)| i).collect();
+        assert_eq!(found.len(), 11);
+        assert!(found.iter().all(|i| format!("setting_{i}").starts_with("setting_1")));
+        let timing = groups(parameters.iter(), "timing", |_| true);
+        assert_eq!(timing.len(), 1);
+        assert_eq!(groups(parameters.iter(), "", |i| i == 7), vec![("Timing".to_owned(), vec![7])]);
+    }
+
     #[test]
     fn single_text_preserves_commas() {
         let p = Parameter {

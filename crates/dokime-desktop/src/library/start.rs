@@ -16,8 +16,9 @@ use crate::{
     parameters::Editor,
     state::{Change, Session},
 };
+use component::scroll::ScrollableElement as _;
 use component::{
-    ActiveTheme, Disableable, WindowExt,
+    ActiveTheme, Disableable, Sizable, WindowExt,
     button::{Button, ButtonVariants},
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -38,6 +39,13 @@ pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mu
         })
         .detach();
         let editor = Editor::new(&template.parameters, window, cx);
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search Parameters"));
+        cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify()
+            }
+        })
+        .detach();
         let files = template
             .files
             .iter()
@@ -88,6 +96,9 @@ pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mu
             session,
             template,
             editor,
+            filter,
+            changed_only: false,
+            closed: Default::default(),
             files,
             review: None,
             picker: None,
@@ -114,6 +125,10 @@ struct Form {
     session: Entity<Session>,
     template: Rc<Template>,
     editor: Editor,
+    /// Narrows long templates: a search over the parameters, only changed ones, and folded groups.
+    filter: Entity<InputState>,
+    changed_only: bool,
+    closed: std::collections::HashSet<String>,
     files: Vec<Entity<InputState>>,
     store: Option<crate::settings::Store>,
     review: Option<Review>,
@@ -259,7 +274,7 @@ impl Form {
         let t = &self.template;
         let mut body = v_flex().gap_3().child(t.metadata.description.clone());
         if !t.parameters.is_empty() {
-            body = body.child(self.editor.render(error, self.busy, self.columns(cx), cx));
+            body = body.child(self.parameters(error, cx));
         }
         for (i, (file, input)) in t.files.iter().zip(&self.files).enumerate() {
             let input = input.clone();
@@ -306,6 +321,72 @@ impl Form {
 
         body
     }
+    /// The search and Changed Only switch, shown once a template has more than a handful of
+    /// parameters; they stay above the scrolling fields.
+    fn toolbar(&self, cx: &Context<Self>) -> Option<Div> {
+        (self.template.parameters.len() > SEARCHABLE).then(|| {
+            h_flex()
+                .gap_3()
+                .items_center()
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Input::new(&self.filter)
+                            .min_h(crate::settings_page::control_height(cx))
+                            .prefix(component::Icon::new(IconName::Search).small())
+                            .cleanable(true),
+                    ),
+                )
+                .child(component::switch::Switch::new("changed-only").label("Changed Only").checked(self.changed_only).on_change(
+                    cx.listener(|this, on: &bool, _, cx| {
+                        this.changed_only = *on;
+                        cx.notify()
+                    }),
+                ))
+        })
+    }
+
+    /// The parameter fields, grouped by their declared group (each group folds), with a search
+    /// and a Changed Only switch once a template has more than a handful.
+    fn parameters(&self, error: Option<(&str, &str)>, cx: &Context<Self>) -> Div {
+        let count = self.template.parameters.len();
+        let query = if count > SEARCHABLE { self.filter.read(cx).value().to_string() } else { String::new() };
+        let changed_only = self.changed_only && count > SEARCHABLE;
+        let groups = crate::parameters::groups(self.editor.parameters(), &query, |i| !changed_only || self.editor.changed(i, cx));
+        let mut out = v_flex().gap_4();
+        if groups.is_empty() {
+            return out.child(crate::components::empty_line("No Parameters Match", cx));
+        }
+        let titled = groups.len() > 1 || groups.iter().any(|(g, _)| !g.is_empty());
+        let columns = self.columns(cx);
+        for (group, shown) in groups {
+            let open = !query.is_empty() || !self.closed.contains(&group);
+            if titled {
+                let name = if group.is_empty() { "Other".to_owned() } else { group.clone() };
+                let key = group.clone();
+                out = out.child(
+                    h_flex()
+                        .id(SharedString::from(format!("group-{name}")))
+                        .gap_2()
+                        .items_center()
+                        .cursor_pointer()
+                        .child(component::Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).small())
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+                        .child(div().text_sm().text_color(cx.theme().muted_foreground).child(shown.len().to_string()))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.closed.remove(&key) {
+                                this.closed.insert(key.clone());
+                            }
+                            cx.notify()
+                        })),
+                );
+            }
+            if open {
+                out = out.child(self.editor.render(error, self.busy, columns, &shown, cx));
+            }
+        }
+        out
+    }
+
     /// Two columns of fields while the dialog is wide enough and the density isn't Touch.
     fn columns(&self, cx: &App) -> u16 {
         let touch = matches!(cx.try_global::<crate::settings_page::file::Density>(), Some(crate::settings_page::file::Density::Touch));
@@ -357,8 +438,11 @@ impl Form {
         }
     }
 }
+/// Templates with more parameters than this get a search and a Changed Only switch.
+const SEARCHABLE: usize = 8;
+
 impl Render for Form {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let form = v_flex().gap_3();
         if self.disconnected {
             return form.child("The backend changed. Reopen the dialog to continue.");
@@ -402,6 +486,17 @@ impl Render for Form {
             }
             self.configure(field_error.as_ref().map(|(id, msg)| (*id, msg.as_str())), cx)
         };
-        form.child(steps).child(body).children(error.map(|e| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())))
+        // Steps and search stay put while the fields scroll, so long templates keep their bearings.
+        let toolbar = if reviewing { None } else { self.toolbar(cx) };
+        let body = div()
+            .id("configure-body")
+            .max_h((window.viewport_size().height - window.rem_size() * 18.).max(window.rem_size() * 12.))
+            .pr_3()
+            .overflow_y_scrollbar()
+            .child(body);
+        form.child(steps)
+            .children(toolbar)
+            .child(body)
+            .children(error.map(|e| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())))
     }
 }
