@@ -257,6 +257,7 @@ async fn verified(path: &Path, input: &FileValue) -> Result<bool> {
 }
 
 #[cfg(windows)]
+#[expect(clippy::permissions_set_readonly_false, reason = "compiled only on Windows, where it clears the read-only attribute")]
 fn writable(path: &Path) -> io::Result<()> {
     let mut permissions = path.metadata()?.permissions();
     permissions.set_readonly(false);
