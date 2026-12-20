@@ -151,6 +151,7 @@ fn main() -> Result<()> {
     };
     Plugin {
         id: "capture".into(),
+        label: "Capture".into(),
         settings: vec![interval],
         suites: vec![suite],
         ..Plugin::of::<()>("1.0.0")

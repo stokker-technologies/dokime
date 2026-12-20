@@ -115,6 +115,7 @@ fn main() -> Result<()> {
     };
     Plugin {
         id: "resources".into(),
+        label: "Resources".into(),
         state: State::new(Signals::default()),
         suites: vec![suite],
         operations: vec![ready, release],

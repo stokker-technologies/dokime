@@ -81,7 +81,8 @@ class ParameterTests(TestCase):
             assets = root / "assets"
             assets.mkdir()
             (assets / "project.XML").write_bytes(b"<project/>")
-            suite = Suites.FromString(Inputs().declarations().sections[0].payload)
+            section = next(item for item in Inputs().declarations().sections if item.type == Suites.DESCRIPTOR.full_name)
+            suite = Suites.FromString(section.payload)
             project, extra = suite.suites[0].templates[0].parameters
             self.assertTrue(project.required)
             self.assertFalse(extra.required)

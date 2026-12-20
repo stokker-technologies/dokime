@@ -53,8 +53,7 @@ _MEDIA_TYPES = {".xml": "application/xml", ".json": "application/json", ".txt": 
 def register(
     identifier: str, suites: Sequence[_Suite], methods: dict[str, Callable[..., Awaitable[object]]], contributions: list[Message]
 ) -> None:
-    catalog = contributions[0]
-    assert isinstance(catalog, Suites)
+    catalog = next(item for item in contributions if isinstance(item, Suites))
     assets: dict[bytes, Path] = {}
     for suite, definition in zip(suites, catalog.suites, strict=True):
         for template, declared in zip(suite.templates, definition.templates, strict=True):

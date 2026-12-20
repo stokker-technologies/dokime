@@ -372,6 +372,7 @@ pub fn plugin() -> Result<Plugin> {
     };
     Ok(Plugin {
         id: IDENTIFIER.into(),
+        label: "Microsoft Fabric".into(),
         settings: vec![
             setting(
                 STORE_URL,

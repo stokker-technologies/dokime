@@ -247,6 +247,7 @@ fn main() -> Result<()> {
     };
     Plugin {
         id: "execution".into(),
+        label: "Execution".into(),
         traceability: Some(Traceability::new(async |_| {
             Ok(vec![TraceabilityEntry {
                 metadata: Some(Metadata {

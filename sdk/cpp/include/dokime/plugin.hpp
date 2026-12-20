@@ -59,8 +59,7 @@ struct OperationDescription {
   operations::Visibility visibility;
   std::string lane;
 };
-struct PluginDescription {
-  std::string identifier;
+struct PluginDescription : DeclarationDescription {
   std::string version;
   std::vector<SuiteDescription> suites;
   std::vector<RecordDescription> records;
@@ -118,8 +117,12 @@ private:
   friend class Plugin;
   std::function<void(Plugin &)> apply;
 };
-// Everything a Plugin Declares Besides Its Identity.
+// Plugin Metadata and Members, Apart From the Identifier and Version.
 struct PluginContents {
+  std::optional<std::string> label;
+  std::string description;
+  std::vector<std::string> tags;
+  std::map<std::string, Scalar> attributes;
   std::vector<Suite> suites;
   std::vector<Lane> lanes;
   std::vector<PluginRecord> records;
@@ -146,11 +149,13 @@ public:
   Plugin &operator=(const Plugin &) = delete;
   template <class T> static Plugin from(std::string version, PluginContents contents = {}, std::optional<std::string> identifier = {}) {
     static_assert(std::is_base_of_v<Plugin, T>, "Declare Plugin: Derive the Author Class From dokime::Plugin");
-    return Plugin(templates::build_identifier(templates::detail::type_name<T>(), std::move(identifier), {}, true), std::move(version),
-                  std::move(contents));
+    const auto name = templates::detail::type_name<T>();
+    if (!contents.label)
+      contents.label = templates::build_label(name);
+    return Plugin(templates::build_identifier(name, std::move(identifier), {}, true), std::move(version), std::move(contents));
   }
   const std::string &identifier() const {
-    return identifier_;
+    return metadata_.identifier();
   }
   void serve();
 
@@ -187,7 +192,7 @@ private:
     registrar.add(operation.native(plugin_));
   }
   template <class T> void record(templates::Record<T> record) {
-    const auto identity = templates::build_identifier(record.name, record.identifier, identifier_);
+    const auto identity = templates::build_identifier(record.name, record.identifier, identifier());
     if (!plugin_->records.emplace(record.key, identity).second)
       throw std::invalid_argument("Declare Plugin Records: List Each Record Once");
     auto *contract = records_.add_records();
@@ -203,7 +208,7 @@ private:
   friend class RegisteredPlugin;
   friend class Cases;
   Plugin &context_operations();
-  std::string identifier_;
+  Metadata metadata_;
   std::string version_;
   std::shared_ptr<detail::PluginState> plugin_;
   std::unordered_map<std::type_index, std::vector<std::pair<std::string, std::string>>> bindings_;

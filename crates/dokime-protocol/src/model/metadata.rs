@@ -18,6 +18,7 @@
 // Standard Library Imports
 
 // Third Party Imports
+use prost::Message;
 
 // Local Imports
 use crate::model::{Metadata, PromptAction};
@@ -57,6 +58,12 @@ impl PromptAction {
 }
 
 /* === Public Functions === */
+
+/// Read the plugin's metadata contribution, if present and decodable.
+pub fn plugin_metadata(declarations: &harmos_protocol::model::Declarations) -> Option<Metadata> {
+    let section = declarations.sections.iter().find(|section| section.r#type == "dokime.model.v1.Metadata")?;
+    Metadata::decode(section.payload.as_slice()).ok()
+}
 
 pub(crate) fn from_label(label: String) -> Metadata {
     let mut identifier = String::new();

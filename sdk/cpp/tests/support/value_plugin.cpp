@@ -16,6 +16,7 @@
 using dokime::Metadata;
 using dokime::Plugin;
 using dokime::PluginOperation;
+using dokime::Scalar;
 using dokime::operations::Context;
 using dokime::operations::OperationValue;
 using dokime::operations::Visibility;
@@ -70,7 +71,11 @@ int main() {
     vector<PluginOperation> operations{untyped};
     for (auto group : {echo<string>("text"), echo<bool>("flag"), echo<int64_t>("count"), echo<double>("number")})
       operations.insert(operations.end(), group.begin(), group.end());
-    Plugin plugin("values", "1.0.0", {.operations = move(operations)});
+    Plugin plugin("values", "1.0.0",
+                  {.description = "Echoes values.",
+                   .tags = {"bench"},
+                   .attributes = {{"bus", Scalar{string("can")}}, {"channels", Scalar{vector<Scalar>{}}}},
+                   .operations = move(operations)});
     plugin.serve();
   } catch (const exception &error) {
     cerr << error.what() << '\n';
