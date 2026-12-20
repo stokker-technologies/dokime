@@ -120,7 +120,15 @@ export function traceabilitySnapshotFromItems<TScope>(
   }
   const groups = new Map<string, TraceabilityGroup>();
   for (const { group: key, title, created_at, row } of latest.values()) {
-    const group = groups.get(key) ?? { group_id: key, title, summary: "", level: "info" as const, items: [], details: {}, updated_at: created_at };
+    const group = groups.get(key) ?? {
+      group_id: key,
+      title,
+      summary: "",
+      level: "info" as const,
+      items: [],
+      details: {},
+      updated_at: created_at,
+    };
     // Executions of a cycle that agree on an entry show it once; where they differ, each value is shown.
     const same = (existing: TraceabilityItem) =>
       existing.details.identifier === row.details.identifier && JSON.stringify(existing.value) === JSON.stringify(row.value);
