@@ -51,7 +51,6 @@ class ResultStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     RESULT_STATUS_PASSED: _ClassVar[ResultStatus]
     RESULT_STATUS_FAILED: _ClassVar[ResultStatus]
     RESULT_STATUS_BLOCKED: _ClassVar[ResultStatus]
-    RESULT_STATUS_CANCELLED: _ClassVar[ResultStatus]
 CYCLE_ORDER_KEY_UNSPECIFIED: CycleOrderKey
 CYCLE_ORDER_KEY_UPDATED_AT: CycleOrderKey
 CYCLE_ORDER_KEY_CREATED_AT: CycleOrderKey
@@ -71,7 +70,6 @@ RESULT_STATUS_PENDING: ResultStatus
 RESULT_STATUS_PASSED: ResultStatus
 RESULT_STATUS_FAILED: ResultStatus
 RESULT_STATUS_BLOCKED: ResultStatus
-RESULT_STATUS_CANCELLED: ResultStatus
 
 @final
 class CyclesGetRequest(_message.Message, metaclass=GeneratedProtocolMessageType):

@@ -29,7 +29,6 @@ class CaseStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CASE_STATUS_PASSED: _ClassVar[CaseStatus]
     CASE_STATUS_FAILED: _ClassVar[CaseStatus]
     CASE_STATUS_BLOCKED: _ClassVar[CaseStatus]
-    CASE_STATUS_CANCELLED: _ClassVar[CaseStatus]
     CASE_STATUS_INTERRUPTED: _ClassVar[CaseStatus]
     CASE_STATUS_NOT_RUN: _ClassVar[CaseStatus]
     CASE_STATUS_STOPPED: _ClassVar[CaseStatus]
@@ -42,7 +41,6 @@ CASE_STATUS_RUNNING: CaseStatus
 CASE_STATUS_PASSED: CaseStatus
 CASE_STATUS_FAILED: CaseStatus
 CASE_STATUS_BLOCKED: CaseStatus
-CASE_STATUS_CANCELLED: CaseStatus
 CASE_STATUS_INTERRUPTED: CaseStatus
 CASE_STATUS_NOT_RUN: CaseStatus
 CASE_STATUS_STOPPED: CaseStatus

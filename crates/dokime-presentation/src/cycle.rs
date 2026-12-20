@@ -151,7 +151,6 @@ pub fn sealed_case(status: CaseStatus) -> bool {
             | CaseStatus::Failed
             | CaseStatus::Blocked
             | CaseStatus::Stopped
-            | CaseStatus::Cancelled
             | CaseStatus::Interrupted
             | CaseStatus::Skipped
             | CaseStatus::NotRun
@@ -168,7 +167,7 @@ pub fn case_status(s: CaseStatus) -> Status {
         Blocked => Status::Blocked,
         Skipped => Status::Skipped,
         Invalidated => Status::Invalidated,
-        Cancelled | Stopped => Status::Stopped,
+        Stopped => Status::Stopped,
         Interrupted => Status::Interrupted,
         _ => Status::NotRun,
     }
@@ -178,7 +177,6 @@ pub fn result_status(s: ResultStatus) -> Status {
         ResultStatus::Passed => Status::Passed,
         ResultStatus::Failed => Status::Failed,
         ResultStatus::Blocked => Status::Blocked,
-        ResultStatus::Cancelled => Status::Stopped,
         _ => Status::Pending,
     }
 }
@@ -190,7 +188,7 @@ pub fn outcome(o: &ExecutionOutcome) -> Option<(Status, &str)> {
             match e.termination() {
                 Termination::Completed => Status::Completed,
                 Termination::Failed => Status::Failed,
-                Termination::Cancelled | Termination::Stopped => Status::Stopped,
+                Termination::Stopped => Status::Stopped,
                 Termination::Interrupted => Status::Interrupted,
                 Termination::NotRun => Status::NotRun,
                 _ => Status::Skipped,
@@ -224,8 +222,7 @@ fn elapsed(start: Option<&Timestamp>, end: Option<&Timestamp>, now: Option<&Time
 pub fn progress(e: &ExecutionDetail, steps: &[ExecutionStep], now: Option<&Timestamp>) -> String {
     let mut parts = vec![];
     if !steps.is_empty() {
-        let done =
-            steps.iter().filter(|s| !matches!(s.status(), StepStatus::Running | StepStatus::Pending | StepStatus::Unspecified)).count();
+        let done = steps.iter().filter(|s| matches!(s.status(), StepStatus::Passed | StepStatus::Failed)).count();
         parts.push(format!("{done} of {} steps finished", steps.len()))
     }
     let active = execution_status(e).active();
@@ -261,7 +258,7 @@ pub fn step_rows<'a>(page: &'a ExecutionsStepsResponse, now: Option<&Timestamp>)
                         StepStatus::Passed => Status::Passed,
                         StepStatus::Failed => Status::Failed,
                         StepStatus::Skipped => Status::Skipped,
-                        StepStatus::Cancelled => Status::Stopped,
+                        StepStatus::Stopped => Status::Stopped,
                         _ => Status::Pending,
                     };
                     let time = match s.status() {

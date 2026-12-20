@@ -1404,13 +1404,13 @@ mod tests {
         assert_eq!(declared.importer.as_deref(), Some("fixture"));
         let unfinished = Outcome::decode(ExecutionOutcome {
             attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome {
-                termination: Termination::Cancelled as i32,
-                reason: "Operator Cancelled".into(),
+                termination: Termination::Stopped as i32,
+                reason: "Stopped by the Operator".into(),
             })),
         })
         .unwrap();
         assert_eq!(unfinished.status, ResultStatus::Pending);
-        assert_eq!(unfinished.termination, Some(Termination::Cancelled));
+        assert_eq!(unfinished.termination, Some(Termination::Stopped));
         assert!(Outcome::decode(ExecutionOutcome::default()).is_err());
         for status in [0, -1, 999] {
             assert!(

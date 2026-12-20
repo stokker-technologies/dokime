@@ -626,6 +626,13 @@ mod tests {
     #[test]
     fn subject_selects_navigation_and_records_without_case_tags() {
         let mut c = fixture();
+        let run = c.executions[0].detail.as_mut().unwrap().execution.as_mut().unwrap();
+        run.outcome = Some(ExecutionOutcome {
+            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome {
+                termination: dokime_protocol::model::Termination::Stopped as i32,
+                reason: "Stopped: Dokime Closed".into(),
+            })),
+        });
         c.appearance.get_or_insert_default().appearance = Some(AppearanceSnapshot {
             app_name: "Example Lab".into(),
             logos: vec![AppearanceLogo {
@@ -647,6 +654,8 @@ mod tests {
         });
         let r = Report::open(&c).unwrap();
         assert_eq!(r.selected, 1);
+        assert_eq!(r.subjects[1].status, "Stopped");
+        assert_eq!(r.subjects[1].progress(&r), "Stopped: Dokime Closed");
         assert_eq!(r.brand, "Example Lab");
         assert!(r.logo(false).unwrap().starts_with("data:image/"));
         let rows = r.records(r.subjects[1]);

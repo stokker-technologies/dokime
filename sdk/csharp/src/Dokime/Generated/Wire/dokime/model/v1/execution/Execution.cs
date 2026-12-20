@@ -61,12 +61,12 @@ namespace Dokime;
             "IAEoCzIZLmRva2ltZS5tb2RlbC52MS5NZXRhZGF0YVIIbWV0YWRhdGESHAoJ",
             "b3BlcmF0aW9uGAIgASgJUglvcGVyYXRpb24iYgoWRXhlY3V0aW9uUHJvZ3Jl",
             "c3NWYWx1ZRIcCgljb21wbGV0ZWQYASABKARSCWNvbXBsZXRlZBIUCgV0b3Rh",
-            "bBgCIAEoBFIFdG90YWwSFAoFbGFiZWwYAyABKAlSBWxhYmVsKscBCgtUZXJt",
+            "bBgCIAEoBFIFdG90YWwSFAoFbGFiZWwYAyABKAlSBWxhYmVsKrIBCgtUZXJt",
             "aW5hdGlvbhIbChdURVJNSU5BVElPTl9VTlNQRUNJRklFRBAAEhkKFVRFUk1J",
-            "TkFUSU9OX0NPTVBMRVRFRBABEhYKElRFUk1JTkFUSU9OX0ZBSUxFRBACEhkK",
-            "FVRFUk1JTkFUSU9OX0NBTkNFTExFRBADEhsKF1RFUk1JTkFUSU9OX0lOVEVS",
-            "UlVQVEVEEAQSFwoTVEVSTUlOQVRJT05fTk9UX1JVThAFEhcKE1RFUk1JTkFU",
-            "SU9OX1NUT1BQRUQQBkIJqgIGRG9raW1lYgZwcm90bzM="));
+            "TkFUSU9OX0NPTVBMRVRFRBABEhYKElRFUk1JTkFUSU9OX0ZBSUxFRBACEhsK",
+            "F1RFUk1JTkFUSU9OX0lOVEVSUlVQVEVEEAQSFwoTVEVSTUlOQVRJT05fTk9U",
+            "X1JVThAFEhcKE1RFUk1JTkFUSU9OX1NUT1BQRUQQBiIECAMQA0IJqgIGRG9r",
+            "aW1lYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.MetadataReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Termination), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -89,7 +89,6 @@ namespace Dokime;
     [pbr::OriginalName("TERMINATION_UNSPECIFIED")] Unspecified = 0,
     [pbr::OriginalName("TERMINATION_COMPLETED")] Completed = 1,
     [pbr::OriginalName("TERMINATION_FAILED")] Failed = 2,
-    [pbr::OriginalName("TERMINATION_CANCELLED")] Cancelled = 3,
     [pbr::OriginalName("TERMINATION_INTERRUPTED")] Interrupted = 4,
     [pbr::OriginalName("TERMINATION_NOT_RUN")] NotRun = 5,
     [pbr::OriginalName("TERMINATION_STOPPED")] Stopped = 6,

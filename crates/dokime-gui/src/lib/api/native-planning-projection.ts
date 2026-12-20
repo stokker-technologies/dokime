@@ -180,8 +180,6 @@ export function projectExecutionStatus(
       case ResultStatus.FAILED:
       case ResultStatus.BLOCKED:
         return "failed";
-      case ResultStatus.CANCELLED:
-        return "stopped";
       default:
         throw new Error("Read Execution: Missing Evaluated Verdict");
     }
@@ -194,7 +192,6 @@ export function projectExecutionStatus(
         return "completed";
       case Termination.FAILED:
         return "failed";
-      case Termination.CANCELLED:
       case Termination.STOPPED:
         return "stopped";
       case Termination.INTERRUPTED:
@@ -222,7 +219,6 @@ export function mapCaseStatus(status: CaseStatus | undefined): ExecutionQueueIte
       return "failed";
     case CaseStatus.BLOCKED:
       return "blocked";
-    case CaseStatus.CANCELLED:
     case CaseStatus.STOPPED:
       return "stopped";
     case CaseStatus.INTERRUPTED:
@@ -246,7 +242,7 @@ export function mapStepStatus(status: StepStatus | undefined): StepExecutionReco
       return "failed";
     case StepStatus.SKIPPED:
       return "skipped";
-    case StepStatus.CANCELLED:
+    case StepStatus.STOPPED:
       return "stopped";
     default:
       return "pending";

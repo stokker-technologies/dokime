@@ -41,7 +41,7 @@ export type ExecutionBrowseCycle = {
   label: string | null;
   phase: "active" | "sealed" | null;
   lifecycle: "running" | "interrupted" | "pending" | "uncheckpointed" | "completed";
-  result_status: "pending" | "passed" | "failed" | "blocked" | "cancelled" | null;
+  result_status: "pending" | "passed" | "failed" | "blocked" | null;
   case_count: number;
   execution_count: number;
   /** Planned executions that never started; every other count excludes them. */
@@ -125,10 +125,10 @@ export type ExecutionStatus =
   | "passed"
   | "failed"
   | "blocked"
-  | "cancelled"
+  | "stopped"
   | "interrupted";
 
-export type ResultStatus = "pending" | "passed" | "failed" | "blocked" | "cancelled";
+export type ResultStatus = "pending" | "passed" | "failed" | "blocked";
 
 export type ResultSummary = {
   status: ResultStatus;

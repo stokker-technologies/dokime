@@ -27,11 +27,10 @@ use harmos_protocol::model::Failure;
 use harmos_runtime::clock::Controller;
 use harmos_runtime::{operations::OperationHost, plugin::grpc::ScopedBinding};
 use prost_reflect::ReflectMessage;
-use tokio_util::sync::CancellationToken;
 
 // Local Imports
 use crate::streams::{Attempts, ExecutionTime};
-use crate::{Error, Result};
+use crate::{Error, Result, run_control::RunControl};
 use dokime_operations::Resources;
 
 /* === Constants === */
@@ -47,7 +46,7 @@ pub(crate) struct Dispatch<'a> {
     pub sample_failures: Arc<Mutex<HashMap<String, String>>>,
     pub binding: &'a ScopedBinding,
     pub resources: Resources,
-    pub cancellation: CancellationToken,
+    pub control: &'a RunControl,
     pub controller: Option<Arc<Controller>>,
 }
 
@@ -80,10 +79,10 @@ impl Dispatch<'_> {
             advanced |= advancing;
             tokio::select! {
                 biased;
-                _ = self.cancellation.cancelled() => {
+                reason = self.control.stopped() => {
                     invocation.request_cancel();
                     invocation.settle().await?;
-                    break Err(Error::Cancelled);
+                    break Err(Error::Stopped(reason?));
                 }
                 result = &mut invocation => break result.map_err(|source| match source.failure() {
                     Some(failure) => Error::Plugin(Box::new(Failure::from(failure))),

@@ -36,7 +36,7 @@
 /* === Classes === */
 
 namespace dokime {
-enum class ResultStatus { Unspecified, Pending, Passed, Failed, Blocked, Cancelled };
+enum class ResultStatus { Unspecified, Pending, Passed, Failed, Blocked };
 struct Outcome {
   ResultStatus status = ResultStatus::Pending;
   std::string attribution;

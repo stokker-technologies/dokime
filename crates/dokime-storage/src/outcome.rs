@@ -122,8 +122,8 @@ mod tests {
         };
         let unevaluated = ExecutionOutcome {
             attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
-                termination: Termination::Cancelled as i32,
-                reason: String::new(),
+                termination: Termination::Stopped as i32,
+                reason: "Stopped by the Operator".into(),
             })),
         };
         let passed = ExecutionOutcome {

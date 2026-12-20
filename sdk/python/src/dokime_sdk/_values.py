@@ -72,7 +72,6 @@ class ResultStatus(IntEnum):
     PASSED = 2
     FAILED = 3
     BLOCKED = 4
-    CANCELLED = 5
 
 
 class ArtifactState(IntEnum):
@@ -85,7 +84,6 @@ class Termination(IntEnum):
     UNSPECIFIED = 0
     COMPLETED = 1
     FAILED = 2
-    CANCELLED = 3
     INTERRUPTED = 4
     NOT_RUN = 5
     STOPPED = 6

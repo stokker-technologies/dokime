@@ -38,7 +38,6 @@ use tokio::{
     },
     task::JoinHandle,
 };
-use tokio_util::sync::CancellationToken;
 
 // Local Imports
 use crate::run_control::RunControl;
@@ -90,7 +89,6 @@ pub(crate) struct Runtime {
 }
 pub(crate) struct Active {
     pub plugin: String,
-    pub cancellation: CancellationToken,
     pub control: Arc<RunControl>,
 }
 
@@ -406,7 +404,7 @@ impl ExecutionManager {
         self.inner.shutting_down.store(true, Ordering::Release);
         self.signal_change();
         for active in lock(&self.inner.active)?.values() {
-            active.cancellation.cancel();
+            active.control.stop("Stopped: Dokime Closed")?;
         }
         // Cleanup Must Not Wait for a New Operator Question During Shutdown
         self.inner.prompts.close_admission()?;
@@ -541,6 +539,7 @@ mod tests {
             panic!("Recover Execution: Missing Interrupted Outcome");
         };
         assert_eq!(outcome.termination, Termination::Interrupted as i32);
+        assert_eq!(outcome.reason, "Host Restarted During Execution");
         assert!(recovered.progress("execution")?.borrow().sealed);
         recovered.shutdown().await?;
         Ok(())

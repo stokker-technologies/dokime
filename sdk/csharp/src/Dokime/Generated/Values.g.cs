@@ -7,5 +7,4 @@ namespace Dokime;
     [OriginalName("RESULT_STATUS_PASSED")] Passed = 2,
     [OriginalName("RESULT_STATUS_FAILED")] Failed = 3,
     [OriginalName("RESULT_STATUS_BLOCKED")] Blocked = 4,
-    [OriginalName("RESULT_STATUS_CANCELLED")] Cancelled = 5,
   }

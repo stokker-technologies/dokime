@@ -34,7 +34,6 @@ class LiveExecutionState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     LIVE_EXECUTION_STATE_EVALUATING: _ClassVar[LiveExecutionState]
     LIVE_EXECUTION_STATE_CLEANING_UP: _ClassVar[LiveExecutionState]
     LIVE_EXECUTION_STATE_FINISHED: _ClassVar[LiveExecutionState]
-    LIVE_EXECUTION_STATE_CANCELLED: _ClassVar[LiveExecutionState]
     LIVE_EXECUTION_STATE_INTERRUPTED: _ClassVar[LiveExecutionState]
 
 class CriterionStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
@@ -93,7 +92,7 @@ class StepStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     STEP_STATUS_PASSED: _ClassVar[StepStatus]
     STEP_STATUS_FAILED: _ClassVar[StepStatus]
     STEP_STATUS_SKIPPED: _ClassVar[StepStatus]
-    STEP_STATUS_CANCELLED: _ClassVar[StepStatus]
+    STEP_STATUS_STOPPED: _ClassVar[StepStatus]
 
 class ExecutionState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -108,7 +107,6 @@ LIVE_EXECUTION_STATE_STEPPING: LiveExecutionState
 LIVE_EXECUTION_STATE_EVALUATING: LiveExecutionState
 LIVE_EXECUTION_STATE_CLEANING_UP: LiveExecutionState
 LIVE_EXECUTION_STATE_FINISHED: LiveExecutionState
-LIVE_EXECUTION_STATE_CANCELLED: LiveExecutionState
 LIVE_EXECUTION_STATE_INTERRUPTED: LiveExecutionState
 CRITERION_STATUS_UNSPECIFIED: CriterionStatus
 CRITERION_STATUS_PENDING: CriterionStatus
@@ -146,7 +144,7 @@ STEP_STATUS_RUNNING: StepStatus
 STEP_STATUS_PASSED: StepStatus
 STEP_STATUS_FAILED: StepStatus
 STEP_STATUS_SKIPPED: StepStatus
-STEP_STATUS_CANCELLED: StepStatus
+STEP_STATUS_STOPPED: StepStatus
 EXECUTION_STATE_UNSPECIFIED: ExecutionState
 EXECUTION_STATE_OPEN: ExecutionState
 EXECUTION_STATE_CLOSED: ExecutionState
