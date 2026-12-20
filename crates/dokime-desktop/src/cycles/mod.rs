@@ -15,7 +15,6 @@ use crate::{
 use crate::{cycle::data::executions, shell::Shell};
 use component::date_picker::{DatePickerEvent, DatePickerState};
 use component::input::{InputEvent, InputState};
-use component::scroll::ScrollableElement as _;
 use dokime_client_internal as api;
 use dokime_presentation::cycle;
 use gpui_kit::*;
