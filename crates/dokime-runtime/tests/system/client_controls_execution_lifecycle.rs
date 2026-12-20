@@ -612,15 +612,18 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
         for archived in [false, true] {
             renamed.archived = archived;
             let error = execution.set(identifier.clone(), renamed.clone(), current.revision.clone()).await.unwrap_err();
-            assert_eq!(error.code(), Code::FailedPrecondition);
-            assert_eq!(error.message(), "Execution Is Sealed");
+            super::support::assert_execution_sealed("executions.set", error);
             assert_eq!(execution.get(identifier.clone()).await?.value.as_ref(), Some(&value));
         }
-        value.archived = true;
-        execution.set(identifier.clone(), value.clone(), current.revision).await?;
-        let archived = execution.get(identifier.clone()).await?;
-        assert_eq!(archived.value, Some(value));
-        assert_eq!(archived.execution.unwrap().seal, seal);
+        let mut revision = current.revision;
+        for archived in [true, false] {
+            value.archived = archived;
+            execution.set(identifier.clone(), value.clone(), revision).await?;
+            let read = execution.get(identifier.clone()).await?;
+            assert_eq!(read.value.as_ref(), Some(&value));
+            assert_eq!(read.execution.unwrap().seal, seal);
+            revision = read.revision;
+        }
         let cycles = Client::from_channel(channel.clone(), super::support::client_settings())?.cycles.clone();
         let current = cycles.get_with(cycle.cycle_id.clone(), CyclesGetOptions { at: None, ..Default::default() }).await?;
         let mut value = current.value.unwrap();

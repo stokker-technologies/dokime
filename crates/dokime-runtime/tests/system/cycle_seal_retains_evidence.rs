@@ -123,13 +123,11 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
 
             // Refuse Execution Changes but Accept Cycle Evidence Until Cycle Seal.
             let refusal = client.evidence.notes.create(execution_owner, NoteWritable { message: "after".into() }).await.unwrap_err();
-            assert_eq!(refusal.code(), Code::FailedPrecondition);
-            assert_eq!(refusal.message(), "Execution Is Sealed");
+            support::assert_execution_sealed("evidence.notes.create", refusal);
             // Even Resetting the Traces Is a Write. The Saved Settings Remain Readable.
             settings.traces.clear();
             let refusal = plots.set(plot_scope.clone(), document_id, plot_id, settings, saved.revision.clone()).await.unwrap_err();
-            assert_eq!(refusal.code(), Code::FailedPrecondition);
-            assert_eq!(refusal.message(), "Execution Is Sealed");
+            support::assert_execution_sealed("plots.settings.set", refusal);
             let retained = plots.get(plot_scope, document_id, plot_id).await?;
             assert_eq!(retained.revision, saved.revision);
             assert_eq!(retained.value, saved.value);
