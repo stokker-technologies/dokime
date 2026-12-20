@@ -25,7 +25,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
 // Local Imports
 use super::*;
-use crate::ipc::Projection;
+use crate::ipc::{BatchIndex, Projection};
 
 /* === Constants === */
 
@@ -47,7 +47,12 @@ use crate::ipc::Projection;
 /// the Time Bounds Are Skipped Without a Page Each.
 const CHUNKS: &str = "SELECT c.id,c.first,c.last,c.rows FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file \
     WHERE c.source=?1 AND c.last>?2 AND c.first<=?3 AND (?4 IS NULL OR f.scope=?4) \
-    AND (?5 IS NULL OR c.end_ns IS NULL OR c.end_ns>=?5) AND (?6 IS NULL OR c.start_ns IS NULL OR c.start_ns<?6) ORDER BY c.first LIMIT 2";
+    AND (?5 IS NULL OR c.end_ns IS NULL OR c.end_ns>=?5) AND (?6 IS NULL OR c.start_ns IS NULL OR c.start_ns<?6) ORDER BY c.last LIMIT 2";
+
+/// Seek the First Page of a Sliding Window by File and End Time. Subsequent Pages Seek by Position.
+const TIMED_CHUNKS: &str = "SELECT id,first,last,rows FROM arrow_chunks INDEXED BY arrow_file_end \
+    WHERE file=(SELECT id FROM storage_stream_files WHERE source=?1 AND scope=?4) AND last>?2 AND first<=?3 \
+    AND end_ns>=?5 AND start_ns<?6 ORDER BY last LIMIT 2";
 
 /// An Unscoped Page's End: the Nearest End of a Chunk Holding Rows After the Page Start.
 const WINDOW_END: &str = "SELECT min(last) FROM arrow_chunks WHERE source=?1 AND last>?2 AND first<=?3 \
@@ -170,6 +175,26 @@ fn store_chunk(
         .map_err(db)?;
     let (_, index) = files.append(connection, &key, scope.as_deref(), batch.schema(), &encoded)?;
     let end = index.end().map_err(product)?;
+    // A Chunk Grows Across Commits. Keep Each Message Independently Seekable and Verifiable.
+    let index_batch = |chunk: i64| -> Result<()> {
+        connection
+            .prepare_cached("INSERT INTO arrow_batches VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")
+            .map_err(db)?
+            .execute(params![
+                chunk,
+                integer(first)?,
+                integer(last)?,
+                times.0,
+                times.1,
+                integer(index.offset)?,
+                index.metadata_bytes,
+                integer(index.body_bytes)?,
+                integer(index.rows)?,
+                index.sha256
+            ])
+            .map_err(db)?;
+        Ok(())
+    };
     if let Some((chunk, rows, stored, offset, ended, hash, existing)) = open {
         let fits = stored == schema
             && ended == index.offset
@@ -193,7 +218,7 @@ fn store_chunk(
                     ],
                 )
                 .map_err(db)?;
-            return Ok(());
+            return index_batch(chunk);
         }
         // The Last Chunk Is Full: It Never Changes Again, So Its Preview Pyramids Build Now.
         if samples {
@@ -220,7 +245,7 @@ fn store_chunk(
             ],
         )
         .map_err(db)?;
-    Ok(())
+    index_batch(connection.last_insert_rowid())
 }
 
 /// Each Column's Stored Bytes and Finite Value Range Across One Chunk, Kept in Its Catalog Row for Scan Pruning and Budgets.
@@ -290,9 +315,35 @@ fn bytes_of(column: &dyn Array) -> usize {
     column.to_data().get_slice_memory_size().unwrap_or_else(|_| column.get_array_memory_size())
 }
 
+/// A Page May Start Inside a Growing Chunk, or Cut It by Source Time. Only Matching
+/// Messages Need Decoding. Exact Row Tests Still Run After Projection.
+fn messages(
+    connection: &Connection, chunk: i64, after: u64, through: u64, lower: Option<i64>, upper: Option<i64>,
+) -> Result<Vec<BatchIndex>> {
+    connection
+        .prepare_cached(
+            "SELECT offset,metadata,body,rows,digest FROM arrow_batches WHERE chunk=?1 AND last>?2 AND first<=?3
+         AND (?4 IS NULL OR end_ns IS NULL OR end_ns>=?4) AND (?5 IS NULL OR start_ns IS NULL OR start_ns<?5) ORDER BY last",
+        )
+        .map_err(db)?
+        .query_map(params![chunk, integer(after)?, integer(through)?, lower, upper], |row| {
+            Ok(BatchIndex {
+                offset: unsigned(row, 0)?,
+                metadata_bytes: row.get(1)?,
+                body_bytes: unsigned(row, 2)?,
+                rows: unsigned(row, 3)?,
+                sha256: row.get(4)?,
+            })
+        })
+        .map_err(db)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(db)
+}
+
 /// Read One Chunk's Projected Columns From Its Stream File.
 fn load(
     connection: &Connection, root: &std::path::Path, chunk: i64, select: impl FnOnce(SchemaRef) -> Result<Projection>, maximum: usize,
+    selected: Option<&[BatchIndex]>,
 ) -> Result<RecordBatch> {
     let (schema, file, offset, end, hash): (Vec<u8>, i64, u64, u64, Vec<u8>) = connection
         .query_row(
@@ -302,11 +353,11 @@ fn load(
         )
         .map_err(db)?;
     let projection = select(from_ipc(&schema)?.schema())?;
-    super::streams::read(root, file, (offset, end, &hash), &projection, maximum)
+    super::streams::read(root, file, (offset, end, &hash), &projection, maximum, selected)
 }
 
 pub(super) fn read_chunk(state: &State, chunk: i64, metadata: &[&str], values: &[String], maximum: usize) -> Result<RecordBatch> {
-    load(&state.connection, state.streams.root(), chunk, |schema| Projection::new(schema, metadata, values).map_err(product), maximum)
+    load(&state.connection, state.streams.root(), chunk, |schema| Projection::new(schema, metadata, values).map_err(product), maximum, None)
 }
 
 /// Every Metadata Column a Sample Read Needs and Every Payload Field of One Stored Sample Chunk.
@@ -318,7 +369,7 @@ pub(super) fn read_samples(connection: &Connection, root: &std::path::Path, chun
         };
         Projection::new(schema, &crate::telemetry::layout::METADATA, &values).map_err(product)
     };
-    load(connection, root, chunk, select, usize::MAX)
+    load(connection, root, chunk, select, usize::MAX, None)
 }
 
 fn product(source: crate::Error) -> Error {
@@ -392,9 +443,10 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
     }
     let files = scope.clone().or(selected);
     let (lower_ns, upper_ns) = read.time.as_ref().map_or((None, None), |time| (Some(time.lower_ns), Some(time.upper_ns)));
+    let timed = files.is_some() && after == 0 && read.time.as_ref().is_some_and(|time| time.column == "_storage.source_time");
     let chunks = state
         .connection
-        .prepare_cached(CHUNKS)
+        .prepare_cached(if timed { TIMED_CHUNKS } else { CHUNKS })
         .map_err(db)?
         .query_map(params![source, integer(after)?, integer(snapshot.at.sequence)?, files, lower_ns, upper_ns], |row| {
             Ok((row.get::<_, i64>(0)?, unsigned(row, 1)?, unsigned(row, 2)?, size(row, 3)?))
@@ -447,7 +499,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         .filter_map(|name| name.strip_prefix("payload.").map(|path| path.split('.').next().unwrap().to_owned()))
         .collect::<Vec<_>>();
     let (mut batches, mut bytes_read, mut count) = (Vec::new(), 0usize, 0usize);
-    for (chunk, _, _, rows) in window {
+    for (chunk, first, last, rows) in window {
         let visible = compound::visible_samples(&state.connection, chunk, snapshot.at.sequence)?;
         let columns: Columns = decode(
             &state
@@ -464,20 +516,38 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         if pruned {
             continue;
         }
-        count += rows;
+        let selected = if after >= first || upper.min(snapshot.at.sequence) < last || read.time.is_some() {
+            let indices = messages(&state.connection, chunk, after, upper.min(snapshot.at.sequence), lower_ns, upper_ns)?;
+            if indices.is_empty() {
+                continue;
+            }
+            Some(indices)
+        } else {
+            None
+        };
+        let decoded = selected.as_ref().map_or(rows, |indices| indices.iter().map(|index| index.rows as usize).sum());
+        count += decoded;
         if count > read.work.rows.get() {
             return Err(exhausted());
         }
-        bytes_read = required.iter().try_fold(bytes_read, |bytes, name| Ok::<_, Error>(bytes.saturating_add(columns.get(name)?.bytes)))?;
+        let chunk_bytes = required.iter().try_fold(0usize, |bytes, name| Ok::<_, Error>(bytes.saturating_add(columns.get(name)?.bytes)))?;
+        bytes_read = bytes_read.saturating_add(chunk_bytes);
         if bytes_read.saturating_mul(4) > read.work.bytes.get() {
             return Err(exhausted());
         }
-        let batch = columnar::flatten(&read_chunk(state, chunk, &metadata, &payload, read.work.bytes.get())?)?;
+        let batch = if decoded == rows {
+            read_chunk(state, chunk, &metadata, &payload, read.work.bytes.get())?
+        } else {
+            let select = |schema| Projection::new(schema, &metadata, &payload).map_err(product);
+            load(&state.connection, state.streams.root(), chunk, select, read.work.bytes.get(), selected.as_deref())?
+        };
+        let batch = columnar::flatten(&batch)?;
+        let projected = if decoded == rows { chunk_bytes } else { bytes(&batch) };
         {
             // Concurrent Readers Share These Counters; Hold Them Only to Add.
             let mut counters = state.work();
-            counters.source_rows += rows as u64;
-            counters.source_bytes += bytes_read as u64;
+            counters.source_rows += batch.num_rows() as u64;
+            counters.source_bytes += projected as u64;
             counters.decoded_chunks += 1;
         }
         if bytes_read.saturating_add(batch.get_array_memory_size().saturating_mul(3)) > read.work.bytes.get() {

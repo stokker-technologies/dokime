@@ -886,6 +886,48 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_page_seeks_to_the_matching_batches_of_a_growing_chunk() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
+    store.create(&fixture::execution())?;
+    store.open_stream("execution", "readings")?;
+    let mut cuts = Vec::new();
+    // One Chunk, Three Commits. The Third Batch Arrives Late.
+    for (batch, start) in [0, 20, 10].into_iter().enumerate() {
+        let rows = (0..10)
+            .map(|offset| Sample {
+                stream: "readings".into(),
+                sequence: batch as u64 * 10 + offset,
+                source_ns: (start + offset as i64) * 1000,
+                row: Row { value: offset, label: String::new() }.encode_to_vec(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        store.append_samples("execution", &rows).await?;
+        cuts.push(store.flush().await?);
+    }
+    for (after, through, start_ns, end_ns, expected) in
+        [(cuts[1], cuts[2], i64::MIN, i64::MAX, 20..30), (0, cuts[2], 11_000, 16_000, 21..27), (cuts[0], cuts[1], 20_000, 29_000, 10..20)]
+    {
+        let before = attached.work().await?;
+        let rows = store.sample_window(SampleWindow {
+            execution: "execution",
+            streams: &[],
+            fields: &[],
+            after,
+            through,
+            start_ns,
+            end_ns,
+            latest: false,
+            limit: NonZeroUsize::MAX,
+        })?;
+        assert_eq!(rows.iter().map(|row| row.sequence).collect::<Vec<_>>(), expected.collect::<Vec<_>>());
+        assert_eq!(attached.work().await?.source_rows - before.source_rows, 10);
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn live_plots_fold_new_rows_into_what_one_read_of_every_row_draws() -> Result<()> {
     // One Store Refreshed as Rows Arrive, and at Each Refresh a Fresh Store Saving the Same Rows at Once
     let open = async |rows: &[Sample]| -> Result<((tempfile::TempDir, dokime_storage::Attached), Store)> {
