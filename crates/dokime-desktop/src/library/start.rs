@@ -13,7 +13,7 @@ use super::{
 use crate::{
     client,
     cycles::Picker,
-    parameters::Editor,
+    parameters::{Editor, files::Files},
     state::{Change, Session},
 };
 use component::scroll::ScrollableElement as _;
@@ -25,6 +25,7 @@ use component::{
     v_flex,
 };
 use dokime_client_internal as api;
+use dokime_sdk::ValueType;
 use gpui_kit::{assets::IconName, *};
 use std::rc::Rc;
 
@@ -38,7 +39,15 @@ pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mu
             }
         })
         .detach();
-        let editor = Editor::new(&template.parameters, window, cx);
+        let (files, values): (Vec<_>, Vec<_>) = template.parameters.iter().cloned().partition(|p| p.r#type() == ValueType::File);
+        let editor = Editor::new(&values, window, cx);
+        let files =
+            cx.new(|_| Files::new(session.clone(), template.suite_id.clone(), template.metadata.identifier.clone(), files.into_iter()));
+        cx.observe(&files, |this, _, cx| {
+            this.error = None;
+            cx.notify()
+        })
+        .detach();
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search Parameters"));
         cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -87,6 +96,7 @@ pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mu
             session,
             template,
             editor,
+            files,
             filter,
             changed_only: false,
             closed: Default::default(),
@@ -120,6 +130,7 @@ struct Form {
     filter: Entity<InputState>,
     changed_only: bool,
     closed: std::collections::HashSet<String>,
+    files: Entity<Files>,
     store: Option<crate::settings::Store>,
     review: Option<Review>,
     picker: Option<Entity<Picker>>,
@@ -149,15 +160,17 @@ impl Form {
 
     fn selection(&self, cx: &App) -> Result<api::RegisteredSelection, String> {
         let t = &self.template;
+        let mut parameters = self.editor.values(cx)?;
+        parameters.extend(self.files.read(cx).values()?);
         Ok(api::RegisteredSelection {
             suite_id: t.suite_id.clone(),
             template_id: t.metadata.identifier.clone(),
-            parameters: self.editor.values(cx)?,
+            parameters,
         })
     }
 
     fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.disconnected || self.review.is_some() {
+        if self.busy || self.disconnected || self.review.is_some() || self.files.read(cx).uploading() {
             return;
         }
         let Some(host) = self.session.read(cx).client.clone() else { return };
@@ -291,8 +304,13 @@ impl Form {
         let query = if count > SEARCHABLE { self.filter.read(cx).value().to_string() } else { String::new() };
         let changed_only = self.changed_only && count > SEARCHABLE;
         let groups = crate::parameters::groups(self.editor.parameters(), &query, |i| !changed_only || self.editor.changed(i, cx));
+        let files = self.files.read(cx);
+        let files: Vec<usize> = crate::parameters::groups(files.parameters(), &query, |i| !changed_only || files.changed(i))
+            .into_iter()
+            .flat_map(|(_, shown)| shown)
+            .collect();
         let mut out = v_flex().gap_4();
-        if groups.is_empty() {
+        if groups.is_empty() && files.is_empty() {
             return out.child(crate::components::notice_card(crate::components::Notice::Empty("No Parameters Match".into()), cx));
         }
         let titled = groups.len() > 1 || groups.iter().any(|(g, _)| !g.is_empty());
@@ -301,35 +319,44 @@ impl Form {
             let open = !query.is_empty() || !self.closed.contains(&group);
             if titled {
                 let name = if group.is_empty() { "Other".to_owned() } else { group.clone() };
-                let key = group.clone();
-                out = out.child(
-                    h_flex()
-                        .id(SharedString::from(format!("group-{name}")))
-                        .gap_2()
-                        .items_center()
-                        .cursor_pointer()
-                        .child(component::Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).small())
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
-                        .child(div().text_sm().text_color(cx.theme().muted_foreground).child(shown.len().to_string()))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.closed.remove(&key) {
-                                this.closed.insert(key.clone());
-                            }
-                            cx.notify()
-                        })),
-                );
+                out = out.child(self.heading(name, group, shown.len(), open, cx));
             }
             if open {
                 out = out.child(self.editor.render(error, self.busy, columns, &shown, cx));
             }
         }
+        if !files.is_empty() {
+            let open = !query.is_empty() || !self.closed.contains(FILES);
+            out = out.child(self.heading("Files".into(), FILES.into(), files.len(), open, cx));
+            if open {
+                out = out.child(Files::render(&self.files, &files, error, self.busy, cx));
+            }
+        }
         out
+    }
+
+    /// A group's title, which folds and unfolds it.
+    fn heading(&self, name: String, key: String, count: usize, open: bool, cx: &Context<Self>) -> Stateful<Div> {
+        h_flex()
+            .id(SharedString::from(format!("group-{key}")))
+            .gap_2()
+            .items_center()
+            .cursor_pointer()
+            .child(component::Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).small())
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(count.to_string()))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.closed.remove(&key) {
+                    this.closed.insert(key.clone());
+                }
+                cx.notify()
+            }))
     }
 
     /// Two columns of fields while the dialog is wide enough and the density isn't Touch.
     fn columns(&self, cx: &App) -> u16 {
         let touch = matches!(cx.try_global::<crate::settings_page::file::Density>(), Some(crate::settings_page::file::Density::Touch));
-        if touch || self.width < cx.theme().font_size * 44. || self.template.parameters.len() < 4 { 1 } else { 2 }
+        if touch || self.width < cx.theme().font_size * 44. || self.editor.parameters().count() < 4 { 1 } else { 2 }
     }
     fn footer(&self, cx: &Context<Self>) -> Div {
         // The body keeps a scrollbar gutter, so the footer ends on the same right edge as its rows.
@@ -372,7 +399,7 @@ impl Form {
                         .primary()
                         .label("Next")
                         .icon(IconName::ArrowRight)
-                        .disabled(self.busy)
+                        .disabled(self.busy || self.files.read(cx).uploading())
                         .on_click(cx.listener(|this, _, w, cx| this.next(w, cx))),
                 )
         }
@@ -380,6 +407,8 @@ impl Form {
 }
 /// Templates with more parameters than this get a search and a Changed Only switch.
 const SEARCHABLE: usize = 8;
+/// The fold key of the Files group, which no declared group can have.
+const FILES: &str = "\0files";
 
 impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

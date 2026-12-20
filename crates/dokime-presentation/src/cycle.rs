@@ -11,7 +11,7 @@
 use crate::format;
 use dokime_protocol::{
     host::{execution_outcome::Attribution, *},
-    model::{Parameter, Termination, Value, value::Kind},
+    model::{FileValue, Parameter, Termination, Value, value::Kind},
 };
 use prost_types::Timestamp;
 use std::collections::{BTreeSet, HashMap};
@@ -327,6 +327,8 @@ pub struct ParameterRow {
     pub value: String,
     /// Everything the parameter declares, as label and value pairs, for its detail dialog.
     pub details: Vec<(String, String)>,
+    /// The file behind a file input.
+    pub file: Option<FileValue>,
 }
 
 pub fn parameter_rows(values: &HashMap<String, Value>, defs: &[Parameter]) -> Vec<ParameterRow> {
@@ -388,6 +390,12 @@ fn details(key: &str, unit: &str, def: Option<&Parameter>) -> Vec<(String, Strin
 pub fn parameter_row(key: &str, label: &str, u: &str, v: &Value, def: Option<&Parameter>) -> ParameterRow {
     let mut row = parameter(key, label, u, v);
     row.details = details(key, &row.unit, def);
+    if let Some(Kind::File(file)) = &v.kind {
+        let digest = file.sha256.iter().map(|b| format!("{b:02x}")).collect();
+        let size = crate::artifacts::size(file.size_bytes);
+        row.details.extend([("Source".into(), format::source(file).into()), ("Size".into(), size), ("SHA-256".into(), digest)]);
+        row.file = Some(file.clone());
+    }
     row
 }
 
@@ -426,14 +434,14 @@ fn parameter(key: &str, label: &str, u: &str, v: &Value) -> ParameterRow {
                 label: label.into(),
                 unit: format::symbol(unit),
                 value: f.join(", "),
-                details: vec![],
+                ..Default::default()
             }
         } else {
             ParameterRow {
                 label: label.into(),
                 unit: String::new(),
                 value: parts.join(", "),
-                details: vec![],
+                ..Default::default()
             }
         };
     }
@@ -444,7 +452,7 @@ fn parameter(key: &str, label: &str, u: &str, v: &Value) -> ParameterRow {
             Some(Kind::Boolean(b)) => if b { "True" } else { "False" }.into(),
             _ => format::value(v, None),
         },
-        details: vec![],
+        ..Default::default()
     }
 }
 
@@ -466,10 +474,7 @@ mod tests {
 
     #[test]
     fn unit_suffix_leaves_the_label() {
-        let value = Value {
-            kind: Some(Kind::Number(2.5)),
-            ..Default::default()
-        };
+        let value = Value { kind: Some(Kind::Number(2.5)) };
         for label in ["", "Rotate S"] {
             let row = parameter_row("rotate_s", label, "", &value, None);
             assert_eq!((row.label.as_str(), row.unit.as_str()), ("Rotate", "s"));
