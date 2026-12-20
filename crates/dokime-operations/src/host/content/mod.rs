@@ -157,7 +157,6 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
     let item = Identifier::new(metadata.id.clone()).map_err(|source| Error::Invalid(format!("Delete File: {source}")))?;
     let mut token = String::new();
     let mut at = None;
-    let mut execution_owned = false;
     loop {
         let response = context
             .storage::<ListRows>(ListRowsRequest {
@@ -191,17 +190,12 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
                 if sealed {
                     return Ok(true);
                 }
-                execution_owned |= kind == "execution" || kind == "cycle";
             }
         }
         token = response.next_page_token;
         if token.is_empty() {
             break;
         }
-    }
-    // Execution and Cycle Files Can Be Attached to Evidence.
-    if !execution_owned {
-        return Ok(false);
     }
     let schema =
         ObjectDefinition::of::<Administration>().schema().map_err(|source| Error::Invalid(format!("Check Retained Files: {source}")))?;
@@ -266,6 +260,12 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
                 if keys.is_null(index) || values.is_null(index) {
                     return Err(Error::Precondition("Check Retained Files: Restore Its Complete Administration Object".into()));
                 }
+                if keys.value(index).starts_with("content/input/") {
+                    if same_file(&FileReference::decode(values.value(index))?, file) {
+                        return Ok(true);
+                    }
+                    continue;
+                }
                 if !keys.value(index).starts_with("content/artifact/") {
                     continue;
                 }
@@ -329,12 +329,15 @@ pub(crate) async fn scoped_records(context: &Context, cycle: Option<&str>, execu
     Ok(records)
 }
 
-pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequest) -> Result<ArtifactsCreateResponse> {
+pub(crate) async fn attach_artifact(
+    context: &Context, mut request: ArtifactsCreateRequest, input: bool,
+) -> Result<ArtifactsCreateResponse> {
     let scope = owner(context, &mut request)?;
     let selected = request.scope.clone().unwrap_or_default();
     let reference = request.file.as_ref().ok_or_else(|| Error::Invalid("Create Artifact: Select Published Content".into()))?;
     let file = reference.metadata.as_ref().ok_or_else(|| Error::Invalid("Create Artifact: Select a Named File Reference".into()))?;
-    if file.scope.as_deref() != Some(scope.as_str()) {
+    let owner = if input { Scope::Root(&context.host.identity().backend_id).identifier()? } else { scope.clone() };
+    if file.scope.as_deref() != Some(owner.as_str()) {
         return Err(Error::Invalid("Create Artifact: Keep Its Native File Within the Selected Evidence Scope".into()));
     }
     let identifier = artifact_identifier(&scope, &request.request_id);

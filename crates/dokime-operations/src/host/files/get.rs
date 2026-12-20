@@ -48,7 +48,7 @@ pub const ID: &str = "dokime.host.v1.Files/Get";
 pub async fn handle(context: &Context, request: FilesGetRequest) -> Result<FilesGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
         let file = request.file.ok_or_else(|| Error::Invalid(format!("{ID}: Supply Its Reference")))?;
-        transfer::authorize(context, &file)?;
+        transfer::authorize(context, &file, true)?;
         let selected = storage::FileReference::try_from(file.clone()).map_err(|cause| Error::Invalid(format!("{ID}: {cause}")))?;
         let response = context
             .storage::<GetFileBytes>(GetFileBytesRequest {

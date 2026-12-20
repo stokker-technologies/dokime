@@ -680,6 +680,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 if dispatch.cancellation.is_cancelled() {
                     return Err(Error::Cancelled);
                 }
+                dokime_operations::host::evidence::traceability::defaults::inputs(&dispatch.resources, template, case).await?;
                 if let Some(operation) = &template.initialize {
                     initialization_started = true;
                     dispatch

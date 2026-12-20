@@ -416,6 +416,7 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
         plugin_folder: Arc::default(),
         reports: Arc::default(),
         archives: Arc::default(),
+        inputs: Arc::default(),
         imports: Arc::default(),
         sync: Arc::default(),
         host: Arc::new(state),

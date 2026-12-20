@@ -53,7 +53,7 @@ pub async fn handle(context: &Context, request: ExecutionsImportRequest) -> Resu
             return Err(Error::Invalid("Import Execution: Supply a Nonempty Request ID".into()));
         }
         let archive = request.archive.ok_or_else(|| Error::Invalid("Import Execution: Select an Evidence Archive".into()))?;
-        crate::host::files::transfer::authorize(context, &archive)?;
+        crate::host::files::transfer::authorize(context, &archive, false)?;
         // The Host Settles an Admitted Import After a Caller's Deadline Drops Its Receiver, Unless It Stops.
         let (owned, request_id) = (context.clone(), request.request_id.clone());
         let receiver = crate::host::stoppable_work(context, "Import Execution", async move { import(&owned, archive, &request_id).await })?;

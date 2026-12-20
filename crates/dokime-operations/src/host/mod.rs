@@ -135,6 +135,8 @@ pub struct Context {
     pub reports: Arc<Admissions>,
     /// Admits One Evidence Archive Build per Execution, So an Export Joins the Seal's While Other Executions Build.
     pub archives: Arc<Admissions>,
+    /// Serialize Default Publication by Digest.
+    pub inputs: Arc<Admissions>,
     /// Admits One Execution Import at a Time, So a Failed Import Discards Only Its Own Partial Copy.
     pub imports: Arc<Mutex<()>>,
     pub sync: Arc<sync::Shared>,
