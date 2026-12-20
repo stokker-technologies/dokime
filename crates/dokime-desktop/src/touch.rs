@@ -34,6 +34,10 @@ mod win {
         cell::{Cell, RefCell},
         time::{Duration, Instant},
     };
+    use windows::Win32::System::SystemServices::{
+        GC_PAN, GC_PAN_WITH_GUTTER, GC_PAN_WITH_INERTIA, GC_PAN_WITH_SINGLE_FINGER_HORIZONTALLY, GC_PAN_WITH_SINGLE_FINGER_VERTICALLY,
+        GC_ZOOM,
+    };
     use windows::Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
         Graphics::Gdi::ScreenToClient,
@@ -42,9 +46,6 @@ mod win {
             Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{GF_BEGIN, GF_END, PT_PEN, PT_TOUCH, WM_GESTURE, WM_POINTERDOWN},
         },
-    };
-    use windows::Win32::System::SystemServices::{
-        GC_PAN, GC_PAN_WITH_GUTTER, GC_PAN_WITH_INERTIA, GC_PAN_WITH_SINGLE_FINGER_HORIZONTALLY, GC_PAN_WITH_SINGLE_FINGER_VERTICALLY, GC_ZOOM,
     };
 
     /// A tap this recent focusing a text box opens the touch keyboard.
@@ -79,7 +80,11 @@ mod win {
             dwWant: (GC_PAN | GC_PAN_WITH_SINGLE_FINGER_VERTICALLY | GC_PAN_WITH_SINGLE_FINGER_HORIZONTALLY | GC_PAN_WITH_INERTIA).0,
             dwBlock: GC_PAN_WITH_GUTTER.0,
         };
-        let zoom = GESTURECONFIG { dwID: GID_ZOOM, dwWant: GC_ZOOM.0, dwBlock: 0 };
+        let zoom = GESTURECONFIG {
+            dwID: GID_ZOOM,
+            dwWant: GC_ZOOM.0,
+            dwBlock: 0,
+        };
         // Both calls only change how Windows reports this window's touch input.
         unsafe {
             if let Err(error) = SetGestureConfig(hwnd, 0, &[pan, zoom], size_of::<GESTURECONFIG>() as u32) {
@@ -171,13 +176,19 @@ mod win {
 
     /// Queues the event a pan or pinch stands for; false leaves the gesture to Windows.
     fn gesture(hwnd: HWND, handle: HGESTUREINFO) -> bool {
-        let mut info = GESTUREINFO { cbSize: size_of::<GESTUREINFO>() as u32, ..Default::default() };
+        let mut info = GESTUREINFO {
+            cbSize: size_of::<GESTUREINFO>() as u32,
+            ..Default::default()
+        };
         // `info` has the size Windows expects and lives for the call.
         if unsafe { GetGestureInfo(handle, &mut info) }.is_err() || ![GID_PAN.0, GID_ZOOM.0].contains(&info.dwID) {
             return false;
         }
         TOUCHED.with(|t| t.set(Some(Instant::now())));
-        let at = POINT { x: info.ptsLocation.x.into(), y: info.ptsLocation.y.into() };
+        let at = POINT {
+            x: info.ptsLocation.x.into(),
+            y: info.ptsLocation.y.into(),
+        };
         let begin = info.dwFlags & GF_BEGIN != 0;
         let end = info.dwFlags & GF_END != 0;
         let last = GESTURE.with(Cell::get);
@@ -197,7 +208,11 @@ mod win {
             TouchPhase::Moved
         };
         if info.dwID == GID_PAN.0 {
-            let delta = if begin { point(px(0.), px(0.)) } else { point(px((at.x - last.at.x) as f32 / scale), px((at.y - last.at.y) as f32 / scale)) };
+            let delta = if begin {
+                point(px(0.), px(0.))
+            } else {
+                point(px((at.x - last.at.x) as f32 / scale), px((at.y - last.at.y) as f32 / scale))
+            };
             queue(PlatformInput::Scroll(ScrollEvent {
                 position,
                 delta: ScrollDelta::Pixels(delta),
@@ -207,7 +222,12 @@ mod win {
             }));
         } else {
             let delta = if begin || last.distance == 0 { 0. } else { info.ullArguments as f32 / last.distance as f32 - 1. };
-            queue(PlatformInput::Pinch(PinchEvent { position, delta, modifiers: Modifiers::default(), phase }));
+            queue(PlatformInput::Pinch(PinchEvent {
+                position,
+                delta,
+                modifiers: Modifiers::default(),
+                phase,
+            }));
         }
         true
     }

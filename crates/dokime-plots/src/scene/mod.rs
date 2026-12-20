@@ -133,7 +133,12 @@ pub struct Scene {
 
 impl Rect {
     fn zoomed(self, k: f32) -> Rect {
-        Rect { x: self.x * k, y: self.y * k, w: self.w * k, h: self.h * k }
+        Rect {
+            x: self.x * k,
+            y: self.y * k,
+            w: self.w * k,
+            h: self.h * k,
+        }
     }
 }
 
@@ -333,14 +338,25 @@ mod tests {
 
     #[test]
     fn zoom_draws_text_and_hit_areas_larger_in_the_same_size() {
-        let plot = Plot::from(TimeSeries { y: vec![sine(500), sine(400)], ..Default::default() });
+        let plot = Plot::from(TimeSeries {
+            y: vec![sine(500), sine(400)],
+            ..Default::default()
+        });
         let theme = Theme::light();
         let (mut cache, mut view) = (Cache::default(), Viewport::new(Mode::Fit));
         let plain = build(frame(&plot, &mut view, &theme, &mut cache, None));
         let (mut cache, mut view) = (Cache::default(), Viewport::new(Mode::Fit));
-        let zoomed = build(Frame { zoom: 1.5, ..frame(&plot, &mut view, &theme, &mut cache, None) });
+        let zoomed = build(Frame {
+            zoom: 1.5,
+            ..frame(&plot, &mut view, &theme, &mut cache, None)
+        });
         let largest = |scene: &Scene| {
-            scene.under.iter().chain(&scene.over).filter_map(|p| if let Primitive::Text(t) = p { Some(t.size) } else { None }).fold(0f32, f32::max)
+            scene
+                .under
+                .iter()
+                .chain(&scene.over)
+                .filter_map(|p| if let Primitive::Text(t) = p { Some(t.size) } else { None })
+                .fold(0f32, f32::max)
         };
         assert!((largest(&zoomed) - largest(&plain) * 1.5).abs() < 0.01);
         assert!(zoomed.area.right() <= 800.0 && zoomed.area.bottom() <= 400.0);

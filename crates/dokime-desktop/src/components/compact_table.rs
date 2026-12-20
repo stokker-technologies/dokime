@@ -11,7 +11,7 @@
 
 use component::{ActiveTheme, WindowExt, h_flex, v_flex};
 use gpui_kit::{
-    base::{SelectableText, TestSupportExt},
+    base::{SelectableText, TestSupportExt, TestTextExt},
     prelude::FluentBuilder,
     *,
 };
@@ -34,13 +34,15 @@ pub enum Cell {
     Text(SharedString),
     /// Numbers and times, in the monospaced face so columns line up.
     Mono(SharedString),
+    /// Text that stands out, such as a value that differs between compared runs.
+    Marked(SharedString),
     Element(AnyElement),
 }
 
 impl Cell {
     fn text(&self) -> Option<&SharedString> {
         match self {
-            Cell::Text(text) | Cell::Mono(text) => Some(text),
+            Cell::Text(text) | Cell::Mono(text) | Cell::Marked(text) => Some(text),
             Cell::Element(_) => None,
         }
     }
@@ -72,6 +74,9 @@ impl CompactTable {
                 line = line.child(match cell_value {
                     Cell::Text(text) => cell(*width).truncate().child(text),
                     Cell::Mono(text) => cell(*width).truncate().font_family(cx.theme().mono_font_family.clone()).child(text),
+                    Cell::Marked(text) => {
+                        cell(*width).truncate().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().warning).child(text)
+                    }
                     Cell::Element(element) => cell(*width).child(element),
                 });
             }
@@ -86,17 +91,19 @@ impl CompactTable {
 
 /// Shows a row's full text in a dialog, so text a narrow column cuts off is readable by tap.
 fn details(labels: &Rc<[SharedString]>, cells: &[Cell]) -> Option<Open> {
-    let pairs: Vec<(SharedString, SharedString)> =
-        labels.iter().zip(cells).filter_map(|(label, cell)| Some((label.clone(), cell.text()?.clone()))).filter(|(_, v)| !v.is_empty()).collect();
+    let pairs: Vec<(SharedString, SharedString)> = labels
+        .iter()
+        .zip(cells)
+        .filter_map(|(label, cell)| Some((label.clone(), cell.text()?.clone())))
+        .filter(|(_, v)| !v.is_empty())
+        .collect();
     if pairs.is_empty() {
         return None;
     }
     Some(Rc::new(move |window: &mut Window, cx: &mut App| {
         let pairs = pairs.clone();
         let title = pairs[0].1.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            dialog.centered().title(title.clone()).child(fields("row-details", &pairs, cx))
-        });
+        window.open_dialog(cx, move |dialog, _, cx| dialog.centered().title(title.clone()).child(fields("row-details", &pairs, cx)));
     }))
 }
 
@@ -108,7 +115,7 @@ pub fn fields(id: &'static str, pairs: &[(SharedString, SharedString)], cx: &App
             .items_start()
             .gap_3()
             .child(div().w(relative(0.34)).flex_shrink_0().text_color(cx.theme().muted_foreground).child(label.clone()))
-            .child(div().flex_1().min_w_0().child(SelectableText::new((id, i), value.clone())))
+            .child(div().flex_1().min_w_0().child(SelectableText::new((id, i), value.clone()).test_text(value.clone())))
     }))
 }
 

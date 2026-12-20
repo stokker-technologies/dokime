@@ -24,8 +24,8 @@ use gpui_kit::{
     assets::IconName,
     base::TestTextExt,
     component::{
-        ActiveTheme, Selectable, Sizable, ThemeMode, WindowExt, button::Button, button::ButtonVariants, checkbox::Checkbox, h_flex, menu::DropdownMenu,
-        v_flex,
+        ActiveTheme, Selectable, Sizable, ThemeMode, WindowExt, button::Button, button::ButtonVariants, checkbox::Checkbox, h_flex,
+        menu::DropdownMenu, v_flex,
     },
     *,
 };
@@ -332,7 +332,15 @@ impl Panels {
             request.viewport = Some(PlotWindow { from: viewport.x.min, to: viewport.x.max });
         }
         let key = id.clone();
-        let mut panel = v_flex().relative().h(px(300.) * crate::settings_page::plot_zoom(cx)).w_full().bg(cx.theme().popover);
+        // Bordered like the report's cards, so plots and tables beside them line up.
+        let mut panel = v_flex()
+            .relative()
+            .h(px(300.) * crate::settings_page::plot_zoom(cx))
+            .w_full()
+            .bg(cx.theme().popover)
+            .border_1()
+            .border_color(cx.theme().border)
+            .rounded_md();
         let title = heading.or_else(|| def.metadata.as_ref().map(|m| m.label.as_str())).unwrap_or_default().to_owned();
         let next = self.next.clone();
         panel = panel.child(
@@ -388,7 +396,10 @@ impl Panels {
                         Some(stats) => stats.into_any_element(),
                         None => crate::components::notice(crate::components::Notice::Loading, cx).into_any_element(),
                     };
-                    d.centered().width((window.rem_size() * 52.).min(window.viewport_size().width - px(48.))).title("Statistics").child(body)
+                    d.centered()
+                        .width((window.rem_size() * 52.).min(window.viewport_size().width - px(48.)))
+                        .title("Statistics")
+                        .child(body)
                 });
             }),
         ));
@@ -482,24 +493,25 @@ impl Render for PlotSettings {
                     let _ = this.update(cx, |this, cx| this.change(cx, |s| s.seconds = value));
                 })
         }));
-        let traces = v_flex().id("traces").max_h(rems(20.)).overflow_y_scroll().gap_1().children(self.choices.iter().enumerate().map(|(i, y)| {
-            let (this, y) = (this.clone(), y.clone());
-            Checkbox::new(("trace", i))
-                .min_h(crate::settings_page::row_height(cx))
-                .label(y.label.clone())
-                .checked(current.added.contains(&y))
-                .on_click(move |on: &bool, _, cx| {
-                    let (on, y) = (*on, y.clone());
-                    let _ = this.update(cx, |this, cx| {
-                        this.change(cx, |s| {
-                            s.added.retain(|a| a != &y);
-                            if on {
-                                s.added.push(y);
-                            }
-                        })
-                    });
-                })
-        }));
+        let traces =
+            v_flex().id("traces").max_h(rems(20.)).overflow_y_scroll().gap_1().children(self.choices.iter().enumerate().map(|(i, y)| {
+                let (this, y) = (this.clone(), y.clone());
+                Checkbox::new(("trace", i))
+                    .min_h(crate::settings_page::row_height(cx))
+                    .label(y.label.clone())
+                    .checked(current.added.contains(&y))
+                    .on_click(move |on: &bool, _, cx| {
+                        let (on, y) = (*on, y.clone());
+                        let _ = this.update(cx, |this, cx| {
+                            this.change(cx, |s| {
+                                s.added.retain(|a| a != &y);
+                                if on {
+                                    s.added.push(y);
+                                }
+                            })
+                        });
+                    })
+            }));
         let field = |title: &'static str, subtitle: &'static str, body: AnyElement| {
             v_flex()
                 .gap_2()
@@ -510,10 +522,11 @@ impl Render for PlotSettings {
                 )
                 .child(body)
         };
-        v_flex()
-            .gap_4()
-            .child(field("Time Window", "How much of the run the plot shows.", windows.into_any_element()))
-            .child(field("Added Traces", "Values shown beside the plot's own traces.", traces.into_any_element()))
+        v_flex().gap_4().child(field("Time Window", "How much of the run the plot shows.", windows.into_any_element())).child(field(
+            "Added Traces",
+            "Values shown beside the plot's own traces.",
+            traces.into_any_element(),
+        ))
     }
 }
 
@@ -534,17 +547,31 @@ impl Render for Statistics {
         let columns = ["Trace", "Count", "Min", "Max", "Mean", "Median", "Std Dev", "RMS"]
             .into_iter()
             .enumerate()
-            .map(|(i, label)| Column { label: label.into(), width: if i == 0 { Width::Rest } else { Width::Rems(5.5) } })
+            .map(|(i, label)| Column {
+                label: label.into(),
+                width: if i == 0 { Width::Rest } else { Width::Rems(5.5) },
+            })
             .collect();
         let rows = self
             .rows
             .iter()
             .map(|row| Row {
-                cells: row.iter().enumerate().map(|(i, v)| if i == 0 { Cell::Text(v.clone().into()) } else { Cell::Mono(v.clone().into()) }).collect(),
+                cells: row
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| if i == 0 { Cell::Text(v.clone().into()) } else { Cell::Mono(v.clone().into()) })
+                    .collect(),
                 open: None,
             })
             .collect();
-        div().id("statistics").max_h(rems(24.)).overflow_y_scroll().child(CompactTable { id: "statistics-table".into(), columns, rows }.render(cx))
+        div().id("statistics").max_h(rems(24.)).overflow_y_scroll().child(
+            CompactTable {
+                id: "statistics-table".into(),
+                columns,
+                rows,
+            }
+            .render(cx),
+        )
     }
 }
 

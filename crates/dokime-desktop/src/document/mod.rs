@@ -153,6 +153,8 @@ pub struct Document {
     pub source: Source,
     capture: Entity<Projection<std::sync::Arc<Capture>>>,
     toggled: HashSet<String>,
+    /// The report's own width, which sets how many cards share a row.
+    width: components::ContentWidth,
     watch: Option<Task<()>>,
     pages: Vec<api::DocumentsGetResponse>,
     pending: Vec<api::DocumentsGetResponse>,
@@ -198,6 +200,7 @@ impl Document {
             source,
             capture,
             toggled: HashSet::new(),
+            width: Default::default(),
             panels: Panels::default(),
         }
     }
@@ -332,7 +335,13 @@ impl Document {
                         body = body.child(
                             CompactTable {
                                 id: format!("{key}-table").into(),
-                                columns: keys.iter().map(|k| Column { label: format::title(k).into(), width: Width::Rest }).collect(),
+                                columns: keys
+                                    .iter()
+                                    .map(|k| Column {
+                                        label: format::title(k).into(),
+                                        width: Width::Rest,
+                                    })
+                                    .collect(),
                                 rows: rows
                                     .iter()
                                     .map(|row| Row {
@@ -414,7 +423,14 @@ impl Document {
                 };
                 let mut report = v_flex().gap_3().children(self.error.clone()).children(doc.warnings.iter().map(|w| w.message.clone()));
                 if doc.nodes.iter().any(report_node) {
-                    report = report.child(self.grid(&doc.nodes, &data, "root", window.viewport_size().width.into(), cx));
+                    let width = self.width.get(window);
+                    report = report.relative().child(self.width.probe(cx.entity_id())).child(self.grid(
+                        &doc.nodes,
+                        &data,
+                        "root",
+                        width.into(),
+                        cx,
+                    ));
                 } else if data.live {
                     report = report.child("No Report Data Yet");
                 } else if doc.warnings.is_empty() {
@@ -434,13 +450,22 @@ impl Document {
                                 CompactTable {
                                     id: format!("traceability-{i}").into(),
                                     columns: vec![
-                                        Column { label: group.title.to_owned().into(), width: Width::Part(0.4) },
-                                        Column { label: "Value".into(), width: Width::Rest },
+                                        Column {
+                                            label: group.title.to_owned().into(),
+                                            width: Width::Part(0.4),
+                                        },
+                                        Column {
+                                            label: "Value".into(),
+                                            width: Width::Rest,
+                                        },
                                     ],
                                     rows: group
                                         .rows
                                         .into_iter()
-                                        .map(|row| Row { cells: vec![Cell::Text(row.label.into()), Cell::Text(row.text.into())], open: None })
+                                        .map(|row| Row {
+                                            cells: vec![Cell::Text(row.label.into()), Cell::Text(row.text.into())],
+                                            open: None,
+                                        })
                                         .collect(),
                                 }
                                 .render(cx)

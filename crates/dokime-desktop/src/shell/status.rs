@@ -143,7 +143,12 @@ impl Shell {
                 "sidecars" => "Starting Sidecars",
                 _ => "Starting Backend",
             };
-            operations.push(session.status.archived_bytes.map_or_else(|| label.to_string(), |n| format!("{label} · {n} [B]")));
+            operations.push(
+                session
+                    .status
+                    .archived_bytes
+                    .map_or_else(|| label.to_string(), |n| format!("{label} · {}", dokime_presentation::artifacts::size(n))),
+            );
         }
         if let Some(sync) = session.runtime.as_ref().and_then(|r| r.sync.as_ref())
             && matches!(sync.state(), SyncState::Syncing | SyncState::Failed)

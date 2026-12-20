@@ -7,8 +7,8 @@
 // ***
 
 use super::*;
-use crate::document::{Document, DocumentSection, Section, Source};
 use crate::components::{Cell, Column, CompactTable, Row, Width};
+use crate::document::{Document, DocumentSection, Section, Source};
 use data::{Lines, StepLine};
 
 pub(super) struct Evidence {
@@ -83,19 +83,34 @@ impl Evidence {
             (None, None) => components::notice(components::Notice::Loading, cx).into_any_element(),
             (Some(_), None) => components::notice(components::Notice::Empty(format!("No {title}").into()), cx).into_any_element(),
         };
-        components::Section { title: title.into(), subtitle: description.into(), actions: vec![], body }.render(cx)
+        components::Section {
+            title: title.into(),
+            subtitle: description.into(),
+            actions: vec![],
+            body,
+        }
+        .render(cx)
     }
 
     fn parameters(rows: &[(String, String)]) -> CompactTable {
         CompactTable {
             id: "parameters".into(),
             columns: vec![
-                Column { label: "Parameter".into(), width: Width::Part(0.4) },
-                Column { label: "Value".into(), width: Width::Rest },
+                Column {
+                    label: "Parameter".into(),
+                    width: Width::Part(0.4),
+                },
+                Column {
+                    label: "Value".into(),
+                    width: Width::Rest,
+                },
             ],
             rows: rows
                 .iter()
-                .map(|(name, value)| Row { cells: vec![Cell::Text(name.clone().into()), Cell::Text(value.clone().into())], open: None })
+                .map(|(name, value)| Row {
+                    cells: vec![Cell::Text(name.clone().into()), Cell::Text(value.clone().into())],
+                    open: None,
+                })
                 .collect(),
         }
     }
@@ -105,9 +120,18 @@ impl Evidence {
             id: "steps".into(),
             columns: vec![
                 Column { label: "Step".into(), width: Width::Rest },
-                Column { label: "Status".into(), width: Width::Rems(8.) },
-                Column { label: "Time".into(), width: Width::Rems(6.) },
-                Column { label: "Message".into(), width: Width::Part(0.36) },
+                Column {
+                    label: "Status".into(),
+                    width: Width::Rems(8.),
+                },
+                Column {
+                    label: "Time".into(),
+                    width: Width::Rems(6.),
+                },
+                Column {
+                    label: "Message".into(),
+                    width: Width::Part(0.36),
+                },
             ],
             rows: rows
                 .iter()
@@ -131,7 +155,9 @@ impl Render for Evidence {
             .gap_6()
             .child(Self::section("Parameters", "Inputs and outputs for this case.", &self.parameters, Self::parameters, cx))
             .children(
-                self.steps.as_ref().map(|p| Self::section("Steps & Criteria", "Execution order, status and elapsed time.", p, Self::steps, cx)),
+                self.steps
+                    .as_ref()
+                    .map(|p| Self::section("Steps & Criteria", "Execution order, status and elapsed time.", p, Self::steps, cx)),
             )
             .child(self.notes.clone())
             .when(!self.document.is_empty(), |v| {

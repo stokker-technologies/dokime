@@ -35,7 +35,7 @@ use component::{
     button::{Button, ButtonVariants},
     h_flex,
     menu::AppMenuBar,
-    resizable::{h_resizable, resizable_panel},
+    resizable::{h_resizable, resizable_panel, v_resizable},
     v_flex,
 };
 use console::Console;
@@ -414,8 +414,20 @@ impl Render for Shell {
             .flex_1()
             .min_w_0()
             .h_full()
-            .child(page.min_h_0())
-            .when(self.console.read(cx).visible, |p| p.child(self.console.clone()))
+            .map(|p| {
+                if self.console.read(cx).visible {
+                    // The console's height is dragged from its top edge, like the sidebar's width.
+                    p.child(
+                        div().flex_1().min_h_0().child(
+                            v_resizable("console-split")
+                                .child(resizable_panel().child(page.size_full().min_h_0()))
+                                .child(resizable_panel().size(px(260.)).size_range(px(120.)..px(900.)).child(self.console.clone())),
+                        ),
+                    )
+                } else {
+                    p.child(page.min_h_0())
+                }
+            })
             .child(self.status(w.viewport_size().width - sidebar_width, cx));
         let body = if narrow {
             page.into_any_element()

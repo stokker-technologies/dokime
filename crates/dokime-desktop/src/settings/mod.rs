@@ -233,7 +233,7 @@ impl Settings {
         window.open_dialog(cx, move |dialog, w, _| {
             let size = w.viewport_size();
             dialog
-                .title(div().font_family("Roboto Slab").text_xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                .title(crate::components::title("Settings"))
                 .entrance(component::dialog::DialogEntrance::None)
                 .overlay_closable(true)
                 .w((w.rem_size() * (860. / 15.)).min(size.width - px(48.)))

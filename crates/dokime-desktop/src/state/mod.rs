@@ -26,6 +26,8 @@ pub struct Session {
     pub client: Option<host::Session>,
     pub runtime: Option<RuntimeShellSnapshot>,
     pub stale: bool,
+    /// The last backend this session reached; views keep their data across reconnects to it.
+    pub backend: Option<String>,
     watch: Option<Task<()>>,
     _status: Task<()>,
 }
@@ -54,6 +56,9 @@ impl Session {
                     .update(cx, |this, cx| {
                         let changed = this.status.connection.generation != status.connection.generation;
                         this.status = status;
+                        if let Some(backend) = &this.status.connection.backend {
+                            this.backend = Some(backend.backend_id.clone());
+                        }
                         let lease = connection.lease(&this.status.connection.generation).ok();
                         if changed || lease.is_some() != this.client.is_some() {
                             this.watch = None;
@@ -78,6 +83,7 @@ impl Session {
             client: None,
             runtime: None,
             stale: true,
+            backend: None,
             watch: None,
             _status: task,
         }

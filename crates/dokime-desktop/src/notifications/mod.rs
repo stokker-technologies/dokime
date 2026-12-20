@@ -172,57 +172,62 @@ impl Render for Notifications {
                     ),
             )
             .child(
-                frame(cx).flex_1().min_h_0().child(
-                    header_row(cx)
-                        .child(cell(TONE))
-                        .child(cell(TITLE).child("Notification"))
-                        .child(cell(Width::Rest).child("Message"))
-                        .child(cell(TIME).child("Time")),
-                ).child(
-                uniform_list(
-                    "inbox",
-                    entries.len(),
-                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                        let entries = &this.inbox.read(cx).entries;
-                        range
-                            .filter_map(|index| entries.get(index))
-                            .map(|entry| {
-                                let sequence = entry.sequence;
-                                let inbox = this.inbox.clone();
-                                let (icon, color) = match entry.notice.tone {
-                                    Tone::Info => (IconName::Info, cx.theme().muted_foreground),
-                                    Tone::Success => (IconName::CircleCheck, cx.theme().success),
-                                    Tone::Warning => (IconName::TriangleAlert, cx.theme().warning),
-                                    Tone::Error => (IconName::CircleAlert, cx.theme().danger),
-                                };
-                                body_row(cx)
-                                    .id(("notice", sequence as usize))
-                                    .h(crate::settings_page::row_height(cx))
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(cx.theme().table_hover))
-                                    .when(entry.unread, |row| row.font_weight(FontWeight::SEMIBOLD))
-                                    .child(cell(TONE).child(Icon::new(icon).small().text_color(color)))
-                                    .child(cell(TITLE).truncate().child(entry.notice.title.clone()))
-                                    .child(cell(Width::Rest).truncate().child(entry.notice.message.clone()))
-                                    .child(cell(TIME).font_family(cx.theme().mono_font_family.clone()).child(entry.time.clone()))
-                                    .aria_label("Open Notification")
-                                    .on_click(move |_, window, cx| {
-                                        inbox.update(cx, |this, cx| {
-                                            if let Some(entry) = this.entries.iter_mut().find(|entry| entry.sequence == sequence) {
-                                                entry.unread = false;
-                                                entry.notice.show(window, cx);
-                                                this.save(cx);
-                                            }
-                                        })
+                frame(cx)
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        header_row(cx)
+                            .child(cell(TONE))
+                            .child(cell(TITLE).child("Notification"))
+                            .child(cell(Width::Rest).child("Message"))
+                            .child(cell(TIME).child("Time")),
+                    )
+                    .child(
+                        uniform_list(
+                            "inbox",
+                            entries.len(),
+                            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                                let entries = &this.inbox.read(cx).entries;
+                                range
+                                    .filter_map(|index| entries.get(index))
+                                    .map(|entry| {
+                                        let sequence = entry.sequence;
+                                        let inbox = this.inbox.clone();
+                                        let (icon, color) = match entry.notice.tone {
+                                            Tone::Info => (IconName::Info, cx.theme().muted_foreground),
+                                            Tone::Success => (IconName::CircleCheck, cx.theme().success),
+                                            Tone::Warning => (IconName::TriangleAlert, cx.theme().warning),
+                                            Tone::Error => (IconName::CircleAlert, cx.theme().danger),
+                                        };
+                                        body_row(cx)
+                                            .id(("notice", sequence as usize))
+                                            .h(crate::settings_page::row_height(cx))
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(cx.theme().table_hover))
+                                            .when(entry.unread, |row| row.font_weight(FontWeight::SEMIBOLD))
+                                            .child(cell(TONE).child(Icon::new(icon).small().text_color(color)))
+                                            .child(cell(TITLE).truncate().child(entry.notice.title.clone()))
+                                            .child(cell(Width::Rest).truncate().child(entry.notice.message.clone()))
+                                            .child(cell(TIME).font_family(cx.theme().mono_font_family.clone()).child(entry.time.clone()))
+                                            .aria_label("Open Notification")
+                                            .on_click(move |_, window, cx| {
+                                                inbox.update(cx, |this, cx| {
+                                                    if let Some(entry) = this.entries.iter_mut().find(|entry| entry.sequence == sequence) {
+                                                        entry.unread = false;
+                                                        entry.notice.show(window, cx);
+                                                        this.save(cx);
+                                                    }
+                                                })
+                                            })
                                     })
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .flex_1()
-                .min_h_0()
-                .w_full(),
-            ))
+                                    .collect::<Vec<_>>()
+                            }),
+                        )
+                        .flex_1()
+                        .min_h_0()
+                        .w_full(),
+                    ),
+            )
             .into_any_element()
     }
 }

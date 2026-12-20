@@ -24,7 +24,7 @@ pub(super) type RowAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub(super) fn page(title: impl Into<SharedString>, rows: Vec<SettingItem>) -> SettingPage {
     let header =
-        StyleRefinement::default().mx_4().px_0().pt_5().pb_3().text_xl().font_weight(FontWeight::MEDIUM).font_family("Roboto Slab");
+        StyleRefinement::default().mx_4().px_0().pt_5().pb_3().text_xl().font_weight(FontWeight::SEMIBOLD).font_family("Roboto Slab");
     SettingPage::new(title).resettable(false).header_style(&header).group(SettingGroup::new().items(rows))
 }
 

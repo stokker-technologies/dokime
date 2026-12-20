@@ -28,6 +28,9 @@ use dokime_client_internal as api;
 use gpui_kit::base::TestSupportExt;
 use std::collections::{HashMap, HashSet};
 
+/// The Cycles page width from which Status, Progress, Operator and Time get their own columns.
+const WIDE: Pixels = px(860.);
+
 #[derive(Default)]
 struct Results {
     open: Option<Vec<CycleSummary>>,
@@ -111,6 +114,8 @@ pub(in crate::shell) struct Tree {
     results: Results,
     page: Option<Entity<Cycles>>,
     open_ids: HashSet<String>,
+    /// The Cycles page's own width, which decides whether the extra columns fit.
+    width: crate::components::ContentWidth,
 }
 impl Tree {
     pub fn new(session: &Entity<Session>, cx: &mut Context<Shell>) -> Self {
@@ -153,6 +158,7 @@ impl Tree {
             results: Default::default(),
             page: None,
             open_ids: HashSet::new(),
+            width: Default::default(),
         }
     }
 }
@@ -453,7 +459,7 @@ impl Shell {
                     ))
                 });
         } else {
-            let wide = w.viewport_size().width >= px(1100.);
+            let wide = self.tree.width.get(w) >= WIDE;
             body = body
                 .child(columns(
                     h_flex().pr_1().text_sm().text_color(cx.theme().muted_foreground).child(div().flex_1().child("Name")),
@@ -628,7 +634,7 @@ impl Shell {
         div()
             .id(if full { "cycles-page" } else { "cycle-folders" })
             .track_focus(&self.tree.focus[i])
-            .when(full, |d| d.flex_1().min_h_0())
+            .when(full, |d| d.flex_1().min_h_0().relative().child(self.tree.width.probe(cx.entity_id())))
             .when(!full, |d| d.h(row_height(cx) * count.min(11) as f32))
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, w, cx| {
                 if !e.keystroke.modifiers.alt {
@@ -661,7 +667,7 @@ impl Shell {
                 })
             });
         }
-        let wide = w.viewport_size().width >= px(1100.);
+        let wide = full && self.tree.width.get(w) >= WIDE;
         let rows = self.rows(cx);
         let muted = cx.theme().muted_foreground;
         range
@@ -755,7 +761,13 @@ impl Shell {
                     };
                     (label(c), icon, if c.archived { "Archived".into() } else { status(c.status()) }, tone, progress)
                 } else {
-                    ("Earlier".into(), IconName::Clock, String::new(), Tone::Neutral, format!("{}{}", r.earlier.len(), if more { "+" } else { "" }))
+                    (
+                        "Earlier".into(),
+                        IconName::Clock,
+                        String::new(),
+                        Tone::Neutral,
+                        format!("{}{}", r.earlier.len(), if more { "+" } else { "" }),
+                    )
                 };
                 let waiting = t.prompts.read(cx).value.iter().flatten().filter_map(|v| v.prompt.as_ref()?.scope.as_ref()).any(|s| {
                     s.cycle_id.as_ref() == item.cycle.map(|c| &c.cycle_id) && n.is_none_or(|n| n.id() == s.execution_id.as_deref())
@@ -811,7 +823,7 @@ impl Shell {
                         .and_then(|e| e.finished_at.or(e.started_at))
                         .or_else(|| if n.is_none() { item.cycle?.updated_at } else { None })
                         .and_then(|t| Local.timestamp_opt(t.seconds, 0).single())
-                        .map_or_else(String::new, |d| d.format("%d %b %Y %H:%M").to_string());
+                        .map_or_else(String::new, |d| d.format("%Y-%m-%d %H:%M").to_string());
                     row = columns(
                         row.child(check),
                         wide,

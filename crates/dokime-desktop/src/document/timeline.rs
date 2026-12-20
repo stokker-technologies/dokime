@@ -7,15 +7,15 @@
 // ***
 
 use super::{context, local_offset};
+use crate::components::{Width, body_row, cell, frame, header_row};
 use crate::{
     client,
     connection::host,
     state::{Change, Session},
 };
 use dokime_client_internal as api;
-use crate::components::{Width, body_row, cell, frame, header_row};
-use dokime_sdk::Severity;
 use dokime_presentation::{format, records};
+use dokime_sdk::Severity;
 use gpui_kit::{
     base::{SelectableText, TestTextExt},
     component::{
@@ -408,6 +408,7 @@ fn details(entry: Arc<Entry>, weak: WeakEntity<Timeline>, window: &mut Window, c
             })
             .child(
                 v_flex()
+                    .id("record-details")
                     .gap_2()
                     .text_sm()
                     .child(h_flex().gap_3().child(entry.at.clone()).child(level(&entry, cx)))

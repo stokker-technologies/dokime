@@ -809,6 +809,6 @@ mod tests {
                 .into(),
             ..Default::default()
         };
-        assert_eq!(cycle::step_rows(&steps, None).iter().map(|r| r.status).collect::<Vec<_>>(), ["Passed", "Failed"]);
+        assert_eq!(cycle::step_rows(&steps, None).iter().map(|r| r.status.label()).collect::<Vec<_>>(), ["Passed", "Failed"]);
     }
 }

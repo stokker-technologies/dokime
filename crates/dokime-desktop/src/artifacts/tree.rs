@@ -308,9 +308,6 @@ impl Render for Artifacts {
                 );
             }
         }
-        v_flex()
-            .id("artifacts")
-            .w_full()
-            .child(card)
+        v_flex().id("artifacts").w_full().child(card)
     }
 }

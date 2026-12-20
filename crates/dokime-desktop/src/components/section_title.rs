@@ -17,7 +17,10 @@ pub fn section_title(label: &str, closed: bool) -> Div {
     h_flex()
         .items_center()
         .gap_2()
-        .text_xl()
-        .child(Icon::new(icon).size(px(20.)))
+        // A level below page sections, so nested report sections read as part of the report.
+        .text_lg()
+        .font_family("Roboto Slab")
+        .font_weight(FontWeight::MEDIUM)
+        .child(Icon::new(icon).size(rems(1.1)))
         .child(if label.is_empty() { "Overview" } else { label }.to_owned())
 }

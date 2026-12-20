@@ -12,6 +12,8 @@ use gpui_kit::*;
 pub struct Projection<T> {
     pub value: Option<T>,
     pub error: Option<tonic::Status>,
+    /// The backend `value` came from: a reconnect to it keeps the value until the next read.
+    backend: Option<String>,
     read: Option<Task<()>>,
     pending: bool,
     _changes: Subscription,
@@ -26,26 +28,29 @@ impl<T: Send + 'static> Projection<T> {
             let subscription = cx.subscribe(session, move |this, session, change: &Change, cx| {
                 if *change == Change::Connection {
                     this.read = None;
-                    this.value = None;
-                    this.error = None;
                     this.pending = false;
+                    if session.read(cx).backend != this.backend {
+                        this.value = None;
+                        this.error = None;
+                    }
                     cx.notify();
                 } else if !changes.contains(change) {
                     return;
                 }
                 if let Some(host) = session.read(cx).client.clone() {
-                    this.refresh(host, read.clone(), cx);
+                    this.refresh(host, session.read(cx).backend.clone(), read.clone(), cx);
                 }
             });
             let mut this = Self {
                 value: None,
                 error: None,
+                backend: None,
                 read: None,
                 pending: false,
                 _changes: subscription,
             };
             if let Some(host) = session.read(cx).client.clone() {
-                this.refresh(host, initial, cx);
+                this.refresh(host, session.read(cx).backend.clone(), initial, cx);
             }
             this
         })
@@ -56,7 +61,7 @@ impl<T: Send + 'static> Projection<T> {
     }
 
     fn refresh<F: Future<Output = Result<T, tonic::Status>> + Send + 'static>(
-        &mut self, host: host::Session, read: impl Fn(host::Session) -> F + 'static, cx: &mut Context<Self>,
+        &mut self, host: host::Session, backend: Option<String>, read: impl Fn(host::Session) -> F + 'static, cx: &mut Context<Self>,
     ) {
         if self.loading() {
             self.pending = true;
@@ -67,13 +72,14 @@ impl<T: Send + 'static> Projection<T> {
             match result {
                 Ok(value) => {
                     this.value = Some(value);
+                    this.backend = backend.clone();
                     this.error = None;
                 }
                 Err(error) => this.error = Some(error),
             }
             // A change arriving during a read needs exactly one trailing read.
             if std::mem::take(&mut this.pending) {
-                this.refresh(host, read, cx);
+                this.refresh(host, backend, read, cx);
             }
             cx.notify();
         }));

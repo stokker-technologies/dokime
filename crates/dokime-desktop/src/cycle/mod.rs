@@ -427,11 +427,17 @@ impl Cycle {
                 })
                 .collect();
             if fields.is_empty() {
-                rows.push(Row { cells: vec![Cell::Text(prompt.clone()), Cell::Text("".into()), Cell::Text("".into())], open: None });
+                rows.push(Row {
+                    cells: vec![Cell::Text(prompt.clone()), Cell::Text("".into()), Cell::Text("".into())],
+                    open: None,
+                });
             }
             for (i, (label, value)) in fields.into_iter().enumerate() {
                 let first = if i == 0 { prompt.clone() } else { SharedString::default() };
-                rows.push(Row { cells: vec![Cell::Text(first), Cell::Text(label.into()), Cell::Text(value.into())], open: None });
+                rows.push(Row {
+                    cells: vec![Cell::Text(first), Cell::Text(label.into()), Cell::Text(value.into())],
+                    open: None,
+                });
             }
         }
         let body = if let Some(error) = &history.error {
@@ -444,9 +450,18 @@ impl Cycle {
             CompactTable {
                 id: "prompt-history".into(),
                 columns: vec![
-                    Column { label: "Prompt".into(), width: Width::Part(0.36) },
-                    Column { label: "Field".into(), width: Width::Part(0.28) },
-                    Column { label: "Answer".into(), width: Width::Rest },
+                    Column {
+                        label: "Prompt".into(),
+                        width: Width::Part(0.36),
+                    },
+                    Column {
+                        label: "Field".into(),
+                        width: Width::Part(0.28),
+                    },
+                    Column {
+                        label: "Answer".into(),
+                        width: Width::Rest,
+                    },
                 ],
                 rows,
             }
@@ -500,7 +515,7 @@ impl Render for Cycle {
         };
         let status = model::cycle_label(&plan.cycle, !self.forms.is_empty());
         let sealed = node.map_or(plan.cycle.sealed, Node::sealed);
-        let mut name = h_flex().gap_2().child(div().min_w_0().truncate().text_xl().font_weight(FontWeight::SEMIBOLD).child(title.clone()));
+        let mut name = h_flex().gap_2().child(components::title(title.clone()).min_w_0().truncate());
         if node.is_none() || id.is_some() {
             let target = id.clone();
             let auto = plan.cycle.continue_automatically;
@@ -520,12 +535,9 @@ impl Render for Cycle {
         header = if let Some(p) = &self.progress {
             header.child(p.clone())
         } else {
-            header.child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(node.map_or_else(|| format!("{status} · {}", model::cases(plan.cycle.case_count)), |n| n.status().label().to_owned())),
-            )
+            header.child(div().text_sm().text_color(cx.theme().muted_foreground).child(
+                node.map_or_else(|| format!("{status} · {}", model::cases(plan.cycle.case_count)), |n| n.status().label().to_owned()),
+            ))
         };
         let mut actions = self.controls(plan, node, cx);
         for (label, key, icon, archive) in [
@@ -567,7 +579,11 @@ impl Render for Cycle {
                         .dropdown_menu(move |mut menu, _, _| {
                             for (index, stream) in streams.iter().enumerate() {
                                 let name = stream.metadata.as_ref().map_or("Telemetry", |m| m.label.as_str());
-                                let label = format!("{} · {name}", index + 1);
+                                // Streams without a name are told apart by their position.
+                                let label = match stream.metadata.as_ref() {
+                                    Some(_) => name.to_owned(),
+                                    None => format!("{name} {}", index + 1),
+                                };
                                 let schema = std::sync::Arc::new(stream.clone());
                                 let owner = owner.clone();
                                 let id = id.clone();
@@ -639,7 +655,7 @@ impl Render for Cycle {
             content = content.child(
                 v_flex()
                     .gap_3()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Status"))
+                    .child(components::heading("Status".into(), "Progress of the Selected Case".into(), vec![], cx))
                     .child(components::card(control, cx)),
             );
         }

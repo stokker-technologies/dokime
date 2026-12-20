@@ -76,7 +76,8 @@ pub fn size(n: u64) -> String {
     match n {
         0..1024 => format!("{n} B"),
         1024..1048576 => format!("{} KiB", n.div_ceil(1024)),
-        _ => format!("{:.1} MiB", n as f64 / 1048576.),
+        1048576..1073741824 => format!("{:.1} MiB", n as f64 / 1048576.),
+        _ => format!("{:.2} GiB", n as f64 / 1073741824.),
     }
 }
 fn ext(a: &ArtifactMetadata) -> String {

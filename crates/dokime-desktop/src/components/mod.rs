@@ -44,3 +44,5 @@ mod compact_table;
 pub use compact_table::*;
 mod notice;
 pub use notice::*;
+mod content_width;
+pub use content_width::*;
