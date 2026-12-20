@@ -14,6 +14,7 @@
 #include "dokime/plugin/v1/executions.pb.h"
 #include "dokime/plugin/v1/steps.pb.h"
 #include "dokime/plugin/v1/test_cases.pb.h"
+#include "dokime/plugin/v1/traceability.pb.h"
 #include <cctype>
 #include <google/protobuf/empty.pb.h>
 #include <google/protobuf/util/message_differencer.h>
@@ -32,6 +33,8 @@ using dokime::plugin::v1::StepsExecuteRequest;
 using dokime::plugin::v1::StepsExecuteResponse;
 using dokime::plugin::v1::TestCasesMaterializeRequest;
 using dokime::plugin::v1::TestCasesMaterializeResponse;
+using dokime::plugin::v1::TraceabilityReadRequest;
+using dokime::plugin::v1::TraceabilityReadResponse;
 using google::protobuf::Empty;
 using std::all_of;
 using std::find_if;
@@ -235,7 +238,7 @@ templates::Context Plugin::execution_context(harmos::plugin::Context &transport,
 }
 Plugin::Plugin(string identifier, string version, PluginContents contents)
     : identifier_(identifier), version_(version), plugin_(make_shared<dokime::detail::PluginState>()),
-      native_(move(identifier), move(version)), secrets_(move(contents.secrets)),
+      native_(move(identifier), move(version)), secrets_(move(contents.secrets)), traceability_(move(contents.traceability)),
       executions_(make_shared<templates::detail::Executions>()) {
   plugin_->plugin = this;
   context_operations();
@@ -503,6 +506,25 @@ harmos::plugin::Plugin Plugin::compose() const {
                                           plugin->close();
                                           return Empty{};
                                         }));
+  if (traceability_) {
+    TraceabilityContribution contribution;
+    contribution.set_read(identifier_ + ".traceability.read");
+    registrar.add(Operation<TraceabilityReadRequest, TraceabilityReadResponse>(
+        contribution.read(), VISIBILITY_PROTECTED,
+        [plugin = plugin_, read = traceability_](harmos::plugin::Context &transport, const TraceabilityReadRequest &) {
+          operations::Context context(transport, plugin);
+          TraceabilityReadResponse response;
+          for (auto &entry : read(context)) {
+            auto *value = response.add_entries();
+            *value->mutable_metadata() = metadata(move(entry.identifier), move(entry.label));
+            *value->mutable_value() = move(entry.value);
+            value->set_unit(move(entry.unit));
+            value->set_section(move(entry.section));
+          }
+          return response;
+        }));
+    registrar.add(Contribution{contribution});
+  }
   if (suites_.suites_size())
     registrar.add(Contribution{suites_});
   if (prompts_.prompts_size())
@@ -547,7 +569,7 @@ PluginDescription Plugin::describe() const {
 Plugin::Plugin(Plugin &&other) noexcept
     : identifier_(move(other.identifier_)), version_(move(other.version_)), plugin_(move(other.plugin_)), bindings_(move(other.bindings_)),
       native_(move(other.native_)), suites_(move(other.suites_)), prompts_(move(other.prompts_)), records_(move(other.records_)),
-      secrets_(move(other.secrets_)), executions_(move(other.executions_)) {
+      secrets_(move(other.secrets_)), traceability_(move(other.traceability_)), executions_(move(other.executions_)) {
   plugin_->plugin = this;
 }
 } // namespace dokime

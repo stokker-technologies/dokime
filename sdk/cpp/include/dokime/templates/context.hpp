@@ -125,7 +125,7 @@ public:
   void log(std::string text, Severity severity = SEVERITY_INFO, std::optional<std::string> request_id = {});
   void progress(std::uint64_t completed, std::uint64_t total, std::string label = {}, std::optional<std::string> request_id = {});
   void traceability(std::string identifier, Value value, std::string label = {}, std::string source = {}, std::string unit = {},
-                    std::optional<std::string> request_id = {});
+                    std::string section = {}, std::optional<std::string> request_id = {});
   void document(std::string document, model::Section part, std::string section = {}, std::optional<std::string> request_id = {});
   void document(std::string document, Card part, std::string section = {}, std::optional<std::string> request_id = {});
   Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream",
