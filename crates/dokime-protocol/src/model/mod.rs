@@ -22,6 +22,7 @@ mod plots;
 pub use crate::dokime::model::v1::*;
 pub use documents::{MAX_LAYOUT_COLUMNS, duplicate_card, for_each_leaf_mut, retain_leaves};
 pub use expressions::ExpressionSource;
+pub use metadata::plugin_metadata;
 
 /* === Imports === */
 

@@ -66,8 +66,21 @@ string address;
 TEST_CASE("Plain Operations Round Trip Through Host Routed Private Calls") {
   PluginHost host(address);
   const auto description = host.describe();
-  for (const auto &section : description.declarations().sections())
+  Metadata metadata;
+  for (const auto &section : description.declarations().sections()) {
     REQUIRE(section.type() != TraceabilityContribution::descriptor()->full_name());
+    if (section.type() == Metadata::descriptor()->full_name())
+      REQUIRE(metadata.ParseFromString(section.payload()));
+  }
+  REQUIRE(metadata.identifier() == description.id());
+  REQUIRE(metadata.label() == "Values");
+  REQUIRE(metadata.description() == "Echoes values.");
+  REQUIRE(metadata.tags_size() == 1);
+  REQUIRE(metadata.tags(0) == "bench");
+  REQUIRE(metadata.attributes().at("bus").text() == "can");
+  const auto &channels = metadata.attributes().at("channels");
+  REQUIRE(channels.has_list());
+  REQUIRE(channels.list().values_size() == 0);
   for (const auto &operation : description.declarations().operations())
     REQUIRE(operation.id() != description.id() + ".traceability.read");
   roundtrip(host, "text", string("a value"));

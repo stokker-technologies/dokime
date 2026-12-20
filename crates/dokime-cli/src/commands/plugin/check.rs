@@ -31,7 +31,7 @@ use serde::Serialize;
 // Local Imports
 use crate::{Result, settings::Settings};
 use dokime_protocol::model::{
-    DataExpression, Document, Metadata, RecordContracts, Suites, TestCaseTemplate, data_expression, transform_expression,
+    DataExpression, Document, Metadata, RecordContracts, Suites, TestCaseTemplate, data_expression, plugin_metadata, transform_expression,
 };
 
 /* === Constants === */
@@ -128,6 +128,14 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
         findings.push(error_at(plugin, "Describe the Plugin's Declarations"));
         return findings;
     };
+    if let Some(metadata) = plugin_metadata(declarations) {
+        if metadata.identifier != plugin {
+            findings.push(error_at(plugin, "Use the Plugin Identifier in Its Metadata"));
+        }
+        label(&mut findings, "Plugin", &metadata);
+    } else {
+        findings.push(error_at(plugin, "Describe the Plugin's Metadata"));
+    }
     let pool = match declarations.types.clone().map(DescriptorPool::from_file_descriptor_set).transpose() {
         Ok(pool) => pool.unwrap_or_default(),
         Err(source) => {
@@ -375,7 +383,8 @@ fn owned(plugin: &str, identifier: &str) -> bool {
 /// Readers See Labels, Never Raw Identifiers.
 fn label(findings: &mut Vec<Finding>, kind: &str, metadata: &Metadata) {
     if metadata.label.trim().is_empty() {
-        findings.push(warning_at(&metadata.identifier, &format!("Give the {kind} a Label")));
+        let finding = if kind == "Plugin" { error_at } else { warning_at };
+        findings.push(finding(&metadata.identifier, &format!("Give the {kind} a Label")));
     } else if metadata.label == metadata.identifier && metadata.identifier.contains(['.', '_']) {
         findings.push(warning_at(&metadata.identifier, &format!("Give the {kind} a Readable Label Instead of Its Identifier")));
     }
@@ -466,6 +475,10 @@ mod tests {
             }],
             sections: vec![
                 Contribution {
+                    r#type: "dokime.model.v1.Metadata".into(),
+                    payload: Metadata::new("demo", "Demo").encode_to_vec(),
+                },
+                Contribution {
                     r#type: "dokime.model.v1.Suites".into(),
                     payload: suites.encode_to_vec(),
                 },
@@ -477,6 +490,27 @@ mod tests {
             types: Some(Message::decode(dokime_protocol::FILE_DESCRIPTOR_SET).unwrap()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn missing_or_malformed_plugin_metadata_fails() {
+        let mut declarations = plugin(Vec::new(), "demo.suite.case.run", 1);
+        let expected = super::error_at("demo", "Describe the Plugin's Metadata");
+        let section = declarations.sections.iter_mut().find(|section| section.r#type == "dokime.model.v1.Metadata").unwrap();
+        section.payload = vec![0xff];
+        assert!(findings("demo", Some(&declarations)).contains(&expected));
+        declarations.sections.retain(|section| section.r#type != "dokime.model.v1.Metadata");
+        assert_eq!(findings("demo", Some(&declarations)), [expected]);
+    }
+
+    #[test]
+    fn plugin_metadata_must_match_the_plugin_and_have_a_label() {
+        let mut declarations = plugin(Vec::new(), "demo.suite.case.run", 1);
+        let section = declarations.sections.iter_mut().find(|section| section.r#type == "dokime.model.v1.Metadata").unwrap();
+        section.payload = Metadata::new("other", " ").encode_to_vec();
+        let found = findings("demo", Some(&declarations));
+        assert!(found.contains(&super::error_at("demo", "Use the Plugin Identifier in Its Metadata")));
+        assert!(found.contains(&super::error_at("other", "Give the Plugin a Label")));
     }
 
     #[test]
@@ -517,9 +551,10 @@ mod tests {
     #[test]
     fn raw_identifier_labels_and_bad_plugin_names_are_reported() {
         let mut declarations = plugin(Vec::new(), "demo.suite.case.run", 1);
-        let mut suites = Suites::decode(declarations.sections[0].payload.as_slice()).unwrap();
+        let section = declarations.sections.iter_mut().find(|section| section.r#type == super::SUITES).unwrap();
+        let mut suites = Suites::decode(section.payload.as_slice()).unwrap();
         suites.suites[0].metadata = metadata("demo.suite", "demo.suite");
-        declarations.sections[0].payload = suites.encode_to_vec();
+        section.payload = suites.encode_to_vec();
         let found = findings("Demo", Some(&declarations));
         assert_eq!(found[0].level, Level::Error);
         assert!(found.iter().any(|finding| finding.level == Level::Warning && finding.message.contains("Readable Label")), "{found:?}");

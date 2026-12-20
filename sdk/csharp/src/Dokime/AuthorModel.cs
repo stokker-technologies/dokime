@@ -38,6 +38,9 @@ public abstract class Plugin
   private Plugins.Plugin? adapter;
   public virtual string Identifier => Identifiers.Build(GetType().Name, type: true);
   public virtual string Label => AuthorNames.Label(GetType().Name, "Plugin");
+  public virtual string Description => "";
+  public virtual IReadOnlyList<string> Tags => [];
+  public virtual IReadOnlyDictionary<string, object?> Attributes => new Dictionary<string, object?>();
   public virtual string Version => GetType().Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
     ?? throw new ArgumentException("Describe Plugin: Set the Plugin Project Version");
   public virtual Task InitializeAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) => Task.CompletedTask;

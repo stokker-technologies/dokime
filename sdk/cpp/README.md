@@ -110,6 +110,10 @@ The suite is `capture`, the template is `capture.confirmation`, and its record i
 Explicit identifiers and labels override the derived values. Empty identifiers,
 duplicate declarations and lifecycle-name collisions fail during composition.
 
+`PluginContents` accepts `label`, `description`, `tags` and `attributes` before
+`suites`. Omit `label` to derive it from the class name or, for the direct
+constructor, the identifier. An explicit label cannot be blank.
+
 `Plugin::from<T>`, `Suite::from<T>` and `Template::from<T>` use the existing
 compiler-signature facility on MSVC, GCC and Clang. Declaration functions return
 complete values; suites explicitly list their templates. `plugin.describe()`

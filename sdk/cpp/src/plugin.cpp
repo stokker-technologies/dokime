@@ -53,6 +53,8 @@ using std::tolower;
 using std::toupper;
 using std::transform;
 using std::vector;
+using std::chrono::duration_cast;
+using std::chrono::nanoseconds;
 
 using google::protobuf::util::MessageDifferencer;
 using harmos::Declarations;
@@ -81,6 +83,57 @@ using std::uint32_t;
 /* === Templates === */
 
 /* === Public Functions === */
+
+namespace dokime::detail {
+google::protobuf::Timestamp timestamp(std::chrono::sys_time<nanoseconds> value) {
+  const auto elapsed = duration_cast<nanoseconds>(value.time_since_epoch()).count();
+  auto whole = elapsed / 1000000000;
+  auto fraction = elapsed % 1000000000;
+  if (fraction < 0) {
+    --whole;
+    fraction += 1000000000;
+  }
+  google::protobuf::Timestamp result;
+  result.set_seconds(whole);
+  result.set_nanos(static_cast<int>(fraction));
+  return result;
+}
+Value encode_scalar(const Scalar &value) {
+  Value result;
+  std::visit(
+      [&](const auto &item) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::monostate>)
+          result.mutable_null();
+        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, File>)
+          *result.mutable_file() = item.value();
+        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, bool>)
+          result.set_boolean(item);
+        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::int64_t>)
+          result.set_integer(item);
+        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::uint64_t>)
+          result.set_unsigned_integer(item);
+        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, double>)
+          result.set_number(item);
+        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, string>)
+          result.set_text(item);
+        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, vector<std::uint8_t>>)
+          result.set_data(string(item.begin(), item.end()));
+        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, Scalar::Exact>) {
+          result.mutable_exact()->set_numerator(item.numerator);
+          result.mutable_exact()->set_denominator(item.denominator);
+          result.mutable_exact()->set_negative(item.negative);
+        } else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::chrono::sys_time<nanoseconds>>) {
+          *result.mutable_datetime() = timestamp(item);
+        } else {
+          auto *list = result.mutable_list();
+          for (const auto &element : item)
+            *list->add_values() = encode_scalar(element);
+        }
+      },
+      value.value);
+  return result;
+}
+} // namespace dokime::detail
 
 namespace dokime::templates {
 
@@ -238,9 +291,16 @@ templates::Context Plugin::execution_context(harmos::plugin::Context &transport,
   return templates::Context(transport, request.test_case(), move(item), move(resources), move(bindings), move(plugin));
 }
 Plugin::Plugin(string identifier, string version, PluginContents contents)
-    : identifier_(identifier), version_(version), plugin_(make_shared<dokime::detail::PluginState>()),
-      native_(move(identifier), move(version)), secrets_(move(contents.secrets)), traceability_(move(contents.traceability)),
-      executions_(make_shared<templates::detail::Executions>()) {
+    : metadata_(metadata(identifier, contents.label ? move(*contents.label) : templates::build_label(identifier))), version_(version),
+      plugin_(make_shared<dokime::detail::PluginState>()), native_(move(identifier), move(version)), secrets_(move(contents.secrets)),
+      traceability_(move(contents.traceability)), executions_(make_shared<templates::detail::Executions>()) {
+  if (metadata_.label().find_first_not_of(" \t\r\n\f\v") == string::npos)
+    throw invalid_argument("Declare Plugin " + metadata_.identifier() + ": Give It a Label");
+  metadata_.set_description(move(contents.description));
+  for (auto &tag : contents.tags)
+    metadata_.add_tags(move(tag));
+  for (const auto &[name, value] : contents.attributes)
+    (*metadata_.mutable_attributes())[name] = detail::encode_scalar(value);
   plugin_->plugin = this;
   context_operations();
   for (const auto &lane : contents.lanes)
@@ -299,8 +359,8 @@ void Plugin::suite(Suite suite) {
       bind(record.declaration, id);
     // Streams Belong to the Plugin; an Identifier Already Under the Plugin Stays as Written.
     for (const auto &stream : value.streams) {
-      const auto &identifier = stream.declaration.identifier;
-      bind(stream.declaration, identifier && identifier->starts_with(identifier_ + ".") ? string() : identifier_);
+      const auto &stream_id = stream.declaration.identifier;
+      bind(stream.declaration, stream_id && stream_id->starts_with(identifier() + ".") ? string() : identifier());
     }
     for (const auto &prompt : value.prompts)
       bind(prompt, id);
@@ -490,7 +550,7 @@ Plugin &Plugin::context_operations() {
 harmos::plugin::Plugin Plugin::compose() const {
   auto result = native_;
   Registrar registrar(result);
-  registrar.add(Operation<Empty, Empty>(identifier_ + ".initialize", VISIBILITY_PROTECTED,
+  registrar.add(Operation<Empty, Empty>(identifier() + ".initialize", VISIBILITY_PROTECTED,
                                         [plugin = plugin_](harmos::plugin::Context &transport, const Empty &) {
                                           operations::Context context(transport, plugin);
                                           try {
@@ -502,7 +562,7 @@ harmos::plugin::Plugin Plugin::compose() const {
                                           }
                                           return Empty{};
                                         }));
-  registrar.add(Operation<Empty, Empty>(identifier_ + ".finalize", VISIBILITY_PROTECTED,
+  registrar.add(Operation<Empty, Empty>(identifier() + ".finalize", VISIBILITY_PROTECTED,
                                         [plugin = plugin_, executions = executions_](harmos::plugin::Context &transport, const Empty &) {
                                           operations::Context context(transport, plugin);
                                           try {
@@ -516,9 +576,10 @@ harmos::plugin::Plugin Plugin::compose() const {
                                           plugin->close();
                                           return Empty{};
                                         }));
+  registrar.add(Contribution{metadata_});
   if (traceability_) {
     TraceabilityContribution contribution;
-    contribution.set_read(identifier_ + ".traceability.read");
+    contribution.set_read(identifier() + ".traceability.read");
     registrar.add(Operation<TraceabilityReadRequest, TraceabilityReadResponse>(
         contribution.read(), VISIBILITY_PROTECTED,
         [plugin = plugin_, read = traceability_](harmos::plugin::Context &transport, const TraceabilityReadRequest &) {
@@ -537,7 +598,7 @@ harmos::plugin::Plugin Plugin::compose() const {
   }
   if (suites_.suites_size()) {
     auto suites = suites_;
-    detail::register_inputs(registrar, identifier_, suites);
+    detail::register_inputs(registrar, identifier(), suites);
     registrar.add(Contribution{suites});
   }
   if (prompts_.prompts_size())
@@ -553,7 +614,8 @@ Declarations Plugin::declarations() const {
 }
 PluginDescription Plugin::describe() const {
   PluginDescription description;
-  description.identifier = identifier_;
+  description.identifier = identifier();
+  description.label = metadata_.label();
   description.version = version_;
   for (const auto &suite : suites_.suites()) {
     SuiteDescription described;
@@ -580,7 +642,7 @@ PluginDescription Plugin::describe() const {
   return description;
 }
 Plugin::Plugin(Plugin &&other) noexcept
-    : identifier_(move(other.identifier_)), version_(move(other.version_)), plugin_(move(other.plugin_)), bindings_(move(other.bindings_)),
+    : metadata_(move(other.metadata_)), version_(move(other.version_)), plugin_(move(other.plugin_)), bindings_(move(other.bindings_)),
       native_(move(other.native_)), suites_(move(other.suites_)), prompts_(move(other.prompts_)), records_(move(other.records_)),
       secrets_(move(other.secrets_)), traceability_(move(other.traceability_)), executions_(move(other.executions_)) {
   plugin_->plugin = this;

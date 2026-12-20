@@ -211,13 +211,11 @@ fn main() -> Result<()> {
         })?;
     }
     plugin = plugin.register(|registrar| {
+        let metadata = Metadata::new("content", "Content");
+        registrar.register(Contribution(Wire(metadata.clone())))?;
         registrar.register(Contribution(Wire(Suites {
             suites: vec![Suite {
-                metadata: Some(Metadata {
-                    identifier: "content".into(),
-                    label: "Content".into(),
-                    ..Default::default()
-                }),
+                metadata: Some(metadata),
                 templates,
                 ..Default::default()
             }],

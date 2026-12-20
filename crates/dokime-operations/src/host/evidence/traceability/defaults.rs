@@ -327,8 +327,12 @@ mod tests {
     use harmos_protocol::model::{Declarations, Section};
 
     fn plugin(operation: &str) -> PluginEntry {
+        let metadata = Section {
+            r#type: "dokime.model.v1.Metadata".into(),
+            payload: Metadata::new("meter", "Meter").encode_to_vec(),
+        };
         let contribution = TraceabilityContribution { read: operation.into() };
-        let section = Section {
+        let traceability = Section {
             r#type: SECTION.into(),
             payload: contribution.encode_to_vec(),
         };
@@ -337,7 +341,7 @@ mod tests {
             description: Some(PluginDescription {
                 id: "meter".into(),
                 declarations: Some(Declarations {
-                    sections: vec![section],
+                    sections: vec![metadata, traceability],
                     ..Default::default()
                 }),
                 ..Default::default()

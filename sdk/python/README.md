@@ -42,7 +42,9 @@ context from its module when authoring that kind of handler. Plugin handlers
 reach shared plugin state through `ctx.plugin`.
 
 `ExamplePlugin().identifier` is `example` before and after registration. A class
-`identifier` overrides the class-derived identity. The plugin binds every local
+`identifier` overrides the class-derived identity. Set `label` to override the
+class-derived label, which cannot be blank. Plugins can also declare
+`description`, `tags` and `attributes`. The plugin binds every local
 registration below its identifier: `LayoutSuite` / `TrackingTestTemplate.status`
 in `ExamplePlugin` registers `example.layout.tracking.status`. Explicit local
 identifiers follow the same rule; `example.status` stays `example.status`.

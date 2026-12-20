@@ -26,6 +26,7 @@ import dokime_sdk.templates
 
 # Local Imports
 from dokime_sdk import Lane, Plugin, Scalar, Suite
+from dokime_sdk._generated.proto.model.v1.metadata_pb2 import Metadata
 from dokime_sdk._generated.proto.model.v1.plots_pb2 import PLOT_KIND_HEAT_STRIP, REDUCTION_LAST
 from dokime_sdk.operations import Model, OperationPolicy, Request, RetryPolicy, Visibility, operation
 from dokime_sdk.templates import (
@@ -230,6 +231,26 @@ class AuthoringStory(unittest.TestCase):
             operations = [measure]
 
         self.assertRaises(ValueError, MissingLanePlugin)
+
+    def test_plugin_metadata_is_contributed_and_a_label_is_required(self) -> None:
+        class ObcPlugin(Plugin):
+            version = "1.0.0"
+            description = "Drives the on-board computer."
+            tags = ("bench",)
+            attributes = {"bus": "can"}
+
+        section = next(item for item in ObcPlugin().declarations().sections if item.type == "dokime.model.v1.Metadata")
+        metadata = Metadata.FromString(section.payload)
+        self.assertEqual((metadata.identifier, metadata.label), ("obc", "Obc"))
+        self.assertEqual(metadata.description, "Drives the on-board computer.")
+        self.assertEqual(list(metadata.tags), ["bench"])
+        self.assertEqual(metadata.attributes["bus"].text, "can")
+
+        class UnlabelledPlugin(Plugin):
+            version = "1.0.0"
+            label = " "
+
+        self.assertRaises(ValueError, UnlabelledPlugin)
 
     def test_plugin_version_uses_owning_editable_metadata_or_explicit_override(self) -> None:
         class InstalledPlugin(Plugin):
