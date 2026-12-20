@@ -12,6 +12,7 @@
 /* === Imports === */
 
 #include "dokime/templates/context.hpp"
+#include <stdexcept>
 
 /* === Macros === */
 
@@ -113,6 +114,8 @@ struct TemplateStream {
                                                  std::shared_ptr<detail::Executions> executions,
                                                  std::shared_ptr<dokime::detail::PluginState> plugin) {
       harmos::plugin::Stream<decltype(detail::payload_message<T>())> stream(bindings->identifiers.at(observer.stream.key));
+      if (observer.stream.label.find_first_not_of(" \t") == std::string::npos)
+        throw std::invalid_argument("Declare Stream " + bindings->identifiers.at(observer.stream.key) + ": Give It a Label");
       stream.description(observer.stream.label);
       registrar.add(stream);
       harmos::plugin::Observer<decltype(detail::payload_message<T>())> value(
@@ -139,6 +142,8 @@ struct TemplateStream {
                                                  std::shared_ptr<detail::Executions> executions,
                                                  std::shared_ptr<dokime::detail::PluginState> plugin) {
       harmos::plugin::Stream<decltype(detail::payload_message<T>())> stream(bindings->identifiers.at(observer.stream.key));
+      if (observer.stream.label.find_first_not_of(" \t") == std::string::npos)
+        throw std::invalid_argument("Declare Stream " + bindings->identifiers.at(observer.stream.key) + ": Give It a Label");
       stream.description(observer.stream.label);
       registrar.add(stream);
       auto value = harmos::plugin::Observer<decltype(detail::payload_message<T>())>::template window<C>(

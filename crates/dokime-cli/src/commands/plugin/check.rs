@@ -140,6 +140,9 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
     // Streams and Records Resolve Their Rows Once; Every Reference Below Checks Against Them.
     let mut streams = BTreeMap::new();
     for stream in &declarations.streams {
+        if stream.description.trim().is_empty() {
+            findings.push(error_at(&stream.id, "Give the Stream a Label"));
+        }
         match pool.get_message_by_name(&stream.row) {
             Some(row) => {
                 if streams.insert(stream.id.clone(), row).is_some() {
@@ -431,6 +434,7 @@ mod tests {
             streams: vec![StreamDeclaration {
                 id: "demo.readings".into(),
                 row: "dokime.model.v1.Metadata".into(),
+                description: "Readings".into(),
                 ..Default::default()
             }],
             sections: vec![
@@ -446,6 +450,13 @@ mod tests {
             types: Some(Message::decode(dokime_protocol::FILE_DESCRIPTOR_SET).unwrap()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn streams_without_a_label_fail() {
+        let mut declarations = plugin(Vec::new(), "demo.suite.case.run", 1);
+        declarations.streams[0].description = " ".into();
+        assert!(findings("demo", Some(&declarations)).contains(&super::error_at("demo.readings", "Give the Stream a Label")));
     }
 
     #[test]
