@@ -90,7 +90,6 @@ fn client_plans_parameter_selections() -> Result<(), Box<dyn Error>> {
                         values: vec![Value { kind: Some(value::Kind::Number(80.0)) }, Value { kind: Some(value::Kind::Number(85.0)) }],
                     }),
                 }],
-                ..Default::default()
             };
             let plan = SelectionPlan {
                 selections: vec![selection.clone(), selection.clone()],

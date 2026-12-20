@@ -12,6 +12,8 @@
 /* === Modules === */
 
 mod access_credentials;
+#[cfg(test)]
+mod atomic_imports;
 mod clock;
 pub(crate) mod composition;
 #[cfg(test)]
@@ -30,6 +32,8 @@ mod state;
 mod status;
 #[cfg(test)]
 mod stop_waits;
+#[cfg(test)]
+mod upload_owners;
 
 /* === Re-Exports === */
 
@@ -418,6 +422,7 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
         archives: Arc::default(),
         inputs: Arc::default(),
         imports: Arc::default(),
+        uploads: Arc::default(),
         sync: Arc::default(),
         host: Arc::new(state),
         settings: settings.clone(),

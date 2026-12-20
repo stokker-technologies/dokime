@@ -369,6 +369,7 @@ impl ExecutionManager {
         // An Execution Closed Outside Its Driver Leaves No Capture Behind.
         if let Some(context) = self.inner.context.get().and_then(Weak::upgrade) {
             context.captures.discard(execution);
+            context.uploads.discard(execution);
         }
         if let Some(sender) = lock(&self.inner.progress)?.remove(execution) {
             sender.send_modify(|progress| {
