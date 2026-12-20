@@ -35,7 +35,6 @@ use std::{
 };
 use tonic::Status;
 
-const LIMIT: usize = 2000;
 const LEVEL: Width = Width::Rems(5.25);
 const RECORD: Width = Width::Part(0.22);
 /// The filter's levels, quietest first; hiding a level hides every quieter one too.
@@ -215,21 +214,6 @@ impl Timeline {
                 self.rows.push_front(entry.clone());
             }
             self.entries.push_front(entry);
-            if self.entries.len() > LIMIT {
-                let old = self.entries.pop_back().unwrap();
-                if !self.pending && self.rows.back().is_some_and(|row| Arc::ptr_eq(row, &old)) {
-                    self.rows.pop_back();
-                }
-                let (_, count) = self.types.get_mut(&old.kind).unwrap();
-                *count -= 1;
-                if *count == 0 {
-                    self.types.remove(&old.kind);
-                    if self.kind == old.kind {
-                        self.kind.clear();
-                        self.pending = true;
-                    }
-                }
-            }
         }
         cx.notify();
     }
@@ -249,16 +233,16 @@ impl Timeline {
                     let message = format!("Reading {i}");
                     Entry::new(
                         "2026-12-19 20:42:52.103".into(),
-                        if i == LIMIT + 1 {
+                        if i == 2001 {
                             Severity::Failure
-                        } else if i == LIMIT {
+                        } else if i == 2000 {
                             Severity::Warning
                         } else {
                             Severity::Info
                         },
-                        if i == LIMIT + 1 { "power" } else { "link" }.into(),
+                        if i == 2001 { "power" } else { "link" }.into(),
                         records::DisplayRecord {
-                            title: if i == LIMIT + 1 { "Power" } else { "Link Status" }.into(),
+                            title: if i == 2001 { "Power" } else { "Link Status" }.into(),
                             summary: message.clone(),
                             message,
                             fields: vec![("Connected".into(), "Yes".into())],

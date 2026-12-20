@@ -461,7 +461,6 @@ pub fn plot(model: Plot, theme: Theme, cursor: Cursor) -> AnyView {
                 if clock.get_untracked().is_some(){clock.set(Some((index.get_untracked(),js_sys::Date::now())))}
             }>{[1,2,5,10,60,600].map(|s|view!{<option value=s>{s}"×"</option>})}</select>
         }})}
-        <button on:click=move|_|chart.update(|c|c.view.reset())>"↺ Reset View"</button>
         </div>
     }.into_any()
 }

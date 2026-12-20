@@ -45,6 +45,7 @@ impl Route {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Appearance,
+    Identity,
     Reports,
     Updates,
     Backends,
@@ -58,8 +59,9 @@ pub enum Section {
     About,
 }
 
-pub const SECTIONS: [(Section, &str); 12] = [
+pub const SECTIONS: [(Section, &str); 13] = [
     (Section::Appearance, "Appearance"),
+    (Section::Identity, "Identity"),
     (Section::Reports, "Reports"),
     (Section::Updates, "Updates"),
     (Section::Backends, "Backends"),

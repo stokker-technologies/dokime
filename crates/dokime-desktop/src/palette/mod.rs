@@ -52,7 +52,13 @@ impl Shell {
         let connected = self.session.read(cx).client.is_some();
         match command {
             Settings(Some(
-                Section::Remote | Section::Reports | Section::Sync | Section::Telemetry | Section::Plugins | Section::Secrets,
+                Section::Identity
+                | Section::Remote
+                | Section::Reports
+                | Section::Sync
+                | Section::Telemetry
+                | Section::Plugins
+                | Section::Secrets,
             )) => connected,
             ToggleFocus => connected && matches!(self.history.current, Route::Cycle { .. }),
             Back | Forward => connected && self.history.can_travel(command == Forward),

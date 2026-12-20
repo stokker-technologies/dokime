@@ -259,7 +259,7 @@ fn live_records(cx: &mut TestAppContext) {
         w.input("connected yes", cx);
     });
     act(window, cx, |w, cx| {
-        assert!(shows(w, "2000 of 2022 Records"));
+        assert!(shows(w, "2022 Records"));
         w.click("record-level", cx);
     });
     let pick = |w: &mut Window, cx: &mut App, label: &str| {

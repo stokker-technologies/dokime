@@ -58,11 +58,11 @@ impl Settings {
                 let report = value.report.unwrap_or_default();
                 let owner = cx.weak_entity();
                 vec![
-                    Self::number(
-                        "Report Points",
-                        "Maximum plot points per trace.",
+                    self.number(
+                        ("Report Points", "Maximum plot points per trace."),
                         report.plot_points.into(),
                         15360,
+                        ("", 1),
                         |this, n, cx| {
                             if let Ok(n) = u32::try_from(n) {
                                 this.mutate(|v| v.report.get_or_insert_default().plot_points = n, cx)
@@ -87,11 +87,33 @@ impl Settings {
                     ),
                 ]
             }
-            Section::Telemetry => vec![Self::number(
-                "Telemetry Interval [ms]",
-                "Delay between telemetry samples.",
+            Section::Identity => {
+                // Stamped on every execution this backend records.
+                let workstation = value.workstation.clone().unwrap_or_default();
+                [
+                    ("Operator", "Who runs the tests.", workstation.operator),
+                    ("Machine", "The station the tests run on.", workstation.machine),
+                ]
+                .into_iter()
+                .map(|(label, help, text)| {
+                    let control = self.inline(label, text, "", move |this, value, cx| {
+                        this.mutate(
+                            |v| {
+                                let workstation = v.workstation.get_or_insert_default();
+                                if label == "Operator" { workstation.operator = value } else { workstation.machine = value }
+                            },
+                            cx,
+                        )
+                    });
+                    row(label, help, None, control)
+                })
+                .collect()
+            }
+            Section::Telemetry => vec![self.number(
+                ("Telemetry Interval", "Delay between telemetry samples."),
                 value.telemetry.unwrap_or_default().interval_ms,
                 1000,
+                ("ms", 1),
                 |this, n, cx| this.mutate(|v| v.telemetry.get_or_insert_default().interval_ms = n, cx),
                 cx,
             )],
@@ -107,11 +129,24 @@ impl Settings {
                             .map(|s| (s.plugin.clone(), if s.label.is_empty() { "Shared Store".into() } else { s.label.clone() })),
                     );
                 }
+                let current_on = !current.is_empty();
                 let label = stores.iter().find(|s| s.0 == current).map_or_else(|| "Unavailable Store".to_string(), |s| s.1.clone());
                 let owner = cx.weak_entity();
                 let reset = (!current.is_empty())
                     .then(|| Self::action(cx, |this, _, cx| this.mutate(|v| v.sync.get_or_insert_default().plugin.clear(), cx)));
+                let only = (stores.len() == 2).then(|| stores[1].0.clone());
                 let store = row("Shared Store", "Share sealed executions with other machines.", reset, move |cx| {
+                    // One store is simply on or off.
+                    if let Some(plugin) = only.clone() {
+                        let (owner, on) = (owner.clone(), current_on);
+                        return gpui_kit::component::switch::Switch::new("sync-store")
+                            .checked(on)
+                            .on_click(move |_, _, cx| {
+                                let plugin = if on { String::new() } else { plugin.clone() };
+                                let _ = owner.update(cx, |this, cx| this.mutate(|v| v.sync.get_or_insert_default().plugin = plugin, cx));
+                            })
+                            .into_any_element();
+                    }
                     let stores = stores.clone();
                     let owner = owner.clone();
                     Button::new("sync-store")
@@ -129,35 +164,19 @@ impl Settings {
                                 }))
                             })
                         })
+                        .into_any_element()
                 });
-                let mut rows = vec![
+                vec![
                     store,
-                    Self::number(
-                        "Sync Interval [ms]",
-                        "Delay between automatic syncs.",
+                    self.number(
+                        ("Sync Interval", "Delay between automatic syncs."),
                         value.sync.as_ref().map_or(60000, |s| s.interval_ms),
                         60000,
+                        ("s", 1000),
                         |this, n, cx| this.mutate(|v| v.sync.get_or_insert_default().interval_ms = n, cx),
                         cx,
                     ),
-                ];
-                let workstation = value.workstation.clone().unwrap_or_default();
-                for (label, text) in [("Operator", workstation.operator), ("Machine", workstation.machine)] {
-                    let description = text.clone();
-                    let edit = Self::action(cx, move |_, w, cx| {
-                        Self::text(label, &text, w, cx, move |this, value, cx| {
-                            this.mutate(
-                                |v| {
-                                    let workstation = v.workstation.get_or_insert_default();
-                                    if label == "Operator" { workstation.operator = value } else { workstation.machine = value }
-                                },
-                                cx,
-                            )
-                        });
-                    });
-                    rows.push(row(label, description, None, move |cx| button(cx, "Edit", edit.clone())));
-                }
-                rows
+                ]
             }
         }
     }
@@ -219,19 +238,19 @@ impl Settings {
             }));
         }
         items.extend([
-            Self::number(
-                "Connect Timeout [ms]",
-                "Time allowed to establish a connection.",
+            self.number(
+                ("Connect Timeout", "Time allowed to establish a connection."),
                 self.personal.connect_timeout_ms,
                 30000,
+                ("s", 1000),
                 |this, n, cx| this.save(|s| s.connect_timeout_ms = n, cx),
                 cx,
             ),
-            Self::number(
-                "Request Timeout [ms]",
-                "Time allowed for a request.",
+            self.number(
+                ("Request Timeout", "Time allowed for a request."),
                 self.personal.request_timeout_ms,
                 30000,
+                ("s", 1000),
                 |this, n, cx| this.save(|s| s.request_timeout_ms = n, cx),
                 cx,
             ),

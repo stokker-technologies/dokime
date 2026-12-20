@@ -262,12 +262,12 @@ impl Settings {
             let Some(default) = &field.default else { continue };
             let current = values.values.get(&field.name).unwrap_or(default);
             let Some(value) = current.value.clone() else { continue };
-            let (name, key, updated, revision, host) =
+            let (plugin_name, key, updated, revision, host) =
                 (name.clone(), field.name.clone(), values.clone(), plugin.settings.revision.clone(), host.clone());
             let save = move |this: &mut Self, value: SettingValue, cx: &mut Context<Self>| {
                 let mut updated = updated.clone();
                 updated.values.insert(key.clone(), value);
-                let (host, name, values, revision) = (host.clone(), name.clone(), updated, revision.clone());
+                let (host, name, values, revision) = (host.clone(), plugin_name.clone(), updated, revision.clone());
                 this.run(
                     async move {
                         host.client()
@@ -285,33 +285,31 @@ impl Settings {
                 let save = save.clone();
                 Self::action(cx, move |this, _, cx| save(this, default.clone(), cx))
             });
-            let label = display(&value);
-            let edit = Self::action(cx, move |this, w, cx| {
-                let save = save.clone();
-                let value = value.clone();
-                if let Value::Flag(v) = value {
-                    save(this, SettingValue { value: Some(Value::Flag(!v)) }, cx);
-                    return;
-                }
-                Self::text("Edit Setting", &display(&value), w, cx, move |this, text, cx| {
+            let title = field.title.clone();
+            let box_key = format!("{name}/{}", field.name);
+            let unit = if matches!(current.value, Some(Value::Duration(_))) { "s" } else { "" };
+            let control: Box<dyn Fn(&App) -> AnyElement> = if let Value::Flag(on) = value {
+                let toggle = Self::action(cx, move |this, _, cx| save(this, SettingValue { value: Some(Value::Flag(!on)) }, cx));
+                Box::new(move |_| {
+                    Switch::new("flag")
+                        .checked(on)
+                        .on_click({
+                            let toggle = toggle.clone();
+                            move |_, w, cx| toggle(w, cx)
+                        })
+                        .into_any_element()
+                })
+            } else {
+                Box::new(self.inline(box_key, display(&value), unit, move |this, text, cx| {
                     if let Some(value) = parse(&value, &text) {
                         save(this, SettingValue { value: Some(value) }, cx)
                     } else {
                         this.notice = Some("Enter a valid value.".into());
                         cx.notify();
                     }
-                });
-            });
-            let title =
-                if matches!(current.value, Some(Value::Duration(_))) { format!("{} [s]", field.title) } else { field.title.clone() };
-            let id = SharedString::from(title.clone());
-            rows.push(row(title, field.description.clone(), reset, move |cx| {
-                let edit = edit.clone();
-                component::button::Button::new(id.clone())
-                    .min_h(super::control_height(cx))
-                    .label(if label.is_empty() { "Not Set".to_owned() } else { label.clone() })
-                    .on_click(move |_, w, cx| edit(w, cx))
-            }));
+                }))
+            };
+            rows.push(row(title, field.description.clone(), reset, move |cx| control(cx)));
         }
         for secret in &plugin.secrets {
             let Some(metadata) = secret.declaration.as_ref().and_then(|d| d.metadata.clone()) else { continue };
