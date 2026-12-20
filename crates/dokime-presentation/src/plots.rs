@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, HashMap};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 pub mod live;
+pub mod traces;
 
 pub fn trace_key(e: &DataExpression) -> Option<&str> {
     if !e.label.trim().is_empty() {

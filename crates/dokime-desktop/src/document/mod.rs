@@ -43,7 +43,6 @@ struct Capture {
     notes: Result<api::NotesListResponse, Status>,
     trace: Result<dokime_sdk::TraceabilityGetResponse, Status>,
     prompts: Vec<api::PromptView>,
-    choices: std::sync::Arc<[dokime_sdk::DataExpression]>,
     live: bool,
 }
 
@@ -111,39 +110,12 @@ async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>
             ..Default::default()
         },
     );
-    let schemas = client.executions.schemas.get_with(
-        &id,
-        api::ExecutionsSchemasGetOptions {
-            context: context(&host)?,
-            ..Default::default()
-        },
-    );
-    let (notes, trace, prompts, schemas) = tokio::join!(notes, trace, prompts, schemas);
-    let mut choices = vec![];
-    for stream in schemas.iter().flat_map(|s| &s.streams) {
-        for column in &stream.columns {
-            use dokime_sdk::ValueType::*;
-            if !matches!(column.value_type(), Integer | UnsignedInteger | Number) {
-                continue;
-            }
-            let Some(m) = &column.metadata else { continue };
-            let label = stream.metadata.as_ref().map_or_else(|| m.label.clone(), |s| format!("{} · {}", s.label, m.label));
-            let field = dokime_sdk::FieldReference {
-                identifier: stream.stream.clone(),
-                field: m.identifier.clone(),
-            };
-            choices.push(dokime_sdk::DataExpression {
-                label,
-                kind: Some(dokime_sdk::data_expression::Kind::Stream(field)),
-            });
-        }
-    }
+    let (notes, trace, prompts) = tokio::join!(notes, trace, prompts);
     Ok(std::sync::Arc::new(Capture {
         scope,
         notes,
         trace,
         live: detail.summary.as_ref().is_some_and(|s| s.state() == api::ExecutionState::Open),
-        choices: choices.into(),
         prompts: prompts.map(|p| p.prompts).unwrap_or_default(),
     }))
 }
@@ -255,6 +227,15 @@ impl Document {
         ));
     }
 
+    /// Where a plot's trace edits are saved: the run's scope and the document's id.
+    fn target(&self, data: &Capture) -> Option<crate::plots::data::Target> {
+        let document_id = self.pages.iter().flat_map(|p| &p.frames).find_map(|f| match f.frame.as_ref()?.kind.as_ref()? {
+            api::document_frame_frame::Kind::Header(h) => Some(h.document_id.clone()),
+            _ => None,
+        })?;
+        Some(crate::plots::data::Target { scope: data.scope.clone(), document_id })
+    }
+
     fn grid(&self, nodes: &[Node<'_>], data: &Capture, path: &str, width: f32, cx: &mut Context<Self>) -> Div {
         let mut grid = div().grid().grid_cols(12).gap_3().w_full();
         for (i, node) in nodes.iter().enumerate().filter(|(_, node)| report_node(node)) {
@@ -308,7 +289,7 @@ impl Document {
                     }
                     match result {
                         Some(Binding::Plot(def)) => {
-                            body = body.child(self.panels.panel(def, heading.map(|m| m.label.as_str()), &data.choices, cx))
+                            body = body.child(self.panels.panel(def, heading.map(|m| m.label.as_str()), self.target(data), cx))
                         }
                         Some(Binding::Failure(e)) => body = body.child(e.message.clone()),
                         Some(Binding::Pending(_)) => body = body.child("Waiting for Data"),
