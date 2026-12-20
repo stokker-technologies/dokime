@@ -20,10 +20,10 @@ use std::num::NonZeroUsize;
 
 // Third Party Imports
 use prost::Message;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 // Local Imports
-use crate::{Evidence, Execution, ExecutionCut, ExecutionState, Result, Store, records};
+use crate::{Error, Evidence, Execution, ExecutionCut, ExecutionState, Result, Store, records};
 
 /* === Constants === */
 
@@ -47,6 +47,21 @@ pub enum EvidenceOwner<'a> {
 /* === Implementations === */
 
 impl Store {
+    /// Read Only the Fields Needed to Admit an Edit, Without Loading the Execution or Verifying Its Evidence.
+    pub fn execution_owner(&self, execution: &str) -> Result<(String, ExecutionState)> {
+        let (cycle, state) = self
+            .reader()?
+            .query_row("SELECT cycle,state FROM executions WHERE id=?1", [execution], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?
+            .ok_or_else(|| Error::NotFound(format!("Inspect Execution: Select an Existing Execution {execution}")))?;
+        Ok((cycle, ExecutionState::stored(state)?))
+    }
+
+    /// The Original Scope of a Staged or Published File, Even Before Publication Adds a File Row.
+    pub fn file_scope(&self, id: &str) -> Result<Option<String>> {
+        Ok(self.reader()?.query_row("SELECT scope FROM storage_files WHERE id=?1", [id], |row| row.get(0)).optional()?.flatten())
+    }
+
     // Host Startup Verifies Seals; Client Reads Capture Metadata Without Rehashing Streams.
     pub fn metadata(&self, execution: &str) -> Result<ExecutionCut> {
         let connection = self.reader()?;
