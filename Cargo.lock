@@ -2959,6 +2959,7 @@ dependencies = [
  "harmos-protocol",
  "harmos-runtime",
  "image",
+ "mime_guess",
  "minisign-verify",
  "prost",
  "raw-window-handle",

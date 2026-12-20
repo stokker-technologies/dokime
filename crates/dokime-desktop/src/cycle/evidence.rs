@@ -9,10 +9,14 @@
 use super::*;
 use crate::components::{Cell, Column, CompactTable, Row, Width};
 use crate::document::{Document, DocumentSection, Section, Source};
+use crate::parameters::files::{Source as Input, download};
 use data::{Lines, StepLine};
-use gpui_kit::component::WindowExt as _;
+use dokime_presentation::format;
+use dokime_sdk::FileValue;
+use gpui_kit::component::{WindowExt as _, notification::Notification};
 
 pub(super) struct Evidence {
+    session: Entity<Session>,
     pub key: String,
     document: Vec<Entity<DocumentSection>>,
     pub(super) notes: Entity<notes::Notes>,
@@ -70,7 +74,14 @@ impl Evidence {
         if let Some(steps) = &steps {
             cx.observe(steps, |_, _, cx| cx.notify()).detach();
         }
-        Self { key, document, notes, parameters, steps }
+        Self {
+            session: session.clone(),
+            key,
+            document,
+            notes,
+            parameters,
+            steps,
+        }
     }
 
     fn section<T: 'static>(
@@ -93,7 +104,34 @@ impl Evidence {
         .render(cx)
     }
 
-    fn parameters(rows: &[model::ParameterRow], _: &App) -> CompactTable {
+    /// A file input's value: the file it ran with, and a way to save a copy of it.
+    fn file(evidence: &Entity<Self>, index: usize, file: &FileValue, cx: &App) -> AnyElement {
+        let button = file.file.clone().map(|stored| {
+            let (evidence, name) = (evidence.clone(), file.name.clone());
+            Button::new(("download-input", index))
+                .min_h(crate::settings_page::control_height(cx))
+                .small()
+                .ghost()
+                .icon(IconName::Download)
+                .label("Download")
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    let window = window.window_handle();
+                    evidence.update(cx, |this, cx| {
+                        let Some(host) = this.session.read(cx).client.clone() else { return };
+                        download(host, Input::Stored(stored.clone()), &name, cx, move |_, result, cx| {
+                            if let Err(e) = result {
+                                let note = Notification::error(e.message().to_owned());
+                                let _ = window.update(cx, |_, window, cx| window.push_notification(note, cx));
+                            }
+                        })
+                    })
+                })
+        });
+        h_flex().w_full().gap_2().child(div().flex_1().min_w_0().truncate().child(format::file(file))).children(button).into_any_element()
+    }
+
+    fn parameters(evidence: &Entity<Self>, rows: &[model::ParameterRow], cx: &App) -> CompactTable {
         CompactTable {
             id: "parameters".into(),
             selected: None,
@@ -109,7 +147,8 @@ impl Evidence {
             ],
             rows: rows
                 .iter()
-                .map(|p| {
+                .enumerate()
+                .map(|(index, p)| {
                     let (title, mut pairs) =
                         (SharedString::from(p.label.clone()), vec![("Value".into(), SharedString::from(p.value.clone()))]);
                     pairs.extend(p.details.iter().map(|(k, v)| (SharedString::from(k.clone()), SharedString::from(v.clone()))));
@@ -123,8 +162,12 @@ impl Evidence {
                                 .child(crate::components::fields("parameter-details", &pairs, cx))
                         });
                     });
+                    let value = match &p.file {
+                        Some(file) => Cell::Element(Self::file(evidence, index, file, cx)),
+                        None => Cell::Text(p.value.clone().into()),
+                    };
                     Row {
-                        cells: vec![Cell::Unit(p.label.clone().into(), p.unit.clone().into()), Cell::Text(p.value.clone().into())],
+                        cells: vec![Cell::Unit(p.label.clone().into(), p.unit.clone().into()), value],
                         open: Some(open),
                     }
                 })
@@ -169,9 +212,11 @@ impl Evidence {
 
 impl Render for Evidence {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let evidence = cx.entity();
+        let parameters = |rows: &[model::ParameterRow], cx: &App| Self::parameters(&evidence, rows, cx);
         v_flex()
             .gap_6()
-            .child(Self::section("Parameters", "Inputs and outputs for this case.", &self.parameters, Self::parameters, cx))
+            .child(Self::section("Parameters", "Inputs and outputs for this case.", &self.parameters, parameters, cx))
             .children(
                 self.steps
                     .as_ref()

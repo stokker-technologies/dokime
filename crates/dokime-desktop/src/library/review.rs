@@ -18,7 +18,7 @@ use crate::{
 use component::{ActiveTheme, Disableable, Sizable, WindowExt, button::Button, h_flex, input::Input, notification::Notification, v_flex};
 use dokime_client_internal as api;
 use dokime_presentation::{cycle, format};
-use dokime_sdk::{Parameter, origin, parameter_expression};
+use dokime_sdk::{FileSource, Parameter, origin, parameter_expression, value::Kind};
 use gpui_kit::{assets::IconName, prelude::FluentBuilder, *};
 use tonic::Status;
 
@@ -148,6 +148,9 @@ pub(super) async fn preview(
             let Some(name) = p.metadata.as_ref().map(|m| &m.identifier) else { return false };
             actual.iter().any(|values| {
                 let Some(value) = values.get(name) else { return false };
+                if let Some(Kind::File(file)) = &value.kind {
+                    return file.source() == FileSource::Uploaded;
+                }
                 match p.expression.as_ref().and_then(|e| e.kind.as_ref()) {
                     Some(parameter_expression::Kind::Literal(default)) => default != value,
                     Some(_) => selection.parameters.iter().any(|entry| &entry.key == name),
