@@ -199,6 +199,12 @@ pub async fn admit(client: &Client, cases: Vec<PlannedCase>) -> Result<Vec<Strin
         .collect()
 }
 
+// The generated client prefixes the host's status message with the operation it called.
+pub fn assert_execution_sealed(action: &str, error: tonic::Status) {
+    assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(error.message(), format!("Call {action}: Execution Is Sealed"));
+}
+
 pub fn thermal_fixture() -> Result<PathBuf, Box<dyn Error>> {
     let path = env::var_os("DOKIME_THERMAL_PLUGIN")
         .map(PathBuf::from)

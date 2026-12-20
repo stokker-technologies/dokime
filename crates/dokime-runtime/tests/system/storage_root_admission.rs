@@ -26,6 +26,7 @@ use tonic::Code;
 use tonic::transport::Endpoint;
 
 // Local Imports
+use super::support::assert_execution_sealed;
 use dokime_client_internal::{Client, ContentArtifactsCreateOptions, EvidenceNotesCreateOptions};
 use dokime_protocol::host::CycleSummary;
 use dokime_protocol::host::evidence::{
@@ -223,12 +224,8 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
             .unwrap();
 
         // Closing the Execution Refuses New Writes and Preserves Original Admission Replay.
-        let sealed = |error: tonic::Status| {
-            assert_eq!(error.code(), Code::FailedPrecondition);
-            assert_eq!(error.message(), "Execution Is Sealed");
-        };
         store.close("evidence", dokime_protocol::model::Termination::NotRun, Default::default()).await?;
-        sealed(client.evidence.notes.create(execution.clone(), value.clone()).await.unwrap_err());
+        assert_execution_sealed("evidence.notes.create", client.evidence.notes.create(execution.clone(), value.clone()).await.unwrap_err());
         store.seal("evidence", Default::default())?;
         let replay = client
             .evidence
@@ -243,9 +240,13 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
             )
             .await?;
         assert_eq!(replay.encode_to_vec(), created.encode_to_vec());
-        sealed(client.evidence.notes.create(execution.clone(), value.clone()).await.unwrap_err());
-        sealed(client.evidence.notes.set(note.note_id.clone(), value.clone(), updated.revision).await.unwrap_err());
-        sealed(
+        assert_execution_sealed("evidence.notes.create", client.evidence.notes.create(execution.clone(), value.clone()).await.unwrap_err());
+        assert_execution_sealed(
+            "evidence.notes.set",
+            client.evidence.notes.set(note.note_id.clone(), value.clone(), updated.revision).await.unwrap_err(),
+        );
+        assert_execution_sealed(
+            "files.uploads.create",
             client
                 .files
                 .uploads
@@ -257,12 +258,13 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
                 .await
                 .unwrap_err(),
         );
-        sealed(uploads.resume(writer.clone()).await.unwrap_err());
-        sealed(uploads.append(writer.clone(), 0, vec![1]).await.unwrap_err());
-        sealed(uploads.publish(writer.clone(), 0, vec![0; 32]).await.unwrap_err());
+        assert_execution_sealed("files.uploads.resume", uploads.resume(writer.clone()).await.unwrap_err());
+        assert_execution_sealed("files.uploads.append", uploads.append(writer.clone(), 0, vec![1]).await.unwrap_err());
+        assert_execution_sealed("files.uploads.publish", uploads.publish(writer.clone(), 0, vec![0; 32]).await.unwrap_err());
         uploads.delete(writer).await?;
-        sealed(client.files.delete(file.clone()).await.unwrap_err());
-        sealed(
+        assert_execution_sealed("files.delete", client.files.delete(file.clone()).await.unwrap_err());
+        assert_execution_sealed(
+            "content.artifacts.create",
             client
                 .content
                 .artifacts
