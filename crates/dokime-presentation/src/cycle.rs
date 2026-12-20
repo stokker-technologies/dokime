@@ -137,11 +137,11 @@ pub fn cycle_label(c: &CycleSummary, waiting: bool) -> &'static str {
     if c.sealed {
         "Sealed"
     } else if waiting {
-        "Active · Waiting"
+        "Waiting"
     } else if c.status() == CycleStatus::Running {
-        "Active · Running"
+        "Running"
     } else {
-        "Active · Idle"
+        "Open"
     }
 }
 pub fn sealed_case(status: CaseStatus) -> bool {
