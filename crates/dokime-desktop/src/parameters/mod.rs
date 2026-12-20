@@ -6,6 +6,8 @@
 //
 // ***
 
+pub(crate) mod files;
+
 use component::{
     ActiveTheme, Disableable, Icon, Sizable,
     button::{Button, ButtonVariants},

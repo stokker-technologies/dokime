@@ -10,7 +10,7 @@
 
 use dokime_protocol::{
     host::{ValueFormat, value_format_kind::Kind as Format},
-    model::{Parameter, Value, ValueType, parameter_expansion::Kind as Expansion, value::Kind},
+    model::{FileSource, FileValue, Parameter, Value, ValueType, parameter_expansion::Kind as Expansion, value::Kind},
 };
 use num_bigint::BigUint;
 use prost_types::Timestamp;
@@ -223,6 +223,7 @@ pub fn value(v: &Value, f: Option<&ValueFormat>) -> String {
         Some(Kind::Boolean(b)) => b.to_string(),
         Some(Kind::Text(s)) => s.clone(),
         Some(Kind::Data(b)) => serde_json::to_string(b).unwrap(),
+        Some(Kind::File(file)) => file.name.clone(),
         Some(Kind::List(l)) => format!(
             "[{}]",
             l.values
@@ -237,6 +238,13 @@ pub fn value(v: &Value, f: Option<&ValueFormat>) -> String {
         ),
         _ => "-".into(),
     }
+}
+/// A file input in one line: its name, its size and whether it is the default or an upload.
+pub fn file(file: &FileValue) -> String {
+    format!("{} · {} · {}", file.name, crate::artifacts::size(file.size_bytes), source(file))
+}
+pub fn source(file: &FileValue) -> &'static str {
+    if file.source() == FileSource::Uploaded { "Uploaded" } else { "Default" }
 }
 pub fn is_path(s: &str, key: &str) -> bool {
     let s = s.trim();

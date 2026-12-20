@@ -7,7 +7,7 @@
 // ***
 
 use super::*;
-use std::{io::Write, path::Path};
+use std::path::Path;
 
 impl Cycle {
     pub(super) fn download(&mut self, id: Option<String>, archive: bool, cx: &mut Context<Self>) {
@@ -87,36 +87,5 @@ async fn download(h: &host::Session, cycle: String, id: Option<String>, archive:
             .file
     }
     .ok_or_else(|| Status::not_found("File unavailable"))?;
-    let io = |e: std::io::Error| Status::internal(e.to_string());
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(io)?;
-    let mut offset = 0;
-    loop {
-        let chunk = h
-            .client()
-            .files
-            .read_with(
-                file.clone(),
-                offset,
-                1048576,
-                api::FilesReadOptions {
-                    context: context.clone(),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        if chunk.data.is_empty()
-            || chunk.sha256 != file.sha256
-            || chunk.total_length != file.length
-            || offset + chunk.data.len() as u64 > chunk.total_length
-        {
-            return Err(Status::data_loss("Incomplete file"));
-        }
-        temp.write_all(&chunk.data).map_err(io)?;
-        offset += chunk.data.len() as u64;
-        if offset == chunk.total_length {
-            break;
-        }
-    }
-    temp.persist(path).map_err(|e| io(e.error))?;
-    Ok(())
+    crate::artifacts::transfer::save(h, file, path).await
 }
