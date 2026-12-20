@@ -9,7 +9,7 @@
 use crate::{
     client,
     connection::host,
-    settings_page::{control_height, row_height},
+    settings_page::control_height,
     state::{Change, Session},
 };
 use component::{
@@ -247,8 +247,9 @@ impl Render for Console {
             .size_full()
             .border_t_1()
             .border_color(cx.theme().border)
-            .gap_2()
-            .p_3()
+            .gap_1()
+            .px_3()
+            .py_2()
             .child(
                 h_flex()
                     .gap_2()
@@ -277,11 +278,13 @@ impl Render for Console {
                 uniform_list(
                     "log",
                     count,
-                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    cx.processor(|this, range: std::ops::Range<usize>, _, _| {
                         range
                             .map(|i| {
+                                // Log lines are read, not tapped, so they stay dense at any density.
                                 div()
-                                    .h(row_height(cx))
+                                    .h(rems(1.25))
+                                    .line_height(rems(1.25))
                                     .text_xs()
                                     .font_family("Roboto Mono")
                                     .truncate()

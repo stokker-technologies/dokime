@@ -475,12 +475,14 @@ impl Shell {
             .unwrap_or_default()
     }
 
-    fn rows<'a>(&'a self, cx: &'a App) -> Vec<Row<'a>> {
+    /// The tree's rows. The sidebar (`full` false) lists only active cycles; finished ones live
+    /// under Earlier on the Cycles page, where filters and search reach them.
+    fn rows<'a>(&'a self, full: bool, cx: &'a App) -> Vec<Row<'a>> {
         let t = &self.tree;
         let mut rows = vec![];
         for (earlier, cycles) in [(false, self.open_rows(cx)), (true, t.results.earlier.as_slice())] {
             if earlier {
-                if cycles.is_empty() {
+                if cycles.is_empty() || !full {
                     break;
                 }
                 rows.push(Row { depth: 1, ..Default::default() });
@@ -526,7 +528,7 @@ impl Shell {
     }
 
     fn activate(&mut self, index: usize, key: &str, full: bool, w: &mut Window, cx: &mut Context<Self>) {
-        let rows = self.rows(cx);
+        let rows = self.rows(full, cx);
         let Some(row) = rows.get(index) else { return };
         let cycle = row.cycle.map(|c| c.cycle_id.clone());
         let case = row.node.map(|n| n.case.case_id.clone());
@@ -629,7 +631,7 @@ impl Shell {
     }
 
     fn list(&self, full: bool, cx: &Context<Self>) -> impl IntoElement {
-        let count = self.rows(cx).len();
+        let count = self.rows(full, cx).len();
         let i = full as usize;
         div()
             .id(if full { "cycles-page" } else { "cycle-folders" })
@@ -668,7 +670,7 @@ impl Shell {
             });
         }
         let wide = full && self.tree.width.get(w) >= WIDE;
-        let rows = self.rows(cx);
+        let rows = self.rows(full, cx);
         let muted = cx.theme().muted_foreground;
         range
             .filter_map(|index| {
