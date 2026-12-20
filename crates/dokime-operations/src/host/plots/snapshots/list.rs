@@ -935,6 +935,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         frame.signature = Sha256::digest(frame.encode_to_vec()).iter().map(|byte| format!("{byte:02x}")).collect();
     }
     if !request.marker_record_types.is_empty() {
+        let records = dokime_storage::frozen_schemas(&cut.execution.catalog)?.records;
         let mut markers = BTreeMap::<u64, (PlotMarker, u64)>::new();
         // Only Marker Record Kinds Are Read, Each Through the Kind Index, Never the Execution's Whole Evidence.
         let kinds = store.evidence_kinds(execution)?.into_iter().filter(|kind| {
@@ -943,6 +944,13 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         });
         for stored in kinds {
             let kind = &stored["record:".len()..];
+            let title = records
+                .iter()
+                .find(|r| r.record_type == kind)
+                .and_then(|r| r.metadata.as_ref())
+                .map(|m| m.label.as_str())
+                .filter(|s| !s.trim().is_empty() && *s != kind)
+                .unwrap_or("Record");
             let mut cursor = after;
             loop {
                 let page = store.evidence_page_of_kind(execution, &stored, cursor, through, NonZeroUsize::new(maximum).unwrap())?;
@@ -954,7 +962,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                         x: Some(Value {
                             kind: Some(value::Kind::Number(evidence.source_ns as f64 / 1e9)),
                         }),
-                        label: kind.into(),
+                        label: title.into(),
                         record_type: kind.into(),
                         color: String::new(),
                     };
