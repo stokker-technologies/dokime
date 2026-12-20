@@ -18,6 +18,8 @@ pub(super) struct Notes {
     owner: AnnotationOwner,
     notes: Entity<Projection<Vec<OperatorNote>>>,
     draft: Option<Editor>,
+    /// Set once the execution ends or the cycle is sealed: notes are then shown, never edited.
+    read_only: bool,
     edit: Option<Editor>,
 }
 
@@ -75,6 +77,15 @@ impl Notes {
             notes,
             draft: None,
             edit: None,
+            read_only: false,
+        }
+    }
+
+    pub(super) fn set_read_only(&mut self, read_only: bool, cx: &mut Context<Self>) {
+        if self.read_only != read_only {
+            self.read_only = read_only;
+            self.edit = None;
+            cx.notify();
         }
     }
 
@@ -239,7 +250,10 @@ impl Notes {
 
 impl Render for Notes {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let draft = self.draft.get_or_insert_with(|| Self::editor(None, w, cx));
+        let read_only = self.read_only;
+        if !read_only {
+            self.draft.get_or_insert_with(|| Self::editor(None, w, cx));
+        }
         let mut body = v_flex().gap_3();
         let state = self.notes.read(cx);
         if state.error.is_some() {
@@ -274,25 +288,29 @@ impl Render for Notes {
                                 .min_w_0()
                                 .child(components::markdown(SharedString::from(note.note_id.clone()), note.message.clone())),
                         )
-                        .child(
-                            Button::new("edit-note")
-                                .flex_none()
-                                .size(crate::settings_page::control_height(cx))
-                                .ghost()
-                                .icon(IconName::Pencil)
-                                .tooltip("Edit Note")
-                                .disabled(self.edit.is_some())
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.edit = Some(Self::editor(Some(note.clone()), w, cx));
-                                    cx.notify()
-                                })),
-                        ),
+                        .when(!read_only, |row| {
+                            row.child(
+                                Button::new("edit-note")
+                                    .flex_none()
+                                    .size(crate::settings_page::control_height(cx))
+                                    .ghost()
+                                    .icon(IconName::Pencil)
+                                    .tooltip("Edit Note")
+                                    .disabled(self.edit.is_some())
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.edit = Some(Self::editor(Some(note.clone()), w, cx));
+                                        cx.notify()
+                                    })),
+                            )
+                        }),
                 );
             }
             body =
                 body.child(div().id(SharedString::from(note.note_id.clone())).aria_label(note.message.clone()).test_support().child(row));
         }
-        body = body.child(Self::form(draft, cx));
+        if let Some(draft) = self.draft.as_ref().filter(|_| !read_only) {
+            body = body.child(Self::form(draft, cx));
+        }
         components::Section {
             title: "Operator Notes".into(),
             subtitle: "Observations and context for this case.".into(),

@@ -181,6 +181,8 @@ impl Cycle {
             return;
         };
         let node = self.selected.as_deref().and_then(|key| plan.rows.iter().find(|r| r.key() == key || r.newest && r.case.case_id == key));
+        // Nothing in an ended execution or a sealed cycle is editable, notes included.
+        let ended = node.is_some_and(|n| n.sealed()) || plan.cycle.sealed;
         if let Some(node) = node {
             self.selected = Some(node.key().into());
             if self.evidence.as_ref().is_none_or(|e| e.read(cx).key != node.key()) {
@@ -206,6 +208,9 @@ impl Cycle {
         } else {
             self.evidence = None;
             self.progress = None;
+        }
+        if let Some(notes) = self.evidence.as_ref().map(|e| e.read(cx).notes.clone()) {
+            notes.update(cx, |notes, cx| notes.set_read_only(ended, cx));
         }
         cx.notify()
     }
@@ -468,7 +473,7 @@ impl Render for Cycle {
         let status = model::cycle_label(&plan.cycle, !self.forms.is_empty());
         let sealed = node.map_or(plan.cycle.sealed, Node::sealed);
         let mut name = h_flex().gap_2().child(components::title(title.clone()).min_w_0().truncate());
-        if node.is_none() || id.is_some() {
+        if (node.is_none() || id.is_some()) && !sealed {
             let target = id.clone();
             let auto = plan.cycle.continue_automatically;
             name = name.child(
