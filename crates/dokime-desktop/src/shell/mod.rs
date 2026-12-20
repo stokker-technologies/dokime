@@ -52,6 +52,8 @@ pub struct Shell {
     paths: ApplicationPaths,
     session: Entity<Session>,
     cycles: Entity<Projection<Vec<CycleSummary>>>,
+    /// The branding pack's product name and logos, shown at the head of the sidebar.
+    brand: Entity<Projection<sidebar::Brand>>,
     tree: sidebar::Tree,
     connection: Entity<Connection>,
     history: History,
@@ -74,6 +76,8 @@ impl Shell {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let tests = Projection::load(&session, &[Change::Library], palette::tests, cx);
+        let brand = Projection::load(&session, &[Change::Settings], sidebar::brand, cx);
+        cx.observe(&brand, |_, _, cx| cx.notify()).detach();
         cx.observe(&tests, |this, _, cx| {
             if this.palette.is_some() {
                 cx.notify();
@@ -165,6 +169,7 @@ impl Shell {
         Self {
             palette: None,
             tests,
+            brand,
             settings,
             updates,
             tree,
@@ -260,7 +265,7 @@ impl Shell {
 
     /// The sidebar's one control: the toolbar button (and its shortcut) folds it to a rail of icons
     /// or opens it again, in every window size and in focus mode alike.
-    fn toggle_sidebar(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_sidebar(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.layout.collapsed = !self.layout.collapsed;
         self.settings.update(cx, |settings, cx| settings.sidebar(self.layout.sidebar, self.layout.collapsed, cx));
         cx.notify();
@@ -314,25 +319,8 @@ impl Render for Shell {
         let theme = cx.theme();
         // Like Kastalia and Zed: navigation at the left, one search field in the middle that names
         // its shortcut, window-wide views at the right.
-        let mut left = h_flex().flex_1().min_w_0().gap_1().when(connected, |bar| {
-            bar.child(
-                Button::new("toggle-sidebar")
-                    .ghost()
-                    .small()
-                    .size(height)
-                    .icon(Icon::empty().path(if self.layout.collapsed {
-                        "icons/panel-left-open.svg"
-                    } else {
-                        "icons/panel-left-close.svg"
-                    }))
-                    .tooltip(shortcut_tooltip(
-                        if self.layout.collapsed { "Expand Sidebar" } else { "Collapse Sidebar" },
-                        "ToggleSidebar",
-                        cx,
-                    ))
-                    .on_click(cx.listener(|this, _, w, cx| this.toggle_sidebar(w, cx))),
-            )
-        });
+        // Like Zed: the menus lead, then history; the sidebar carries its own toggle.
+        let mut left = h_flex().flex_1().min_w_0().gap_1().child(div().min_w_0().max_w(rems(17.)).h(height).child(self.menu.clone()));
         if connected {
             for (name, icon, forward) in [("Back", IconName::ChevronLeft, false), ("Forward", IconName::ChevronRight, true)] {
                 left = left.child(
@@ -347,7 +335,6 @@ impl Render for Shell {
                 );
             }
         }
-        left = left.child(div().min_w_0().max_w(rems(17.)).h(height).child(self.menu.clone()));
         let keys = shortcut_keys("Search", cx);
         let search = h_flex()
             .id("command-palette")
@@ -469,7 +456,7 @@ impl Render for Shell {
 }
 
 /// `title`, with the first keys bound to the command `name` (as the keybindings files have them).
-fn shortcut_tooltip(title: &str, name: &str, cx: &App) -> String {
+pub(super) fn shortcut_tooltip(title: &str, name: &str, cx: &App) -> String {
     match shortcut_keys(name, cx) {
         Some(keys) => format!("{title} ({keys})"),
         None => title.to_owned(),
