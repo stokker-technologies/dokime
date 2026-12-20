@@ -51,6 +51,7 @@ pub async fn handle(context: &Context, request: FilesDeleteRequest) -> Result<Fi
     crate::host::complete(ID, context.settings.mutation_timeout, async {
         let file = request.file.ok_or_else(|| Error::Invalid(format!("{ID}: Supply Its Reference")))?;
         let _guard = context.administration.lock().await;
+        let _input = context.inputs.admit(&super::default::key(&file.sha256)).await;
         super::get::verify(context, &file, None).await?;
         transfer::authorize(context, &file, false)?;
         if crate::host::content::retained(context, &file).await? {

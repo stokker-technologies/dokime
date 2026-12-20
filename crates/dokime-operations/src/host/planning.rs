@@ -22,7 +22,13 @@ use std::collections::HashMap;
 use prost::Message;
 
 // Local Imports
-use crate::{Error, Result, host::Context};
+use crate::{
+    Error, Result,
+    host::{
+        Context,
+        files::default::{self, Inputs},
+    },
+};
 use dokime_protocol::host::CasesCreateResponse;
 use dokime_protocol::host::PlannedCase;
 use dokime_protocol::host::RegisteredSelection;
@@ -31,13 +37,13 @@ use dokime_protocol::model::Parameter;
 use dokime_protocol::model::ParameterBinaryOperator;
 use dokime_protocol::model::ParameterExpression;
 use dokime_protocol::model::ParameterUnaryOperator;
-use dokime_protocol::model::TestCaseTemplate;
 use dokime_protocol::model::Value;
 use dokime_protocol::model::ValueList;
 use dokime_protocol::model::ValueType;
 use dokime_protocol::model::parameter_expansion;
 use dokime_protocol::model::parameter_expression;
 use dokime_protocol::model::value;
+use dokime_protocol::model::{PluginRun, Suite, TestCaseTemplate};
 
 /* === Constants === */
 
@@ -69,7 +75,9 @@ pub(crate) async fn resolve(context: &Context, plan: &SelectionPlan) -> Result<C
         }
         let mut cases = Vec::new();
         for identifier in &plan.case_ids {
-            cases.push(crate::host::cases::storage::read(context, identifier, None).await?);
+            let mut case = crate::host::cases::storage::read(context, identifier, None).await?;
+            default::localize(context, case.origin.as_mut()).await?;
+            cases.push(case);
         }
         return Ok(CasesCreateResponse { cases, ..Default::default() });
     }
@@ -107,13 +115,7 @@ pub(crate) async fn resolve(context: &Context, plan: &SelectionPlan) -> Result<C
             return Err(Error::Invalid("Plan Selection: Reduce the Expanded Case Count".into()));
         }
         for mut parameters in parameters {
-            for field in &template.parameters {
-                let name = &field.metadata.as_ref().unwrap().identifier;
-                if let Some(Value { kind: Some(value::Kind::File(input)) }) = parameters.get_mut(name) {
-                    let uploaded = selection.parameters.iter().any(|entry| entry.key == *name);
-                    crate::host::files::default::resolve(context, plugin, field, input, uploaded).await?;
-                }
-            }
+            default::resolve(context, template, &mut parameters, Inputs::Selection(selection)).await?;
             let origin = context.host.materialize(plugin, &selection.template_id, parameters).await?;
             let mut metadata = template.metadata.clone();
             if let Some(metadata) = &mut metadata {
@@ -139,6 +141,26 @@ pub(crate) async fn resolve(context: &Context, plan: &SelectionPlan) -> Result<C
         return Err(Error::Invalid("Plan Selection: Reduce the Plan to Fit the Configured Reply Bound".into()));
     }
     Ok(reply)
+}
+
+/// Both Direct Origins and Registered Cases Must Match the Current Template Before Execution.
+pub(crate) async fn admit<'a>(
+    context: &Context, suites: &'a [(String, Suite)], run: &mut PluginRun, inputs: Inputs<'_>,
+) -> Result<(&'a Suite, &'a TestCaseTemplate)> {
+    let (suite, template) = suites
+        .iter()
+        .filter(|(plugin, _)| plugin == &run.plugin)
+        .find_map(|(_, suite)| {
+            suite
+                .templates
+                .iter()
+                .find(|template| template.metadata.as_ref().is_some_and(|metadata| metadata.identifier == run.template))
+                .map(|template| (suite, template))
+        })
+        .ok_or_else(|| Error::Precondition("Admit Case: Reconnect the Case's Template Before Admission".into()))?;
+    let case = run.test_case.as_mut().ok_or_else(|| Error::Invalid("Admit Case: Supply Its Frozen TestCase".into()))?;
+    default::resolve(context, template, &mut case.parameters, inputs).await?;
+    Ok((suite, template))
 }
 
 /* === Private Functions === */

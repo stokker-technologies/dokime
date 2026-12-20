@@ -39,7 +39,7 @@ use harmos_query::transform::{
 use harmos_runtime::Identifier;
 use harmos_runtime::storage::{
     ObjectDefinition, ObjectVersionToken,
-    query::{FileSelection, ObjectSelection, ObjectVersions},
+    query::{ObjectSelection, ObjectVersions},
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -154,48 +154,13 @@ pub async fn validate_root(context: &Context) -> Result<()> {
 
 pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<bool> {
     let metadata = file.metadata.as_ref().ok_or_else(|| Error::Invalid("Delete File: Supply Its Stored Identifier".into()))?;
-    let item = Identifier::new(metadata.id.clone()).map_err(|source| Error::Invalid(format!("Delete File: {source}")))?;
-    let mut token = String::new();
-    let mut at = None;
-    loop {
-        let response = context
-            .storage::<ListRows>(ListRowsRequest {
-                source: Some(Source::Files(FileSelection { scope: None, item: Some(item.clone()) })),
-                merge: None,
-                transforms: Vec::new(),
-                at,
-                page: Some(PageRequest {
-                    page_size: context.settings.page_items as u32,
-                    page_token: token,
-                    ..Default::default()
-                }),
-            })
-            .await?;
-        at = response.resolved_at;
-        for row in response.rows {
-            let RowOutput::Batch(bytes) = row else { continue };
-            let page = ArrowBatch::from_ipc(bytes).map_err(|source| Error::Invalid(format!("Delete File: {source}")))?;
-            let scopes = page
-                .as_record_batch()
-                .column_by_name("scope")
-                .and_then(|column| column.as_any().downcast_ref::<StringArray>())
-                .ok_or_else(|| Error::Precondition("Delete File: Restore Its Stored Scope".into()))?;
-            for scope in scopes.iter().flatten() {
-                let Some((kind, owner)) = scope.split_once('/') else { continue };
-                let sealed = match kind {
-                    "cycle" => crate::host::cycles::stored::get(context, owner).await?.is_some_and(|cycle| cycle.sealed),
-                    "execution" => context.host.store().metadata(owner)?.state != ExecutionState::Open,
-                    _ => false,
-                };
-                if sealed {
-                    return Ok(true);
-                }
-            }
+    match metadata.scope.as_deref().and_then(|scope| scope.split_once('/')) {
+        Some(("root", _)) => return Ok(files::default::lookup(context, &file.sha256).await?.as_ref() == Some(file)),
+        Some(("cycle", owner)) if crate::host::cycles::stored::get(context, owner).await?.is_some_and(|cycle| cycle.sealed) => {
+            return Ok(true);
         }
-        token = response.next_page_token;
-        if token.is_empty() {
-            break;
-        }
+        Some(("execution", owner)) if context.host.store().metadata(owner)?.state != ExecutionState::Open => return Ok(true),
+        _ => {}
     }
     let schema =
         ObjectDefinition::of::<Administration>().schema().map_err(|source| Error::Invalid(format!("Check Retained Files: {source}")))?;
@@ -259,12 +224,6 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
             for index in 0..keys.len() {
                 if keys.is_null(index) || values.is_null(index) {
                     return Err(Error::Precondition("Check Retained Files: Restore Its Complete Administration Object".into()));
-                }
-                if keys.value(index).starts_with("content/input/") {
-                    if same_file(&FileReference::decode(values.value(index))?, file) {
-                        return Ok(true);
-                    }
-                    continue;
                 }
                 if !keys.value(index).starts_with("content/artifact/") {
                     continue;
