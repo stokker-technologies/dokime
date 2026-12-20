@@ -289,7 +289,6 @@ test("Planning Preserves Selection Order and Exact Recursive Parameters", async 
     suite_id: "fixture",
     template_id: "fixture.run",
     parameters: { count: [18446744073709551615n], samples: [[1, new NativeNumberValue(-0)]] },
-    files: { calibration: null },
   };
   const preview = await previewNativeTestCycle(session, { cycle_id: "cycle", parameters: {}, selections: [selection, selection] });
   assert.deepEqual(
@@ -301,7 +300,6 @@ test("Planning Preserves Selection Order and Exact Recursive Parameters", async 
     plan: {
       cycleId: string;
       selections: {
-        files: { value: { kind: { kind: { case: string } } } }[];
         parameters: { key: string; value: { values: Parameters<typeof nativeValueToJson>[0][] } }[];
       }[];
     };
@@ -309,7 +307,6 @@ test("Planning Preserves Selection Order and Exact Recursive Parameters", async 
   assert.equal(request.plan.cycleId, "cycle");
   assert.equal(request.plan.selections.length, 2);
   assert.deepEqual(request.plan.selections[0], request.plan.selections[1]);
-  assert.equal(request.plan.selections[0].files[0].value.kind.kind.case, "clear");
   const sampleParameter = request.plan.selections[0].parameters.find((item) => item.key === "samples");
   assert.ok(sampleParameter);
   const samples = nativeValueToJson(sampleParameter.value.values[0]) as unknown[];

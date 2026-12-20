@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+pub mod defaults;
 pub mod get;
 pub mod set;
 pub mod watch;

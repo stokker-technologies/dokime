@@ -157,6 +157,8 @@ public sealed class Stream<T>(string? identifier = null, string label = "", Func
   } = label;
   void IStream.Register(Harmos.Plugins.Registrar registrar, string identifier, ISampler? observer, Func<Harmos.Plugins.Context, Context> context)
   {
+    if (string.IsNullOrWhiteSpace(Label))
+      throw new ArgumentException($"Declare Stream {identifier}: Give It a Label");
     if (observer is not null)
       observer.Register(registrar, identifier, Label, context);
     else if (produce is not null)

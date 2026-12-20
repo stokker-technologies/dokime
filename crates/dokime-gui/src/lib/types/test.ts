@@ -13,7 +13,7 @@ import type { ExecutionControls } from "@generated/host/model";
 import type { Wire } from "../rpc/canonical";
 
 /* === Test-domain types ===
-   Authoring (Parameter/Step/Measurement/.../FileDefinition + TestCase/TestSuiteEntry),
+   Authoring (Parameter/Step/Measurement/... + TestCase/TestSuiteEntry),
    cycle lifecycle (Start/Delete/Preview/TestCycle) and execution (TestExecution/StepResult). */
 
 /**
@@ -86,16 +86,6 @@ export type InitializeDefinition = {
   metadata: JsonObject;
 };
 
-export type FileDefinition = {
-  name: string;
-  default?: string | null;
-  label?: string | null;
-  description?: string | null;
-  required: boolean;
-  media_types?: string[];
-  metadata: JsonObject;
-};
-
 export type FinalizeDefinition = {
   finalize_id: string;
   method_name: string;
@@ -113,7 +103,6 @@ export type TestTemplateMetadata = {
   description?: string | null;
   source_file?: string | null;
   parameters: ParameterDefinition[];
-  files: FileDefinition[];
   steps: StepDefinition[];
   measurements: MeasurementDefinition[];
   criteria: ValidationCriterionDefinition[];
@@ -155,7 +144,6 @@ export type SuiteTemplateEntry = {
   path: string[];
   tags: string[];
   parameter_definitions: ParameterDefinition[];
-  file_definitions: FileDefinition[];
   steps: StepDefinition[];
   metadata: JsonObject;
 };
@@ -176,7 +164,6 @@ export type TestCycleSelection = {
   suite_id: string;
   template_id: string;
   parameters: Record<string, unknown[]>;
-  files?: Record<string, string | null>;
   label?: string | null;
   suite_label?: string | null;
   template_label?: string | null;
@@ -192,7 +179,6 @@ export type PreviewTestCycleRequest = {
   suite_id?: string | null;
   template_id?: string | null;
   parameters: Record<string, unknown[]>;
-  files?: Record<string, string | null>;
   selections?: TestCycleSelection[];
   max_cases?: number | null;
   force?: boolean;

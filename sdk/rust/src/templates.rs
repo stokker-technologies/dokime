@@ -17,6 +17,7 @@ pub use crate::capture::{Capture, Interval};
 pub use crate::client::queries::{RecordRow, SampleRow};
 pub use crate::context::{Context, RecordsQuery, StatisticsQuery};
 pub use crate::follow::{BinaryObserver, Bytes, Line, LogMatch, TextObserver};
+pub use crate::inputs::File;
 pub use crate::operation::Handler;
 pub use crate::prompt::{Prompt, Question};
 pub use crate::record::Record;
@@ -109,6 +110,8 @@ pub struct TraceabilitySetOptions {
     pub label: String,
     pub source: String,
     pub unit: String,
+    /// The heading the entry is shown under.
+    pub section: String,
 }
 
 #[derive(Default)]

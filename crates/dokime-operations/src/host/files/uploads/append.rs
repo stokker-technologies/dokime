@@ -51,6 +51,7 @@ pub async fn handle(context: &Context, request: UploadsAppendRequest) -> Result<
 
 pub(crate) async fn derived(context: &Context, request: UploadsAppendRequest) -> Result<UploadsAppendResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
+        super::authorize(context, request.upload.as_ref())?;
         let (maximum, mutation) = transfer::admission(context, ID, &request.request_id).await?;
         if request.data.len() > maximum {
             return Err(Error::Bound(format!("{ID}: Respect the Returned Chunk Bound")));

@@ -353,6 +353,7 @@ class Plot:
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -375,6 +376,7 @@ class Plot:
         self.rows = rows
         self._label = label
         self._id = id
+        self._description = description
 
     def _options(self, **options: object) -> None:
         """Writes This Kind's Options, Then Names the Plot."""
@@ -410,6 +412,7 @@ class Plot:
         message.metadata.CopyFrom(metadata(label))
         if self._id is not None:
             message.metadata.identifier = self._id
+        message.metadata.description = self._description
 
 
 class TimeSeries(Plot):
@@ -423,6 +426,7 @@ class TimeSeries(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -435,7 +439,7 @@ class TimeSeries(Plot):
         reference_bands: Iterable[ReferenceBand] = (),
         markers: Iterable[str] = (),
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(
             series_by=series_by,
             style=style,
@@ -458,6 +462,7 @@ class FrequencySeries(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -470,7 +475,7 @@ class FrequencySeries(Plot):
         reference_lines: Iterable[ReferenceLine] = (),
         reference_bands: Iterable[ReferenceBand] = (),
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(
             style=style,
             x_scale=x_scale,
@@ -493,6 +498,7 @@ class Xy(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -507,7 +513,7 @@ class Xy(Plot):
         reference_lines: Iterable[ReferenceLine] = (),
         reference_bands: Iterable[ReferenceBand] = (),
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(
             x=x,
             series_by=series_by,
@@ -532,6 +538,7 @@ class Trajectory(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -545,7 +552,7 @@ class Trajectory(Plot):
         reference_lines: Iterable[ReferenceLine] = (),
         reference_bands: Iterable[ReferenceBand] = (),
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(
             x=x,
             series_by=series_by,
@@ -569,6 +576,7 @@ class Contour(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -579,7 +587,7 @@ class Contour(Plot):
         reference_lines: Iterable[ReferenceLine] = (),
         reference_bands: Iterable[ReferenceBand] = (),
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(x=x, reduction=reduction, render=render, reference_lines=reference_lines, reference_bands=reference_bands)
 
 
@@ -594,6 +602,7 @@ class HeatStrip(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -602,7 +611,7 @@ class HeatStrip(Plot):
         facet: Expression | None = None,
         reduction: Reduction = Reduction.LAST,
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(cells=cells, facet=facet, reduction=reduction)
 
 
@@ -617,6 +626,7 @@ class GridChart(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -624,7 +634,7 @@ class GridChart(Plot):
         grid: Grid | None = None,
         reduction: Reduction | None = None,
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(grid=grid, reduction=reduction)
 
 
@@ -639,6 +649,7 @@ class Bar(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -648,7 +659,7 @@ class Bar(Plot):
         arrangement: BarArrangement | None = None,
         pareto: bool = False,
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(x=x, series_by=series_by, arrangement=arrangement, pareto=pareto)
 
 
@@ -663,6 +674,7 @@ class Pie(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -670,7 +682,7 @@ class Pie(Plot):
         x: Expression | None = None,
         hole: float | None = None,
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(x=x, hole=hole)
 
 
@@ -685,6 +697,7 @@ class Histogram(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
@@ -692,7 +705,7 @@ class Histogram(Plot):
         series_by: Expression | None = None,
         bins: int | None = None,
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(series_by=series_by, bins=bins)
 
 
@@ -707,13 +720,14 @@ class BoxPlot(Plot):
         *,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
+        description: str = "",
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
         filters: Iterable[Filter] = (),
         series_by: Expression | None = None,
     ) -> None:
-        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(series_by=series_by)
 
 

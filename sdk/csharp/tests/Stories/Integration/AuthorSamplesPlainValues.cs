@@ -43,7 +43,7 @@ public sealed class AuthorSamplesPlainValues
 
   public sealed class ValueTestTemplate : TestTemplate
   {
-    public static readonly Dokime.Templates.Stream<double> Reading = new();
+    public static readonly Dokime.Templates.Stream<double> Reading = new(label: "Reading");
     public static readonly Observer<double> Observer = new(Reading, TimeSpan.FromSeconds(1), context => Task.FromResult(42.5));
   }
 }

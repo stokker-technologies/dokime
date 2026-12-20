@@ -135,8 +135,12 @@ pub struct Context {
     pub reports: Arc<Admissions>,
     /// Admits One Evidence Archive Build per Execution, So an Export Joins the Seal's While Other Executions Build.
     pub archives: Arc<Admissions>,
+    /// Serialize Input Retention and Deletion by Digest.
+    pub inputs: Arc<Admissions>,
     /// Admits One Execution Import at a Time, So a Failed Import Discards Only Its Own Partial Copy.
     pub imports: Arc<Mutex<()>>,
+    /// The Uploads Each Execution's Plugin Opened, So Plugins Reach Only Their Own.
+    pub uploads: Arc<files::uploads::Owners>,
     pub sync: Arc<sync::Shared>,
     pub host: Arc<dyn Host>,
     pub settings: ClientSettings,
@@ -146,6 +150,8 @@ pub struct Context {
     pub follows: Arc<files::follows::Follows>,
     pub views: Arc<views::Retained>,
     pub artifacts: Arc<content::Catalog>,
+    /// Default Traceability Facts, Read Once per Host and per Plugin Start.
+    pub traceability: Arc<evidence::traceability::defaults::Defaults>,
 }
 #[derive(Clone, Debug)]
 pub struct Progress {

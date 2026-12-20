@@ -15,7 +15,6 @@ use crate::{
     route::Route,
     state::Session,
 };
-use component::scroll::ScrollableElement as _;
 use component::{ActiveTheme, Disableable, Sizable, WindowExt, button::Button, h_flex, input::Input, notification::Notification, v_flex};
 use dokime_client_internal as api;
 use dokime_presentation::{cycle, format};

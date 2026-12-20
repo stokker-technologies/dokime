@@ -153,6 +153,7 @@ impl<T: Message> Stream<T> {
     pub(crate) fn registration(self) -> Registration {
         Box::new(move |plugin, executions, prefix| {
             let identifier = authoring::plugin_member(prefix, &self.identifier);
+            labelled(&identifier, &self.description)?;
             let stream = plugin::Stream::new(identifier).description(self.description);
             let stream = match self.producer {
                 Some(producer) => (producer.0)(stream, executions),
@@ -273,6 +274,14 @@ pub(crate) fn window_observer<T: WindowObserver>(
 
 /* === Private Functions === */
 
+/// Every Stream Carries a Label, So Views and Reports Never Show a Bare Identifier.
+fn labelled(identifier: &str, label: &str) -> Result<()> {
+    if label.trim().is_empty() {
+        return Err(Error::Invalid(format!("Declare Stream {identifier}: Give It a Label")));
+    }
+    Ok(())
+}
+
 /// Register an Observer's Stream; `observe` Builds the Library Observer Around the Shared Instance.
 fn declare<T: Sampling>(
     identifier: String, label: String, instance: Arc<Instance<T>>, sample: impl Sample + 'static,
@@ -290,7 +299,9 @@ fn declare<T: Sampling>(
         sample: Arc::new(sample),
     };
     let registration: Registration = Box::new(move |plugin, executions, prefix| {
-        let stream = plugin::Stream::new(authoring::plugin_member(prefix, &identifier)).description(label);
+        let identifier = authoring::plugin_member(prefix, &identifier);
+        labelled(&identifier, &label)?;
+        let stream = plugin::Stream::new(identifier).description(label);
         let stopping = instance.clone();
         let observer = observe(&stream, instance, executions);
         let observer = (if T::STRICT { observer.strict() } else { observer })

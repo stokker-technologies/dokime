@@ -396,9 +396,8 @@ impl Context {
     }
 
     pub fn parameter<T: data::FromValue>(&self, identifier: &str) -> Result<T> {
-        let value =
-            self.test_case()?.parameters.get(identifier).ok_or_else(|| Error::Invalid(format!("Missing Parameter: {identifier}")))?;
-        T::from_value(value).map_err(|error| Error::Invalid(format!("Parameter {identifier}: {error}")))
+        T::from_parameter(self.test_case()?.parameters.get(identifier))
+            .map_err(|error| Error::Invalid(format!("Parameter {identifier}: {error}")))
     }
 
     pub(crate) async fn operation_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
@@ -721,6 +720,7 @@ impl Context {
             value: Some(value),
             source: options.source,
             unit: options.unit,
+            section: options.section,
         };
         host.evidence
             .traceability

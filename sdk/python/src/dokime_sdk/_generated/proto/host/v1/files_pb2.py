@@ -28,7 +28,7 @@ from harmos._generated.proto.model.v1 import position_pb2 as harmos_dot_model_do
 from harmos._generated.proto.model.v1 import receipt_pb2 as harmos_dot_model_dot_v1_dot_receipt__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1a\x64okime/host/v1/files.proto\x12\x0e\x64okime.host.v1\x1a\x1dharmos/model/v1/callers.proto\x1a\x1aharmos/model/v1/file.proto\x1a\x1eharmos/model/v1/position.proto\x1a\x1dharmos/model/v1/receipt.proto\"q\n\x0f\x46ilesGetRequest\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"\x9b\x01\n\x10\x46ilesGetResponse\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12\x13\n\x0b\x63hunk_bytes\x18\x02 \x01(\x04\x12\x15\n\rmessage_bytes\x18\x03 \x01(\x04\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"\x95\x01\n\x10\x46ilesReadRequest\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12\x11\n\tmax_bytes\x18\x03 \x01(\x04\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"v\n\x11\x46ilesReadResponse\x12\x0c\n\x04\x64\x61ta\x18\x01 \x01(\x0c\x12\x14\n\x0ctotal_length\x18\x02 \x01(\x04\x12\x0e\n\x06sha256\x18\x03 \x01(\x0c\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"\xba\x01\n\x11\x46ilesWatchRequest\x12.\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReferenceH\x00\x12)\n\x06upload\x18\x03 \x01(\x0b\x32\x17.harmos.model.v1.UploadH\x00\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x01\x88\x01\x01\x42\x08\n\x06targetB\x05\n\x03_at\"\xa0\x01\n\x12\x46ilesWatchResponse\x12\'\n\x04\x64\x61ta\x18\x01 \x01(\x0b\x32\x19.dokime.host.v1.FileBatch\x12\x32\n\ncompletion\x18\x02 \x01(\x0b\x32\x1e.dokime.host.v1.FileCompletion\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"V\n\x12\x46ilesDeleteRequest\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12\x12\n\nrequest_id\x18\x02 \x01(\t\"@\n\x13\x46ilesDeleteResponse\x12)\n\x07receipt\x18\x01 \x01(\x0b\x32\x18.harmos.model.v1.Receipt\"*\n\tFileBatch\x12\x0e\n\x06offset\x18\x01 \x01(\x04\x12\r\n\x05\x62ytes\x18\x02 \x01(\x0c\"\x1f\n\x0e\x46ileCompletion\x12\r\n\x05\x62ytes\x18\x01 \x01(\x04\x32\xdb\x02\n\x05\x46iles\x12N\n\x03Get\x12\x1f.dokime.host.v1.FilesGetRequest\x1a .dokime.host.v1.FilesGetResponse\"\x04\xc8\xf3\x18\x03\x12Q\n\x04Read\x12 .dokime.host.v1.FilesReadRequest\x1a!.dokime.host.v1.FilesReadResponse\"\x04\xc8\xf3\x18\x03\x12V\n\x05Watch\x12!.dokime.host.v1.FilesWatchRequest\x1a\".dokime.host.v1.FilesWatchResponse\"\x04\xc8\xf3\x18\x03\x30\x01\x12W\n\x06\x44\x65lete\x12\".dokime.host.v1.FilesDeleteRequest\x1a#.dokime.host.v1.FilesDeleteResponse\"\x04\xc8\xf3\x18\x03\x42\x11\xaa\x02\x0e\x44okime.Clientsb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1a\x64okime/host/v1/files.proto\x12\x0e\x64okime.host.v1\x1a\x1dharmos/model/v1/callers.proto\x1a\x1aharmos/model/v1/file.proto\x1a\x1eharmos/model/v1/position.proto\x1a\x1dharmos/model/v1/receipt.proto\"O\n\x13\x46ilesDefaultRequest\x12\x10\n\x08suite_id\x18\x01 \x01(\t\x12\x13\n\x0btemplate_id\x18\x02 \x01(\t\x12\x11\n\tparameter\x18\x03 \x01(\t\"D\n\x14\x46ilesDefaultResponse\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\"q\n\x0f\x46ilesGetRequest\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"\x9b\x01\n\x10\x46ilesGetResponse\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12\x13\n\x0b\x63hunk_bytes\x18\x02 \x01(\x04\x12\x15\n\rmessage_bytes\x18\x03 \x01(\x04\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"\x95\x01\n\x10\x46ilesReadRequest\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12\x11\n\tmax_bytes\x18\x03 \x01(\x04\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"v\n\x11\x46ilesReadResponse\x12\x0c\n\x04\x64\x61ta\x18\x01 \x01(\x0c\x12\x14\n\x0ctotal_length\x18\x02 \x01(\x04\x12\x0e\n\x06sha256\x18\x03 \x01(\x0c\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"\xba\x01\n\x11\x46ilesWatchRequest\x12.\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReferenceH\x00\x12)\n\x06upload\x18\x03 \x01(\x0b\x32\x17.harmos.model.v1.UploadH\x00\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x01\x88\x01\x01\x42\x08\n\x06targetB\x05\n\x03_at\"\xa0\x01\n\x12\x46ilesWatchResponse\x12\'\n\x04\x64\x61ta\x18\x01 \x01(\x0b\x32\x19.dokime.host.v1.FileBatch\x12\x32\n\ncompletion\x18\x02 \x01(\x0b\x32\x1e.dokime.host.v1.FileCompletion\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"V\n\x12\x46ilesDeleteRequest\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12\x12\n\nrequest_id\x18\x02 \x01(\t\"@\n\x13\x46ilesDeleteResponse\x12)\n\x07receipt\x18\x01 \x01(\x0b\x32\x18.harmos.model.v1.Receipt\"*\n\tFileBatch\x12\x0e\n\x06offset\x18\x01 \x01(\x04\x12\r\n\x05\x62ytes\x18\x02 \x01(\x0c\"\x1f\n\x0e\x46ileCompletion\x12\r\n\x05\x62ytes\x18\x01 \x01(\x04\x32\xb7\x03\n\x05\x46iles\x12Z\n\x07\x44\x65\x66\x61ult\x12#.dokime.host.v1.FilesDefaultRequest\x1a$.dokime.host.v1.FilesDefaultResponse\"\x04\xc8\xf3\x18\x01\x12N\n\x03Get\x12\x1f.dokime.host.v1.FilesGetRequest\x1a .dokime.host.v1.FilesGetResponse\"\x04\xc8\xf3\x18\x03\x12Q\n\x04Read\x12 .dokime.host.v1.FilesReadRequest\x1a!.dokime.host.v1.FilesReadResponse\"\x04\xc8\xf3\x18\x03\x12V\n\x05Watch\x12!.dokime.host.v1.FilesWatchRequest\x1a\".dokime.host.v1.FilesWatchResponse\"\x04\xc8\xf3\x18\x03\x30\x01\x12W\n\x06\x44\x65lete\x12\".dokime.host.v1.FilesDeleteRequest\x1a#.dokime.host.v1.FilesDeleteResponse\"\x04\xc8\xf3\x18\x03\x42\x11\xaa\x02\x0e\x44okime.Clientsb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -36,6 +36,8 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'dokime_sdk._generated.proto
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'\252\002\016Dokime.Clients'
+  _globals['_FILES'].methods_by_name['Default']._loaded_options = None
+  _globals['_FILES'].methods_by_name['Default']._serialized_options = b'\310\363\030\001'
   _globals['_FILES'].methods_by_name['Get']._loaded_options = None
   _globals['_FILES'].methods_by_name['Get']._serialized_options = b'\310\363\030\003'
   _globals['_FILES'].methods_by_name['Read']._loaded_options = None
@@ -44,26 +46,30 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_FILES'].methods_by_name['Watch']._serialized_options = b'\310\363\030\003'
   _globals['_FILES'].methods_by_name['Delete']._loaded_options = None
   _globals['_FILES'].methods_by_name['Delete']._serialized_options = b'\310\363\030\003'
-  _globals['_FILESGETREQUEST']._serialized_start=168
-  _globals['_FILESGETREQUEST']._serialized_end=281
-  _globals['_FILESGETRESPONSE']._serialized_start=284
-  _globals['_FILESGETRESPONSE']._serialized_end=439
-  _globals['_FILESREADREQUEST']._serialized_start=442
-  _globals['_FILESREADREQUEST']._serialized_end=591
-  _globals['_FILESREADRESPONSE']._serialized_start=593
-  _globals['_FILESREADRESPONSE']._serialized_end=711
-  _globals['_FILESWATCHREQUEST']._serialized_start=714
-  _globals['_FILESWATCHREQUEST']._serialized_end=900
-  _globals['_FILESWATCHRESPONSE']._serialized_start=903
-  _globals['_FILESWATCHRESPONSE']._serialized_end=1063
-  _globals['_FILESDELETEREQUEST']._serialized_start=1065
-  _globals['_FILESDELETEREQUEST']._serialized_end=1151
-  _globals['_FILESDELETERESPONSE']._serialized_start=1153
-  _globals['_FILESDELETERESPONSE']._serialized_end=1217
-  _globals['_FILEBATCH']._serialized_start=1219
-  _globals['_FILEBATCH']._serialized_end=1261
-  _globals['_FILECOMPLETION']._serialized_start=1263
-  _globals['_FILECOMPLETION']._serialized_end=1294
-  _globals['_FILES']._serialized_start=1297
-  _globals['_FILES']._serialized_end=1644
+  _globals['_FILESDEFAULTREQUEST']._serialized_start=168
+  _globals['_FILESDEFAULTREQUEST']._serialized_end=247
+  _globals['_FILESDEFAULTRESPONSE']._serialized_start=249
+  _globals['_FILESDEFAULTRESPONSE']._serialized_end=317
+  _globals['_FILESGETREQUEST']._serialized_start=319
+  _globals['_FILESGETREQUEST']._serialized_end=432
+  _globals['_FILESGETRESPONSE']._serialized_start=435
+  _globals['_FILESGETRESPONSE']._serialized_end=590
+  _globals['_FILESREADREQUEST']._serialized_start=593
+  _globals['_FILESREADREQUEST']._serialized_end=742
+  _globals['_FILESREADRESPONSE']._serialized_start=744
+  _globals['_FILESREADRESPONSE']._serialized_end=862
+  _globals['_FILESWATCHREQUEST']._serialized_start=865
+  _globals['_FILESWATCHREQUEST']._serialized_end=1051
+  _globals['_FILESWATCHRESPONSE']._serialized_start=1054
+  _globals['_FILESWATCHRESPONSE']._serialized_end=1214
+  _globals['_FILESDELETEREQUEST']._serialized_start=1216
+  _globals['_FILESDELETEREQUEST']._serialized_end=1302
+  _globals['_FILESDELETERESPONSE']._serialized_start=1304
+  _globals['_FILESDELETERESPONSE']._serialized_end=1368
+  _globals['_FILEBATCH']._serialized_start=1370
+  _globals['_FILEBATCH']._serialized_end=1412
+  _globals['_FILECOMPLETION']._serialized_start=1414
+  _globals['_FILECOMPLETION']._serialized_end=1445
+  _globals['_FILES']._serialized_start=1448
+  _globals['_FILES']._serialized_end=1887
 # @@protoc_insertion_point(module_scope)

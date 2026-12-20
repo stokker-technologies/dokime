@@ -17,6 +17,7 @@ use component::{
 use dokime_client_internal::{RegisteredSelectionParametersEntry, SelectionValues};
 use dokime_presentation::format;
 use dokime_sdk::{Parameter, Value, ValueList, ValueType, parameter_expression, value::Kind};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 pub struct Editor(Vec<(Parameter, Entity<InputState>)>);
@@ -79,7 +80,21 @@ impl Editor {
                     .text_sm()
                     .child(div().min_w_0().line_clamp(2).child(label(p)))
                     .children((!unit.is_empty()).then(|| div().flex_none().text_color(cx.theme().muted_foreground).child(unit)));
-                let field = if flag {
+                let field = if p.r#type() == ValueType::File {
+                    // A file input states its default; the host resolves it when the run starts.
+                    let name = match p.expression.as_ref().and_then(|e| e.kind.as_ref()) {
+                        Some(parameter_expression::Kind::Literal(Value { kind: Some(Kind::File(file)), .. })) => Some(file.name.clone()),
+                        _ => None,
+                    };
+                    v_flex().gap_1().child(label).child(
+                        h_flex()
+                            .min_h(crate::settings_page::control_height(cx))
+                            .items_center()
+                            .text_sm()
+                            .when(name.is_none(), |row| row.text_color(cx.theme().muted_foreground))
+                            .child(div().min_w_0().truncate().child(name.unwrap_or_else(|| "No Default File".into()))),
+                    )
+                } else if flag {
                     let fallback = matches!(
                         p.expression.as_ref().and_then(|e| e.kind.as_ref()),
                         Some(parameter_expression::Kind::Literal(Value { kind: Some(Kind::Boolean(true)), .. }))
@@ -185,6 +200,9 @@ impl Editor {
         let mut entries = vec![];
         for (p, input) in &self.0 {
             let raw = input.read(cx).value();
+            if p.r#type() == ValueType::File {
+                continue;
+            }
             if raw.trim().is_empty() {
                 if p.required && p.expression.is_none() {
                     return Err(format!("Enter {}.", label(p)));

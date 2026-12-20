@@ -250,21 +250,10 @@ class RegisteredSelection(_message.Message, metaclass=GeneratedProtocolMessageTy
     SUITE_ID_FIELD_NUMBER: _ClassVar[int]
     TEMPLATE_ID_FIELD_NUMBER: _ClassVar[int]
     PARAMETERS_FIELD_NUMBER: _ClassVar[int]
-    FILES_FIELD_NUMBER: _ClassVar[int]
     suite_id: str
     template_id: str
     parameters: _containers.RepeatedCompositeFieldContainer[RegisteredSelectionParametersEntry]
-    files: _containers.RepeatedCompositeFieldContainer[RegisteredSelectionFilesEntry]
-    def __init__(self, suite_id: _Optional[str] = ..., template_id: _Optional[str] = ..., parameters: _Optional[_Iterable[_Union[RegisteredSelectionParametersEntry, _Mapping]]] = ..., files: _Optional[_Iterable[_Union[RegisteredSelectionFilesEntry, _Mapping]]] = ...) -> None: ...
-
-@final
-class RegisteredSelectionFilesEntry(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    KEY_FIELD_NUMBER: _ClassVar[int]
-    VALUE_FIELD_NUMBER: _ClassVar[int]
-    key: str
-    value: SelectedFile
-    def __init__(self, key: _Optional[str] = ..., value: _Optional[_Union[SelectedFile, _Mapping]] = ...) -> None: ...
+    def __init__(self, suite_id: _Optional[str] = ..., template_id: _Optional[str] = ..., parameters: _Optional[_Iterable[_Union[RegisteredSelectionParametersEntry, _Mapping]]] = ...) -> None: ...
 
 @final
 class RegisteredSelectionParametersEntry(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -274,22 +263,6 @@ class RegisteredSelectionParametersEntry(_message.Message, metaclass=GeneratedPr
     key: str
     value: SelectionValues
     def __init__(self, key: _Optional[str] = ..., value: _Optional[_Union[SelectionValues, _Mapping]] = ...) -> None: ...
-
-@final
-class SelectedFile(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    KIND_FIELD_NUMBER: _ClassVar[int]
-    kind: SelectedFileKind
-    def __init__(self, kind: _Optional[_Union[SelectedFileKind, _Mapping]] = ...) -> None: ...
-
-@final
-class SelectedFileKind(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    VALUE_FIELD_NUMBER: _ClassVar[int]
-    CLEAR_FIELD_NUMBER: _ClassVar[int]
-    value: str
-    clear: _scalar_pb2.Null
-    def __init__(self, value: _Optional[str] = ..., clear: _Optional[_Union[_scalar_pb2.Null, _Mapping]] = ...) -> None: ...
 
 @final
 class SelectionPlan(_message.Message, metaclass=GeneratedProtocolMessageType):

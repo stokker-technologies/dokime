@@ -63,7 +63,7 @@ struct Gate {
 
 /* === Private Functions === */
 
-fn settings() -> HostSettings {
+pub(super) fn settings() -> HostSettings {
     HostSettings {
         installation: None,
         placement: PlacementSettings {
@@ -81,7 +81,7 @@ fn settings() -> HostSettings {
     }
 }
 
-fn operations() -> ClientSettings {
+pub(super) fn operations() -> ClientSettings {
     ClientSettings {
         read_timeout: crate::PLUGINS_TIMEOUT,
         mutation_timeout: crate::PLUGINS_TIMEOUT,

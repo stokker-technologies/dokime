@@ -31,10 +31,10 @@ public sealed partial class Context
     await Host.Executions.Progress.Set(value, current.Revision, request_id: Client.Identity(requestId), cancellationToken: cancellationToken);
   }
   public async Task TraceabilityAsync(string identifier, object value, string label = "", string source = "", string unit = "",
-    string? requestId = null, CancellationToken cancellationToken = default)
+    string section = "", string? requestId = null, CancellationToken cancellationToken = default)
   {
     var current = await Host.Evidence.Traceability.Get(entry: identifier, cancellationToken: cancellationToken);
-    var entry = new TraceabilityEntry { Metadata = new Metadata { Identifier = identifier, Label = label }, Value = Scalars.Encode(value), Source = source, Unit = unit };
+    var entry = new TraceabilityEntry { Metadata = new Metadata { Identifier = identifier, Label = label }, Value = Scalars.Encode(value), Source = source, Unit = unit, Section = section };
     await Host.Evidence.Traceability.Set(entry, current.Revision, identifier, request_id: Client.Identity(requestId), cancellationToken: cancellationToken);
   }
   public async Task DocumentAsync(string document, Section part, string section = "", string? requestId = null, CancellationToken cancellationToken = default)

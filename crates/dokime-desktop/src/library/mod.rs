@@ -24,7 +24,7 @@ use component::{
     v_flex,
 };
 use dokime_client_internal::{SuitesListOptions, SuitesListResponse};
-use dokime_sdk::{FileParameter, Metadata, Parameter};
+use dokime_sdk::{Metadata, Parameter};
 use gpui_kit::*;
 use gpui_kit::{assets::IconName, base::TestSupportExt, prelude::FluentBuilder};
 pub(crate) use new_cycle::new_cycle;
@@ -52,7 +52,6 @@ struct Template {
     target: Option<String>,
     metadata: Metadata,
     parameters: Vec<Parameter>,
-    files: Vec<FileParameter>,
 }
 pub struct Library {
     session: Entity<Session>,
@@ -204,7 +203,6 @@ impl Library {
                         target: self.target.as_ref().map(|(id, _)| id.clone()),
                         metadata: info.clone(),
                         parameters: template.parameters.clone(),
-                        files: template.files.clone(),
                     });
                     let configure = move |window: &mut Window, cx: &mut App| start::open(session.clone(), item.clone(), window, cx);
                     let arrow = configure.clone();

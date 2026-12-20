@@ -37,6 +37,7 @@ message Parameter {
   optional uint32 min_items = 12;
   optional uint32 max_items = 13;
   bool runtime_writable = 14;
+  repeated string media_types = 15;
 }
 
 // ParameterExpansion value owned by this resource.
@@ -106,14 +107,6 @@ message ParameterBinary {
   .dokime.model.v1.ParameterBinaryOperator operator = 1;
   .dokime.model.v1.ParameterExpression left = 2;
   .dokime.model.v1.ParameterExpression right = 3;
-}
-
-// FileParameter value owned by this resource.
-message FileParameter {
-  .dokime.model.v1.Metadata metadata = 1;
-  optional string default_value = 2;
-  bool required = 3;
-  repeated string media_types = 4;
 }
 
 // === Enums === //

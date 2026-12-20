@@ -156,6 +156,7 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
     let metadata = file.metadata.as_ref().ok_or_else(|| Error::Invalid("Delete File: Supply Its Stored Identifier".into()))?;
     let scope = context.host.store().file_scope(&metadata.id)?;
     match scope.as_deref().and_then(|scope| scope.split_once('/')) {
+        Some(("root", _)) => return Ok(files::default::lookup(context, &file.sha256).await?.as_ref() == Some(file)),
         Some(("execution", execution)) => {
             crate::host::evidence::require_open_execution(context, execution)?;
         }
@@ -292,12 +293,15 @@ pub(crate) async fn scoped_records(context: &Context, cycle: Option<&str>, execu
     Ok(records)
 }
 
-pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequest) -> Result<ArtifactsCreateResponse> {
+pub(crate) async fn attach_artifact(
+    context: &Context, mut request: ArtifactsCreateRequest, input: bool,
+) -> Result<ArtifactsCreateResponse> {
     let scope = owner(context, &mut request)?;
     let selected = request.scope.clone().unwrap_or_default();
     let reference = request.file.as_ref().ok_or_else(|| Error::Invalid("Create Artifact: Select Published Content".into()))?;
     let file = reference.metadata.as_ref().ok_or_else(|| Error::Invalid("Create Artifact: Select a Named File Reference".into()))?;
-    if file.scope.as_deref() != Some(scope.as_str()) {
+    let owner = if input { Scope::Root(&context.host.identity().backend_id).identifier()? } else { scope.clone() };
+    if file.scope.as_deref() != Some(owner.as_str()) {
         return Err(Error::Invalid("Create Artifact: Keep Its Native File Within the Selected Evidence Scope".into()));
     }
     let identifier = artifact_identifier(&scope, &request.request_id);

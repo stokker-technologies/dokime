@@ -275,11 +275,23 @@ pub(crate) async fn admission(context: &Context, action: &str, request_id: &str)
     tracing::debug!(action, request_id, window = %mutation.window, mutation = %mutation.key, "Admit Storage Mutation");
     Ok((maximum, mutation))
 }
-pub(crate) fn authorize(context: &Context, file: &FileReference) -> Result<()> {
+pub(crate) fn authorize(context: &Context, file: &FileReference, read: bool) -> Result<()> {
     if let Some(caller) = &context.caller {
         let metadata = file.metadata.as_ref().ok_or_else(|| Error::Permission("Access File: Supply Its Scoped Reference".into()))?;
         let scope = Scope::Execution(&caller.execution).identifier()?;
         if metadata.scope.as_deref() != Some(scope.as_str()) {
+            if read && metadata.scope.as_deref() == Some(Scope::Root(&context.host.identity().backend_id).identifier()?.as_str()) {
+                let stored = caller.store.metadata(&caller.execution)?;
+                if let Some(origin) = &stored.execution.origin
+                    && let Ok(case) = crate::host::execution_state::case(origin)
+                    && case.parameters.values().any(|value| {
+                        matches!(&value.kind,
+                        Some(dokime_protocol::model::value::Kind::File(input)) if input.file.as_ref() == Some(file))
+                    })
+                {
+                    return Ok(());
+                }
+            }
             return Err(Error::Permission("Access File: Select Content in the Calling Execution".into()));
         }
     }

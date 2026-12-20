@@ -1944,6 +1944,29 @@ internal sealed class FilesResource
     this.invoker = invoker;
     Uploads = new FilesUploadsResource(invoker);
   }
+  public async Task<global::Harmos.FileReference> Default(string suiteId, string templateId, string parameter, CallOptions context = default)
+  {
+    var request = new global::Dokime.Clients.FilesDefaultRequest
+    {
+      SuiteId = suiteId,
+      TemplateId = templateId,
+      Parameter = parameter,
+    };
+    var method = new Method<global::Dokime.Clients.FilesDefaultRequest, global::Dokime.Clients.FilesDefaultResponse>(MethodType.Unary, "dokime.host.v1.Files", "Default",
+        Marshallers.Create<global::Dokime.Clients.FilesDefaultRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.FilesDefaultRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Dokime.Clients.FilesDefaultResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.FilesDefaultResponse.Parser.ParseFrom(bytes)));
+    using var call = invoker.AsyncUnaryCall(method, null, context, request);
+    global::Dokime.Clients.FilesDefaultResponse response;
+    try
+    {
+      response = await call.ResponseAsync;
+    }
+    catch (RpcException error)
+    {
+      throw new RpcException(new Status(error.StatusCode, "Call files.default: " + error.Status.Detail), error.Trailers);
+    }
+    return response.File ?? throw new InvalidOperationException("Read Files.Default: Missing Payload");
+  }
   public async Task<global::Dokime.Clients.FilesGetResponse> Get(global::Harmos.FileReference file, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.FilesGetRequest

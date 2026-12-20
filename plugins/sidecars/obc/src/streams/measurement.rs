@@ -112,10 +112,15 @@ pub fn catalog() -> TemplateStream {
 
 /// AC Waveforms Against Model Time and the Battery Charging Outputs.
 pub fn document(id: &str, title: &str) -> Document {
-    let charts = [("voltage_v", "Voltage", "V"), ("current_a", "Current", "A")].map(|(name, label, unit)| {
+    let waveforms = [
+        ("voltage_v", "Voltage", "V", "Instantaneous AC input voltage against model time."),
+        ("current_a", "Current", "A", "Instantaneous AC input current against model time."),
+    ];
+    let charts = waveforms.map(|(name, label, unit, description)| {
         Xy {
             label: label.into(),
             id: format!("{id}.{name}"),
+            description: description.into(),
             x: Some(MeasurementObserver::field("elapsed_s")),
             y: vec![Trace::from(MeasurementObserver::field(name))],
             unit: unit.into(),
@@ -137,12 +142,16 @@ pub fn document(id: &str, title: &str) -> Document {
 
 /// Battery Voltage, Charging Current and AC Input Power Over Time.
 pub fn charging(id: &str) -> Section {
-    let outputs =
-        [("dc_voltage_v", "Battery Voltage", "V"), ("dc_current_a", "Charging Current", "A"), ("input_power_w", "AC Input Power", "W")];
-    let charts = outputs.map(|(name, label, unit)| {
+    let outputs = [
+        ("dc_voltage_v", "Battery Voltage", "V", "DC voltage the charger applies to the battery."),
+        ("dc_current_a", "Charging Current", "A", "DC current the charger drives into the battery."),
+        ("input_power_w", "AC Input Power", "W", "Real power the charger draws from the AC supply."),
+    ];
+    let charts = outputs.map(|(name, label, unit, description)| {
         TimeSeries {
             label: label.into(),
             id: format!("{id}.{name}"),
+            description: description.into(),
             y: vec![Trace::from(MeasurementObserver::field(name))],
             unit: unit.into(),
             ..Default::default()
