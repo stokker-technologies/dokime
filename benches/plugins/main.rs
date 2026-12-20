@@ -394,7 +394,6 @@ async fn throughput(channel: Channel, endpoint: &str, streams: &[String], pid: u
                             values: vec![Value { kind: Some(value::Kind::Boolean(false)) }],
                         }),
                     }],
-                    ..Default::default()
                 }],
                 ..Default::default()
             }),

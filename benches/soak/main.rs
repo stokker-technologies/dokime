@@ -809,7 +809,6 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
             .into_iter()
             .map(|(key, value)| RegisteredSelectionParametersEntry { key: key.into(), value: Some(value) })
             .collect(),
-        ..Default::default()
     };
     let plan = SelectionPlan {
         selections: vec![selection],
