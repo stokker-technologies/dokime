@@ -134,7 +134,7 @@ impl<'a> Report<'a> {
                 label: label(&summary.metadata),
                 case: Some(case),
                 execution,
-                status: execution.and_then(detail).map_or_else(|| cycle::case_label(summary.status()), cycle::execution_label),
+                status: execution.and_then(detail).map_or_else(|| cycle::case_status(summary.status()), cycle::execution_status).label(),
                 document: execution.and_then(|e| e.document.as_ref()),
             });
         }
@@ -337,7 +337,7 @@ impl<'a> Subject<'a> {
             .iter()
             .filter_map(|e| e.steps.as_ref())
             .flat_map(|steps| cycle::step_rows(steps, None))
-            .map(|row| vec![row.label.into(), row.status.into(), row.duration.unwrap_or_default(), row.message.into()])
+            .map(|row| vec![row.label.into(), row.status.label().into(), row.duration.unwrap_or_default(), row.message.into()])
             .collect()
     }
 

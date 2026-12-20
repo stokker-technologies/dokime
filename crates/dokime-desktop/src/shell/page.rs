@@ -7,7 +7,7 @@
 // ***
 
 use crate::{
-    artifacts, cycle, cycles, document, history, library, notifications,
+    cycle, cycles, history, library, notifications,
     route::{Route, SECTIONS},
     state::Session,
 };
@@ -30,8 +30,6 @@ pub(super) fn open(route: Route, session: Entity<Session>, window: &mut Window, 
         Route::Comparison { .. } => ("Comparison", "Compare execution results."),
         Route::Settings(section) => ("Settings", SECTIONS.iter().find(|(id, _)| id == section).unwrap().1),
         Route::Plugin { .. } => ("Plugin", "Configuration and status"),
-        Route::Artifacts { .. } => ("Artifacts", "Execution files"),
-        Route::Document(_) => ("Document", "Execution evidence"),
         Route::Notifications => ("Notifications", "Recent messages and failures"),
     };
     let view = match route {
@@ -41,8 +39,6 @@ pub(super) fn open(route: Route, session: Entity<Session>, window: &mut Window, 
         Route::Comparison { executions } => cx.new(|cx| history::Comparison::new(session, executions, cx)).into(),
         Route::Settings(_) | Route::Plugin { .. } => unreachable!("Settings open in a dialog"),
         Route::Notifications => cx.new(|cx| notifications::Notifications::new(session, cx)).into(),
-        Route::Artifacts { .. } => cx.new(|cx| artifacts::Artifacts::new(session, route, window, cx)).into(),
-        Route::Document(source) => cx.new(|cx| document::Document::new(session, source, window, cx)).into(),
     };
     (
         view,

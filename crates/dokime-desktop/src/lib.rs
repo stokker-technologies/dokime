@@ -29,6 +29,7 @@ pub mod settings_page;
 pub mod shell;
 pub mod state;
 mod theme;
+mod touch;
 
 pub use app::run;
 pub mod parameters;

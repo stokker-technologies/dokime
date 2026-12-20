@@ -208,7 +208,7 @@ impl Cycle {
         }
         let plan = self.plan.read(cx).value.as_ref().unwrap();
         if self.follow
-            && let Some(active) = plan.rows.iter().find(|n| n.status() == "Running")
+            && let Some(active) = plan.rows.iter().find(|n| n.status() == model::Status::Running)
         {
             self.selected = Some(active.key().into())
         }
@@ -503,7 +503,7 @@ impl Render for Cycle {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(node.map_or_else(|| format!("{status} · {}", model::cases(plan.cycle.case_count)), |n| n.status().to_owned())),
+                    .child(node.map_or_else(|| format!("{status} · {}", model::cases(plan.cycle.case_count)), |n| n.status().label().to_owned())),
             )
         };
         let mut actions = self.controls(plan, node, cx);
@@ -599,14 +599,14 @@ impl Render for Cycle {
                     if c.stop_requested { "Stopping and saving evidence.".into() } else { "Execution paused.".into() }
                 } else {
                     match n.status() {
-                        "Planned" if n.execution.is_none() => "Create an execution to run this case.",
-                        "Planned" => "Not started. Select Start to run this execution.",
-                        "Finalizing" => "Finalizing and saving evidence.",
+                        model::Status::Planned if n.execution.is_none() => "Create an execution to run this case.",
+                        model::Status::Planned => "Not started. Select Start to run this execution.",
+                        model::Status::Finalizing => "Finalizing and saving evidence.",
                         _ => "Execution in progress.",
                     }
                     .to_owned()
                 }
-            } else if let Some(n) = plan.rows.iter().find(|n| n.status() == "Running") {
+            } else if let Some(n) = plan.rows.iter().find(|n| n.status() == model::Status::Running) {
                 format!("Running · {}", n.title)
             } else {
                 status.to_owned()

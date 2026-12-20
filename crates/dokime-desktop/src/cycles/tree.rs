@@ -8,7 +8,10 @@
 
 use chrono::{Datelike, Local, NaiveDate, TimeZone};
 use component::{checkbox::Checkbox, date_picker::DatePicker, input::Input};
-use dokime_presentation::{cycle, format};
+use dokime_presentation::{
+    cycle::{self, Tone},
+    format,
+};
 
 use super::*;
 use crate::cycle::{
@@ -708,26 +711,22 @@ impl Shell {
                 } else {
                     row.child(div().w(slot(cx)).flex_none())
                 };
-                let (name, icon, state, progress) = if let Some(n) = n {
+                let (name, icon, state, tone, progress) = if let Some(n) = n {
                     if execution.is_some() {
-                        let icon = match n.status() {
-                            "Passed" => IconName::CircleCheck,
-                            "Failed" | "Blocked" => IconName::CircleX,
-                            "Running" | "Finalizing" => IconName::CirclePlay,
-                            "Stopped" | "Cancelled" => IconName::CircleStop,
-                            _ => IconName::Circle,
-                        };
+                        let status = n.status();
                         (
                             String::new(),
-                            icon,
-                            n.status().into(),
+                            crate::components::status_icon(status),
+                            status.label().to_owned(),
+                            status.tone(),
                             detail
                                 .and_then(|d| d.progress.as_ref())
                                 .filter(|p| p.total > 0)
                                 .map_or_else(String::new, |p| format!("{}/{}", p.completed, p.total)),
                         )
                     } else {
-                        (n.title.clone(), IconName::ListChecks, cycle::case_label(n.case.status()).into(), String::new())
+                        let status = cycle::case_status(n.case.status());
+                        (n.title.clone(), IconName::ListChecks, status.label().to_owned(), status.tone(), String::new())
                     }
                 } else if let Some(c) = item.cycle {
                     let icon = if c.sealed {
@@ -748,23 +747,20 @@ impl Shell {
                             c.case_count
                         ),
                     };
-                    (label(c), icon, if c.archived { "Archived".into() } else { status(c.status()) }, progress)
+                    let tone = match c.status() {
+                        api::CycleStatus::Running => Tone::Active,
+                        api::CycleStatus::Completed => Tone::Success,
+                        api::CycleStatus::Failed => Tone::Failure,
+                        _ => Tone::Neutral,
+                    };
+                    (label(c), icon, if c.archived { "Archived".into() } else { status(c.status()) }, tone, progress)
                 } else {
-                    ("Earlier".into(), IconName::Clock, String::new(), format!("{}{}", r.earlier.len(), if more { "+" } else { "" }))
+                    ("Earlier".into(), IconName::Clock, String::new(), Tone::Neutral, format!("{}{}", r.earlier.len(), if more { "+" } else { "" }))
                 };
                 let waiting = t.prompts.read(cx).value.iter().flatten().filter_map(|v| v.prompt.as_ref()?.scope.as_ref()).any(|s| {
                     s.cycle_id.as_ref() == item.cycle.map(|c| &c.cycle_id) && n.is_none_or(|n| n.id() == s.execution_id.as_deref())
                 });
-                let color = if waiting {
-                    cx.theme().warning
-                } else {
-                    match state.as_str() {
-                        "Passed" => cx.theme().success,
-                        "Failed" | "Blocked" => cx.theme().danger,
-                        "Running" => cx.theme().primary,
-                        _ => muted,
-                    }
-                };
+                let color = crate::components::tone_color(if waiting { Tone::Warning } else { tone }, cx);
                 let elapsed = detail.map(|e| cycle::progress(e, &[], Some(&std::time::SystemTime::now().into()))).unwrap_or_default();
                 let name =
                     if execution.is_some() { format!("#{} {}", item.attempt, if waiting { "Waiting" } else { &state }) } else { name };

@@ -330,7 +330,7 @@ async fn executions(host: host::Session) -> Result<Vec<ResultRow>, tonic::Status
         let title = e.admitted_template.as_ref().map(|m| m.label.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Execution".into());
         rows.push(ResultRow {
             title,
-            detail: cycle::execution_label(&e).into(),
+            detail: cycle::execution_status(&e).label().into(),
             route: Route::execution(&e, summary.execution_id.clone()),
         });
     }

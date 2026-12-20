@@ -6,7 +6,7 @@
 //
 // ***
 
-use super::{Arc, ArtifactMetadata, Artifacts, Listing, Picture, Route};
+use super::{Arc, ArtifactMetadata, Artifacts, Listing, Picture};
 use crate::testing::{act, connected, open};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{RenderImage, Task, TestAppContext, Window, px, size};
@@ -20,7 +20,7 @@ fn file_tree(cx: &mut TestAppContext) {
     let dir = dokime_test_support::credentials::tempdir().unwrap();
     let (_, session, runtime) = cx.update(|cx| connected(dir.path(), cx));
     let host = session.update(cx, |s, _| s.client.take());
-    let (handle, view) = open(cx, |w, cx| Artifacts::new(session.clone(), Route::Artifacts { execution: "test".into() }, w, cx));
+    let (handle, view) = open(cx, |w, cx| Artifacts::new(session.clone(), "test".into(), w, cx));
     cx.simulate_window_resize(handle.into(), size(px(800.), px(1280.)));
     cx.update(|cx| cx.set_global(crate::settings_page::file::Density::Touch));
     let files = view.read_with(cx, |v, _| v.files.clone());

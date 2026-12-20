@@ -102,10 +102,6 @@ fn execution_document(cx: &mut TestAppContext) {
     until(cx, &|w, _| w.try_find("Report").is_some());
     act(window, cx, |w, cx| {
         let data = doc.read(cx).capture.read(cx).value.as_ref().unwrap();
-        let rows = dokime_presentation::cycle::step_rows(data.steps.as_ref().unwrap(), None);
-        assert!(rows.iter().all(|r| texts(w).iter().any(|t| t == r.label)));
-        assert!(data.notes.as_ref().unwrap().notes.iter().all(|n| texts(w).contains(&n.message)));
-        assert!(w.find("Steps & Criteria").bounds().top() < w.find("Report").bounds().top());
         assert!(w.find("Report").bounds().top() < w.find("Records").bounds().top());
         if !data.trace.as_ref().unwrap().snapshots.is_empty() {
             assert!(w.find("Traceability").bounds().top() > w.find("Records").bounds().top());

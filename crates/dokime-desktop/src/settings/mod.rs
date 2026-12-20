@@ -57,6 +57,13 @@ pub fn row_height(cx: &App) -> Pixels {
     }
 }
 
+/// How much larger plots draw their text, strokes and hit areas than designed: they follow the
+/// text size above the Comfortable default, and grow further for touch.
+pub fn plot_zoom(cx: &App) -> f32 {
+    let text = (f32::from(cx.theme().font_size) / 15.).max(1.);
+    if matches!(cx.try_global::<Density>(), Some(Density::Touch)) { text * 1.15 } else { text }
+}
+
 pub(crate) struct Settings {
     session: Entity<Session>,
     paths: ApplicationPaths,

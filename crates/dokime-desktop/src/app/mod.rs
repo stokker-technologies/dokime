@@ -75,6 +75,7 @@ pub fn run() {
         gpui_kit::open_window(options, cx, move |window, cx| {
             #[cfg(windows)]
             window.on_next_frame(|_, _| set_icon());
+            crate::touch::install(window, cx);
             cx.new(|cx| Shell::new(session, connection, paths, layout, window, cx))
         })
         .detach();

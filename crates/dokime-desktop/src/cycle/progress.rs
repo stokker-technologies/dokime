@@ -155,7 +155,7 @@ impl Render for Progress {
             } else if e.controls.as_ref().is_some_and(|c| c.paused) {
                 "Paused"
             } else {
-                model::execution_label(e)
+                model::execution_status(e).label()
             };
             parts.push(status.to_owned());
             parts.push(model::progress(e, &[], Some(&std::time::SystemTime::now().into())));

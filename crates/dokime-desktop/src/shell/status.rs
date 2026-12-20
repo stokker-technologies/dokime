@@ -12,6 +12,7 @@ use crate::{
     settings_page::control_height,
 };
 use dokime_client_internal::{CycleStatus, SyncState};
+use dokime_presentation::cycle::Status;
 use gpui_kit::{
     assets::IconName,
     component::{
@@ -44,7 +45,7 @@ impl Shell {
             .values()
             .filter_map(|plan| plan.read(cx).value.as_ref())
             .flat_map(|plan| plan.rows.iter().map(move |node| (plan, node)))
-            .filter(|(_, node)| matches!(node.status(), "Running" | "Finalizing"))
+            .filter(|(_, node)| matches!(node.status(), Status::Running | Status::Finalizing))
             .max_by_key(|(_, node)| node.execution.as_ref().and_then(|e| e.started_at).map(|t| (t.seconds, t.nanos)));
         if let Some((plan, node)) = latest
             && let Some(e) = &node.execution
@@ -63,7 +64,7 @@ impl Shell {
             } else if plan.cycle.status() == CycleStatus::Paused {
                 "Paused"
             } else {
-                node.status()
+                node.status().label()
             };
             label = format!("{} / {}", sidebar::label(&plan.cycle), node.title);
             if let Some(p) = &e.progress

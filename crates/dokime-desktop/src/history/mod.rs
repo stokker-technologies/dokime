@@ -66,7 +66,7 @@ impl Render for Comparison {
                 .gap_2()
                 .child(div().text_xl().child(name))
                 .child(
-                    div().text_sm().text_color(cx.theme().muted_foreground).child(format!("{suite} · {}", cycle::execution_label(detail))),
+                    div().text_sm().text_color(cx.theme().muted_foreground).child(format!("{suite} · {}", cycle::execution_status(detail))),
                 );
             if let Some(summary) = &detail.summary {
                 panel = panel.child(format!("Attempt {} · {} · {}", summary.ordinal, summary.operator, summary.machine));

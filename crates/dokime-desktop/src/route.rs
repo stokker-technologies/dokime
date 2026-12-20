@@ -29,10 +29,6 @@ pub enum Route {
     Plugin {
         plugin: String,
     },
-    Artifacts {
-        execution: String,
-    },
-    Document(crate::document::Source),
 }
 
 impl Route {

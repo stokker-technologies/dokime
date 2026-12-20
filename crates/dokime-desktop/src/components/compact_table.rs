@@ -1,0 +1,150 @@
+// ***
+//
+// Dokime
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// ***
+
+//! The one compact table style: records, steps, statistics, comparisons and every other list of
+//! rows use these pieces, so headers, row heights and borders read the same everywhere.
+
+use component::{ActiveTheme, WindowExt, h_flex, v_flex};
+use gpui_kit::{
+    base::{SelectableText, TestSupportExt},
+    prelude::FluentBuilder,
+    *,
+};
+use std::rc::Rc;
+
+/// How wide a column is: in rems, so it follows the text size; as a part of the row; or the rest.
+#[derive(Clone, Copy)]
+pub enum Width {
+    Rems(f32),
+    Part(f32),
+    Rest,
+}
+
+pub struct Column {
+    pub label: SharedString,
+    pub width: Width,
+}
+
+pub enum Cell {
+    Text(SharedString),
+    /// Numbers and times, in the monospaced face so columns line up.
+    Mono(SharedString),
+    Element(AnyElement),
+}
+
+impl Cell {
+    fn text(&self) -> Option<&SharedString> {
+        match self {
+            Cell::Text(text) | Cell::Mono(text) => Some(text),
+            Cell::Element(_) => None,
+        }
+    }
+}
+
+pub type Open = Rc<dyn Fn(&mut Window, &mut App)>;
+
+pub struct Row {
+    pub cells: Vec<Cell>,
+    /// What a click or tap on the row does; without one the row shows its full text.
+    pub open: Option<Open>,
+}
+
+pub struct CompactTable {
+    pub id: SharedString,
+    pub columns: Vec<Column>,
+    pub rows: Vec<Row>,
+}
+
+impl CompactTable {
+    pub fn render(self, cx: &App) -> Stateful<Div> {
+        let widths: Vec<Width> = self.columns.iter().map(|c| c.width).collect();
+        let labels: Rc<[SharedString]> = self.columns.iter().map(|c| c.label.clone()).collect();
+        let header = header_row(cx).children(self.columns.into_iter().map(|c| cell(c.width).child(c.label)));
+        let rows = self.rows.into_iter().enumerate().map(|(index, row)| {
+            let open = row.open.or_else(|| details(&labels, &row.cells));
+            let mut line = body_row(cx).id(("row", index));
+            for (cell_value, width) in row.cells.into_iter().zip(&widths) {
+                line = line.child(match cell_value {
+                    Cell::Text(text) => cell(*width).truncate().child(text),
+                    Cell::Mono(text) => cell(*width).truncate().font_family(cx.theme().mono_font_family.clone()).child(text),
+                    Cell::Element(element) => cell(*width).child(element),
+                });
+            }
+            line.when_some(open, |line, open| {
+                line.cursor_pointer().hover(|s| s.bg(cx.theme().table_hover)).on_click(move |_, window, cx| open(window, cx))
+            })
+            .test_support()
+        });
+        frame(cx).id(self.id).child(header).children(rows)
+    }
+}
+
+/// Shows a row's full text in a dialog, so text a narrow column cuts off is readable by tap.
+fn details(labels: &Rc<[SharedString]>, cells: &[Cell]) -> Option<Open> {
+    let pairs: Vec<(SharedString, SharedString)> =
+        labels.iter().zip(cells).filter_map(|(label, cell)| Some((label.clone(), cell.text()?.clone()))).filter(|(_, v)| !v.is_empty()).collect();
+    if pairs.is_empty() {
+        return None;
+    }
+    Some(Rc::new(move |window: &mut Window, cx: &mut App| {
+        let pairs = pairs.clone();
+        let title = pairs[0].1.clone();
+        window.open_dialog(cx, move |dialog, _, cx| {
+            dialog.centered().title(title.clone()).child(fields("row-details", &pairs, cx))
+        });
+    }))
+}
+
+/// Label and value pairs, each value selectable, for detail dialogs.
+pub fn fields(id: &'static str, pairs: &[(SharedString, SharedString)], cx: &App) -> Stateful<Div> {
+    v_flex().id(id).max_h(rems(28.)).overflow_y_scroll().gap_2().text_sm().children(pairs.iter().enumerate().map(|(i, (label, value))| {
+        h_flex()
+            .w_full()
+            .items_start()
+            .gap_3()
+            .child(div().w(relative(0.34)).flex_shrink_0().text_color(cx.theme().muted_foreground).child(label.clone()))
+            .child(div().flex_1().min_w_0().child(SelectableText::new((id, i), value.clone())))
+    }))
+}
+
+/// The bordered box around a table.
+pub fn frame(cx: &App) -> Div {
+    v_flex().w_full().min_w_0().border_1().border_color(cx.theme().border).rounded(cx.theme().radius).overflow_hidden().text_sm()
+}
+
+pub fn header_row(cx: &App) -> Div {
+    h_flex()
+        .w_full()
+        .flex_shrink_0()
+        .h(crate::settings_page::row_height(cx))
+        .px_2()
+        .gap_2()
+        .bg(cx.theme().muted)
+        .text_color(cx.theme().muted_foreground)
+        .whitespace_nowrap()
+}
+
+pub fn body_row(cx: &App) -> Div {
+    h_flex()
+        .w_full()
+        .flex_shrink_0()
+        .min_h(crate::settings_page::row_height(cx))
+        .px_2()
+        .gap_2()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .whitespace_nowrap()
+}
+
+pub fn cell(width: Width) -> Div {
+    match width {
+        Width::Rems(w) => div().w(rems(w)).flex_shrink_0(),
+        Width::Part(part) => div().w(relative(part)).min_w_0(),
+        Width::Rest => div().flex_1().min_w_0(),
+    }
+}
