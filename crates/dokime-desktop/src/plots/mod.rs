@@ -930,6 +930,33 @@ mod tests {
             );
             assert!(plot.read(cx).viewport().x.min < zoom.x.min);
             assert!(plot.read(cx).drag.is_none());
+            let panned = plot.read(cx).viewport();
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: start,
+                    button: MouseButton::Middle,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: point(start.x - px(100.), start.y),
+                    pressed_button: Some(MouseButton::Middle),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    position: point(start.x - px(100.), start.y),
+                    button: MouseButton::Middle,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            assert!(plot.read(cx).viewport().x.min > panned.x.min, "a middle-button drag pans");
+            assert!(plot.read(cx).drag.is_none());
             w.dispatch_event(wheel(true), cx);
             assert!(plot.read(cx).viewport().x.span() < zoom.x.span());
             w.dispatch_event(

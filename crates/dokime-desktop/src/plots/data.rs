@@ -1042,5 +1042,35 @@ mod tests {
         act(window, cx, |_, _| {});
         assert_eq!(requests.borrow().len(), 4);
         assert_eq!(requests.borrow().iter().filter(|id| *id == "Other").count(), 1);
+        // A middle-button drag pans the plot inside the scrolling document.
+        act(window, cx, |w, cx| {
+            use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+            let (from, to) = (point(px(200.), px(150.)), point(px(120.), px(150.)));
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: from,
+                    button: MouseButton::Middle,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: to,
+                    pressed_button: Some(MouseButton::Middle),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    position: to,
+                    button: MouseButton::Middle,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            assert!(view.read(cx).viewport().x.min > zoom.x.min, "a middle-button drag pans");
+        });
     }
 }
