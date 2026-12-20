@@ -10,7 +10,6 @@
 /* === Local Imports === */
 
 import { formatDecimal, formatTitleWord } from "@/lib/format";
-import type { NotificationFailure } from "@/lib/notification-details";
 import { formatListRaw, type ParseResult } from "@/lib/parameter-parser";
 import type { ParameterDefinition, SuiteTemplateEntry, TestCycleSelection } from "@/lib/types";
 import { numericValue } from "@/lib/utils";
@@ -25,28 +24,14 @@ export type TestCyclePlanSelectionDraft = TestCycleSelection & {
   summary: string;
 };
 
-export type TestcaseFormDraft = {
-  files: Record<string, string>;
-  parameters: Record<string, string>;
-};
-
 export type ParameterRowState = {
   name: string;
   raw: string;
   parsed: ParseResult;
 };
 
-export type FileRowState = {
-  failure?: NotificationFailure;
-  name: string;
-  path: string;
-  uploading: boolean;
-  error: string | null;
-};
-
 export type TestcasePayload = {
   values: Record<string, unknown[]>;
-  files: Record<string, string | null>;
   errors: string[];
   key: string;
 };
@@ -58,28 +43,24 @@ export function createPlanSelection({
   suiteName,
   template,
   values,
-  files,
 }: {
   suiteId: string;
   suiteName: string;
   template: SuiteTemplateEntry;
   values: Record<string, unknown[]>;
-  files: Record<string, string | null>;
 }): TestCyclePlanSelectionDraft {
   const templateLabel = template.name;
   const selectedTemplateId = templateSelectionId(template);
-  const summary = selectionSummary(values, files);
+  const summary = selectionSummary(values);
   const key = JSON.stringify({
     suite_id: suiteId,
     template_id: selectedTemplateId,
     parameters: values,
-    files,
   });
   return {
     suite_id: suiteId,
     template_id: selectedTemplateId,
     parameters: values,
-    files,
     label: summary ? `${templateLabel} - ${summary}` : templateLabel,
     suite_label: suiteName,
     template_label: templateLabel,
@@ -93,18 +74,8 @@ export function templateSelectionId(template: SuiteTemplateEntry): string {
   return typeof identifier === "string" && identifier.length > 0 ? identifier : template.template_id;
 }
 
-export function initialFileRows(template: SuiteTemplateEntry, draft?: TestcaseFormDraft): FileRowState[] {
-  return template.file_definitions.map((definition) => ({
-    name: definition.name,
-    path: draft?.files[definition.name] ?? definition.default ?? "",
-    uploading: false,
-    error: null,
-  }));
-}
-
-export function buildPayload(rows: ParameterRowState[], fileRows: FileRowState[]): TestcasePayload {
+export function buildPayload(rows: ParameterRowState[]): TestcasePayload {
   const values: Record<string, unknown[]> = {};
-  const files: Record<string, string | null> = {};
   const errors: string[] = [];
   for (const row of rows) {
     if (!row.parsed.ok) {
@@ -115,20 +86,7 @@ export function buildPayload(rows: ParameterRowState[], fileRows: FileRowState[]
       values[row.name] = row.parsed.values;
     }
   }
-  for (const row of fileRows) {
-    if (row.error) {
-      errors.push(`${row.name}: ${row.error}`);
-      continue;
-    }
-    if (row.uploading) {
-      errors.push(`${row.name}: upload in progress`);
-      continue;
-    }
-    if (row.path.trim()) {
-      files[row.name] = row.path.trim();
-    }
-  }
-  return { values, files, errors, key: JSON.stringify({ values, files }) };
+  return { values, errors, key: JSON.stringify({ values }) };
 }
 
 export function formatValueForInput(value: unknown): string {
@@ -189,11 +147,8 @@ function parameterGroupVariantId(value: unknown): string | null {
   return typeof id === "string" ? id : null;
 }
 
-function selectionSummary(values: Record<string, unknown[]>, files: Record<string, string | null>): string {
-  const parts = [
-    ...Object.entries(values).map(([name, entryValues]) => `${name}=${formatSelectionValues(entryValues)}`),
-    ...Object.entries(files).map(([name, path]) => `${name}=${path || "default"}`),
-  ];
+function selectionSummary(values: Record<string, unknown[]>): string {
+  const parts = Object.entries(values).map(([name, entryValues]) => `${name}=${formatSelectionValues(entryValues)}`);
   if (!parts.length) {
     return "defaults";
   }

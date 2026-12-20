@@ -12,6 +12,7 @@
 /* === Modules === */
 
 mod first_hour;
+mod missing_default;
 mod operator_calls_operation;
 mod operator_diagnoses_storage;
 mod operator_discovers_operations;

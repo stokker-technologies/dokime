@@ -511,7 +511,6 @@ class Cases:
         plugin: str | None = None,
         suite: str | None = None,
         parameters: Mapping[str, Sequence[Scalar]] | None = None,
-        files: Mapping[str, str | None] | None = None,
         request_id: str | None = None,
     ) -> list["Case"]:
         if isinstance(template, str):
@@ -532,10 +531,6 @@ class Cases:
             template_id=selected,
             parameters=[
                 {"key": key, "value": {"values": [encode(value) for value in values]}} for key, values in (parameters or {}).items()
-            ],
-            files=[
-                {"key": key, "value": {"kind": {"clear": {}} if value is None else {"value": value}}}
-                for key, value in (files or {}).items()
             ],
         )
         identity = _identity(request_id)

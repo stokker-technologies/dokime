@@ -670,7 +670,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             _ = dispatch.cancellation.cancelled() => {},
             _ = dokime_operations::host::evidence::traceability::defaults::write(&dispatch.resources) => {},
         }
-        let mut initialization_started = template.initialize.is_none();
+        let mut inputs_ready = false;
         // Sample Demand Opens After Initialization, Closes While Paused and Before Evaluation.
         let demand = tokio::sync::Mutex::new(Demand::default());
         let mut evaluated = Vec::new();
@@ -680,8 +680,11 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 if dispatch.cancellation.is_cancelled() {
                     return Err(Error::Cancelled);
                 }
+                dokime_operations::host::evidence::traceability::defaults::inputs(&dispatch.resources, template, case)
+                    .await
+                    .map_err(Error::Inputs)?;
+                inputs_ready = true;
                 if let Some(operation) = &template.initialize {
-                    initialization_started = true;
                     dispatch
                         .invoke::<_, ExecutionsInitializeResponse>(
                             operation,
@@ -825,7 +828,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             Ok(()) if control.stop_requested()? => Termination::Stopped,
             Ok(()) => Termination::Completed,
             Err(Error::Cancelled) => Termination::Cancelled,
-            Err(Error::Plugin(_)) => Termination::Failed,
+            Err(Error::Plugin(_) | Error::Inputs(_)) => Termination::Failed,
             Err(_) => Termination::Interrupted,
         };
         states.push(RunState::CleaningUp);
@@ -837,7 +840,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             termination = Termination::Interrupted;
             dispatch.resources.failure("streams", &error).await?;
         }
-        if initialization_started && let Some(operation) = &template.cleanup {
+        if inputs_ready && let Some(operation) = &template.cleanup {
             let cleanup = dispatch
                 .invoke::<_, ExecutionsCleanupResponse>(
                     operation,

@@ -58,6 +58,7 @@ class Parameter(_message.Message, metaclass=GeneratedProtocolMessageType):
     MIN_ITEMS_FIELD_NUMBER: _ClassVar[int]
     MAX_ITEMS_FIELD_NUMBER: _ClassVar[int]
     RUNTIME_WRITABLE_FIELD_NUMBER: _ClassVar[int]
+    MEDIA_TYPES_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     type: _scalar_pb2.ValueType
     unit: str
@@ -72,7 +73,8 @@ class Parameter(_message.Message, metaclass=GeneratedProtocolMessageType):
     min_items: int
     max_items: int
     runtime_writable: bool
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., type: _Optional[_Union[_scalar_pb2.ValueType, str]] = ..., unit: _Optional[str] = ..., required: _Optional[bool] = ..., group: _Optional[str] = ..., expression: _Optional[_Union[ParameterExpression, _Mapping]] = ..., choices: _Optional[_Iterable[_Union[_scalar_pb2.Value, _Mapping]]] = ..., min: _Optional[float] = ..., max: _Optional[float] = ..., expansion: _Optional[_Union[ParameterExpansion, _Mapping]] = ..., element_type: _Optional[_Union[_scalar_pb2.ValueType, str]] = ..., min_items: _Optional[int] = ..., max_items: _Optional[int] = ..., runtime_writable: _Optional[bool] = ...) -> None: ...
+    media_types: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., type: _Optional[_Union[_scalar_pb2.ValueType, str]] = ..., unit: _Optional[str] = ..., required: _Optional[bool] = ..., group: _Optional[str] = ..., expression: _Optional[_Union[ParameterExpression, _Mapping]] = ..., choices: _Optional[_Iterable[_Union[_scalar_pb2.Value, _Mapping]]] = ..., min: _Optional[float] = ..., max: _Optional[float] = ..., expansion: _Optional[_Union[ParameterExpansion, _Mapping]] = ..., element_type: _Optional[_Union[_scalar_pb2.ValueType, str]] = ..., min_items: _Optional[int] = ..., max_items: _Optional[int] = ..., runtime_writable: _Optional[bool] = ..., media_types: _Optional[_Iterable[str]] = ...) -> None: ...
 
 @final
 class ParameterExpansion(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -176,16 +178,3 @@ class ParameterBinary(_message.Message, metaclass=GeneratedProtocolMessageType):
     left: ParameterExpression
     right: ParameterExpression
     def __init__(self, operator: _Optional[_Union[ParameterBinaryOperator, str]] = ..., left: _Optional[_Union[ParameterExpression, _Mapping]] = ..., right: _Optional[_Union[ParameterExpression, _Mapping]] = ...) -> None: ...
-
-@final
-class FileParameter(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    METADATA_FIELD_NUMBER: _ClassVar[int]
-    DEFAULT_VALUE_FIELD_NUMBER: _ClassVar[int]
-    REQUIRED_FIELD_NUMBER: _ClassVar[int]
-    MEDIA_TYPES_FIELD_NUMBER: _ClassVar[int]
-    metadata: _metadata_pb2.Metadata
-    default_value: str
-    required: bool
-    media_types: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., default_value: _Optional[str] = ..., required: _Optional[bool] = ..., media_types: _Optional[_Iterable[str]] = ...) -> None: ...

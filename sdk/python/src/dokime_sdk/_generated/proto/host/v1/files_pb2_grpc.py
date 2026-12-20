@@ -42,6 +42,11 @@ class FilesStub:
         Args:
             channel: A grpc.Channel.
         """
+        self.Default = channel.unary_unary(
+                '/dokime.host.v1.Files/Default',
+                request_serializer=dokime_dot_host_dot_v1_dot_files__pb2.FilesDefaultRequest.SerializeToString,
+                response_deserializer=dokime_dot_host_dot_v1_dot_files__pb2.FilesDefaultResponse.FromString,
+                _registered_method=True)
         self.Get = channel.unary_unary(
                 '/dokime.host.v1.Files/Get',
                 request_serializer=dokime_dot_host_dot_v1_dot_files__pb2.FilesGetRequest.SerializeToString,
@@ -74,6 +79,13 @@ class FilesServicer:
     Owns the Files resource on the host; callers are checked before handler admission.
     """
 
+    def Default(self, request, context):
+        """Resolve and Store a Template's Default Input
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def Get(self, request, context):
         """Read a bounded byte range from the Files resource; plugin selectors default to and are restricted to trusted caller identity.
         """
@@ -105,6 +117,11 @@ class FilesServicer:
 
 def add_FilesServicer_to_server(servicer, server):
     rpc_method_handlers = {
+            'Default': grpc.unary_unary_rpc_method_handler(
+                    servicer.Default,
+                    request_deserializer=dokime_dot_host_dot_v1_dot_files__pb2.FilesDefaultRequest.FromString,
+                    response_serializer=dokime_dot_host_dot_v1_dot_files__pb2.FilesDefaultResponse.SerializeToString,
+            ),
             'Get': grpc.unary_unary_rpc_method_handler(
                     servicer.Get,
                     request_deserializer=dokime_dot_host_dot_v1_dot_files__pb2.FilesGetRequest.FromString,
@@ -142,6 +159,33 @@ class Files:
 
     Owns the Files resource on the host; callers are checked before handler admission.
     """
+
+    @staticmethod
+    def Default(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dokime.host.v1.Files/Default',
+            dokime_dot_host_dot_v1_dot_files__pb2.FilesDefaultRequest.SerializeToString,
+            dokime_dot_host_dot_v1_dot_files__pb2.FilesDefaultResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
 
     @staticmethod
     def Get(request,

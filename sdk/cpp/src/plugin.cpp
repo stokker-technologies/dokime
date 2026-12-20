@@ -15,6 +15,7 @@
 #include "dokime/plugin/v1/steps.pb.h"
 #include "dokime/plugin/v1/test_cases.pb.h"
 #include "dokime/plugin/v1/traceability.pb.h"
+#include "inputs.hpp"
 #include <cctype>
 #include <google/protobuf/empty.pb.h>
 #include <google/protobuf/util/message_differencer.h>
@@ -318,7 +319,6 @@ void Plugin::suite(Suite suite) {
     *definition.mutable_metadata() = metadata(id, value.label.empty() ? templates::build_label(value.name) : value.label);
     definition.mutable_parameters()->Assign(value.parameters.begin(), value.parameters.end());
     definition.mutable_documents()->Assign(value.documents.begin(), value.documents.end());
-    definition.mutable_files()->Assign(value.files.begin(), value.files.end());
     for (auto &record : value.records) {
       const auto identity = bindings->identifiers.at(record.declaration.key);
       *record.contract.mutable_metadata() = metadata(identity, record.declaration.label.empty() ? identity : record.declaration.label);
@@ -406,20 +406,29 @@ void Plugin::suite(Suite suite) {
             *custom.message.mutable_parameters() = request.parameters();
             *custom.message.mutable_streams() = result.streams();
             materialize(custom, request.parameters());
+            const auto &resolved = custom.message.parameters();
+            if (resolved.size() != request.parameters().size() || std::any_of(resolved.begin(), resolved.end(), [&](const auto &entry) {
+                  auto original = request.parameters().find(entry.first);
+                  return original == request.parameters().end() || !MessageDifferencer::Equals(entry.second, original->second);
+                }))
+              throw invalid_argument("Materialize Test Case: Preserve the Resolved Parameters");
             result = move(custom.message);
           }
           TestCasesMaterializeResponse response;
           *response.mutable_test_case() = move(result);
           return response;
         }));
-    if (value.initialize) {
+    if (value.initialize || std::any_of(value.parameters.begin(), value.parameters.end(), [](const Parameter &item) {
+          return item.type() == VALUE_TYPE_FILE;
+        })) {
       definition.set_initialize(build_identifier("initialize", {}, id));
       registrar.add(Operation<ExecutionsInitializeRequest, ExecutionsInitializeResponse>(
           build_identifier("initialize", {}, id), VISIBILITY_PROTECTED,
           [state, plugin, bindings, id, initialize = move(value.initialize)](harmos::plugin::Context &transport,
                                                                              ExecutionsInitializeRequest request) {
             auto ctx = execution_context(transport, request, id, state, bindings, "Initialize Execution", {}, plugin);
-            initialize(ctx);
+            if (initialize)
+              initialize(ctx);
             return ExecutionsInitializeResponse{};
           }));
     }
@@ -428,9 +437,9 @@ void Plugin::suite(Suite suite) {
     registrar.add(Operation<ExecutionsCleanupRequest, ExecutionsCleanupResponse>(
         build_identifier("cleanup", {}, id), VISIBILITY_PROTECTED,
         [state, plugin, bindings, id, cleanup = move(value.cleanup)](harmos::plugin::Context &transport, ExecutionsCleanupRequest request) {
-          auto ctx = execution_context(transport, request, id, state, bindings, "Clean Up Execution", {}, plugin);
-          ctx.termination_ = request.termination();
           try {
+            auto ctx = execution_context(transport, request, id, state, bindings, "Clean Up Execution", {}, plugin);
+            ctx.termination_ = request.termination();
             if (cleanup)
               cleanup(ctx);
           } catch (...) {
@@ -451,6 +460,7 @@ Plugin &Plugin::context_operations() {
   registrar.add(HostOperation::BackendEnvironment);
   registrar.add(HostOperation::ContentArtifactsCreate);
   registrar.add(HostOperation::FilesUploadsCreate);
+  registrar.add(HostOperation::FilesRead);
   registrar.add(HostOperation::FilesUploadsAppend);
   registrar.add(HostOperation::FilesUploadsPublish);
   registrar.add(HostOperation::FilesUploadsDelete);
@@ -525,8 +535,11 @@ harmos::plugin::Plugin Plugin::compose() const {
         }));
     registrar.add(Contribution{contribution});
   }
-  if (suites_.suites_size())
-    registrar.add(Contribution{suites_});
+  if (suites_.suites_size()) {
+    auto suites = suites_;
+    detail::register_inputs(registrar, identifier_, suites);
+    registrar.add(Contribution{suites});
+  }
   if (prompts_.prompts_size())
     registrar.add(Contribution{prompts_});
   if (records_.records_size())

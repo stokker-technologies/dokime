@@ -56,6 +56,10 @@
     <Switch {checked} id={inputId} onCheckedChange={(next) => onChange(next ? "true" : "false")} />
     <label class="text-sm text-muted-foreground" for={inputId}>{checked ? "On" : "Off"}</label>
   </div>
+{:else if row.kind === "file"}
+  <p class={["flex items-center truncate text-sm", cellHeight, !row.raw && "text-muted-foreground"]} id={inputId}>
+    {row.raw || "No Default File"}
+  </p>
 {:else if row.kind === "list"}
   <ListChipsCell {definition} {invalid} raw={row.raw} {onChange} />
 {:else if row.kind === "segmented"}

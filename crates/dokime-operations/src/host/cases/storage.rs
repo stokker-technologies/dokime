@@ -36,6 +36,7 @@ use sha2::{Digest, Sha256};
 use crate::host::{Context, execution_state, files::transfer, views};
 use crate::{Error, Result};
 use dokime_protocol::host::{CasesCreateResponse, PlannedCase};
+use dokime_protocol::model::{origin::Kind, value};
 use dokime_storage::persisted::{self, Case, Plan, Scope};
 
 /* === Constants === */
@@ -82,6 +83,13 @@ pub(crate) async fn register(
     let digest = Sha256::digest(request_id.as_bytes());
     let identifier = views::hex(&digest);
     for (index, case) in reply.cases.iter_mut().enumerate() {
+        if let Some(Kind::PluginRun(run)) = case.origin.as_mut().and_then(|origin| origin.kind.as_mut()) {
+            for value in run.test_case.iter_mut().flat_map(|case| case.parameters.values_mut()) {
+                if let Some(value::Kind::File(input)) = &mut value.kind {
+                    crate::host::files::default::register(context, &run.plugin, input).await?;
+                }
+            }
+        }
         case.case_id = format!("case-{identifier}-{index}");
     }
     reply.receipt = None;

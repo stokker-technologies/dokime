@@ -93,7 +93,7 @@ PUBLIC_HOMES = {
             "Document",
             "Environment",
             "Expression",
-            "FileParameter",
+            "File",
             "Filter",
             "FilterOperator",
             "FrequencySeries",

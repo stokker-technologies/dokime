@@ -2,7 +2,7 @@
 use super::{Error, Session};
 use dokime_protocol::host;
 
-pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [89, 140, 140, 149, 170, 46, 70, 3, 182, 185, 52, 25, 31, 41, 107, 65, 143, 132, 26, 85, 67, 61, 211, 52, 137, 54, 35, 195, 78, 59, 249, 159];
+pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [3, 95, 78, 232, 29, 45, 26, 128, 41, 158, 65, 30, 106, 251, 106, 252, 250, 36, 111, 160, 105, 178, 140, 147, 173, 218, 85, 185, 40, 84, 190, 23];
 
 pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match path {
@@ -31,6 +31,7 @@ pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Resul
         "/dokime.host.v1.Executions/Start" => Box::pin(session.call::<host::ExecutionsStartRequest, host::ExecutionsStartResponse>("/dokime.host.v1.Executions/Start", payload)).await,
         "/dokime.host.v1.Executions/Steps" => Box::pin(session.call::<host::ExecutionsStepsRequest, host::ExecutionsStepsResponse>("/dokime.host.v1.Executions/Steps", payload)).await,
         "/dokime.host.v1.Executions/Stop" => Box::pin(session.call::<host::ExecutionsStopRequest, host::ExecutionsStopResponse>("/dokime.host.v1.Executions/Stop", payload)).await,
+        "/dokime.host.v1.Files/Default" => Box::pin(session.call::<host::FilesDefaultRequest, host::FilesDefaultResponse>("/dokime.host.v1.Files/Default", payload)).await,
         "/dokime.host.v1.Files/Delete" => Box::pin(session.call::<host::FilesDeleteRequest, host::FilesDeleteResponse>("/dokime.host.v1.Files/Delete", payload)).await,
         "/dokime.host.v1.Files/Get" => Box::pin(session.call::<host::FilesGetRequest, host::FilesGetResponse>("/dokime.host.v1.Files/Get", payload)).await,
         "/dokime.host.v1.Files/Read" => Box::pin(session.call::<host::FilesReadRequest, host::FilesReadResponse>("/dokime.host.v1.Files/Read", payload)).await,

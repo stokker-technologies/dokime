@@ -40,6 +40,7 @@ set(plugin_protocols
   "${DOKIME_PROTO_ROOT}/dokime/model/v1/traceability.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/criteria.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/executions.proto"
+  "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/files.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/steps.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/sync.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/test_cases.proto"
@@ -140,14 +141,14 @@ else()
   set(DOKIME_CXX_WARNINGS -Wall -Wextra -Werror)
 endif()
 add_library(dokime_plugin STATIC src/plugin.cpp src/context.cpp src/operations.cpp src/configuration.cpp src/transport.cpp
-  src/transfers.cpp src/generated/host.cpp)
+  src/transfers.cpp src/inputs.cpp src/generated/host.cpp)
 add_library(Dokime::Plugin ALIAS dokime_plugin)
 set_target_properties(dokime_plugin PROPERTIES EXPORT_NAME Plugin)
 target_compile_features(dokime_plugin PUBLIC cxx_std_20)
 target_include_directories(dokime_plugin PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(dokime_plugin PUBLIC dokime_plugin_protocol)
+target_link_libraries(dokime_plugin PUBLIC dokime_plugin_protocol PRIVATE OpenSSL::Crypto)
 target_compile_options(dokime_plugin PRIVATE ${DOKIME_CXX_WARNINGS})
 add_library(dokime_client STATIC src/client.cpp src/handles.cpp src/connection.cpp)
 add_library(Dokime::Client ALIAS dokime_client)

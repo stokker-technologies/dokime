@@ -37,3 +37,6 @@ pub use harmos_protocol::host::TimeSleepResponse;
 pub use harmos_protocol::host::plugins::SettingsListResponse;
 pub use harmos_protocol::host::plugins::StateGetResponse;
 pub use harmos_protocol::host::plugins::StatePutResponse;
+pub mod plugin {
+    pub use crate::wire::plugin::FilesReadResponse;
+}

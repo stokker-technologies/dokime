@@ -5,18 +5,10 @@
   import { Check } from "@lucide/svelte";
   import { untrack } from "svelte";
   import type { ConnectedSession } from "../../app/native-session/session";
-  import { operatorArtifactUploadOptions } from "../../components/artifact-upload-mutation";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import { type EditorParameterRow, editorProblems, editorRow, seedEditorRows } from "../../components/parameter-editor/model";
   import ParameterEditor from "../../components/parameter-editor/ParameterEditor.svelte";
-  import {
-    buildPayload,
-    createPlanSelection,
-    type FileRowState,
-    initialFileRows,
-    registeredParameterRaw,
-    titleCaseIdentifier,
-  } from "../../components/start-cycle-form-model";
+  import { buildPayload, createPlanSelection, registeredParameterRaw, titleCaseIdentifier } from "../../components/start-cycle-form-model";
   import { apiSelection } from "../../components/suite-picker/model";
   import { appendTestCycleOptions, previewTestCycleOptions } from "../../components/suite-picker/server-state";
   import CopyableTraceabilityValue from "../../components/traceability/CopyableTraceabilityValue.svelte";
@@ -25,7 +17,7 @@
   import { failureOf } from "../../lib/notification-details";
   import NewCycleDialog from "../cycles-home/NewCycleDialog.svelte";
   import { toast } from "../../lib/notifications";
-  import type { FileDefinition, PreviewTestCycleResponse, SuiteTemplateEntry, TestSuiteEntry } from "../../lib/types";
+  import type { PreviewTestCycleResponse, SuiteTemplateEntry, TestSuiteEntry } from "../../lib/types";
   import { parameterOverridesStatus, parameterOverridesStore } from "../../stores/parameter-overrides-store";
   import { storeState } from "../../stores/store-state";
   import ActiveCycleInline from "./ActiveCycleInline.svelte";
@@ -69,13 +61,8 @@
     () => appendTestCycleOptions(session),
     () => session.queryClient,
   );
-  const uploadMutation = createMutation(
-    () => operatorArtifactUploadOptions(session),
-    () => session.queryClient,
-  );
 
   let rows = $state.raw<EditorParameterRow[]>(untrack(() => seedEditorRows(template, overrides()[template.template_id])));
-  let fileRows = $state.raw<FileRowState[]>(untrack(() => initialFileRows(template)));
   let step = $state<"parameters" | "summary">("parameters");
   let preview = $state.raw<PreviewTestCycleResponse | null>(null);
   let error = $state.raw<unknown>();
@@ -95,23 +82,17 @@
         notificationFailure: {
           reason: "validation",
           operation: "Cases.Create",
-          problems: editorProblems(rows, fileRows, template.file_definitions),
+          problems: editorProblems(rows),
         },
       },
       "Template Inputs Need Attention",
     ),
   );
   const problems = $derived(validation.problems?.length ?? 0);
-  const payload = $derived(
-    buildPayload(
-      rows.map(({ name, parsed, raw }) => ({ name, parsed, raw })),
-      fileRows,
-    ),
-  );
+  const payload = $derived(buildPayload(rows.map(({ name, parsed, raw }) => ({ name, parsed, raw }))));
   const selections = $derived([
     apiSelection(
       createPlanSelection({
-        files: payload.files,
         suiteId: suite.suite_id,
         suiteName: suite.name,
         template,
@@ -143,44 +124,9 @@
   }
 
   function resetAll() {
-    if (!fileRows.some((row) => row.uploading)) {
-      error = undefined;
-      rows = rows.map((row) => editorRow(row.definition, registeredParameterRaw(row.definition)));
-      clearTemplateOverrides(template.template_id);
-      fileRows = initialFileRows(template);
-    }
-  }
-
-  function changeFile(name: string, change: Partial<FileRowState>) {
-    fileRows = fileRows.map((row) => (row.name === name ? { ...row, ...change } : row));
-  }
-
-  function resetFile(name: string) {
-    if (!fileRows.find((row) => row.name === name)?.uploading) {
-      changeFile(name, { path: template.file_definitions.find((definition) => definition.name === name)?.default ?? "", error: null });
-    }
-  }
-
-  async function uploadFile(definition: FileDefinition, file: File | undefined) {
-    if (!file) {
-      return;
-    }
-    changeFile(definition.name, { error: null, uploading: true });
-    try {
-      const artifact = await uploadMutation.mutateAsync({
-        description: definition.description ?? undefined,
-        file,
-        filename: file.name,
-        groupId: "test-inputs",
-        groupLabel: "Test Inputs",
-        label: definition.label ?? definition.name,
-        mediaType: file.type || "application/octet-stream",
-      });
-      changeFile(definition.name, { error: null, path: artifact.path, uploading: false });
-    } catch (reason) {
-      const failure = failureOf(reason, "Operation Failed");
-      changeFile(definition.name, { error: failure.message, failure, uploading: false });
-    }
+    error = undefined;
+    rows = rows.map((row) => editorRow(row.definition, registeredParameterRaw(row.definition)));
+    clearTemplateOverrides(template.template_id);
   }
 
   async function submit(reviewed?: PreviewTestCycleResponse) {
@@ -311,17 +257,7 @@
             </div>
           {/if}
           <fieldset disabled={!parameters().ready}>
-            <ParameterEditor
-              fileDefinitions={template.file_definitions}
-              {fileRows}
-              onChangeRaw={changeRaw}
-              onFileChange={(definition, file) => void uploadFile(definition, file)}
-              onFilePathChange={(name, path) => changeFile(name, { error: null, path })}
-              onResetAll={resetAll}
-              onResetFile={resetFile}
-              onResetRow={resetRow}
-              {rows}
-            />
+            <ParameterEditor onChangeRaw={changeRaw} onResetAll={resetAll} onResetRow={resetRow} {rows} />
           </fieldset>
         </div>
       {:else if preview}

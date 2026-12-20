@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1b\x64okime/model/v1/files.proto\x12\x0f\x64okime.model.v1\"8\n\x10\x43\x61pturedArtifact\x12\x10\n\x08\x61rtifact\x18\x01 \x01(\t\x12\x12\n\nsize_bytes\x18\x02 \x01(\x04\"]\n\nCaptureGap\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12\x31\n\x06reason\x18\x03 \x01(\x0e\x32!.dokime.model.v1.CaptureGapReason*\xeb\x01\n\x10\x43\x61ptureGapReason\x12\"\n\x1e\x43\x41PTURE_GAP_REASON_UNSPECIFIED\x10\x00\x12 \n\x1c\x43\x41PTURE_GAP_REASON_TRUNCATED\x10\x01\x12\x1f\n\x1b\x43\x41PTURE_GAP_REASON_REPLACED\x10\x02\x12\x1f\n\x1b\x43\x41PTURE_GAP_REASON_VANISHED\x10\x03\x12\"\n\x1e\x43\x41PTURE_GAP_REASON_INTERRUPTED\x10\x05\"\x04\x08\x04\x10\x04*%CAPTURE_GAP_REASON_RESUME_UNSUPPORTEDB\t\xaa\x02\x06\x44okimeb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1b\x64okime/model/v1/files.proto\x12\x0f\x64okime.model.v1\"!\n\x11\x46ilesContribution\x12\x0c\n\x04read\x18\x01 \x01(\t\"8\n\x10\x43\x61pturedArtifact\x12\x10\n\x08\x61rtifact\x18\x01 \x01(\t\x12\x12\n\nsize_bytes\x18\x02 \x01(\x04\"]\n\nCaptureGap\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12\x31\n\x06reason\x18\x03 \x01(\x0e\x32!.dokime.model.v1.CaptureGapReason*\xeb\x01\n\x10\x43\x61ptureGapReason\x12\"\n\x1e\x43\x41PTURE_GAP_REASON_UNSPECIFIED\x10\x00\x12 \n\x1c\x43\x41PTURE_GAP_REASON_TRUNCATED\x10\x01\x12\x1f\n\x1b\x43\x41PTURE_GAP_REASON_REPLACED\x10\x02\x12\x1f\n\x1b\x43\x41PTURE_GAP_REASON_VANISHED\x10\x03\x12\"\n\x1e\x43\x41PTURE_GAP_REASON_INTERRUPTED\x10\x05\"\x04\x08\x04\x10\x04*%CAPTURE_GAP_REASON_RESUME_UNSUPPORTEDB\t\xaa\x02\x06\x44okimeb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -32,10 +32,12 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'dokime_sdk._generated.proto
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'\252\002\006Dokime'
-  _globals['_CAPTUREGAPREASON']._serialized_start=202
-  _globals['_CAPTUREGAPREASON']._serialized_end=437
-  _globals['_CAPTUREDARTIFACT']._serialized_start=48
-  _globals['_CAPTUREDARTIFACT']._serialized_end=104
-  _globals['_CAPTUREGAP']._serialized_start=106
-  _globals['_CAPTUREGAP']._serialized_end=199
+  _globals['_CAPTUREGAPREASON']._serialized_start=237
+  _globals['_CAPTUREGAPREASON']._serialized_end=472
+  _globals['_FILESCONTRIBUTION']._serialized_start=48
+  _globals['_FILESCONTRIBUTION']._serialized_end=81
+  _globals['_CAPTUREDARTIFACT']._serialized_start=83
+  _globals['_CAPTUREDARTIFACT']._serialized_end=139
+  _globals['_CAPTUREGAP']._serialized_start=141
+  _globals['_CAPTUREGAP']._serialized_end=234
 # @@protoc_insertion_point(module_scope)

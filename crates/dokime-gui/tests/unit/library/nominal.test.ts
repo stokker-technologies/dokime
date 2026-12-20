@@ -23,9 +23,9 @@ import { ValueType } from "@generated/host/model";
 
 // Local Imports
 import { type EditorParameterRow, editorProblems, editorRow } from "@/components/parameter-editor/model";
-import { titleCaseIdentifier } from "@/components/start-cycle-form-model";
+import { buildPayload, registeredParameterRaw, titleCaseIdentifier } from "@/components/start-cycle-form-model";
 import { artifactLabel } from "@/lib/dashboard";
-import type { FileDefinition, ParameterDefinition } from "@/lib/types";
+import type { ParameterDefinition } from "@/lib/types";
 import type { CycleRow } from "@/features/cycles-home/cycles-model";
 import ActiveCycleInline from "@/features/library/ActiveCycleInline.svelte";
 import ActiveCyclePickerList from "@/features/library/ActiveCyclePickerList.svelte";
@@ -127,25 +127,8 @@ test("Template Problems Keep Each Field and Its Validation Cause", () => {
   } as ParameterDefinition;
   const invalid = editorRow(definition, "invalid-voltage");
   assert.equal(invalid.parsed.ok, false);
-  const files = [
-    { name: "input", label: "Input File", required: true },
-    { name: "capture", label: "Capture", required: false },
-    { name: "optional", required: false },
-  ] as FileDefinition[];
-  const fileRows = [{ name: "capture", path: "capture.bin", error: "fixture-upload-refused", uploading: false }];
-  const problems = editorProblems([invalid], fileRows, files);
-  assert.deepEqual(
-    problems.map((problem) => problem.label),
-    ["Input Voltage", "Input File", "Capture"],
-  );
-  assert.equal(problems[0].message, invalid.parsed.ok ? undefined : invalid.parsed.error);
-  assert.equal(problems[2].message, fileRows[0].error);
-  const corrected = editorRow(definition, "230");
-  const completeRows = [
-    { name: "input", path: "input.bin", error: null, uploading: false },
-    { ...fileRows[0], error: null },
-  ];
-  assert.deepEqual(editorProblems([corrected], completeRows, files), []);
+  assert.deepEqual(editorProblems([invalid]), [{ label: "Input Voltage", message: invalid.parsed.ok ? undefined : invalid.parsed.error }]);
+  assert.deepEqual(editorProblems([editorRow(definition, "230")]), []);
 });
 
 test("Summary Skip", () => {
@@ -299,8 +282,14 @@ test("Canonical Host Catalog Preserves Typed Parameters and Exclusive Ranges", (
               },
             },
           },
+          {
+            metadata: { identifier: "input" },
+            type: ValueType.FILE,
+            required: true,
+            mediaTypes: ["text/csv"],
+            expression: { kind: { case: "literal", value: { kind: { case: "file", value: { name: "sample.csv" } } } } },
+          },
         ],
-        files: [{ metadata: { identifier: "input" }, defaultValue: "sample.csv", required: true, mediaTypes: ["text/csv"] }],
         steps: [
           { metadata: { identifier: "energize", label: "Energize Supply" }, operation: "fixture.template.step.0" },
           { metadata: { identifier: "inspect", label: "Inspect Charger" }, operation: "fixture.template.step.1" },
@@ -310,7 +299,7 @@ test("Canonical Host Catalog Preserves Typed Parameters and Exclusive Ranges", (
   });
   const suite = fromBinary(SuiteSchema, toBinary(SuiteSchema, definition));
   const projected = mapSuite(suite);
-  const [range, unsigned, names] = projected.members[0].parameter_definitions;
+  const [range, unsigned, names, input] = projected.members[0].parameter_definitions;
   assert.deepEqual(range.values, [4, 2, 0]);
   assert.equal(range.unit, "K");
   assert.equal(range.metadata.runtime_writable, true);
@@ -322,7 +311,9 @@ test("Canonical Host Catalog Preserves Typed Parameters and Exclusive Ranges", (
   );
   assert.deepEqual(names.values, [["first", "second"]]);
   assert.deepEqual(names.list, { element_type: "string", min_items: 2, max_items: 3 });
-  assert.equal(projected.members[0].file_definitions[0].default, "sample.csv");
+  // A File Parameter States Its Default and Leaves the Choice to the Host
+  assert.deepEqual([input.value_type, input.values], ["file", ["sample.csv"]]);
+  assert.deepEqual(buildPayload([editorRow(input, registeredParameterRaw(input))]).values, {});
   // The Declared Procedure Reaches the Library in Order Before Any Case Exists
   const template = projected.members[0];
   assert.deepEqual(

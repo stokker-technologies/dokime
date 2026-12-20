@@ -58,12 +58,34 @@ pub(crate) fn print<T: ReflectMessage>(value: &T, json: bool) -> crate::Result<(
         message.serialize_with_options(&mut serializer, &options)?;
         println!("{}", String::from_utf8(bytes)?);
     } else {
+        display_files(&mut message);
         println!("{message:#}");
     }
     Ok(())
 }
 
 /* === Private Functions === */
+
+// Human Output Shows the File Name. Structured Output Preserves the Complete Reference.
+fn display_files(message: &mut prost_reflect::DynamicMessage) {
+    use prost_reflect::Value;
+    if message.descriptor().full_name() == "dokime.model.v1.Value" && message.has_field_by_name("file") {
+        let name = message.get_field_by_name("file").unwrap().as_message().unwrap().get_field_by_name("name").unwrap().into_owned();
+        message.set_field_by_name("text", name);
+        return;
+    }
+    fn visit(value: &mut Value) {
+        match value {
+            Value::Message(message) => display_files(message),
+            Value::List(items) => items.iter_mut().for_each(visit),
+            Value::Map(items) => items.values_mut().for_each(visit),
+            _ => {}
+        }
+    }
+    for (_, value) in message.fields_mut() {
+        visit(value);
+    }
+}
 
 /* === Tests === */
 

@@ -135,6 +135,9 @@ impl PluginProcess {
             }
         };
         // A Project Launcher Such as `uv run` Uses the Plugin Project's Own Environment, Not the One Dokime Runs In.
+        if let Some(root) = &managed.directory {
+            managed.environment.insert("DOKIME_PLUGIN_ROOT".into(), Some(root.canonicalize()?.into_os_string()));
+        }
         managed.environment.insert("UV_PROJECT_ENVIRONMENT".into(), None);
         managed.environment.extend(environment.iter().map(|(name, value)| (name.into(), Some(value.into()))));
         let owner = managed.executable.display().to_string();

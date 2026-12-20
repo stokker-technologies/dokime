@@ -24,7 +24,6 @@ from google.protobuf.message import Message
 
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk._generated.proto.model.v1.expressions_pb2 import DataExpression, TransformExpression
-from dokime_sdk._generated.proto.model.v1.parameters_pb2 import FileParameter
 from dokime_sdk._generated.proto.model.v1.plots_pb2 import Plot
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import TestCaseTemplate
 
@@ -174,7 +173,6 @@ class _Template:
     streams: Sequence[type[Observer[Any]] | Stream[Any]] = ()
     records: Sequence[Record[Any]] = ()
     documents: Sequence["Document"] = ()
-    files: Sequence[FileParameter] = ()
     prompts: Sequence[PromptDeclaration] = field(init=False)
     _methods: dict[str, Any] = field(init=False, repr=False)
     _identifiers: dict[int, str] = field(default_factory=dict, init=False, repr=False)
@@ -305,7 +303,6 @@ class _Template:
             materialize=self._lifecycle["materialize"],
             cleanup=self._lifecycle["cleanup"],
             parameters=[item._definition() for item in (self.parameters or Parameters)._fields().values()],
-            files=self.files,
             documents=[item.message for item in self.documents],
         )
         if self._methods.get("initialize") is not TestTemplate.initialize:
@@ -339,7 +336,6 @@ class _Template:
 class TestTemplate:
     identifier: ClassVar[str | None] = None
     label: ClassVar[str | None] = None
-    files: ClassVar[Sequence[FileParameter]] = ()
     documents: ClassVar[Sequence["Document"]] = ()
     parameters: ClassVar[type[Parameters] | None] = None
     streams: ClassVar[Sequence[type[Observer[Any]] | Stream[Any]]] = ()
@@ -533,7 +529,6 @@ def bind_suite(declaration: type[Suite], prefix: str, record_ids: Mapping[str, s
             item,
             item.label or build_label(item.__name__),
             item.identifier,
-            files=tuple(deepcopy(item.files)),
             documents=tuple(item.documents),
             parameters=item.parameters,
             streams=tuple(item.streams),

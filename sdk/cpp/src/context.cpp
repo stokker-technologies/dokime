@@ -11,6 +11,7 @@
 
 #include "dokime/templates/context.hpp"
 #include "dokime/detail/transfers.hpp"
+#include "inputs.hpp"
 
 using std::invalid_argument;
 using std::lock_guard;
@@ -94,7 +95,16 @@ void detail::Executions::clear() {
 Context::Context(harmos::plugin::Context &transport, TestCase test_case, string item, shared_ptr<detail::Resources> resources,
                  shared_ptr<const detail::Bindings> bindings, shared_ptr<dokime::detail::PluginState> plugin)
     : operations::Context(transport, move(plugin)), test_case_(move(test_case)), item_(move(item)), resources_(move(resources)),
-      bindings_(move(bindings)) {}
+      bindings_(move(bindings)) {
+  if (!test_case_.parameters().empty())
+    std::call_once(resources_->inputs, [&] {
+      for (const auto &[key, value] : test_case_.parameters())
+        if (value.has_file())
+          dokime::detail::download_input(value.file(), [&](std::uint64_t offset) {
+            return host().files.read(value.file().file(), offset, 0).data();
+          });
+    });
+}
 
 void Context::log(string text, Severity severity, optional<string> request_id) {
   HostEvidenceLogsAppendOptions options;

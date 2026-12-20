@@ -93,7 +93,7 @@ pub(super) fn validate(identifier: &str, value: &TraceabilityEntry) -> Result<()
 
 fn valid_value(value: &Value) -> bool {
     match &value.kind {
-        None => false,
+        None | Some(value::Kind::File(_)) => false,
         Some(value::Kind::List(values)) => values.values.iter().all(valid_value),
         Some(_) => true,
     }

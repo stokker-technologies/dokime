@@ -28,8 +28,10 @@ use tokio::sync::OnceCell;
 use tokio::task::JoinSet;
 
 // Local Imports
-use crate::host::{Context, complete};
+use crate::host::{Context, complete, content, files, views::hex};
 use crate::{Error, Resources, Result};
+use dokime_protocol::host::{FilesGetRequest, content::ArtifactsCreateRequest};
+use dokime_protocol::model::{ArtifactScope, FileSource, TestCase, TestCaseTemplate};
 use dokime_protocol::model::{Metadata, TraceabilityContribution, TraceabilityEntry, Value, value};
 use dokime_protocol::plugin::{TraceabilityReadRequest, TraceabilityReadResponse};
 
@@ -136,6 +138,10 @@ impl Defaults {
                     metadata.label.clone_from(&metadata.identifier);
                 }
                 metadata.identifier = format!("{}.{}", description.id, metadata.identifier);
+                if metadata.identifier.starts_with("inputs.") {
+                    tracing::warn!(entry = %metadata.identifier, "Read Plugin Traceability: Choose an Identifier Outside the Reserved 'inputs.' Namespace");
+                    return false;
+                }
                 entry.source.clone_from(&description.id);
                 true
             });
@@ -152,6 +158,60 @@ impl Defaults {
 }
 
 /* === Public Functions === */
+
+/// Attach the Frozen Inputs Before Invoking Any Plugin Handler.
+pub async fn inputs(resources: &Resources, template: &TestCaseTemplate, case: &TestCase) -> Result<()> {
+    let context = &resources.context;
+    for (name, value) in &case.parameters {
+        let Some(value::Kind::File(input)) = &value.kind else { continue };
+        let metadata = template
+            .parameters
+            .iter()
+            .filter_map(|p| p.metadata.as_ref())
+            .find(|m| m.identifier == *name)
+            .ok_or_else(|| Error::Invalid(format!("Record Inputs: Declare Parameter {name}")))?;
+        let source = match input.source() {
+            FileSource::Default => "Default",
+            FileSource::Uploaded => "Uploaded",
+            _ => return Err(Error::Invalid(format!("Record Inputs: Resolve the Source of {name}"))),
+        };
+        if files::default::invalid_name(name) || files::default::invalid_name(&input.name) {
+            return Err(Error::Invalid(format!("Record Inputs: Supply Safe Names for {name}")));
+        }
+        let file = input
+            .file
+            .as_ref()
+            .filter(|file| file.sha256 == input.sha256 && file.length == input.size_bytes)
+            .ok_or_else(|| Error::Invalid(format!("Record Inputs: Restore the Published File for {name}")))?;
+        let identifier = format!("inputs.{name}");
+        {
+            let _guard = context.administration.lock().await;
+            files::get::handle(context, FilesGetRequest { file: Some(file.clone()), at: None })
+                .await
+                .map_err(|e| Error::Precondition(format!("Record Inputs: Restore {name} Before Starting: {e}")))?;
+            content::attach_artifact(
+                context,
+                ArtifactsCreateRequest {
+                    file: Some(file.clone()),
+                    scope: Some(ArtifactScope {
+                        execution_id: Some(resources.execution.clone()),
+                        ..Default::default()
+                    }),
+                    filename: format!("Inputs/{name}/{}", input.name),
+                    content_type: input.media_type.clone(),
+                    request_id: identifier.clone(),
+                    ..Default::default()
+                },
+                true,
+            )
+            .await
+            .map_err(|error| Error::Precondition(format!("Record Inputs: Attach {name} Before Starting: {error}")))?;
+        }
+        let value = text(format!("{} · {source} · SHA-256 {}", input.name, hex(&file.sha256)));
+        save(resources, &identifier, entry(&identifier, &metadata.label, value, "Inputs", SOURCE), resources.clock.now_ns()).await?;
+    }
+    Ok(())
+}
 
 /// Write the Application's, the Operator's and Every Ready Plugin's Default Traceability Before the Execution's First Step.
 ///
@@ -200,23 +260,7 @@ pub async fn write(resources: &Resources) {
     let now = resources.clock.now_ns();
     for value in entries {
         let identifier = value.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default();
-        let saved = resources
-            .store
-            .set_resource_value(
-                &resources.execution,
-                &format!("traceability/{identifier}"),
-                &0_u64.to_be_bytes(),
-                &format!("default:{identifier}"),
-                dokime_storage::Evidence {
-                    kind: "traceability".into(),
-                    payload: value.encode_to_vec(),
-                    source_ns: now,
-                    receipt_ns: now,
-                    ..Default::default()
-                },
-            )
-            .await;
-        if let Err(error) = saved {
+        if let Err(error) = save(resources, &identifier, value, now).await {
             tracing::warn!(entry = %identifier, %error, "Write Default Traceability: The Execution Runs Without It");
         }
     }
@@ -233,6 +277,26 @@ async fn read(context: &Context, operation: &str) -> Result<TraceabilityReadResp
     let mut pending = PendingRead(invocation);
     let payload = (&mut pending.0).await.map_err(native)?;
     Ok(TraceabilityReadResponse::decode(payload.as_slice())?)
+}
+
+async fn save(resources: &Resources, identifier: &str, value: TraceabilityEntry, now: i64) -> Result<()> {
+    resources
+        .store
+        .set_resource_value(
+            &resources.execution,
+            &format!("traceability/{identifier}"),
+            &0_u64.to_be_bytes(),
+            &format!("default:{identifier}"),
+            dokime_storage::Evidence {
+                kind: "traceability".into(),
+                payload: value.encode_to_vec(),
+                source_ns: now,
+                receipt_ns: now,
+                ..Default::default()
+            },
+        )
+        .await?;
+    Ok(())
 }
 
 fn entry(identifier: &str, label: &str, value: Value, section: &str, source: &str) -> TraceabilityEntry {

@@ -77,6 +77,9 @@ pub(crate) fn validate(
             .as_ref()
             .ok_or_else(|| Error::Invalid("Answer Prompt: Reconnect the Plugin with Named Fields".into()))?
             .identifier;
+        if field.r#type == ValueType::File as i32 {
+            return Err(Error::Invalid(format!("Answer Prompt: Declare a Scalar Type for {name}")));
+        }
         let Some(value) = values.get(name) else {
             if field.required {
                 return Err(Error::Invalid(format!("Answer Prompt: Supply the Required Field {name}")));

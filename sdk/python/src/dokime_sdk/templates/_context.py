@@ -22,7 +22,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from harmos import plugin
 
 # Local Imports
-from .. import operations
+from .. import _inputs, operations
 from .._authoring import PromptDeclaration, Record, TraceabilityEntry, _Template, prompt
 from .._client import create_note
 from .._evidence import RecordsQuery
@@ -33,7 +33,7 @@ from .._generated.proto.model.v1.prompts_pb2 import Prompt
 from .._parameters import Parameters
 from .._payloads import Payload, pack
 from .._transfers import publish_artifact
-from .._values import Artifact, Note, Scalar, Statistics, Termination, decode
+from .._values import Artifact, File, Note, Scalar, Statistics, Termination, decode
 from ._captures import Capture, CaptureResult, Environment, Source
 from ._documents import Document, Section
 
@@ -67,6 +67,14 @@ class Context(operations.Context):
         self.termination = Termination(termination) if termination is not None else None
         self._template = template
         self._stream_identities = ChainMap(template._identifiers, owner._streams)
+
+    async def _prepare_inputs(self) -> None:
+        if any(isinstance(item, File) for item in self._parameters.values()):
+            values = dict(self._parameters)
+            for name, item in values.items():
+                if isinstance(item, File):
+                    values[name] = await _inputs.download(self._host.files, item)
+            self._parameters = MappingProxyType(values)
 
     @property
     def execution(self) -> str:

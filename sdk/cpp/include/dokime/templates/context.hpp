@@ -82,6 +82,7 @@ template <class T, class C> struct WindowObserver {
 
 namespace detail {
 struct Resources {
+  std::once_flag inputs;
   std::mutex mutex;
   TestCase test_case;
   std::unordered_map<std::type_index, std::shared_ptr<void>> values;
@@ -101,6 +102,9 @@ class Context : public operations::Context {
 
 public:
   using operations::Context::operation;
+  std::optional<File> file(const std::string &identifier) const {
+    return File::read(test_case_, identifier, true);
+  }
   const google::protobuf::Map<std::string, Value> &parameters() const {
     return test_case_.parameters();
   }

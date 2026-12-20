@@ -113,6 +113,9 @@ function readValue(value: Wire<Value> | undefined, depth: number): unknown {
       return new NativeExactValue(kind.value.negative, kind.value.numerator, kind.value.denominator);
     case "data":
       return kind.value;
+    // A File Reads as Its Name; Its Bytes Are an Artifact of the Execution.
+    case "file":
+      return kind.value.name;
     case "list":
       return kind.value.values.map((item) => readValue(item, depth + 1));
     case "datetime": {
@@ -156,6 +159,8 @@ export function valueTypeName(type: ValueType): string {
       return "array";
     case ValueType.DATETIME:
       return "datetime";
+    case ValueType.FILE:
+      return "file";
     default:
       return "unknown";
   }

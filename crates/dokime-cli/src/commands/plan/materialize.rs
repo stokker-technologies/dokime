@@ -93,7 +93,6 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
                         value: Some(SelectionValues { values }),
                     })
                     .collect(),
-                ..Default::default()
             }],
             ..Default::default()
         }),

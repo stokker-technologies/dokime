@@ -48,7 +48,7 @@ pub const ID: &str = "dokime.host.v1.Files/Read";
 pub async fn handle(context: &Context, request: FilesReadRequest) -> Result<FilesReadResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
         let file = request.file.ok_or_else(|| Error::Invalid(format!("{ID}: Supply Its Reference")))?;
-        transfer::authorize(context, &file)?;
+        transfer::authorize(context, &file, true)?;
         let maximum = transfer::chunk_bytes(context).await? as u64;
         let max_bytes = if request.max_bytes == 0 { maximum } else { request.max_bytes };
         if max_bytes > maximum {

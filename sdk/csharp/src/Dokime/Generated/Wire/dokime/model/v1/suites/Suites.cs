@@ -34,25 +34,24 @@ namespace Dokime;
             "GAIgAygLMiEuZG9raW1lLm1vZGVsLnYxLlRlc3RDYXNlVGVtcGxhdGVSCXRl",
             "bXBsYXRlcxISCgR0YWdzGAMgAygJUgR0YWdzEkQKEHBhcmFtZXRlcl9ncm91",
             "cHMYBCADKAsyGS5kb2tpbWUubW9kZWwudjEuTWV0YWRhdGFSD3BhcmFtZXRl",
-            "ckdyb3VwcxIgCgt1bmF2YWlsYWJsZRgFIAEoCFILdW5hdmFpbGFibGUi/AMK",
+            "ckdyb3VwcxIgCgt1bmF2YWlsYWJsZRgFIAEoCFILdW5hdmFpbGFibGUixgMK",
             "EFRlc3RDYXNlVGVtcGxhdGUSNQoIbWV0YWRhdGEYASABKAsyGS5kb2tpbWUu",
             "bW9kZWwudjEuTWV0YWRhdGFSCG1ldGFkYXRhEjoKCnBhcmFtZXRlcnMYAiAD",
-            "KAsyGi5kb2tpbWUubW9kZWwudjEuUGFyYW1ldGVyUgpwYXJhbWV0ZXJzEjQK",
-            "BWZpbGVzGAMgAygLMh4uZG9raW1lLm1vZGVsLnYxLkZpbGVQYXJhbWV0ZXJS",
-            "BWZpbGVzEjcKCWRvY3VtZW50cxgEIAMoCzIZLmRva2ltZS5tb2RlbC52MS5E",
-            "b2N1bWVudFIJZG9jdW1lbnRzEhIKBHRhZ3MYBSADKAlSBHRhZ3MSIAoLbWF0",
-            "ZXJpYWxpemUYBiABKAlSC21hdGVyaWFsaXplEiMKCmluaXRpYWxpemUYByAB",
-            "KAlIAFIKaW5pdGlhbGl6ZYgBARIdCgdjbGVhbnVwGAggASgJSAFSB2NsZWFu",
-            "dXCIAQESRAoQcGFyYW1ldGVyX2dyb3VwcxgJIAMoCzIZLmRva2ltZS5tb2Rl",
-            "bC52MS5NZXRhZGF0YVIPcGFyYW1ldGVyR3JvdXBzEisKBXN0ZXBzGAogAygL",
-            "MhUuZG9raW1lLm1vZGVsLnYxLlN0ZXBSBXN0ZXBzQg0KC19pbml0aWFsaXpl",
-            "QgoKCF9jbGVhbnVwQgmqAgZEb2tpbWViBnByb3RvMw=="));
+            "KAsyGi5kb2tpbWUubW9kZWwudjEuUGFyYW1ldGVyUgpwYXJhbWV0ZXJzEjcK",
+            "CWRvY3VtZW50cxgEIAMoCzIZLmRva2ltZS5tb2RlbC52MS5Eb2N1bWVudFIJ",
+            "ZG9jdW1lbnRzEhIKBHRhZ3MYBSADKAlSBHRhZ3MSIAoLbWF0ZXJpYWxpemUY",
+            "BiABKAlSC21hdGVyaWFsaXplEiMKCmluaXRpYWxpemUYByABKAlIAFIKaW5p",
+            "dGlhbGl6ZYgBARIdCgdjbGVhbnVwGAggASgJSAFSB2NsZWFudXCIAQESRAoQ",
+            "cGFyYW1ldGVyX2dyb3VwcxgJIAMoCzIZLmRva2ltZS5tb2RlbC52MS5NZXRh",
+            "ZGF0YVIPcGFyYW1ldGVyR3JvdXBzEisKBXN0ZXBzGAogAygLMhUuZG9raW1l",
+            "Lm1vZGVsLnYxLlN0ZXBSBXN0ZXBzQg0KC19pbml0aWFsaXplQgoKCF9jbGVh",
+            "bnVwQgmqAgZEb2tpbWViBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.DocumentsReflection.Descriptor, global::Dokime.ExecutionReflection.Descriptor, global::Dokime.MetadataReflection.Descriptor, global::Dokime.ParametersReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Suites), global::Dokime.Suites.Parser, new[]{ "Suites_" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.SuiteDefinition), global::Dokime.SuiteDefinition.Parser, new[]{ "Metadata", "Templates", "Tags", "ParameterGroups", "Unavailable" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.TestCaseTemplate), global::Dokime.TestCaseTemplate.Parser, new[]{ "Metadata", "Parameters", "Files", "Documents", "Tags", "Materialize", "Initialize", "Cleanup", "ParameterGroups", "Steps" }, new[]{ "Initialize", "Cleanup" }, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.TestCaseTemplate), global::Dokime.TestCaseTemplate.Parser, new[]{ "Metadata", "Parameters", "Documents", "Tags", "Materialize", "Initialize", "Cleanup", "ParameterGroups", "Steps" }, new[]{ "Initialize", "Cleanup" }, null, null, null)
           }));
     }
     #endregion
@@ -605,7 +604,6 @@ namespace Dokime;
     public TestCaseTemplate(TestCaseTemplate other) : this() {
       metadata_ = other.metadata_ != null ? other.metadata_.Clone() : null;
       parameters_ = other.parameters_.Clone();
-      files_ = other.files_.Clone();
       documents_ = other.documents_.Clone();
       tags_ = other.tags_.Clone();
       materialize_ = other.materialize_;
@@ -643,17 +641,6 @@ namespace Dokime;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<global::Dokime.Parameter> Parameters {
       get { return parameters_; }
-    }
-
-    /// <summary>Field number for the "files" field.</summary>
-    public const int FilesFieldNumber = 3;
-    private static readonly pb::FieldCodec<global::Dokime.FileParameter> _repeated_files_codec
-        = pb::FieldCodec.ForMessage(26, global::Dokime.FileParameter.Parser);
-    private readonly pbc::RepeatedField<global::Dokime.FileParameter> files_ = new pbc::RepeatedField<global::Dokime.FileParameter>();
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<global::Dokime.FileParameter> Files {
-      get { return files_; }
     }
 
     /// <summary>Field number for the "documents" field.</summary>
@@ -781,7 +768,6 @@ namespace Dokime;
       }
       if (!object.Equals(Metadata, other.Metadata)) return false;
       if(!parameters_.Equals(other.parameters_)) return false;
-      if(!files_.Equals(other.files_)) return false;
       if(!documents_.Equals(other.documents_)) return false;
       if(!tags_.Equals(other.tags_)) return false;
       if (Materialize != other.Materialize) return false;
@@ -798,7 +784,6 @@ namespace Dokime;
       int hash = 1;
       if (metadata_ != null) hash ^= Metadata.GetHashCode();
       hash ^= parameters_.GetHashCode();
-      hash ^= files_.GetHashCode();
       hash ^= documents_.GetHashCode();
       hash ^= tags_.GetHashCode();
       if (Materialize.Length != 0) hash ^= Materialize.GetHashCode();
@@ -829,7 +814,6 @@ namespace Dokime;
         output.WriteMessage(Metadata);
       }
       parameters_.WriteTo(output, _repeated_parameters_codec);
-      files_.WriteTo(output, _repeated_files_codec);
       documents_.WriteTo(output, _repeated_documents_codec);
       tags_.WriteTo(output, _repeated_tags_codec);
       if (Materialize.Length != 0) {
@@ -861,7 +845,6 @@ namespace Dokime;
         output.WriteMessage(Metadata);
       }
       parameters_.WriteTo(ref output, _repeated_parameters_codec);
-      files_.WriteTo(ref output, _repeated_files_codec);
       documents_.WriteTo(ref output, _repeated_documents_codec);
       tags_.WriteTo(ref output, _repeated_tags_codec);
       if (Materialize.Length != 0) {
@@ -892,7 +875,6 @@ namespace Dokime;
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Metadata);
       }
       size += parameters_.CalculateSize(_repeated_parameters_codec);
-      size += files_.CalculateSize(_repeated_files_codec);
       size += documents_.CalculateSize(_repeated_documents_codec);
       size += tags_.CalculateSize(_repeated_tags_codec);
       if (Materialize.Length != 0) {
@@ -925,7 +907,6 @@ namespace Dokime;
         Metadata.MergeFrom(other.Metadata);
       }
       parameters_.Add(other.parameters_);
-      files_.Add(other.files_);
       documents_.Add(other.documents_);
       tags_.Add(other.tags_);
       if (other.Materialize.Length != 0) {
@@ -967,10 +948,6 @@ namespace Dokime;
           }
           case 18: {
             parameters_.AddEntriesFrom(input, _repeated_parameters_codec);
-            break;
-          }
-          case 26: {
-            files_.AddEntriesFrom(input, _repeated_files_codec);
             break;
           }
           case 34: {
@@ -1029,10 +1006,6 @@ namespace Dokime;
           }
           case 18: {
             parameters_.AddEntriesFrom(ref input, _repeated_parameters_codec);
-            break;
-          }
-          case 26: {
-            files_.AddEntriesFrom(ref input, _repeated_files_codec);
             break;
           }
           case 34: {
