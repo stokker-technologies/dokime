@@ -23,7 +23,7 @@ use prost::Message;
 use prost_reflect::DescriptorPool;
 
 // Local Imports
-use dokime::{Aggregate, DataExpression, Declarations, Document, Suites, TestCaseTemplate, Visibility, card, data_expression};
+use dokime::{Aggregate, DataExpression, Declarations, Document, PlotKind, Suites, TestCaseTemplate, Visibility, card, data_expression};
 use plugin_obc::device::{Charger, Fault, Power, Supply};
 use plugin_obc::suites::benchmark;
 
@@ -136,7 +136,7 @@ fn catalog_binds_every_document_to_declared_rows() {
             for (_, plot) in plots(document) {
                 let mut fields = Vec::new();
                 let traces = plot.traces.iter().flat_map(|trace| trace.y.iter().chain(&trace.z).chain(&trace.color));
-                for expression in plot.x.iter().chain(traces).chain(&plot.series_by) {
+                for expression in plot.x.iter().chain(traces).chain(&plot.series_by).chain(&plot.cell).chain(&plot.facet) {
                     stream_fields(expression, &mut fields);
                 }
                 if let Some(grid) = &plot.grid {
@@ -153,10 +153,11 @@ fn catalog_binds_every_document_to_declared_rows() {
         }
     }
 
-    // The Start-Up Report Draws All Ten Plot Kinds and Keeps Its Signal Maps
+    // The Plot Bench Report Draws Every Plot Kind and Keeps Its Plot Load
     let report = document(&templates, benchmark::plots::TEMPLATE);
     let kinds = plots(&report).iter().map(|(_, plot)| plot.kind).collect::<BTreeSet<_>>();
-    assert_eq!(kinds.len(), 10);
+    let every = (1..=i32::from(u8::MAX)).filter(|&kind| PlotKind::try_from(kind).is_ok()).collect::<BTreeSet<_>>();
+    assert_eq!(kinds, every);
     assert!(plots(&report).len() > 100);
 
     // The Bench Report Holds One Hundred Time Series and Eleven Exact Register Tiles

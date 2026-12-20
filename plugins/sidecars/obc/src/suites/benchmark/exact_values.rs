@@ -116,6 +116,8 @@ pub fn template() -> Template {
     Template {
         id: "exact_values".into(),
         label: "Exact Values".into(),
+        description: "Capture an unsigned meter register and check its statistics come back exact.".into(),
+        tags: vec!["bench".into(), "statistics".into()],
         parameters: [duration].into_iter().collect(),
         records: charger::catalog().into_iter().chain([contracts().into()]).collect(),
         prompts: vec![prompt()],
