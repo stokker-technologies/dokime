@@ -293,7 +293,13 @@ impl Document {
                     }
                     match result {
                         Some(Binding::Plot(def)) => {
-                            body = body.child(self.panels.panel(def, heading.map(|m| m.label.as_str()), self.target(data), data.live, cx))
+                            body = body.child(self.panels.panel(
+                                def,
+                                heading.map(|m| (m.label.as_str(), m.description.as_str())),
+                                self.target(data),
+                                data.live,
+                                cx,
+                            ))
                         }
                         Some(Binding::Failure(e)) => body = body.child(e.message.clone()),
                         Some(Binding::Pending(_)) => body = body.child("Waiting for Data"),

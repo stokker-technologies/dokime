@@ -571,7 +571,6 @@ impl Shell {
                             execution: execution.clone(),
                             focus: false,
                         };
-                        self.close_drawer(w, cx);
                         if let Some(page) = self.cycle_page(&id) {
                             self.history.visit(route);
                             page.update(cx, |p, cx| p.select(execution.or(case.clone()), w, cx));
@@ -640,6 +639,8 @@ impl Shell {
         let i = full as usize;
         div()
             .id(if full { "cycles-page" } else { "cycle-folders" })
+            .role(Role::Tree)
+            .aria_label(if full { "Cycles" } else { "Active Cycles" })
             .track_focus(&self.tree.focus[i])
             .when(full, |d| d.flex_1().min_h_0().relative().child(self.tree.width.probe(cx.entity_id())))
             .when(!full, |d| d.h(row_height(cx) * count.min(11) as f32))

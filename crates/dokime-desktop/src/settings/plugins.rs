@@ -13,6 +13,7 @@ use dokime_client_internal::{
     PluginsSecretsListOptions, PluginsSetOptions, PluginsSettingsListOptions, PluginsSettingsSetOptions,
 };
 use gpui_kit::component::h_flex;
+use gpui_kit::{assets::IconName, prelude::FluentBuilder as _};
 use harmos_protocol::{
     host::{PluginEntry, PluginState, PluginValue, plugin_placement::Kind, plugins::SettingsListResponse},
     model::{SettingValue, setting_value::Value},
@@ -168,7 +169,19 @@ impl Settings {
                     );
                 })
             };
-            let (reload, remove) = (action(false), action(true));
+            let (restart, remove) = (action(false), action(true));
+            // Removing asks first; it uninstalls the plugin and its bundle.
+            let title = p.title();
+            let remove: RowAction = Rc::new(move |window, cx| {
+                let remove = remove.clone();
+                crate::components::Confirm {
+                    title: format!("Remove {title}?").into(),
+                    description: "The plugin is uninstalled from this server. Recorded executions keep their evidence.".into(),
+                    action: "Remove".into(),
+                    destructive: true,
+                }
+                .open(window, cx, move |w, cx| remove(w, cx));
+            });
             let enabled = p.entry.value.is_some_and(|v| v.enabled);
             let status = match p.entry.state() {
                 _ if p.entry.failure.is_some() => "Failed",
@@ -209,16 +222,21 @@ impl Settings {
                     cx.notify()
                 })
             });
+            // The switch restarts a plugin, and the plugins folder reinstalls changed bundles, so a
+            // restart is offered only to a plugin that failed or went offline.
+            let stuck = status == "Failed" || status == "Offline";
             let title = p.title();
             rows.push(row(title, format!("{status} · {source}"), None, move |cx| {
                 let toggle = toggle.clone();
                 h_flex()
                     .items_center()
-                    .gap_2()
-                    .child(Switch::new("enabled").accessibility_label("Enabled").checked(enabled).on_click(move |_, w, cx| toggle(w, cx)))
-                    .children(settings.clone().map(|action| button(cx, "Settings", action)))
-                    .child(button(cx, "Reload", reload.clone()))
-                    .child(button(cx, "Remove", remove.clone()))
+                    .gap_1()
+                    .when(stuck, |row| row.child(icon_button(cx, "Restart", IconName::RotateCcw, restart.clone())))
+                    .children(settings.clone().map(|action| icon_button(cx, "Settings", IconName::Settings, action)))
+                    .child(icon_button(cx, "Remove", IconName::Trash, remove.clone()))
+                    .child(div().ml_2().child(
+                        Switch::new("enabled").accessibility_label("Enabled").checked(enabled).on_click(move |_, w, cx| toggle(w, cx)),
+                    ))
             }));
         }
         rows

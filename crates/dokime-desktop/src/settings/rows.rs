@@ -6,6 +6,7 @@
 //
 // ***
 
+use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
@@ -82,6 +83,18 @@ pub(super) fn row<E: IntoElement + 'static>(
             .child(h_flex().flex_shrink_0().gap_1().children(reset).child(control(cx)))
     })
     .keywords(keywords)
+}
+
+/// A row action as an icon with its name in a tooltip, for actions repeated on every row.
+pub(super) fn icon_button(cx: &App, label: &'static str, icon: IconName, action: RowAction) -> Button {
+    Button::new(label)
+        .ghost()
+        .small()
+        .size(super::control_height(cx))
+        .icon(icon)
+        .tooltip(label)
+        .accessibility_label(label)
+        .on_click(move |_, w, cx| action(w, cx))
 }
 
 pub(super) fn button(cx: &App, label: &'static str, action: RowAction) -> Button {

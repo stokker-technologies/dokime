@@ -55,13 +55,7 @@ impl Shell {
         let connected = self.session.read(cx).client.is_some();
         match command {
             Settings(Some(
-                Section::Identity
-                | Section::Sharing
-                | Section::Reports
-                | Section::Sync
-                | Section::Telemetry
-                | Section::Plugins
-                | Section::Secrets,
+                Section::Identity | Section::Sharing | Section::Reports | Section::Sync | Section::Plugins | Section::Secrets,
             )) => connected,
             ToggleFocus => connected && matches!(self.history.current, Route::Cycle { .. }),
             Back | Forward => connected && self.history.can_travel(command == Forward),
@@ -91,13 +85,13 @@ impl Shell {
             SetTheme(theme) => self.settings.update(cx, |s, cx| s.save(|p| p.theme = theme, cx)),
             SetDensity(density) => self.settings.update(cx, |s, cx| s.save(|p| p.density = density, cx)),
             Shortcuts => shortcuts(w, cx),
+            About => about(w, cx),
             Search => self.open_palette(false, w, cx),
             Palette => self.open_palette(true, w, cx),
         }
     }
 
     pub(super) fn open_palette(&mut self, commands_only: bool, w: &mut Window, cx: &mut Context<Self>) {
-        self.close_drawer(w, cx);
         self.session.update(cx, |_, cx| cx.emit(crate::state::Change::Library));
         let previous = w.focused(cx);
         let state = cx.new(|cx| CommandState::new(w, cx));
@@ -346,6 +340,28 @@ fn item(title: String, detail: String, icon: &'static str, bindings: Vec<&'stati
             })
             .child(keys(&bindings))
     })
+}
+
+/// Help > About: the app's name and version, with a button that copies the version for support.
+fn about(w: &mut Window, cx: &mut App) {
+    let version = env!("CARGO_PKG_VERSION");
+    w.open_dialog(cx, move |dialog, _, cx| {
+        let body = v_flex()
+            .gap_1()
+            .items_center()
+            .py_4()
+            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child("Dokime"))
+            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(format!("Version {version}")))
+            .child(
+                component::button::Button::new("copy-version")
+                    .small()
+                    .mt_3()
+                    .icon(gpui_kit::assets::IconName::Copy)
+                    .label("Copy Version")
+                    .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("Dokime {version}")))),
+            );
+        dialog.centered().width(px(360.)).title("About").child(body)
+    });
 }
 
 fn shortcuts(w: &mut Window, cx: &mut App) {

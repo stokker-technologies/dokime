@@ -337,7 +337,9 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
             Node::Card{source,binding,rows,groups,..}=>{
                 let kind=source.body.as_ref()?.kind.as_ref()?;
                 let result=binding.result.as_ref()?.kind.as_ref()?;
-                let title=(!matches!(kind,Body::Owner(_))).then(||report::label(&binding.metadata));
+                // Every card, plots included, heads with its title and its declared description muted beneath.
+                let title=report::label(&binding.metadata);
+                let description=binding.metadata.as_ref().map(|m|m.description.clone()).filter(|d|!d.is_empty());
                 let body=lazy(move||match (result,kind){
                     (Binding::Failure(f),_)=>view!{<aside>{f.message.as_str()}</aside>}.into_any(),
                     (Binding::Pending(_),_)=>"Data Unavailable".into_any(),
@@ -368,7 +370,7 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
                         }
                     }
                 });
-                view!{<article><h3>{title}</h3>{body}</article>}.into_any()
+                view!{<article><header class="title"><h3>{title}</h3>{description.map(|d|view!{<small>{d}</small>})}</header>{body}</article>}.into_any()
             }
         };
         Some(view!{<div style=style>{body}</div>})

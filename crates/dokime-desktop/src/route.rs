@@ -48,10 +48,8 @@ pub enum Section {
     Connection,
     Updates,
     Diagnostics,
-    About,
     Identity,
     Reports,
-    Telemetry,
     Sync,
     Storage,
     Sharing,
@@ -61,15 +59,13 @@ pub enum Section {
 
 /// Settings pages: the Application group (this app on this machine) first, then the Server group
 /// (the connected host). `settings::GROUPS` slices this list.
-pub const SECTIONS: [(Section, &str); 13] = [
+pub const SECTIONS: [(Section, &str); 11] = [
     (Section::Appearance, "Appearance"),
     (Section::Connection, "Connection"),
     (Section::Updates, "Updates"),
     (Section::Diagnostics, "Diagnostics"),
-    (Section::About, "About"),
     (Section::Identity, "Identity"),
     (Section::Reports, "Reports"),
-    (Section::Telemetry, "Telemetry"),
     (Section::Sync, "Sync"),
     (Section::Storage, "Storage"),
     (Section::Sharing, "Sharing"),
@@ -120,6 +116,7 @@ pub(crate) enum Command {
     Search,
     Palette,
     Shortcuts,
+    About,
     Zoom(i16),
     SetTheme(Theme),
     SetDensity(Density),
@@ -158,6 +155,7 @@ pub(crate) fn commands() -> impl Iterator<Item = Entry> {
         ("Go", "Notifications", "bell", "GoNotifications", OpenNotifications),
         ("Help", "Keyboard Shortcuts", "keyboard", "ShowShortcuts", Shortcuts),
         ("Help", "Check for Updates…", "refresh-cw", "CheckForUpdates", CheckUpdates),
+        ("Help", "About Dokime", "info", "ShowAbout", About),
         ("", "System Theme", "monitor", "UseSystemTheme", SetTheme(Theme::System)),
         ("", "Light Theme", "sun", "UseLightTheme", SetTheme(Theme::Light)),
         ("", "Dark Theme", "moon", "UseDarkTheme", SetTheme(Theme::Dark)),

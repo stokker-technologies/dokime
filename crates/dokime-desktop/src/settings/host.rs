@@ -109,14 +109,6 @@ impl Settings {
                 })
                 .collect()
             }
-            Section::Telemetry => vec![self.number(
-                ("Telemetry Interval", "Delay between telemetry samples."),
-                value.telemetry.unwrap_or_default().interval_ms,
-                1000,
-                ("ms", 1),
-                |this, n, cx| this.mutate(|v| v.telemetry.get_or_insert_default().interval_ms = n, cx),
-                cx,
-            )],
             _ => {
                 use gpui_kit::component::{Sizable, button::Button, menu::DropdownMenu};
                 let current = value.sync.as_ref().map_or("", |v| v.plugin.as_str());
@@ -128,6 +120,17 @@ impl Settings {
                             .iter()
                             .map(|s| (s.plugin.clone(), if s.label.is_empty() { "Shared Store".into() } else { s.label.clone() })),
                     );
+                }
+                // No plugin provides a shared store: say so and point at Plugins, rather than a
+                // picker whose only choice is Off.
+                if stores.len() == 1 {
+                    let open = Self::action(cx, |this, w, cx| this.present(Some(Route::Settings(Section::Plugins)), w, cx));
+                    return vec![row(
+                        "Shared Store",
+                        "No installed plugin provides a shared store. Install one to share sealed executions with other machines.",
+                        None,
+                        move |cx| button(cx, "Open Plugins", open.clone()),
+                    )];
                 }
                 let current_on = !current.is_empty();
                 let label = stores.iter().find(|s| s.0 == current).map_or_else(|| "Unavailable Store".to_string(), |s| s.1.clone());
@@ -166,6 +169,9 @@ impl Settings {
                         })
                         .into_any_element()
                 });
+                if !current_on {
+                    return vec![store];
+                }
                 vec![
                     store,
                     self.number(

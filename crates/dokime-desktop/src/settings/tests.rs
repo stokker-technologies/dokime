@@ -96,15 +96,13 @@ fn dialog(cx: &mut TestAppContext) {
         "Saved Backends",
         "Update Automatically",
         "Application Root",
-        "Dokime",
         "Operator",
         "Report Points",
-        "Telemetry Interval",
         "Shared Store",
         "Local Storage",
         "Remote Listener",
         "No Plugins Installed",
-        "No Stored Secrets",
+        "Stored Secrets",
     ];
     for (index, (section, _)) in super::SECTIONS.iter().enumerate() {
         act(handle, cx, |w, cx| settings.update(cx, |s, cx| s.present(Some(Route::Settings(*section)), w, cx)));

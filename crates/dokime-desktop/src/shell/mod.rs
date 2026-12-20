@@ -47,7 +47,6 @@ use gpui_kit::*;
 pub struct Shell {
     palette: Option<palette::Palette>,
     tests: Entity<Projection<Vec<palette::ResultRow>>>,
-    drawer: bool,
     settings: Entity<crate::settings_page::Settings>,
     updates: Entity<crate::updates::Updates>,
     paths: ApplicationPaths,
@@ -74,12 +73,6 @@ impl Shell {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        cx.observe_window_bounds(window, |this, w, cx| {
-            if w.viewport_size().width >= px(1000.) {
-                this.close_drawer(w, cx);
-            }
-        })
-        .detach();
         let tests = Projection::load(&session, &[Change::Library], palette::tests, cx);
         cx.observe(&tests, |this, _, cx| {
             if this.palette.is_some() {
@@ -129,7 +122,6 @@ impl Shell {
             if *change == Change::Connection {
                 this.active_cycle = None;
                 this.close_palette(w, cx);
-                this.close_drawer(w, cx);
             }
         })
         .detach();
@@ -171,7 +163,6 @@ impl Shell {
         let (page, header) = page::open(history.current.clone(), session.clone(), window, cx);
         let tree = sidebar::Tree::new(&session, cx);
         Self {
-            drawer: false,
             palette: None,
             tests,
             settings,
@@ -200,7 +191,6 @@ impl Shell {
     }
 
     fn visit(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_drawer(window, cx);
         if matches!(route, Route::Settings(_) | Route::Plugin { .. }) {
             self.settings.update(cx, |s, cx| s.open(Some(route), window, cx));
             return;
@@ -268,25 +258,9 @@ impl Shell {
             .filter(|cycle| cycle.running_count > 0 || matches!(cycle.status(), CycleStatus::Running | CycleStatus::Paused))
     }
 
-    fn close_drawer(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.drawer {
-            self.drawer = false;
-            w.focus(&self.focus, cx);
-            cx.notify();
-        }
-    }
-
-    fn toggle_sidebar(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if w.viewport_size().width < px(1000.) || matches!(self.history.current, Route::Cycle { focus: true, .. }) {
-            if self.drawer {
-                self.close_drawer(w, cx);
-            } else {
-                self.drawer = true;
-                w.focus(&self.focus, cx);
-                cx.notify();
-            }
-            return;
-        }
+    /// The sidebar's one control: the toolbar button (and its shortcut) folds it to a rail of icons
+    /// or opens it again, in every window size and in focus mode alike.
+    fn toggle_sidebar(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.layout.collapsed = !self.layout.collapsed;
         self.settings.update(cx, |settings, cx| settings.sidebar(self.layout.sidebar, self.layout.collapsed, cx));
         cx.notify();
@@ -320,7 +294,12 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The window's root holds focus between views; its id and role let assistive technology
+        // announce the application rather than the bare window.
         let root = v_flex()
+            .id("dokime-shell")
+            .role(gpui_kit::Role::Application)
+            .aria_label("Dokime")
             .track_focus(&self.focus)
             .size_full()
             .bg(cx.theme().background)
@@ -329,61 +308,74 @@ impl Render for Shell {
         if self.stopping {
             return root.child(v_flex().size_full().items_center().justify_center().child("Stopping Backend and Saving Evidence…"));
         }
-        let focused = matches!(self.history.current, Route::Cycle { focus: true, .. });
-        let narrow = w.viewport_size().width < px(1000.) || focused;
+        let narrow = w.viewport_size().width < px(1000.);
         let connected = self.session.read(cx).client.is_some();
         let height = control_height(cx);
-        let mut bar = h_flex()
-            .flex_wrap()
-            .gap_1()
-            .px_2()
-            .py_1()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .when(connected, |bar| {
-                bar.child(
-                    Button::new("toggle-sidebar")
+        let theme = cx.theme();
+        // Like Kastalia and Zed: navigation at the left, one search field in the middle that names
+        // its shortcut, window-wide views at the right.
+        let mut left = h_flex().flex_1().min_w_0().gap_1().when(connected, |bar| {
+            bar.child(
+                Button::new("toggle-sidebar")
+                    .ghost()
+                    .small()
+                    .size(height)
+                    .icon(Icon::empty().path(if self.layout.collapsed {
+                        "icons/panel-left-open.svg"
+                    } else {
+                        "icons/panel-left-close.svg"
+                    }))
+                    .tooltip(shortcut_tooltip(
+                        if self.layout.collapsed { "Expand Sidebar" } else { "Collapse Sidebar" },
+                        "ToggleSidebar",
+                        cx,
+                    ))
+                    .on_click(cx.listener(|this, _, w, cx| this.toggle_sidebar(w, cx))),
+            )
+        });
+        if connected {
+            for (name, icon, forward) in [("Back", IconName::ChevronLeft, false), ("Forward", IconName::ChevronRight, true)] {
+                left = left.child(
+                    Button::new(name)
                         .ghost()
                         .small()
                         .size(height)
-                        .icon(Icon::empty().path("icons/panel-left.svg"))
-                        .tooltip("Toggle Sidebar")
-                        .on_click(cx.listener(|this, _, w, cx| this.toggle_sidebar(w, cx))),
-                )
-            })
-            .child(div().flex_1().min_w_0().max_w(rems(17.)).h(height).child(self.menu.clone()))
-            .child(
-                Button::new("command-palette")
-                    .ghost()
-                    .small()
-                    .size(height)
-                    .icon(IconName::Search)
-                    .tooltip("Command Palette")
-                    .on_click(cx.listener(|this, _, w, cx| this.open_palette(false, w, cx))),
-            );
-        if !connected {
-            return root
-                .child(bar)
-                .child(div().flex_1().min_h_0().child(self.connection.clone()))
-                .when(self.console.read(cx).visible, |r| r.child(self.console.clone()))
-                .child(self.status(w.viewport_size().width, cx))
-                .children(self.palette(w, cx));
+                        .icon(icon)
+                        .tooltip(shortcut_tooltip(name, if forward { "GoForward" } else { "GoBack" }, cx))
+                        .disabled(!self.history.can_travel(forward))
+                        .on_click(cx.listener(move |this, _, window, cx| this.travel(forward, window, cx))),
+                );
+            }
         }
-        for (name, icon, forward) in [("Back", IconName::ChevronLeft, false), ("Forward", IconName::ChevronRight, true)] {
-            bar = bar.child(
-                Button::new(name)
-                    .ghost()
-                    .small()
-                    .size(height)
-                    .icon(icon)
-                    .tooltip(name)
-                    .disabled(!self.history.can_travel(forward))
-                    .on_click(cx.listener(move |this, _, window, cx| this.travel(forward, window, cx))),
-            );
-        }
-        // Focus mode is a view of the whole window, so it lives in the app bar beside navigation.
-        if let Route::Cycle { focus, .. } = self.history.current {
-            bar = bar.child(
+        left = left.child(div().min_w_0().max_w(rems(17.)).h(height).child(self.menu.clone()));
+        let keys = shortcut_keys("Search", cx);
+        let search = h_flex()
+            .id("command-palette")
+            .role(gpui_kit::Role::Button)
+            .aria_label("Search")
+            .flex_1()
+            .min_w(rems(10.))
+            .max_w(rems(28.))
+            .h(height)
+            .px_2()
+            .gap_2()
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.secondary)
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .cursor_pointer()
+            .hover(|s| s.bg(theme.muted))
+            .child(Icon::new(IconName::Search).small())
+            .child(div().flex_1().child("Search"))
+            .when_some(keys, |s, keys| s.child(div().text_xs().font_family(theme.mono_font_family.clone()).child(keys)))
+            .on_click(cx.listener(|this, _, w, cx| this.open_palette(false, w, cx)))
+            .test_support();
+        let mut right = h_flex().flex_1().min_w_0().gap_1().justify_end();
+        // Focus mode is a view of the whole window, so it lives in the app bar.
+        if connected && let Route::Cycle { focus, .. } = self.history.current {
+            right = right.child(
                 Button::new("focus-mode")
                     .ghost()
                     .small()
@@ -393,16 +385,23 @@ impl Render for Shell {
                     .on_click(cx.listener(|this, _, w, cx| this.toggle_focus(w, cx))),
             );
         }
-        if let Some(label) = self.updates.read(cx).badge {
-            bar = bar.child(div().flex_1()).child(Button::new("update-badge").small().min_h(height).label(label).on_click(cx.listener(
-                |this, _, w, cx| {
-                    if this.updates.read(cx).ready {
-                        this.restart(w, cx);
-                    } else {
-                        this.updates.update(cx, |u, cx| u.show(false, w, cx));
-                    }
-                },
-            )));
+        if connected && let Some(label) = self.updates.read(cx).badge {
+            right = right.child(Button::new("update-badge").small().min_h(height).label(label).on_click(cx.listener(|this, _, w, cx| {
+                if this.updates.read(cx).ready {
+                    this.restart(w, cx);
+                } else {
+                    this.updates.update(cx, |u, cx| u.show(false, w, cx));
+                }
+            })));
+        }
+        let bar = h_flex().gap_2().px_2().py_1().border_b_1().border_color(theme.border).child(left).child(search).child(right);
+        if !connected {
+            return root
+                .child(bar)
+                .child(div().flex_1().min_h_0().child(self.connection.clone()))
+                .when(self.console.read(cx).visible, |r| r.child(self.console.clone()))
+                .child(self.status(w.viewport_size().width, cx))
+                .children(self.palette(w, cx));
         }
         let header = heading(
             self.header.title.clone(),
@@ -435,9 +434,7 @@ impl Render for Shell {
                 p.child(page.min_h_0())
             }
         });
-        let body = if narrow {
-            page.into_any_element()
-        } else if self.layout.collapsed {
+        let body = if self.layout.collapsed || narrow {
             h_flex().items_stretch().size_full().child(self.sidebar(self.layout.collapsed, cx)).child(page).into_any_element()
         } else {
             let owner = cx.weak_entity();
@@ -463,43 +460,25 @@ impl Render for Shell {
                 })
                 .into_any_element()
         };
-        root.when(self.drawer && narrow, |root| {
-            root.on_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
-                if e.keystroke.key == "escape" {
-                    this.close_drawer(w, cx)
-                }
-            }))
-        })
-        .child(bar)
-        .child(div().flex_1().min_h_0().child(body))
-        // The status bar spans the whole window, under the sidebar too.
-        .child(self.status(w.viewport_size().width, cx))
-        .when(self.drawer && narrow, |root| {
-            root.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .bg(cx.theme().foreground.opacity(0.18))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, w, cx| this.close_drawer(w, cx)))
-                    .child(
-                        div()
-                            .h_full()
-                            .w(px(sidebar).max(px(300.)))
-                            .shadow_lg()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(self.sidebar(false, cx)),
-                    ),
-            )
-        })
-        .children(self.palette(w, cx))
+        root.child(bar)
+            .child(div().flex_1().min_h_0().child(body))
+            // The status bar spans the whole window, under the sidebar too, in every mode.
+            .child(self.status(w.viewport_size().width, cx))
+            .children(self.palette(w, cx))
     }
 }
 
 /// `title`, with the first keys bound to the command `name` (as the keybindings files have them).
 fn shortcut_tooltip(title: &str, name: &str, cx: &App) -> String {
-    let keys = cx.try_global::<crate::keymap::Shortcuts>().and_then(|s| s.keys(name).next());
-    let Some(keys) = keys else { return title.to_owned() };
+    match shortcut_keys(name, cx) {
+        Some(keys) => format!("{title} ({keys})"),
+        None => title.to_owned(),
+    }
+}
+
+/// The first keys bound to the command `name`, spelled for people ("Ctrl+K").
+fn shortcut_keys(name: &str, cx: &App) -> Option<String> {
+    let keys = cx.try_global::<crate::keymap::Shortcuts>().and_then(|s| s.keys(name).next())?;
     let label = keys
         .split(' ')
         .map(|stroke| {
@@ -514,7 +493,7 @@ fn shortcut_tooltip(title: &str, name: &str, cx: &App) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ");
-    format!("{title} ({label})")
+    Some(label)
 }
 
 #[cfg(test)]
