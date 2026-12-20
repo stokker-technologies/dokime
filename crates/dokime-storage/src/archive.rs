@@ -488,10 +488,15 @@ fn write_files<W: Write + Seek>(
     for mut file in files {
         let reference = &file.reference;
         let metadata = reference.metadata.as_ref().ok_or(Error::Data("Export Native File: Restore Its Metadata"))?;
-        if metadata.scope.as_deref() != Some(owner) {
+        let stored = artifacts.iter().find(|entry| {
+            entry.artifact.as_ref().is_some_and(|artifact| artifact.upload_id == metadata.id && !written.contains(&artifact.artifact_id))
+        });
+        let shared = execution.is_some()
+            && metadata.scope.as_deref().is_some_and(|scope| scope.starts_with("root/"))
+            && stored.and_then(|entry| entry.request.as_ref()?.file.as_ref()) == Some(reference);
+        if metadata.scope.as_deref() != Some(owner) && !shared {
             return Err(Error::Data("Export Native File: Select the Owner's Own File Reference"));
         }
-        let stored = artifacts.iter().find(|entry| entry.artifact.as_ref().is_some_and(|artifact| artifact.upload_id == metadata.id));
         let artifact = stored.and_then(|stored| stored.artifact.as_ref());
         let (folder, name) = match artifact {
             Some(artifact) if !artifact.filename.is_empty() => {

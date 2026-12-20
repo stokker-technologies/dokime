@@ -16,29 +16,34 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 // Third Party Imports
 use prost::Message;
 
 // Local Imports
-use crate::{Error, Result, host::Context};
+use crate::{
+    Error, Result,
+    host::{
+        Context,
+        files::default::{self, Inputs},
+    },
+};
 use dokime_protocol::host::CasesCreateResponse;
 use dokime_protocol::host::PlannedCase;
 use dokime_protocol::host::RegisteredSelection;
 use dokime_protocol::host::SelectionPlan;
-use dokime_protocol::host::selected_file_kind;
 use dokime_protocol::model::Parameter;
 use dokime_protocol::model::ParameterBinaryOperator;
 use dokime_protocol::model::ParameterExpression;
 use dokime_protocol::model::ParameterUnaryOperator;
-use dokime_protocol::model::TestCaseTemplate;
 use dokime_protocol::model::Value;
 use dokime_protocol::model::ValueList;
 use dokime_protocol::model::ValueType;
 use dokime_protocol::model::parameter_expansion;
 use dokime_protocol::model::parameter_expression;
 use dokime_protocol::model::value;
+use dokime_protocol::model::{PluginRun, Suite, TestCaseTemplate};
 
 /* === Constants === */
 
@@ -70,7 +75,9 @@ pub(crate) async fn resolve(context: &Context, plan: &SelectionPlan) -> Result<C
         }
         let mut cases = Vec::new();
         for identifier in &plan.case_ids {
-            cases.push(crate::host::cases::storage::read(context, identifier, None).await?);
+            let mut case = crate::host::cases::storage::read(context, identifier, None).await?;
+            default::localize(context, case.origin.as_mut()).await?;
+            cases.push(case);
         }
         return Ok(CasesCreateResponse { cases, ..Default::default() });
     }
@@ -107,7 +114,8 @@ pub(crate) async fn resolve(context: &Context, plan: &SelectionPlan) -> Result<C
         if cases.len().checked_add(parameters.len()).is_none_or(|count| count > cap) {
             return Err(Error::Invalid("Plan Selection: Reduce the Expanded Case Count".into()));
         }
-        for parameters in parameters {
+        for mut parameters in parameters {
+            default::resolve(context, template, &mut parameters, Inputs::Selection(selection)).await?;
             let origin = context.host.materialize(plugin, &selection.template_id, parameters).await?;
             let mut metadata = template.metadata.clone();
             if let Some(metadata) = &mut metadata {
@@ -133,6 +141,26 @@ pub(crate) async fn resolve(context: &Context, plan: &SelectionPlan) -> Result<C
         return Err(Error::Invalid("Plan Selection: Reduce the Plan to Fit the Configured Reply Bound".into()));
     }
     Ok(reply)
+}
+
+/// Both Direct Origins and Registered Cases Must Match the Current Template Before Execution.
+pub(crate) async fn admit<'a>(
+    context: &Context, suites: &'a [(String, Suite)], run: &mut PluginRun, inputs: Inputs<'_>,
+) -> Result<(&'a Suite, &'a TestCaseTemplate)> {
+    let (suite, template) = suites
+        .iter()
+        .filter(|(plugin, _)| plugin == &run.plugin)
+        .find_map(|(_, suite)| {
+            suite
+                .templates
+                .iter()
+                .find(|template| template.metadata.as_ref().is_some_and(|metadata| metadata.identifier == run.template))
+                .map(|template| (suite, template))
+        })
+        .ok_or_else(|| Error::Precondition("Admit Case: Reconnect the Case's Template Before Admission".into()))?;
+    let case = run.test_case.as_mut().ok_or_else(|| Error::Invalid("Admit Case: Supply Its Frozen TestCase".into()))?;
+    default::resolve(context, template, &mut case.parameters, inputs).await?;
+    Ok((suite, template))
 }
 
 /* === Private Functions === */
@@ -187,6 +215,9 @@ fn expand(template: &TestCaseTemplate, selection: &RegisteredSelection, cap: usi
     let mut dimensions: Vec<(String, Vec<HashMap<String, Value>>)> = Vec::new();
     for parameter in &template.parameters {
         let name = &parameter.metadata.as_ref().unwrap().identifier;
+        if parameter.element_type == ValueType::File as i32 {
+            return Err(Error::Invalid(format!("Plan Selection: Use Scalar Elements for {name}")));
+        }
         let Some(mut values) = resolved.remove(name) else {
             continue;
         };
@@ -237,38 +268,6 @@ fn expand(template: &TestCaseTemplate, selection: &RegisteredSelection, cap: usi
         }
         combinations = expanded;
     }
-    let mut file_names = HashSet::new();
-    let mut files = HashMap::new();
-    for file in &selection.files {
-        if !file_names.insert(&file.key)
-            || !template.files.iter().any(|field| field.metadata.as_ref().is_some_and(|metadata| metadata.identifier == file.key))
-        {
-            return Err(Error::Invalid("Plan Selection: Use Unique Declared File Parameters".into()));
-        }
-        let value = match file.value.as_ref().and_then(|file| file.kind.as_ref()).and_then(|kind| kind.kind.as_ref()) {
-            Some(selected_file_kind::Kind::Value(value)) => Some(value.clone()),
-            Some(selected_file_kind::Kind::Clear(_)) => None,
-            None => return Err(Error::Invalid("Plan Selection: Select or Explicitly Clear Each File".into())),
-        };
-        files.insert(file.key.clone(), value);
-    }
-    for field in &template.files {
-        let name = &field.metadata.as_ref().ok_or_else(|| Error::Invalid("Plan Selection: Name Each File Parameter".into()))?.identifier;
-        let value = files.get(name).cloned().unwrap_or_else(|| field.default_value.clone());
-        if field.required && value.as_ref().is_none_or(|value| value.is_empty()) {
-            return Err(Error::Invalid(format!("Plan Selection: Supply File Parameter {name}")));
-        }
-        if let Some(value) = value {
-            for combination in &mut combinations {
-                combination.insert(
-                    name.clone(),
-                    Value {
-                        kind: Some(value::Kind::Text(value.clone())),
-                    },
-                );
-            }
-        }
-    }
     Ok(combinations)
 }
 
@@ -301,6 +300,9 @@ fn coerce(parameter: &Parameter, value: &mut Value) -> Result<()> {
 }
 
 fn validate_parameter(parameter: &Parameter, value: &Value) -> Result<()> {
+    if parameter.r#type == ValueType::File as i32 {
+        return matches!(value.kind, Some(value::Kind::File(_))).then_some(()).ok_or_else(|| parameter_error(parameter, value));
+    }
     if matches!(value.kind, Some(value::Kind::Null(_))) && !parameter.required {
         return Ok(());
     }
@@ -342,6 +344,7 @@ fn parameter_error(parameter: &Parameter, value: &Value) -> Error {
         Ok(ValueType::Boolean) => ("boolean", "unbounded", "unbounded"),
         Ok(ValueType::Text) => ("text", "unbounded", "unbounded"),
         Ok(ValueType::Bytes) => ("bytes", "unbounded", "unbounded"),
+        Ok(ValueType::File) => ("file", "unbounded", "unbounded"),
         Ok(ValueType::Datetime) => ("datetime", "unbounded", "unbounded"),
         Ok(ValueType::List) => ("list with the declared element type and item bounds", "unbounded", "unbounded"),
         _ => ("declared value type", "unbounded", "unbounded"),

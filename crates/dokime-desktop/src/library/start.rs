@@ -46,16 +46,7 @@ pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mu
             }
         })
         .detach();
-        let files = template
-            .files
-            .iter()
-            .map(|file| {
-                cx.new(|cx| {
-                    InputState::new(window, cx).default_value(file.default_value.clone().unwrap_or_default()).placeholder("File Path")
-                })
-            })
-            .collect::<Vec<_>>();
-        for input in editor.inputs().chain(&files) {
+        for input in editor.inputs() {
             cx.subscribe(input, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.error = None;
@@ -99,7 +90,6 @@ pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mu
             filter,
             changed_only: false,
             closed: Default::default(),
-            files,
             review: None,
             picker: None,
             creating: None,
@@ -130,7 +120,6 @@ struct Form {
     filter: Entity<InputState>,
     changed_only: bool,
     closed: std::collections::HashSet<String>,
-    files: Vec<Entity<InputState>>,
     store: Option<crate::settings::Store>,
     review: Option<Review>,
     picker: Option<Entity<Picker>>,
@@ -160,35 +149,10 @@ impl Form {
 
     fn selection(&self, cx: &App) -> Result<api::RegisteredSelection, String> {
         let t = &self.template;
-        let mut files = vec![];
-        for (definition, input) in t.files.iter().zip(&self.files) {
-            let value = input.read(cx).value();
-            let path = value.trim();
-            let meta = definition.metadata.as_ref().ok_or("Missing file definition.")?;
-            if definition.required && path.is_empty() {
-                return Err(format!("Choose {}.", meta.label));
-            }
-            if path == definition.default_value.as_deref().unwrap_or_default() {
-                continue;
-            }
-            let kind = if path.is_empty() {
-                api::selected_file_kind::Kind::Clear(Default::default())
-            } else {
-                api::selected_file_kind::Kind::Value(path.into())
-            };
-            files.push(api::RegisteredSelectionFilesEntry {
-                key: meta.identifier.clone(),
-                value: Some(api::SelectedFile {
-                    kind: Some(api::SelectedFileKind { kind: Some(kind) }),
-                }),
-            });
-        }
-
         Ok(api::RegisteredSelection {
             suite_id: t.suite_id.clone(),
             template_id: t.metadata.identifier.clone(),
             parameters: self.editor.values(cx)?,
-            files,
         })
     }
 
@@ -294,49 +258,6 @@ impl Form {
         if !t.parameters.is_empty() {
             body = body.child(self.parameters(error, cx));
         }
-        for (i, (file, input)) in t.files.iter().zip(&self.files).enumerate() {
-            let input = input.clone();
-            let label = file.metadata.as_ref().map_or("File", |m| &m.label).to_owned();
-            body = body
-                .child(label.clone())
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(div().flex_1().child(Input::new(&input).min_h(crate::settings_page::control_height(cx)).disabled(self.busy)))
-                        .child(
-                            Button::new(("file", i))
-                                .min_h(crate::settings_page::control_height(cx))
-                                .disabled(self.busy)
-                                .label("Choose")
-                                .on_click(move |_, window, cx| {
-                                    let picker = cx.prompt_for_paths(PathPromptOptions {
-                                        files: true,
-                                        directories: false,
-                                        multiple: false,
-                                        prompt: None,
-                                    });
-                                    let input = input.clone();
-                                    window
-                                        .spawn(cx, async move |cx| {
-                                            if let Ok(Ok(Some(paths))) = picker.await
-                                                && let Some(path) = paths.first()
-                                            {
-                                                let _ = cx.update(|window, cx| {
-                                                    input.update(cx, |s, cx| s.set_value(path.to_string_lossy().into_owned(), window, cx))
-                                                });
-                                            }
-                                        })
-                                        .detach();
-                                }),
-                        ),
-                )
-                .children(
-                    error
-                        .filter(|(id, _)| file.metadata.as_ref().is_some_and(|m| m.identifier == *id))
-                        .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
-                );
-        }
-
         body
     }
     /// The search and Changed Only switch, shown once a template has more than a handful of
@@ -411,7 +332,8 @@ impl Form {
         if touch || self.width < cx.theme().font_size * 44. || self.template.parameters.len() < 4 { 1 } else { 2 }
     }
     fn footer(&self, cx: &Context<Self>) -> Div {
-        let footer = h_flex().justify_end().gap_2();
+        // The body keeps a scrollbar gutter, so the footer ends on the same right edge as its rows.
+        let footer = h_flex().justify_end().gap_2().pr_3();
         if self.disconnected {
             return footer;
         }
@@ -487,7 +409,6 @@ impl Render for Form {
                 t.parameters
                     .iter()
                     .filter_map(|p| p.metadata.as_ref())
-                    .chain(t.files.iter().filter_map(|f| f.metadata.as_ref()))
                     .filter(|m| !m.label.is_empty() && !m.identifier.is_empty())
                     .find_map(|m| {
                         if message.contains(&m.label) {

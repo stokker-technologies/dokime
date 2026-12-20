@@ -255,8 +255,8 @@ struct Grid {
 namespace detail {
 
 /// The fields every plot kind shares; the title falls back to the first trace, then x.
-inline dokime::Plot plot(PlotKind kind, const std::string &name, const std::string &id, const Expression *x, const std::vector<Trace> &y,
-                         const std::string &unit, const std::vector<DocumentFilter> &filters) {
+inline dokime::Plot plot(PlotKind kind, const std::string &name, const std::string &id, const std::string &description, const Expression *x,
+                         const std::vector<Trace> &y, const std::string &unit, const std::vector<DocumentFilter> &filters) {
   dokime::Plot message;
   message.set_kind(kind);
   std::string title = name;
@@ -269,6 +269,7 @@ inline dokime::Plot plot(PlotKind kind, const std::string &name, const std::stri
       title = "Plot";
   }
   *message.mutable_metadata() = metadata(title, id);
+  message.mutable_metadata()->set_description(description);
   for (const auto &trace : y)
     *message.add_traces() = trace;
   if (x)
@@ -294,6 +295,8 @@ struct TimeSeries {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
   std::string unit;
@@ -312,7 +315,7 @@ struct TimeSeries {
   std::vector<std::string> markers;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_TIME_SERIES, label, id, nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_TIME_SERIES, label, id, description, nullptr, y, unit, filters);
     detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
     message.set_style(style);
     message.set_y_scale(y_scale);
@@ -336,6 +339,8 @@ struct FrequencySeries {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
   std::string unit;
@@ -353,7 +358,7 @@ struct FrequencySeries {
   std::vector<ReferenceBand> reference_bands;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_FREQUENCY_SERIES, label, id, nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_FREQUENCY_SERIES, label, id, description, nullptr, y, unit, filters);
     message.set_style(style);
     message.set_x_scale(x_scale);
     message.set_y_scale(y_scale);
@@ -378,6 +383,8 @@ struct Xy {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   std::optional<Expression> x;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
@@ -397,7 +404,7 @@ struct Xy {
   std::vector<ReferenceBand> reference_bands;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_XY, label, id, x ? &*x : nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_XY, label, id, description, x ? &*x : nullptr, y, unit, filters);
     detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
     message.set_style(style);
     message.set_x_scale(x_scale);
@@ -423,6 +430,8 @@ struct Trajectory {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   std::optional<Expression> x;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
@@ -441,7 +450,7 @@ struct Trajectory {
   std::vector<ReferenceBand> reference_bands;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_TRAJECTORY, label, id, x ? &*x : nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_TRAJECTORY, label, id, description, x ? &*x : nullptr, y, unit, filters);
     detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
     message.set_style(style);
     message.set_x_scale(x_scale);
@@ -466,6 +475,8 @@ struct Contour {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   std::optional<Expression> x;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
@@ -481,7 +492,7 @@ struct Contour {
   std::vector<ReferenceBand> reference_bands;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_CONTOUR, label, id, x ? &*x : nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_CONTOUR, label, id, description, x ? &*x : nullptr, y, unit, filters);
     if (reduction)
       message.set_reduction(*reduction);
     message.set_render(render);
@@ -503,6 +514,8 @@ struct HeatStrip {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
   std::string unit;
@@ -516,7 +529,7 @@ struct HeatStrip {
   std::optional<Reduction> reduction = REDUCTION_LAST;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_HEAT_STRIP, label, id, nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_HEAT_STRIP, label, id, description, nullptr, y, unit, filters);
     detail::assign(message, &dokime::Plot::mutable_cell, cells);
     detail::assign(message, &dokime::Plot::mutable_facet, facet);
     if (reduction)
@@ -534,6 +547,8 @@ struct GridChart {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
   std::string unit;
@@ -546,7 +561,7 @@ struct GridChart {
   std::optional<Grid> grid;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_GRID_CHART, label, id, nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_GRID_CHART, label, id, description, nullptr, y, unit, filters);
     if (reduction)
       message.set_reduction(*reduction);
     if (grid)
@@ -565,6 +580,8 @@ struct Bar {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   std::optional<Expression> x;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
@@ -579,7 +596,7 @@ struct Bar {
   bool pareto = false;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_BAR, label, id, x ? &*x : nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_BAR, label, id, description, x ? &*x : nullptr, y, unit, filters);
     detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
     if (arrangement)
       message.set_arrangement(*arrangement);
@@ -598,6 +615,8 @@ struct Pie {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   std::optional<Expression> x;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
@@ -610,7 +629,7 @@ struct Pie {
   std::optional<double> hole;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_PIE, label, id, x ? &*x : nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_PIE, label, id, description, x ? &*x : nullptr, y, unit, filters);
     if (hole)
       message.set_hole(*hole);
     return message;
@@ -627,6 +646,8 @@ struct Histogram {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
   std::string unit;
@@ -639,7 +660,7 @@ struct Histogram {
   std::optional<std::uint32_t> bins;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_HISTOGRAM, label, id, nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_HISTOGRAM, label, id, description, nullptr, y, unit, filters);
     detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
     if (bins)
       message.set_histogram_bins(*bins);
@@ -656,6 +677,8 @@ struct BoxPlot {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
+  /// One sentence on what the plot shows, under its title.
+  std::string description;
   /// The plotted values, one trace each.
   std::vector<Trace> y;
   std::string unit;
@@ -667,7 +690,7 @@ struct BoxPlot {
   std::vector<DocumentFilter> filters;
 
   operator dokime::Plot() const {
-    auto message = detail::plot(PLOT_KIND_BOX_PLOT, label, id, nullptr, y, unit, filters);
+    auto message = detail::plot(PLOT_KIND_BOX_PLOT, label, id, description, nullptr, y, unit, filters);
     detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
     return message;
   }

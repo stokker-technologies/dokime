@@ -3,6 +3,7 @@ from . import _archive, _authoring, _client, _connection, _context, _plugin, _va
 
 Evidence = _archive.Evidence
 Suite = _authoring.Suite
+TraceabilityEntry = _authoring.TraceabilityEntry
 Lane = _plugin.Lane
 Plugin = _plugin.Plugin
 Case = _client.Case

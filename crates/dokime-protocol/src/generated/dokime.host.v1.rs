@@ -4448,16 +4448,6 @@ pub struct RegisteredSelection {
     pub template_id: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "3")]
     pub parameters: ::prost::alloc::vec::Vec<RegisteredSelectionParametersEntry>,
-    #[prost(message, repeated, tag = "4")]
-    pub files: ::prost::alloc::vec::Vec<RegisteredSelectionFilesEntry>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct RegisteredSelectionFilesEntry {
-    #[prost(string, tag = "1")]
-    pub key: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub value: ::core::option::Option<SelectedFile>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -4466,29 +4456,6 @@ pub struct RegisteredSelectionParametersEntry {
     pub key: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub value: ::core::option::Option<SelectionValues>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SelectedFile {
-    #[prost(message, optional, tag = "1")]
-    pub kind: ::core::option::Option<SelectedFileKind>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SelectedFileKind {
-    #[prost(oneof = "selected_file_kind::Kind", tags = "1, 2")]
-    pub kind: ::core::option::Option<selected_file_kind::Kind>,
-}
-/// Nested message and enum types in `SelectedFileKind`.
-pub mod selected_file_kind {
-    #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Kind {
-        #[prost(string, tag = "1")]
-        Value(::prost::alloc::string::String),
-        #[prost(message, tag = "2")]
-        Clear(super::super::super::model::v1::Null),
-    }
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -7140,6 +7107,22 @@ pub mod evidence_server {
     }
 }
 #[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FilesDefaultRequest {
+    #[prost(string, tag = "1")]
+    pub suite_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub template_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub parameter: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FilesDefaultResponse {
+    #[prost(message, optional, tag = "1")]
+    pub file: ::core::option::Option<::harmos_protocol::model::FileReference>,
+}
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct FilesGetRequest {
     #[prost(message, optional, tag = "1")]
@@ -7335,6 +7318,30 @@ pub mod files_client {
             self.inner = self.inner.max_encoding_message_size(limit);
             self
         }
+        pub async fn default(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FilesDefaultRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FilesDefaultResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/dokime.host.v1.Files/Default",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("dokime.host.v1.Files", "Default"));
+            self.inner.unary(req, path, codec).await
+        }
         pub async fn get(
             &mut self,
             request: impl tonic::IntoRequest<super::FilesGetRequest>,
@@ -7444,6 +7451,13 @@ pub mod files_server {
     /// Generated trait containing gRPC methods that should be implemented for use with FilesServer.
     #[async_trait]
     pub trait Files: std::marker::Send + std::marker::Sync + 'static {
+        async fn default(
+            &self,
+            request: tonic::Request<super::FilesDefaultRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FilesDefaultResponse>,
+            tonic::Status,
+        >;
         async fn get(
             &self,
             request: tonic::Request<super::FilesGetRequest>,
@@ -7552,6 +7566,51 @@ pub mod files_server {
         }
         fn call(&mut self, req: http::Request<B>) -> Self::Future {
             match req.uri().path() {
+                "/dokime.host.v1.Files/Default" => {
+                    #[allow(non_camel_case_types)]
+                    struct DefaultSvc<T: Files>(pub Arc<T>);
+                    impl<
+                        T: Files,
+                    > tonic::server::UnaryService<super::FilesDefaultRequest>
+                    for DefaultSvc<T> {
+                        type Response = super::FilesDefaultResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FilesDefaultRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Files>::default(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = DefaultSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/dokime.host.v1.Files/Get" => {
                     #[allow(non_camel_case_types)]
                     struct GetSvc<T: Files>(pub Arc<T>);

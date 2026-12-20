@@ -110,7 +110,8 @@ impl Inventory {
                     columns: fields(&descriptor),
                     metadata: Some(dokime_protocol::model::Metadata {
                         identifier: stream.id.clone(),
-                        label: stream.id.clone(),
+                        // SDKs Declare a Stream's Label as Its Description; Plugin Check Refuses Streams Without One.
+                        label: stream.description.clone(),
                         ..Default::default()
                     }),
                 };

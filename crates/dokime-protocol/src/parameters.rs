@@ -58,6 +58,16 @@ pub struct Count {
     pub max: Option<f64>,
 }
 
+/// An Input File With an Optional Project Asset.
+#[derive(Clone, Debug, PartialEq)]
+pub struct File {
+    pub id: String,
+    pub label: String,
+    pub default: Option<String>,
+    pub required: bool,
+    pub media_types: Vec<String>,
+}
+
 /// A boolean parameter.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Flag {
@@ -102,7 +112,31 @@ macro_rules! named {
     )+};
 }
 
-named!(Number, Count, Flag, Sweep, Numbers);
+named!(Number, Count, Flag, Sweep, Numbers, File);
+
+impl Default for File {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            label: String::new(),
+            default: None,
+            required: true,
+            media_types: Vec::new(),
+        }
+    }
+}
+
+impl From<File> for model::Parameter {
+    fn from(file: File) -> Self {
+        Self {
+            required: file.required,
+            media_types: file.media_types,
+            // The SDK Resolves the Project Path Before Publishing the Suite.
+            expression: file.default.map(|name| literal(value::Kind::File(model::FileValue { name, ..Default::default() }))),
+            ..parameter(file.id, file.label, ValueType::File)
+        }
+    }
+}
 
 impl From<Number> for model::Parameter {
     fn from(number: Number) -> Self {

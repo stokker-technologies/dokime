@@ -24,7 +24,6 @@ from google.protobuf.message import Message
 
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk._generated.proto.model.v1.expressions_pb2 import DataExpression, TransformExpression
-from dokime_sdk._generated.proto.model.v1.parameters_pb2 import FileParameter
 from dokime_sdk._generated.proto.model.v1.plots_pb2 import Plot
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import TestCaseTemplate
 
@@ -32,6 +31,7 @@ from dokime_sdk._generated.proto.model.v1.suites_pb2 import TestCaseTemplate
 from ._generated.proto.model.v1.execution_pb2 import Step as StepMessage
 from ._generated.proto.model.v1.prompts_pb2 import PROMPT_ARCHETYPE_CHOICE, Prompt
 from ._generated.proto.model.v1.suites_pb2 import Suite as SuiteMessage
+from ._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry as TraceabilityEntryMessage
 from ._parameters import Parameter, Parameters
 from ._payloads import Payload, message_type
 from ._values import Scalar, encode
@@ -138,6 +138,25 @@ class Record[T: Payload]:
 
 
 @dataclass(frozen=True)
+class TraceabilityEntry:
+    identifier: str
+    _: KW_ONLY
+    value: Scalar
+    label: str = ""
+    unit: str = ""
+    section: str = ""
+
+    def _definition(self, *, source: str = "") -> TraceabilityEntryMessage:
+        return TraceabilityEntryMessage(
+            metadata={"identifier": self.identifier, "label": self.label or self.identifier},
+            value=encode(self.value),
+            source=source,
+            unit=self.unit,
+            section=self.section,
+        )
+
+
+@dataclass(frozen=True)
 class PromptDeclaration:
     value: Prompt
     identifier: str | None = None
@@ -154,7 +173,6 @@ class _Template:
     streams: Sequence[type[Observer[Any]] | Stream[Any]] = ()
     records: Sequence[Record[Any]] = ()
     documents: Sequence["Document"] = ()
-    files: Sequence[FileParameter] = ()
     prompts: Sequence[PromptDeclaration] = field(init=False)
     _methods: dict[str, Any] = field(init=False, repr=False)
     _identifiers: dict[int, str] = field(default_factory=dict, init=False, repr=False)
@@ -285,7 +303,6 @@ class _Template:
             materialize=self._lifecycle["materialize"],
             cleanup=self._lifecycle["cleanup"],
             parameters=[item._definition() for item in (self.parameters or Parameters)._fields().values()],
-            files=self.files,
             documents=[item.message for item in self.documents],
         )
         if self._methods.get("initialize") is not TestTemplate.initialize:
@@ -319,7 +336,6 @@ class _Template:
 class TestTemplate:
     identifier: ClassVar[str | None] = None
     label: ClassVar[str | None] = None
-    files: ClassVar[Sequence[FileParameter]] = ()
     documents: ClassVar[Sequence["Document"]] = ()
     parameters: ClassVar[type[Parameters] | None] = None
     streams: ClassVar[Sequence[type[Observer[Any]] | Stream[Any]]] = ()
@@ -473,6 +489,8 @@ def materialize[**P, R](handler: Callable[P, R]) -> Callable[P, R]:
 
 
 def stream[**P, R](label: str, *, identifier: str | None = None, row: type[Payload] = float) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    if not label.strip():
+        raise ValueError("Declare Stream: Give It a Label")
     message_type(row)
 
     def decorate(handler: Callable[P, R]) -> Callable[P, R]:
@@ -511,7 +529,6 @@ def bind_suite(declaration: type[Suite], prefix: str, record_ids: Mapping[str, s
             item,
             item.label or build_label(item.__name__),
             item.identifier,
-            files=tuple(deepcopy(item.files)),
             documents=tuple(item.documents),
             parameters=item.parameters,
             streams=tuple(item.streams),

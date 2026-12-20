@@ -26,6 +26,7 @@ mod configuration;
 mod context;
 mod data;
 mod follow;
+mod inputs;
 pub mod operations;
 mod payload;
 pub mod templates;
@@ -46,6 +47,7 @@ mod suite;
 pub mod sync;
 mod template;
 pub mod testing;
+mod traceability;
 mod transfers;
 
 /* === Re-Exports === */

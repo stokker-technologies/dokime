@@ -43,7 +43,6 @@ export function apiSelection(item: TestCyclePlanSelectionDraft): TestCycleSelect
     suite_id: item.suite_id,
     template_id: item.template_id,
     parameters: item.parameters,
-    files: item.files,
     label: item.label,
     suite_label: item.suite_label,
     template_label: item.template_label,

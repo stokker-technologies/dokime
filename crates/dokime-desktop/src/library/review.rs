@@ -15,7 +15,6 @@ use crate::{
     route::Route,
     state::Session,
 };
-use component::scroll::ScrollableElement as _;
 use component::{ActiveTheme, Disableable, Sizable, WindowExt, button::Button, h_flex, input::Input, notification::Notification, v_flex};
 use dokime_client_internal as api;
 use dokime_presentation::{cycle, format};
@@ -78,7 +77,7 @@ impl Review {
                 columns,
                 rows,
             };
-            cases = cases.child(div().id("cases-scroll").max_h(rems(12.)).pr_3().overflow_y_scrollbar().child(table.render(cx)));
+            cases = cases.child(table.render(cx));
         }
         let creating_now = creating.is_some();
         let mut actions = h_flex().gap_2().ml_auto();

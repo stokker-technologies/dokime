@@ -535,7 +535,6 @@ impl Cases {
                     value: Some(super::SelectionValues { values }),
                 })
                 .collect(),
-            ..Default::default()
         };
         let reply = self
             .client

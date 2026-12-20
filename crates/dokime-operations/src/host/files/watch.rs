@@ -124,6 +124,7 @@ async fn watch_upload(
     if at.is_some() {
         return Err(Error::Invalid(format!("{ID}: Observe an Upload from Its Live Writer")));
     }
+    crate::host::files::uploads::authorize(context, Some(&upload))?;
     let file = transfer::staged(&upload)?;
     let limits = StreamSettings {
         items: NonZeroUsize::new(context.settings.stream_buffer).unwrap(),

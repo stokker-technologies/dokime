@@ -18,6 +18,11 @@ option csharp_namespace = "Dokime";
 
 // === Resources === //
 
+// The Plugin Operation for dokime.plugin.v1.Files.Read
+message FilesContribution {
+  string read = 1;
+}
+
 // CapturedArtifact value owned by this resource.
 message CapturedArtifact {
   string artifact = 1;

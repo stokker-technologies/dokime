@@ -25,7 +25,7 @@ use std::{
 };
 
 // Third Party Imports
-use harmos_protocol::model::{Classification, Failure};
+use harmos_protocol::model::{Classification, Failure, Visibility};
 use harmos_protocol::plugin::{InstanceStopRequest, instance_client::InstanceClient};
 use harmos_runtime::plugin::grpc::Launches;
 use prost::Message;
@@ -34,11 +34,16 @@ use tokio_stream::{Stream, wrappers::TcpListenerStream};
 use tonic::{Code, Request, Response, Status, transport::Server};
 
 // Local Imports
-use super::support::{TestResult, plugin::binary};
+use super::support::{
+    TestResult,
+    plugin::{Placement, Process, binary},
+};
 use dokime::Plugin;
 use dokime::client::{ConnectionSettings, PluginRegisterOptions, connect_with};
 use dokime_protocol::host::PluginsCreateRequest;
 use dokime_protocol::host::plugins_server::{Plugins, PluginsServer};
+use dokime_protocol::model::{TraceabilityContribution, Value, value};
+use dokime_protocol::plugin::{TraceabilityReadRequest, TraceabilityReadResponse};
 use harmos_protocol::host::{
     PluginEntry, PluginState, PluginsCreateResponse, PluginsDeleteRequest, PluginsDeleteResponse, PluginsGetRequest, PluginsGetResponse,
     PluginsListRequest, PluginsListResponse, PluginsRestartRequest, PluginsRestartResponse, PluginsSetRequest, PluginsSetResponse,
@@ -161,6 +166,37 @@ fn plugin() -> Plugin {
 }
 
 /* === Tests === */
+
+#[tokio::test]
+async fn traceability_registers_a_protected_read_only_when_contributed() -> TestResult {
+    let section = "dokime.model.v1.TraceabilityContribution";
+    let plain = plugin().declarations()?;
+    assert!(!plain.sections.iter().any(|item| item.r#type == section));
+    assert!(!plain.operations.iter().any(|operation| operation.id == "registered.traceability.read"));
+
+    let mut process = Process::start("dokime-rust-boundary", Placement::Managed).await?;
+    let declarations = process.describe().await?.declarations.ok_or("Missing Declarations")?;
+    let contribution = declarations.sections.iter().find(|item| item.r#type == section).ok_or("Missing Traceability")?;
+    let read = TraceabilityContribution::decode(contribution.payload.as_slice())?.read;
+    assert_eq!(read, "execution.traceability.read");
+    let operation = declarations.operations.iter().find(|operation| operation.id == read).ok_or("Missing Read Operation")?;
+    assert_eq!(operation.visibility, Visibility::Protected as i32);
+    assert_eq!(operation.request, "dokime.plugin.v1.TraceabilityReadRequest");
+    assert_eq!(operation.response, "dokime.plugin.v1.TraceabilityReadResponse");
+
+    let response = process.invoke(&read, "", TraceabilityReadRequest {}).await?.finish::<TraceabilityReadResponse>().await?;
+    assert_eq!(response.entries.len(), 1);
+    let entry = &response.entries[0];
+    assert_eq!(entry.metadata.as_ref().unwrap().identifier, "model");
+    assert_eq!(entry.section, "Instrument");
+    assert_eq!(
+        entry.value,
+        Some(Value {
+            kind: Some(value::Kind::Text("Sampler".into()))
+        })
+    );
+    process.stop().await
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_managed_plugin_delegates_shutdown_and_ignores_ambient_pairing() -> TestResult {

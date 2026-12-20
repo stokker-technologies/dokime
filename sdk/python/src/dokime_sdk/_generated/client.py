@@ -239,6 +239,8 @@ from dokime_sdk._generated.proto.host.v1.files.uploads_pb2 import (
     UploadsResumeResponse,
 )
 from dokime_sdk._generated.proto.host.v1.files_pb2 import (
+    FilesDefaultRequest,
+    FilesDefaultResponse,
     FilesDeleteRequest,
     FilesDeleteResponse,
     FilesGetRequest,
@@ -2607,6 +2609,31 @@ class FilesResource:
     @property
     def uploads(self) -> FilesUploadsResource:
         return self._resource_uploads
+
+    async def default(
+        self,
+        suite_id: str,
+        template_id: str,
+        parameter: str,
+        *,
+        call_metadata: Metadata | None = None,
+        timeout: float | None = None,
+        credentials: CallCredentials | None = None,
+    ) -> FileReference:
+        request = FilesDefaultRequest(suite_id=suite_id, template_id=template_id, parameter=parameter)
+        response = await unary(
+            self._channel,
+            "/dokime.host.v1.Files/Default",
+            request,
+            FilesDefaultResponse,
+            metadata=call_metadata,
+            timeout=timeout,
+            credentials=credentials,
+            action="files.default",
+        )
+        if not response.HasField("file"):
+            raise ValueError("Read Files.Default: Missing Payload")
+        return response.file
 
     async def get(
         self,

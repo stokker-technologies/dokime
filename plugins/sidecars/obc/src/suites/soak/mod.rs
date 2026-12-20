@@ -200,6 +200,7 @@ pub fn suite() -> Suite {
         id: TEMPLATE.into(),
         label: "Soak Run".into(),
         description: "Track a link for hours with high-rate telemetry, status records and growing device logs.".into(),
+        tags: vec!["soak".into(), "telemetry".into()],
         parameters: TemplateParameters::of(SoakRun { duration_s: 14_400.0, rotate_s: 0.0 }),
         initialize: Some(Handler::new(async |ctx: &Context| ctx.log(Severity::Info, "Soak Started").await)),
         steps: vec![Step {
@@ -231,7 +232,7 @@ pub fn document() -> Document {
         label: "Distance".into(),
         ..FieldReference::new(DISTANCE).field("meters")
     };
-    let at = |event: &str, label: &str| {
+    let at = |event: &str, label: &str, description: &str| {
         let sampled = distance().at(CONNECTION);
         let connection = DocumentFilter {
             expression: Some(sampled.clone().detail("event")),
@@ -243,6 +244,7 @@ pub fn document() -> Document {
         Histogram {
             label: label.into(),
             id: format!("soak.{event}"),
+            description: description.into(),
             y: vec![Trace::from(sampled)],
             unit: "m".into(),
             filters: vec![connection],
@@ -253,12 +255,14 @@ pub fn document() -> Document {
     let telemetry = TimeSeries {
         label: "Simulated Signal".into(),
         id: "soak.telemetry".into(),
+        description: "First external telemetry channel's raw value over time.".into(),
         y: vec![Trace::from(FieldReference::new(channels().swap_remove(0)).field("value"))],
         ..Default::default()
     };
     let distance_series = TimeSeries {
         label: "Distance".into(),
         id: "soak.distance".into(),
+        description: "Tracked link distance over time.".into(),
         y: vec![Trace::from(distance())],
         unit: "m".into(),
         ..Default::default()
@@ -266,6 +270,7 @@ pub fn document() -> Document {
     let histogram = Histogram {
         label: "Distance Histogram".into(),
         id: "soak.histogram".into(),
+        description: "How often each link distance occurred over the whole run.".into(),
         y: vec![Trace::from(distance())],
         unit: "m".into(),
         ..Default::default()
@@ -273,6 +278,7 @@ pub fn document() -> Document {
     let spread = BoxPlot {
         label: "Distance Spread".into(),
         id: "soak.box".into(),
+        description: "Spread of the link distance over the whole run.".into(),
         y: vec![Trace::from(distance())],
         unit: "m".into(),
         ..Default::default()
@@ -294,8 +300,8 @@ pub fn document() -> Document {
     let connection = Section {
         id: "soak.connection".into(),
         cards: vec![
-            at("connected", "Distance at Connection").into(),
-            at("disconnected", "Distance at Disconnection").into(),
+            at("connected", "Distance at Connection", "Link distance each time the link connected.").into(),
+            at("disconnected", "Distance at Disconnection", "Link distance each time the link dropped.").into(),
             records.into(),
         ],
         ..Section::new("Connection Events")

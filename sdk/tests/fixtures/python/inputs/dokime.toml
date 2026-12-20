@@ -1,0 +1,4 @@
+[plugin]
+
+[scripts]
+launch = ["python", "plugin.py"]
