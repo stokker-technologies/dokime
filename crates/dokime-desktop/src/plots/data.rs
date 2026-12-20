@@ -47,6 +47,9 @@ pub(crate) struct Panels {
     next: Rc<RefCell<Selection>>,
     cards: HashMap<String, Card>,
     settings: HashMap<String, Settings>,
+    /// The document's Time Window once the viewer picks one; `None` keeps the default: the last
+    /// minute while the run is live, the whole run once it ended. A plot's own window wins.
+    pub(crate) window: Option<Option<f64>>,
     /// Each plot's traces as the document last bound them, read by Plot Settings.
     bound: RefCell<HashMap<String, Vec<dokime_sdk::Trace>>>,
     markers: Vec<dokime_plots::Marker>,
@@ -332,8 +335,9 @@ impl Panels {
         // An execution watch follows published samples beyond the document's current read cut.
         request.at = None;
         self.bound.borrow_mut().insert(id.clone(), def.traces.clone());
+        let own = self.settings.get(&id).and_then(|s| s.window);
+        request.window_s = own.unwrap_or_else(|| self.window(live).unwrap_or(request.window_s.filter(|_| live)));
         if let Some(settings) = self.settings.get(&id) {
-            request.window_s = settings.seconds;
             // The viewer's traces replace the document's in this plot's own request only.
             if let Some(Edit { shown: traces, .. }) = settings.traces.as_ref().filter(|e| e.base == def.traces) {
                 // The document's fixed unit belongs to its own traces; the series carry theirs.
@@ -414,6 +418,24 @@ impl Panels {
         // before the plot itself.
         let heading = div().flex_1().min_w_0().truncate().text_lg().child(title.clone()).test_text(title.clone());
         let mut toolbar = h_flex().items_center().gap_1().child(heading);
+        if let Some(own) = own {
+            // A plot that keeps its own window says so beside its title.
+            toolbar = toolbar.child(
+                div()
+                    .id(SharedString::from(format!("own-window-{id}")))
+                    .flex_none()
+                    .px_2()
+                    .rounded(cx.theme().radius)
+                    .bg(cx.theme().muted)
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(match own {
+                        Some(seconds) => format!("Last {}", window_label(Some(seconds))),
+                        None => "Whole Run".to_owned(),
+                    })
+                    .tooltip(|w, cx| component::tooltip::Tooltip::new("This plot's own time window, set in Plot Settings").build(w, cx)),
+            );
+        }
         if matches!(cx.try_global::<Density>(), Some(Density::Touch)) {
             // Icons explain themselves only on hover, so touch gets one menu of named actions.
             toolbar = toolbar.child(
@@ -458,6 +480,25 @@ impl Panels {
             .child(panel)
             .when(!description.is_empty(), |c| c.child(div().text_sm().text_color(cx.theme().muted_foreground).child(description)))
             .children(legend)
+    }
+}
+
+/// The Time Window choices a document and its plots offer, in seconds; `None` is the whole run.
+pub(crate) const WINDOWS: [Option<f64>; 6] = [Some(1.), Some(10.), Some(60.), Some(300.), Some(3600.), None];
+
+pub(crate) fn window_label(window: Option<f64>) -> String {
+    match window {
+        None => "All".into(),
+        Some(s) if s >= 3600. => format!("{} h", s / 3600.),
+        Some(s) if s >= 300. => format!("{} min", s / 60.),
+        Some(s) => format!("{s} s"),
+    }
+}
+
+impl Panels {
+    /// The document's Time Window: the viewer's pick, else the last minute while live.
+    pub(crate) fn window(&self, live: bool) -> Option<Option<f64>> {
+        self.window.or(live.then_some(Some(60.)))
     }
 }
 
@@ -599,15 +640,15 @@ impl Render for PlotSettings {
         use dokime_presentation::plots::traces;
         let current = self.doc.upgrade().and_then(|d| d.read(cx).panels.settings.get(&self.key).cloned()).unwrap_or_default();
         let this = cx.weak_entity();
-        let windows = h_flex().gap_2().flex_wrap().children([None, Some(5usize), Some(30), Some(60)].into_iter().map(|seconds| {
+        let options = std::iter::once(None).chain(WINDOWS.into_iter().map(Some));
+        let windows = h_flex().gap_2().flex_wrap().children(options.enumerate().map(|(index, choice)| {
             let this = this.clone();
-            let value = seconds.map(|s| s as f64);
-            Button::new(("window", seconds.unwrap_or_default()))
+            Button::new(("window", index))
                 .min_h(crate::settings_page::control_height(cx))
-                .label(seconds.map_or_else(|| "All".to_owned(), |s| format!("{s} s")))
-                .selected(current.seconds == value)
+                .label(choice.map_or_else(|| "Document".to_owned(), window_label))
+                .selected(current.window == choice)
                 .on_click(move |_, _, cx| {
-                    let _ = this.update(cx, |this, cx| this.change(cx, |s| s.seconds = value));
+                    let _ = this.update(cx, |this, cx| this.change(cx, |s| s.window = choice));
                 })
         }));
         let field = |title: &'static str, subtitle: &'static str, body: AnyElement| {
@@ -620,7 +661,11 @@ impl Render for PlotSettings {
                 )
                 .child(body)
         };
-        let mut body = v_flex().gap_4().child(field("Time Window", "How much of the run the plot shows.", windows.into_any_element()));
+        let mut body = v_flex().gap_4().child(field(
+            "Time Window",
+            "How much of the run this plot shows. Document follows the document's Time Window.",
+            windows.into_any_element(),
+        ));
         let request = self.def.request.as_ref();
         let split = request.is_some_and(|r| r.series_by.is_some() || r.series_by_expression.is_some());
         let choices = self.def.trace_choices.clone();
@@ -768,7 +813,8 @@ impl Render for PlotSettings {
 
 #[derive(Default, Clone)]
 struct Settings {
-    seconds: Option<f64>,
+    /// The plot's own window, over the document's: `Some(None)` is the whole run.
+    window: Option<Option<f64>>,
     /// The viewer's saved traces, shown until the document's own traces move on.
     traces: Option<Edit>,
 }
@@ -930,10 +976,10 @@ mod tests {
         act(window, cx, |w, cx| {
             w.click("Reset View-p", cx);
             w.click("Plot Settings-p", cx);
-            w.click(("window", 5usize), cx);
+            w.click(("window", 2usize), cx);
         });
         assert_eq!(view.read_with(cx, |v, _| v.viewport.mode), Mode::Fit);
-        assert_eq!(doc.read_with(cx, |d, _| d.panels.settings["p"].seconds), Some(5.));
+        assert_eq!(doc.read_with(cx, |d, _| d.panels.settings["p"].window), Some(Some(10.)));
         act(window, cx, |w, cx| w.press("escape", cx));
         act(window, cx, |w, cx| w.click("Copy Image-p", cx));
         let bytes = cx.update(|cx| {
