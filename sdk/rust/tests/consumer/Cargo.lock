@@ -831,6 +831,7 @@ dependencies = [
  "base64 0.23.1",
  "dokime-protocol",
  "dokime-storage",
+ "flate2",
  "harmos-operations",
  "harmos-protocol",
  "harmos-query",

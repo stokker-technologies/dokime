@@ -59,20 +59,30 @@ pub async fn handle(context: &Context, request: ExecutionsSetRequest) -> Result<
             return Err(Error::Conflict("Set Execution: Get Its Current Revision".into()));
         }
         let value = request.value.ok_or_else(|| Error::Invalid("Set Execution: Supply the Whole Writable Value".into()))?;
-        if value.label.trim().is_empty() {
+        let before = previous.value.ok_or_else(|| Error::Precondition("Set Execution: Restore Its Writable Value".into()))?;
+        let rename = before.label != value.label;
+        let archive = before.archived != value.archived;
+        let pause = before.paused != value.paused;
+        if rename || pause {
+            crate::host::evidence::require_open_execution(context, &request.name)?;
+        }
+        if rename && value.label.trim().is_empty() {
             return Err(Error::Invalid("Set Execution: Supply a Nonempty Label".into()));
         }
-        context.host.store().set_execution_presentation(&request.name, Some(&value.label), Some(value.archived))?;
-        let before = previous.value.as_ref();
+        context.host.store().set_execution_presentation(
+            &request.name,
+            rename.then_some(value.label.as_str()),
+            archive.then_some(value.archived),
+        )?;
         let mut changes = Vec::new();
-        if before.is_none_or(|before| before.label != value.label) {
+        if rename {
             changes.push(crate::host::sync::ledger::Change::execution_label(&request.name, &value.label));
         }
-        if before.is_none_or(|before| before.archived != value.archived) {
+        if archive {
             changes.push(crate::host::sync::ledger::Change::execution_archived(&request.name, value.archived));
         }
         crate::host::sync::ledger::record(context, changes).await?;
-        if previous.value.as_ref().is_some_and(|previous| previous.paused != value.paused) {
+        if pause {
             context.host.control_execution(&request.name, if value.paused { RunAction::Pause } else { RunAction::Resume })?;
         }
         context.host.signal_change();

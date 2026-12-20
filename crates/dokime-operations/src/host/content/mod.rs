@@ -39,7 +39,7 @@ use harmos_query::transform::{
 use harmos_runtime::Identifier;
 use harmos_runtime::storage::{
     ObjectDefinition, ObjectVersionToken,
-    query::{FileSelection, ObjectSelection, ObjectVersions},
+    query::{ObjectSelection, ObjectVersions},
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -52,7 +52,7 @@ use crate::{
 use dokime_protocol::host::content::{ArtifactsCreateRequest, ArtifactsCreateResponse};
 use dokime_protocol::model::{ArtifactMetadata, ArtifactScope, ArtifactState};
 use dokime_storage::persisted::{self, Administration, Scope};
-use dokime_storage::{ExecutionState, Store, StoredArtifact};
+use dokime_storage::{Store, StoredArtifact};
 
 /* === Constants === */
 
@@ -154,54 +154,17 @@ pub async fn validate_root(context: &Context) -> Result<()> {
 
 pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<bool> {
     let metadata = file.metadata.as_ref().ok_or_else(|| Error::Invalid("Delete File: Supply Its Stored Identifier".into()))?;
-    let item = Identifier::new(metadata.id.clone()).map_err(|source| Error::Invalid(format!("Delete File: {source}")))?;
-    let mut token = String::new();
-    let mut at = None;
-    let mut execution_owned = false;
-    loop {
-        let response = context
-            .storage::<ListRows>(ListRowsRequest {
-                source: Some(Source::Files(FileSelection { scope: None, item: Some(item.clone()) })),
-                merge: None,
-                transforms: Vec::new(),
-                at,
-                page: Some(PageRequest {
-                    page_size: context.settings.page_items as u32,
-                    page_token: token,
-                    ..Default::default()
-                }),
-            })
-            .await?;
-        at = response.resolved_at;
-        for row in response.rows {
-            let RowOutput::Batch(bytes) = row else { continue };
-            let page = ArrowBatch::from_ipc(bytes).map_err(|source| Error::Invalid(format!("Delete File: {source}")))?;
-            let scopes = page
-                .as_record_batch()
-                .column_by_name("scope")
-                .and_then(|column| column.as_any().downcast_ref::<StringArray>())
-                .ok_or_else(|| Error::Precondition("Delete File: Restore Its Stored Scope".into()))?;
-            for scope in scopes.iter().flatten() {
-                let Some((kind, owner)) = scope.split_once('/') else { continue };
-                let sealed = match kind {
-                    "cycle" => crate::host::cycles::stored::get(context, owner).await?.is_some_and(|cycle| cycle.sealed),
-                    "execution" => context.host.store().metadata(owner)?.state != ExecutionState::Open,
-                    _ => false,
-                };
-                if sealed {
-                    return Ok(true);
-                }
-                execution_owned |= kind == "execution" || kind == "cycle";
+    let scope = context.host.store().file_scope(&metadata.id)?;
+    match scope.as_deref().and_then(|scope| scope.split_once('/')) {
+        Some(("execution", execution)) => {
+            crate::host::evidence::require_open_execution(context, execution)?;
+        }
+        Some(("cycle", cycle)) => {
+            if crate::host::cycles::stored::get(context, cycle).await?.is_some_and(|cycle| cycle.sealed) {
+                return Ok(true);
             }
         }
-        token = response.next_page_token;
-        if token.is_empty() {
-            break;
-        }
-    }
-    // Execution and Cycle Files Can Be Attached to Evidence.
-    if !execution_owned {
-        return Ok(false);
+        _ => return Ok(false),
     }
     let schema =
         ObjectDefinition::of::<Administration>().schema().map_err(|source| Error::Invalid(format!("Check Retained Files: {source}")))?;

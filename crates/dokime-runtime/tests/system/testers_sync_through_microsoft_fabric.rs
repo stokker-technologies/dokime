@@ -345,21 +345,36 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
             })
             .await?;
 
-            // Edits Made After the Seal Reach Power BI, Including on an Execution Another Tester Ran
+            eventually("Republish the Renamed Cycle", || async {
+                let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
+                Ok(lake.files.iter().any(|(name, file)| {
+                    name.starts_with(&format!("{ZONE}/cycles/edit-"))
+                        && file.visible.windows(renamed.label.len()).any(|window| window == renamed.label.as_bytes())
+                }))
+            })
+            .await?;
 
-            step("Edits Made After the Seal Reach Power BI, Including on an Execution Another Tester Ran");
-            let relabelled = ExecutionWritable {
-                label: "Retested at the Desk".into(),
-                ..desk.execution_detail(&execution).await?.value.unwrap_or_default()
+            // Each Archive Change Reaches the Host That Ran the Execution and Publishes a Fresh Power BI Row.
+            let publications = || -> Result<usize, Box<dyn Error>> {
+                let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
+                Ok(lake
+                    .files
+                    .iter()
+                    .filter(|(name, file)| {
+                        name.starts_with(&format!("{ZONE}/executions/edit-"))
+                            && file.visible.windows(execution.len()).any(|window| window == execution.as_bytes())
+                    })
+                    .count())
             };
-            desk.edit_execution(&execution, relabelled).await?;
-            for (table, label) in [("executions", "Retested at the Desk"), ("cycles", renamed.label.as_str())] {
-                eventually("Republish the Edited Rows", || async {
-                    let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
-                    Ok(lake.files.iter().any(|(name, file)| {
-                        name.starts_with(&format!("{ZONE}/{table}/edit-"))
-                            && file.visible.windows(label.len()).any(|window| window == label.as_bytes())
-                    }))
+            for archived in [true, false] {
+                let before = publications()?;
+                let value = ExecutionWritable {
+                    archived,
+                    ..desk.execution_detail(&execution).await?.value.unwrap()
+                };
+                desk.edit_execution(&execution, value).await?;
+                eventually("Republish the Archive Change", || async {
+                    Ok(bench.execution_detail(&execution).await?.value.is_some_and(|v| v.archived == archived) && publications()? > before)
                 })
                 .await?;
             }
