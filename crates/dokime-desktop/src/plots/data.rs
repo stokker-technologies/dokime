@@ -7,6 +7,7 @@
 // ***
 
 use super::PlotView;
+use crate::settings_page::file::Density;
 use crate::{
     client,
     connection::host,
@@ -19,11 +20,13 @@ use dokime_plots::{
     view::{Mode, Viewport},
 };
 use dokime_presentation::plots::{self, live::LivePlot};
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     assets::IconName,
     base::TestTextExt,
-    component::{ActiveTheme, Sizable, ThemeMode, WindowExt, button::Button, button::ButtonVariants, h_flex, v_flex},
+    component::{
+        ActiveTheme, Selectable, Sizable, ThemeMode, WindowExt, button::Button, button::ButtonVariants, checkbox::Checkbox, h_flex, menu::DropdownMenu,
+        v_flex,
+    },
     *,
 };
 use std::{
@@ -329,7 +332,7 @@ impl Panels {
             request.viewport = Some(PlotWindow { from: viewport.x.min, to: viewport.x.max });
         }
         let key = id.clone();
-        let mut panel = v_flex().relative().h(px(300.)).w_full().bg(cx.theme().popover);
+        let mut panel = v_flex().relative().h(px(300.) * crate::settings_page::plot_zoom(cx)).w_full().bg(cx.theme().popover);
         let title = heading.or_else(|| def.metadata.as_ref().map(|m| m.label.as_str())).unwrap_or_default().to_owned();
         let next = self.next.clone();
         panel = panel.child(
@@ -364,83 +367,153 @@ impl Panels {
         } else if view.is_none() {
             panel = panel.child("Waiting for Samples")
         }
-        let key = id.clone();
-        let choices = choices.clone();
-        let action = |name: &'static str, icon: IconName| {
-            Button::new(SharedString::from(format!("{name}-{id}"))).small().ghost().icon(icon).tooltip(name).accessibility_label(name)
-        };
-        let settings = action("Plot Settings", IconName::Settings).on_click(cx.listener(move |doc, _, window, cx| {
-            let weak = cx.weak_entity();
-            let key = key.clone();
-            let choices = choices.clone();
-            let current = doc.panels.settings.get(&key).cloned().unwrap_or_default();
-            window.open_dialog(cx, move |d, _, _| {
-                let buttons = h_flex().gap_2().children([None, Some(5usize), Some(30), Some(60)].into_iter().map(|seconds| {
-                    let weak = weak.clone();
-                    let key = key.clone();
-                    Button::new(("window", seconds.unwrap_or_default()))
-                        .label(seconds.map_or_else(|| "All".to_owned(), |s| s.to_string()))
-                        .on_click(move |_, window, cx| {
-                            let _ = weak.update(cx, |doc, cx| {
-                                doc.panels.settings.entry(key.clone()).or_default().seconds = seconds.map(|s| s as f64);
-                                cx.notify();
-                            });
-                            window.close_dialog(cx);
-                        })
-                }));
-                let traces =
-                    v_flex().id("traces").max_h(px(320.)).overflow_y_scroll().gap_1().children(choices.iter().enumerate().map(|(i, y)| {
-                        let y = y.clone();
-                        let key = key.clone();
-                        let weak = weak.clone();
-                        let label = format!("{} {}", if current.added.contains(&y) { "Remove" } else { "Add" }, y.label);
-                        Button::new(("trace", i)).label(label).on_click(move |_, window, cx| {
-                            let _ = weak.update(cx, |doc, cx| {
-                                let added = &mut doc.panels.settings.entry(key.clone()).or_default().added;
-                                if added.contains(&y) {
-                                    added.retain(|a| a != &y);
-                                } else {
-                                    added.push(y.clone());
-                                }
-                                cx.notify();
-                            });
-                            window.close_dialog(cx);
-                        })
-                    }));
-
-                d.centered().title("Plot Settings").child(v_flex().gap_3().child("Window [s]").child(buttons).child("Traces").child(traces))
-            });
-        }));
         let stats = card.and_then(|c| c.stats.clone());
+        let mut actions: Vec<(&'static str, IconName, Action)> = vec![];
+        let (doc, key, choices) = (cx.weak_entity(), id.clone(), choices.clone());
+        actions.push((
+            "Plot Settings",
+            IconName::Settings,
+            Rc::new(move |window, cx| {
+                let view = cx.new(|cx| PlotSettings::new(doc.clone(), key.clone(), choices.clone(), cx));
+                window.open_dialog(cx, move |d, _, _| d.centered().title("Plot Settings").child(view.clone()));
+            }),
+        ));
+        actions.push((
+            "Statistics",
+            IconName::ChartColumn,
+            Rc::new(move |window, cx| {
+                let stats = stats.clone();
+                window.open_dialog(cx, move |d, window, cx| {
+                    let body = match stats.clone() {
+                        Some(stats) => stats.into_any_element(),
+                        None => crate::components::notice(crate::components::Notice::Loading, cx).into_any_element(),
+                    };
+                    d.centered().width((window.rem_size() * 52.).min(window.viewport_size().width - px(48.))).title("Statistics").child(body)
+                });
+            }),
+        ));
+        if let Some(view) = view {
+            if view.read(cx).viewport().mode != Mode::Fit {
+                let view = view.clone();
+                actions.push(("Reset View", IconName::RotateCcw, Rc::new(move |_, cx| view.update(cx, |v, cx| v.reset(cx)))));
+            }
+            for (name, icon, save) in [("Copy Image", IconName::Copy, false), ("Save Image", IconName::Download, true)] {
+                let (view, title) = (view.clone(), title.clone());
+                actions.push((name, icon, Rc::new(move |_, cx| view.update(cx, |v, cx| v.export(save, title.clone(), cx)))));
+            }
+        }
         let mut toolbar = h_flex()
             .items_center()
             .px_2()
             .pt_1()
             .gap_1()
-            .child(div().flex_1().min_w_0().truncate().text_lg().child(title.clone()).test_text(title.clone()))
-            .child(settings)
-            .child(action("Statistics", IconName::ChartColumn).on_click(move |_, window, cx| {
-                let stats = stats.clone();
-                window.open_dialog(cx, move |d, _, _| {
-                    d.centered()
-                        .title("Statistics")
-                        .child(v_flex().children(stats.clone()).when(stats.is_none(), |v| v.child("Waiting for Statistics")))
-                });
-            }));
-        if let Some(view) = view {
-            if view.read(cx).viewport().mode != Mode::Fit {
-                let view = view.clone();
-                toolbar =
-                    toolbar.child(action("Reset View", IconName::RotateCcw).on_click(move |_, _, cx| view.update(cx, |v, cx| v.reset(cx))));
-            }
-            for (name, icon, save) in [("Copy Image", IconName::Copy, false), ("Save Image", IconName::Download, true)] {
-                let view = view.clone();
-                let title = title.clone();
-                toolbar =
-                    toolbar.child(action(name, icon).on_click(move |_, _, cx| view.update(cx, |v, cx| v.export(save, title.clone(), cx))));
+            .child(div().flex_1().min_w_0().truncate().text_lg().child(title.clone()).test_text(title.clone()));
+        if matches!(cx.try_global::<Density>(), Some(Density::Touch)) {
+            // Icons explain themselves only on hover, so touch gets one menu of named actions.
+            toolbar = toolbar.child(
+                Button::new(SharedString::from(format!("Plot Actions-{id}")))
+                    .ghost()
+                    .min_h(crate::settings_page::control_height(cx))
+                    .icon(IconName::Ellipsis)
+                    .accessibility_label("Plot Actions")
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for (name, _, act) in &actions {
+                            let act = act.clone();
+                            menu = menu.item(crate::components::menu_item(*name).on_click(move |_, window, cx| act(window, cx)));
+                        }
+                        menu
+                    }),
+            );
+        } else {
+            for (name, icon, act) in actions {
+                toolbar = toolbar.child(
+                    Button::new(SharedString::from(format!("{name}-{id}")))
+                        .small()
+                        .ghost()
+                        .icon(icon)
+                        .tooltip(name)
+                        .accessibility_label(name)
+                        .on_click(move |_, window, cx| act(window, cx)),
+                );
             }
         }
         v_flex().w_full().bg(cx.theme().popover).child(toolbar).child(panel)
+    }
+}
+
+type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// The Plot Settings dialog: it stays open while the viewer picks a window and traces.
+struct PlotSettings {
+    doc: WeakEntity<Document>,
+    key: String,
+    choices: std::sync::Arc<[dokime_sdk::DataExpression]>,
+}
+
+impl PlotSettings {
+    fn new(doc: WeakEntity<Document>, key: String, choices: std::sync::Arc<[dokime_sdk::DataExpression]>, cx: &mut Context<Self>) -> Self {
+        if let Some(document) = doc.upgrade() {
+            cx.observe(&document, |_, _, cx| cx.notify()).detach();
+        }
+        Self { doc, key, choices }
+    }
+
+    fn change(&self, cx: &mut App, change: impl FnOnce(&mut Settings)) {
+        let key = self.key.clone();
+        let _ = self.doc.update(cx, |doc, cx| {
+            change(doc.panels.settings.entry(key).or_default());
+            cx.notify();
+        });
+    }
+}
+
+impl Render for PlotSettings {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.doc.upgrade().and_then(|d| d.read(cx).panels.settings.get(&self.key).cloned()).unwrap_or_default();
+        let this = cx.weak_entity();
+        let windows = h_flex().gap_2().flex_wrap().children([None, Some(5usize), Some(30), Some(60)].into_iter().map(|seconds| {
+            let this = this.clone();
+            let value = seconds.map(|s| s as f64);
+            Button::new(("window", seconds.unwrap_or_default()))
+                .min_h(crate::settings_page::control_height(cx))
+                .label(seconds.map_or_else(|| "All".to_owned(), |s| format!("{s} s")))
+                .selected(current.seconds == value)
+                .on_click(move |_, _, cx| {
+                    let _ = this.update(cx, |this, cx| this.change(cx, |s| s.seconds = value));
+                })
+        }));
+        let traces = v_flex().id("traces").max_h(rems(20.)).overflow_y_scroll().gap_1().children(self.choices.iter().enumerate().map(|(i, y)| {
+            let (this, y) = (this.clone(), y.clone());
+            Checkbox::new(("trace", i))
+                .min_h(crate::settings_page::row_height(cx))
+                .label(y.label.clone())
+                .checked(current.added.contains(&y))
+                .on_click(move |on: &bool, _, cx| {
+                    let (on, y) = (*on, y.clone());
+                    let _ = this.update(cx, |this, cx| {
+                        this.change(cx, |s| {
+                            s.added.retain(|a| a != &y);
+                            if on {
+                                s.added.push(y);
+                            }
+                        })
+                    });
+                })
+        }));
+        let field = |title: &'static str, subtitle: &'static str, body: AnyElement| {
+            v_flex()
+                .gap_2()
+                .child(
+                    v_flex()
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                        .child(div().text_sm().text_color(cx.theme().muted_foreground).child(subtitle)),
+                )
+                .child(body)
+        };
+        v_flex()
+            .gap_4()
+            .child(field("Time Window", "How much of the run the plot shows.", windows.into_any_element()))
+            .child(field("Added Traces", "Values shown beside the plot's own traces.", traces.into_any_element()))
     }
 }
 
@@ -456,13 +529,22 @@ struct Statistics {
 }
 
 impl Render for Statistics {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let header = ["Trace", "Count", "Min", "Max", "Mean", "Median", "Std Dev", "RMS"].map(str::to_owned);
-        v_flex().id("statistics").max_h(px(320.)).overflow_y_scroll().children(
-            std::iter::once(&header)
-                .chain(&self.rows)
-                .map(|row| h_flex().gap_1().children(row.iter().map(|s| div().flex_1().child(s.clone())))),
-        )
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::components::{Cell, Column, CompactTable, Row, Width};
+        let columns = ["Trace", "Count", "Min", "Max", "Mean", "Median", "Std Dev", "RMS"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| Column { label: label.into(), width: if i == 0 { Width::Rest } else { Width::Rems(5.5) } })
+            .collect();
+        let rows = self
+            .rows
+            .iter()
+            .map(|row| Row {
+                cells: row.iter().enumerate().map(|(i, v)| if i == 0 { Cell::Text(v.clone().into()) } else { Cell::Mono(v.clone().into()) }).collect(),
+                open: None,
+            })
+            .collect();
+        div().id("statistics").max_h(rems(24.)).overflow_y_scroll().child(CompactTable { id: "statistics-table".into(), columns, rows }.render(cx))
     }
 }
 

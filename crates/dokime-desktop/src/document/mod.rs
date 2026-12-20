@@ -15,7 +15,7 @@ pub(crate) mod tests;
 
 use crate::{
     artifacts::Artifacts,
-    components::{card, empty_state, markdown, metric},
+    components::{self, Cell, Column, CompactTable, Notice, Row, Width, card, empty_state, markdown, metric},
     connection::host,
     plots::data::Panels,
     state::{Change, Projection, Session},
@@ -314,7 +314,7 @@ impl Document {
                         Some(Binding::Pending(_)) => body = body.child("Waiting for Data"),
                         _ => {
                             if let Some(Body::Markdown(s)) = source.body.as_ref().and_then(|b| b.kind.as_ref()) {
-                                body = body.child(markdown(SharedString::from(key), s.clone()))
+                                body = body.child(markdown(SharedString::from(key.clone()), s.clone()))
                             }
                         }
                     }
@@ -328,14 +328,21 @@ impl Document {
                             ));
                     }
                     if let Some(first) = rows.first() {
-                        body = body.child(h_flex().gap_2().children(first.keys().map(|k| div().flex_1().child(format::title(k)))));
-                        for row in rows {
-                            body = body.child(
-                                h_flex()
-                                    .gap_2()
-                                    .children(first.keys().map(|k| div().flex_1().child(row.get(k).cloned().unwrap_or_default()))),
-                            );
-                        }
+                        let keys: Vec<_> = first.keys().cloned().collect();
+                        body = body.child(
+                            CompactTable {
+                                id: format!("{key}-table").into(),
+                                columns: keys.iter().map(|k| Column { label: format::title(k).into(), width: Width::Rest }).collect(),
+                                rows: rows
+                                    .iter()
+                                    .map(|row| Row {
+                                        cells: keys.iter().map(|k| Cell::Text(row.get(k).cloned().unwrap_or_default().into())).collect(),
+                                        open: None,
+                                    })
+                                    .collect(),
+                            }
+                            .render(cx),
+                        );
                     }
                     if matches!(binding.result.as_ref().and_then(|r| r.kind.as_ref()), Some(Binding::Plot(_))) {
                         body
@@ -420,23 +427,27 @@ impl Document {
                 let body = match &data.trace {
                     Ok(page) => {
                         let groups = dokime_presentation::traceability::groups(&page.snapshots);
-                        if groups.is_empty() && !data.live {
-                            return div().into_any_element();
-                        }
                         if groups.is_empty() {
-                            div().child("No Traceability Recorded")
+                            components::notice(Notice::Empty("No Traceability Recorded".into()), cx)
                         } else {
-                            v_flex().gap_3().children(groups.into_iter().map(|group| {
-                                v_flex().gap_2().child(group.title.to_owned().test_text(group.title.to_owned())).children(
-                                    group
+                            v_flex().gap_3().children(groups.into_iter().enumerate().map(|(i, group)| {
+                                CompactTable {
+                                    id: format!("traceability-{i}").into(),
+                                    columns: vec![
+                                        Column { label: group.title.to_owned().into(), width: Width::Part(0.4) },
+                                        Column { label: "Value".into(), width: Width::Rest },
+                                    ],
+                                    rows: group
                                         .rows
                                         .into_iter()
-                                        .map(|row| h_flex().gap_3().child(div().flex_1().child(row.label)).child(row.text)),
-                                )
+                                        .map(|row| Row { cells: vec![Cell::Text(row.label.into()), Cell::Text(row.text.into())], open: None })
+                                        .collect(),
+                                }
+                                .render(cx)
                             }))
                         }
                     }
-                    Err(e) => div().child(e.message().to_owned()),
+                    Err(e) => components::notice(Notice::Failed(e.message().to_owned().into()), cx),
                 };
                 ("Traceability", "Execution Context", body.into_any_element())
             }
