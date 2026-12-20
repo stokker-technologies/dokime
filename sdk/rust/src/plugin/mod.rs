@@ -44,7 +44,7 @@ use std::{
 };
 
 // Third Party Imports
-use ::harmos::{Visibility, plugin};
+use ::harmos::{Visibility, plugin as native};
 use tokio::{runtime::Builder, signal};
 
 // Local Imports
@@ -62,6 +62,7 @@ use crate::stream::{self, Sampler};
 use crate::sync::SyncStore;
 use crate::template::validate_names;
 use crate::testing::Selected;
+pub use crate::traceability::Traceability;
 use crate::{Declarations, Error, Lane, Message, Metadata, Payload, RecordContract, Result, Value};
 use crate::{PromptDefinitions, RecordContracts, Suites};
 use crate::{Setting, SettingDeclaration};
@@ -76,7 +77,7 @@ use crate::{authoring, client, configuration, follow};
 /// Maps a Handler's Application Error to an Operation Error, or Leaves It to the Default Mapping.
 pub type FailureMapper = Arc<dyn Fn(&(dyn error::Error + 'static)) -> Option<Error> + Send + Sync>;
 
-type DependencyRegistration = Box<dyn FnOnce(&mut plugin::Registrar<'_>) -> ::harmos::Result<()> + Send>;
+type DependencyRegistration = Box<dyn FnOnce(&mut native::Registrar<'_>) -> ::harmos::Result<()> + Send>;
 
 /* === Structs === */
 
@@ -106,6 +107,8 @@ pub struct Plugin {
     pub store: Option<SyncStore>,
     /// The settings page this plugin composes for itself, in place of the generic settings list.
     pub page: Option<Page>,
+    /// The entries this plugin contributes to every execution's traceability.
+    pub traceability: Option<Traceability>,
 }
 
 /// Plugin-lived state shared with every operation.
@@ -196,7 +199,7 @@ impl<T: Request> Registration for Dependency<T> {
     fn register(self, registrar: &mut Registrar<'_>) -> Result<()> {
         if !registrar.requirements.contains(&T::ID) {
             registrar.requirements.push(T::ID);
-            registrar.dependencies.push(Box::new(|registrar| registrar.register(plugin::Dependency::<Wire<T>>::new())));
+            registrar.dependencies.push(Box::new(|registrar| registrar.register(native::Dependency::<Wire<T>>::new())));
         }
         Ok(())
     }
@@ -284,7 +287,7 @@ impl Assembled {
 
     fn record<T: Payload>(mut self, record: Record<T>) -> Self {
         self.assembly.records.push(record.definition);
-        self.assembly.dependencies.push(Box::new(|registrar| registrar.register(plugin::Descriptor::<T::Message>::new())));
+        self.assembly.dependencies.push(Box::new(|registrar| registrar.register(native::Descriptor::<T::Message>::new())));
         self
     }
     // Register the Observers the Suite's Templates Declare, Once Each, Beside the Plugin's Own.
@@ -422,7 +425,7 @@ impl Assembled {
     }
 
     // Finish Composition Without Opening a Socket or Running Author Callbacks.
-    pub(crate) fn into_harmos(self) -> Result<plugin::Plugin> {
+    pub(crate) fn into_harmos(self) -> Result<native::Plugin> {
         self.with_requirements().assemble()
     }
 
@@ -437,7 +440,7 @@ impl Assembled {
         }
     }
 
-    fn assemble(self) -> Result<plugin::Plugin> {
+    fn assemble(self) -> Result<native::Plugin> {
         self.selected_observers()?;
         let Assembly {
             identifier,
@@ -468,7 +471,7 @@ impl Assembled {
         if metadata.label.trim().is_empty() {
             return Err(Error::Invalid(format!("Declare Plugin {identifier}: Give It a Label")));
         }
-        let mut inner = plugin::Plugin::new(&identifier, version).register(|registrar| {
+        let mut inner = native::Plugin::new(&identifier, version).register(|registrar| {
             for dependency in dependencies {
                 dependency(registrar)?;
             }
@@ -522,9 +525,9 @@ impl Assembled {
             .iter()
             .filter_map(|secret| secret.metadata.as_ref().map(|metadata| metadata.identifier.clone()))
             .collect::<HashSet<_>>();
-        inner = inner.register(|registrar| registrar.register(plugin::Contribution(Wire(metadata))))?;
+        inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(metadata))))?;
         if !secrets.is_empty() {
-            inner = inner.register(|registrar| registrar.register(plugin::Contribution(Wire(SecretsDeclarations { secrets }))))?;
+            inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(SecretsDeclarations { secrets }))))?;
         }
         let mut executions = Executions::new(state, secret_names);
         executions.resources = Arc::new(resources);
@@ -540,13 +543,14 @@ impl Assembled {
             definitions.push(suite.definition);
         }
         if !definitions.is_empty() {
-            inner = inner.register(|registrar| registrar.register(plugin::Contribution(Wire(Suites { suites: definitions }))))?;
+            inner = crate::inputs::register(inner, &identifier, &mut definitions)?;
+            inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(Suites { suites: definitions }))))?;
         }
         if !records.is_empty() {
-            inner = inner.register(|registrar| registrar.register(plugin::Contribution(Wire(RecordContracts { records }))))?;
+            inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(RecordContracts { records }))))?;
         }
         if !prompts.is_empty() {
-            inner = inner.register(|registrar| registrar.register(plugin::Contribution(Wire(PromptDefinitions { prompts }))))?;
+            inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(PromptDefinitions { prompts }))))?;
         }
         if !settings.is_empty() {
             inner = inner.register(|registrar| registrar.register(SettingsDeclarations { values: settings }))?;
@@ -584,6 +588,7 @@ impl Plugin {
             secrets: Vec::new(),
             store: None,
             page: None,
+            traceability: None,
         }
     }
 
@@ -628,6 +633,12 @@ impl Plugin {
                 .assembly
                 .registrations
                 .push(Box::new(move |inner, executions, identifier| store.register(identifier, executions, inner)));
+        }
+        if let Some(traceability) = self.traceability {
+            assembled
+                .assembly
+                .registrations
+                .push(Box::new(move |inner, executions, identifier| traceability.register(inner, executions, identifier)));
         }
         if let Some(page) = self.page {
             assembled
@@ -782,7 +793,7 @@ where
 {
     Box::new(move |plugin, executions, identifier| {
         let operation =
-            operation::wire(format!("{identifier}.{name}"), Visibility::Protected, async move |transport: &plugin::Context, (): ()| {
+            operation::wire(format!("{identifier}.{name}"), Visibility::Protected, async move |transport: &native::Context, (): ()| {
                 let _cleanup = (name == "finalize").then(|| Finalize(executions.clone()));
                 let context = operations::Context::invocation(transport, &executions)?;
                 if name == "initialize" {

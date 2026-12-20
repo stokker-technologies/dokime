@@ -39,14 +39,26 @@ from dokime_sdk._generated.proto.model.v1.prompts_pb2 import PromptDefinitions
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContract, RecordContracts
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import Suites
 
-from . import _logs
-from ._authoring import Materialization, Observer, Record, Stream, Suite, _Template, bind_suite, build_identifier, build_label
+from . import _inputs, _logs
+from ._authoring import (
+    Materialization,
+    Observer,
+    Record,
+    Stream,
+    Suite,
+    TraceabilityEntry,
+    _Template,
+    bind_suite,
+    build_identifier,
+    build_label,
+)
 from ._configuration import load
 from ._connection import connect
 from ._generated.host import HostOperation, host_requirement
 from ._generated.proto.model.v1.metadata_pb2 import Metadata
 from ._generated.proto.model.v1.scalar_pb2 import Value
 from ._generated.proto.model.v1.secrets_pb2 import SecretsDeclarations
+from ._generated.proto.model.v1.traceability_pb2 import TraceabilityContribution
 from ._generated.proto.plugin.v1.criteria_pb2 import CriteriaEvaluateRequest, CriteriaEvaluateResponse
 from ._generated.proto.plugin.v1.executions_pb2 import (
     ExecutionsCleanupRequest,
@@ -56,6 +68,7 @@ from ._generated.proto.plugin.v1.executions_pb2 import (
 )
 from ._generated.proto.plugin.v1.steps_pb2 import StepsExecuteRequest, StepsExecuteResponse
 from ._generated.proto.plugin.v1.test_cases_pb2 import TestCasesMaterializeRequest, TestCasesMaterializeResponse
+from ._generated.proto.plugin.v1.traceability_pb2 import TraceabilityReadRequest, TraceabilityReadResponse
 from ._payloads import message_type, pack
 from ._values import Scalar, decode, encode
 from .templates._context import Context
@@ -225,7 +238,6 @@ class Plugin:
                     template._identifiers[id(declaration)] = self._streams[id(declaration)]
         methods["initialize"] = self._lifecycle("initialize")
         methods["finalize"] = self._lifecycle("finalize")
-        adapter = type("DokimeOperations", (), methods)()
         metadata = Metadata(
             identifier=self.identifier,
             label=self._label,
@@ -236,6 +248,7 @@ class Plugin:
         contributions: list[Message] = [metadata]
         if self._suites:
             contributions.append(Suites(suites=[item.definition() for item in self._suites]))
+            _inputs.register(self.identifier, self._suites, methods, contributions)
         if self._plugin_records:
             contributions.append(
                 RecordContracts(
@@ -253,6 +266,11 @@ class Plugin:
             contributions.append(PromptDefinitions(prompts=prompts))
         if self._secrets:
             contributions.append(SecretsDeclarations(secrets=[item._definition() for item in self._secrets]))
+        if type(self).traceability is not Plugin.traceability:
+            read = f"{self.identifier}.traceability.read"
+            methods["traceability"] = self._traceability(read)
+            contributions.append(TraceabilityContribution(read=read))
+        adapter = type("DokimeOperations", (), methods)()
         catalog = Catalog(
             adapter,
             requires=requires,
@@ -275,6 +293,10 @@ class Plugin:
 
     async def initialize(self, ctx: dokime_sdk.operations.Context) -> None:
         pass
+
+    async def traceability(self, ctx: dokime_sdk.operations.Context) -> Sequence[TraceabilityEntry]:
+        """Return Defaults the Host Reads Once per Plugin Start for Every Execution."""
+        return ()
 
     async def finalize(self, ctx: dokime_sdk.operations.Context) -> None:
         pass
@@ -320,6 +342,19 @@ class Plugin:
         if address == "":
             raise ValueError("Start Plugin: Supply a Nonempty Listener Address")
         return await self._plugin.start("127.0.0.1:0" if address is None else address)
+
+    def _traceability(self, identity: str) -> Callable[..., Awaitable[Message]]:
+        async def execute(adapter: object, transport: harmos.plugin.Context, request: TraceabilityReadRequest) -> Message:
+            context = dokime_sdk.operations.Context(transport, self)
+            entries = await _logs.run(context, self.traceability, context)
+            return TraceabilityReadResponse(entries=[entry._definition() for entry in entries])
+
+        return operation(
+            identity,
+            request=TraceabilityReadRequest,
+            response=TraceabilityReadResponse,
+            visibility=VISIBILITY_PROTECTED,
+        )(execute)
 
     def _materialize(self, template: _Template) -> Callable[..., Awaitable[Message]]:
         async def execute(adapter: object, transport: harmos.plugin.Context, request: TestCasesMaterializeRequest) -> Message:
@@ -382,21 +417,22 @@ class Plugin:
                 self._sessions[key] = session
             if session.case.message != request.test_case or session.origin != origin.SerializeToString(deterministic=True):
                 raise ValueError(f"{kind.title()} Execution: Frozen Definition Changed")
-            context = Context(
-                transport,
-                self,
-                {name: decode(value) for name, value in request.test_case.parameters.items()},
-                template,
-                termination=request.termination if isinstance(request, ExecutionsCleanupRequest) else None,
-            )
-            function = handler or template._methods.get(kind)
-            arguments: dict[str, object] = {}
-            if kind in ("step", "criterion"):
-                item_identity = getattr(request, kind)
-                function, arguments = session.case.bindings[kind, item_identity]
-                if function is not handler:
-                    raise ValueError(f"{kind.title()} Execution: Item Belongs to Another Operation")
             try:
+                context = Context(
+                    transport,
+                    self,
+                    {name: decode(value) for name, value in request.test_case.parameters.items()},
+                    template,
+                    termination=request.termination if isinstance(request, ExecutionsCleanupRequest) else None,
+                )
+                await context._prepare_inputs()
+                function = handler or template._methods.get(kind)
+                arguments: dict[str, object] = {}
+                if kind in ("step", "criterion"):
+                    item_identity = getattr(request, kind)
+                    function, arguments = session.case.bindings[kind, item_identity]
+                    if function is not handler:
+                        raise ValueError(f"{kind.title()} Execution: Item Belongs to Another Operation")
                 result = await _logs.run(context, function, session.instance, context, **arguments) if function is not None else None
                 if kind == "criterion":
                     if not isinstance(result, bool):

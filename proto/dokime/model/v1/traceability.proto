@@ -27,6 +27,15 @@ message TraceabilityEntry {
   .dokime.model.v1.Value value = 2;
   string source = 3;
   string unit = 4;
+  // The heading the entry is shown under; entries without one share the untitled section.
+  string section = 5;
+}
+
+// Default traceability a plugin contributes to every execution, read through its named operation.
+// The host reads it once per plugin start and writes the entries before each execution's first step.
+message TraceabilityContribution {
+  // The plugin's operation for dokime.plugin.v1.Traceability.Read.
+  string read = 1;
 }
 
 // === Enums === //

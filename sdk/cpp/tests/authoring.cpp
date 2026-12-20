@@ -9,10 +9,16 @@
 
 /* === Imports === */
 
+#include "../src/inputs.hpp"
+#include "dokime/detail/transfers.hpp"
+#include "dokime/parameters.hpp"
 #include "dokime/plugin.hpp"
+#include <barrier>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 #include <chrono>
+#include <fstream>
+#include <future>
 #include <limits>
 
 using dokime::Plugin;
@@ -343,6 +349,95 @@ TEST_CASE("Plugin Records Share One Contract Across Templates and Observers") {
   REQUIRE(description.records.size() == 1);
   REQUIRE(description.records.front().identifier == "events.event");
   REQUIRE_THROWS_AS(Plugin("events", "1.0.0", {.records = {event, event}}), invalid_argument);
+}
+
+TEST_CASE("Author Declares a Project and Runs With a Verified Copy") {
+  namespace fs = std::filesystem;
+  const auto root = fs::current_path() / dokime::detail::mutation_identity({});
+  fs::create_directories(root / "assets");
+#ifdef _WIN32
+  REQUIRE(_putenv_s("DOKIME_PLUGIN_ROOT", root.string().c_str()) == 0);
+  REQUIRE(_putenv_s("LOCALAPPDATA", root.string().c_str()) == 0);
+#else
+  REQUIRE(setenv("DOKIME_PLUGIN_ROOT", root.c_str(), 1) == 0);
+  REQUIRE(setenv("XDG_CACHE_HOME", root.c_str(), 1) == 0);
+#endif
+  Template item("Project");
+  dokime::authoring::FileParameter project{.id = "project", .label = "Project File", .media_types = {"application/xml"}};
+  item.parameters = {project};
+  REQUIRE(item.parameters.front().required());
+  project.required = false;
+  item.parameters = {project};
+  REQUIRE_FALSE(item.parameters.front().required());
+  const auto describe = [&] {
+    return Plugin("inputs", "1.0.0", {.suites = {{"inputs.suite", {item}}}}).describe();
+  };
+  auto declarations = describe();
+  for (const auto &op : declarations.operations)
+    REQUIRE(op.identifier != "inputs.inputs.read");
+  for (const auto name : {"assets/project.xml", "assets/../private.xml", "/private.xml", "assets\\project.xml", "private.xml"}) {
+    project.default_value = name;
+    item.parameters = {project};
+    try {
+      describe();
+      FAIL("Invalid Default Was Accepted");
+    } catch (const invalid_argument &error) {
+      REQUIRE(string(error.what()).find("Parameter project") != string::npos);
+      REQUIRE(string(error.what()).find(name) != string::npos);
+    }
+  }
+  const string bytes = "<project/>";
+  std::ofstream(root / "assets/project.XML") << bytes;
+  project.default_value = "assets/project.XML";
+  item.parameters = {project};
+  declarations = describe();
+  REQUIRE(dokime::detail::media_type("project.XML") == "application/xml");
+  REQUIRE(std::any_of(declarations.operations.begin(), declarations.operations.end(), [](const auto &op) {
+    return op.identifier == "inputs.inputs.read" && op.visibility == Visibility::Protected &&
+           op.request == "dokime.plugin.v1.FilesReadRequest";
+  }));
+  dokime::FileValue input;
+  input.set_name("project.XML");
+  input.set_sha256(harmos::plugin::detail::sha256(bytes));
+  input.set_size_bytes(bytes.size());
+  input.mutable_file()->set_length(bytes.size());
+  input.mutable_file()->set_sha256(input.sha256());
+  input.set_source(dokime::model::v1::FILE_SOURCE_DEFAULT);
+  Case planned({}, {}, {});
+  (*planned.message.mutable_parameters())["project"].mutable_file()->CopyFrom(input);
+  REQUIRE_FALSE(planned.file("optional"));
+  const auto file = planned.file("project");
+  REQUIRE(file->value().SerializeAsString() == input.SerializeAsString());
+  REQUIRE_THROWS_AS(file->path(), std::logic_error);
+
+  const auto path = root / "dokime/inputs" / file->digest() / file->name();
+  REQUIRE_THROWS_AS(dokime::detail::download_input(input,
+                                                   [](auto) {
+                                                     return "!project/>";
+                                                   }),
+                    std::runtime_error);
+  REQUIRE_FALSE(fs::exists(path));
+  std::barrier ready(2);
+  auto download = [&] {
+    dokime::detail::download_input(input, [&](auto) {
+      ready.arrive_and_wait();
+      return bytes;
+    });
+  };
+  auto concurrent = std::async(std::launch::async, download);
+  download();
+  concurrent.get();
+  REQUIRE(std::distance(fs::directory_iterator(path.parent_path()), fs::directory_iterator{}) == 1);
+  fs::permissions(path, fs::perms::owner_write, fs::perm_options::add);
+  std::ofstream(path) << "!project/>";
+  fs::permissions(path, fs::perms::owner_read);
+  dokime::detail::download_input(input, [&](auto offset) {
+    return bytes.substr(offset, 3);
+  });
+  REQUIRE((fs::status(path).permissions() & fs::perms::owner_write) == fs::perms::none);
+  dokime::detail::download_input(input, {});
+  fs::permissions(path, fs::perms::owner_write, fs::perm_options::add);
+  fs::remove_all(root);
 }
 
 /* === Private Functions === */

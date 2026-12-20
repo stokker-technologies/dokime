@@ -50,6 +50,21 @@ inline dokime::Parameter parameter(const std::string &identifier, const std::str
 }
 } // namespace detail
 
+struct FileParameter {
+  std::string id;
+  std::string label;
+  std::optional<std::string> default_value{};
+  std::vector<std::string> media_types{};
+  bool required = true;
+  operator dokime::Parameter() const {
+    auto result = detail::parameter(id, label, VALUE_TYPE_FILE, {}, {}, {});
+    if (default_value)
+      result.mutable_expression()->mutable_literal()->mutable_file()->set_name(*default_value);
+    result.mutable_media_types()->Assign(media_types.begin(), media_types.end());
+    result.set_required(required);
+    return result;
+  }
+};
 struct Number {
   std::string id;
   std::string label;

@@ -92,13 +92,11 @@ public:
   template <class T>
   std::vector<Case> materialize(std::optional<std::string> plugin = {}, std::optional<std::string> suite = {},
                                 const std::map<std::string, std::vector<Scalar>> &parameters = {},
-                                const std::map<std::string, std::optional<std::string>> &files = {},
                                 std::optional<std::string> request_id = {}) {
-    return materialize_type(typeid(T), std::move(plugin), std::move(suite), parameters, files, std::move(request_id));
+    return materialize_type(typeid(T), std::move(plugin), std::move(suite), parameters, std::move(request_id));
   }
   std::vector<Case> materialize(const std::string &template_id, const std::string &plugin, const std::string &suite,
                                 const std::map<std::string, std::vector<Scalar>> &parameters = {},
-                                const std::map<std::string, std::optional<std::string>> &files = {},
                                 std::optional<std::string> request_id = {});
   Case get(const std::string &identifier, const std::string &cycle = "");
 
@@ -106,8 +104,7 @@ private:
   friend class Client;
   explicit Cases(std::shared_ptr<detail::ClientState> client);
   std::vector<Case> materialize_type(std::type_index type, std::optional<std::string> plugin, std::optional<std::string> suite,
-                                     const std::map<std::string, std::vector<Scalar>> &parameters,
-                                     const std::map<std::string, std::optional<std::string>> &files, std::optional<std::string> request_id);
+                                     const std::map<std::string, std::vector<Scalar>> &parameters, std::optional<std::string> request_id);
   std::shared_ptr<detail::ClientState> client_;
 };
 class Cycle {

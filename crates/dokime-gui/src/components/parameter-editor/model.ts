@@ -17,16 +17,10 @@
 
 /* === Local Imports === */
 
-import {
-  type FileRowState,
-  nonEmptyString,
-  type ParameterChoice,
-  parameterChoices,
-  registeredParameterRaw,
-} from "@/components/start-cycle-form-model";
+import { nonEmptyString, type ParameterChoice, parameterChoices, registeredParameterRaw } from "@/components/start-cycle-form-model";
 import type { ParameterOverrides } from "@/lib/desktop/settings";
 import { type ParseResult, parseParameterInput } from "@/lib/parameter-parser";
-import type { FileDefinition, ParameterDefinition, SuiteTemplateEntry } from "@/lib/types";
+import type { ParameterDefinition, SuiteTemplateEntry } from "@/lib/types";
 import type { NotificationProblem } from "@/lib/notification-details";
 
 /* === Constants === */
@@ -43,7 +37,7 @@ const NUMERIC_TYPES = new Set(["int", "integer", "unsigned", "float", "number"])
  * How a value cell is drawn. One kind per parameter, decided once so the cell
  * component stays a switch rather than a chain of conditions.
  */
-export type ParameterCellKind = "boolean" | "list" | "number" | "segmented" | "select" | "text" | "wifi";
+export type ParameterCellKind = "boolean" | "file" | "list" | "number" | "segmented" | "select" | "text" | "wifi";
 
 export type EditorParameterRow = {
   definition: ParameterDefinition;
@@ -72,6 +66,9 @@ export function isExpandedParameter(definition: ParameterDefinition): boolean {
 
 export function parameterCellKind(definition: ParameterDefinition): ParameterCellKind {
   const valueType = parameterValueType(definition);
+  if (valueType === "file") {
+    return "file";
+  }
   if (definition.list || definition.expansion?.kind === "zip") {
     return "list";
   }
@@ -119,7 +116,8 @@ export function editorRow(definition: ParameterDefinition, raw: string): EditorP
     defaultRaw: registeredParameterRaw(definition),
     kind: parameterCellKind(definition),
     name: definition.name,
-    parsed: parseParameterInput(raw, definition),
+    // A file row states its default; leaving it unsent lets the host resolve it.
+    parsed: parameterValueType(definition) === "file" ? { ok: true, values: [] } : parseParameterInput(raw, definition),
     raw,
   };
 }
@@ -183,37 +181,9 @@ export function acceptsExpressions(row: EditorParameterRow): boolean {
   return row.kind === "list" || (row.kind === "number" && isExpandedParameter(row.definition));
 }
 
-/** The problems the operator must clear before Next is offered. */
-export function editorProblemCount(rows: EditorParameterRow[], fileRows: FileRowState[], fileDefinitions: FileDefinition[]): number {
-  return editorProblems(rows, fileRows, fileDefinitions).length;
-}
-
-/** Keep Field Identity And Causes Until Notification Delivery. */
-export function editorProblems(
-  rows: EditorParameterRow[],
-  fileRows: FileRowState[],
-  fileDefinitions: FileDefinition[],
-): NotificationProblem[] {
-  const problems: NotificationProblem[] = rows.flatMap((row) =>
-    row.parsed.ok ? [] : [{ label: row.definition.label || row.name, message: row.parsed.error }],
-  );
-  for (const definition of fileDefinitions) {
-    const row = fileRows.find((candidate) => candidate.name === definition.name);
-    const message =
-      row?.error ||
-      (row?.uploading
-        ? "The file is still uploading."
-        : definition.required && !(row?.path.trim() || definition.default?.trim())
-          ? "A file is required."
-          : undefined);
-    if (message)
-      problems.push({
-        label: definition.label || definition.name,
-        message,
-        ...(row?.error && row.failure?.causes ? { causes: row.failure.causes } : {}),
-      });
-  }
-  return problems;
+/** The problems the operator must clear before Next is offered, with each field's identity and cause. */
+export function editorProblems(rows: EditorParameterRow[]): NotificationProblem[] {
+  return rows.flatMap((row) => (row.parsed.ok ? [] : [{ label: row.definition.label || row.name, message: row.parsed.error }]));
 }
 
 /**

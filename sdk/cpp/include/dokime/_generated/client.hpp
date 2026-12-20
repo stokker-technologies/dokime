@@ -304,6 +304,9 @@ struct FilesUploadsDeleteOptions {
   std::optional<std::string> request_id;
   std::shared_ptr<grpc::ClientContext> context;
 };
+struct FilesDefaultOptions {
+  std::shared_ptr<grpc::ClientContext> context;
+};
 struct FilesGetOptions {
   std::optional<::harmos::ReadCut> at;
   std::shared_ptr<grpc::ClientContext> context;
@@ -2082,6 +2085,23 @@ struct FilesResource {
   std::shared_ptr<grpc::Channel> channel;
   FilesUploadsResource uploads;
   explicit FilesResource(std::shared_ptr<grpc::Channel> connection) : channel(connection), uploads(connection) {}
+  ::harmos::FileReference default_(const std::string &suite_id, const std::string &template_id, const std::string &parameter,
+                                   client::FilesDefaultOptions options = {}) {
+    detail::packages::dokime::host::FilesDefaultRequest request;
+    request.set_suite_id(suite_id);
+    request.set_template_id(template_id);
+    request.set_parameter(parameter);
+    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
+    detail::packages::dokime::host::FilesDefaultResponse response;
+    const auto status = detail::packages::dokime::host::Files::NewStub(channel)->Default(context.get(), request, &response);
+    if (!status.ok()) {
+      throw ::dokime::detail::rpc_error("files.default", status, *context);
+    }
+    if (!response.has_file()) {
+      throw std::runtime_error("Read files.default: Missing Payload");
+    }
+    return std::move(*response.mutable_file());
+  }
   ::dokime::FilesGetResponse get(const ::harmos::FileReference &file, client::FilesGetOptions options = {}) {
     detail::packages::dokime::host::FilesGetRequest request;
     *request.mutable_file() = file;

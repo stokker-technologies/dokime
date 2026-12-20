@@ -185,6 +185,8 @@ std::chrono::sys_time<nanoseconds> instant(const google::protobuf::Timestamp &va
   return std::chrono::sys_time<nanoseconds>(seconds(value.seconds()) + nanoseconds(value.nanos()));
 }
 Scalar decode_scalar(const Value &value) {
+  if (value.has_file())
+    return Scalar{File(value.file())};
   if (value.has_null())
     return {};
   if (value.has_boolean())
@@ -408,8 +410,7 @@ Case Cases::get(const string &identifier, const string &cycle) {
                                                                summary.template_id(), cycle, result.resolved_at()}));
 }
 vector<Case> Cases::materialize_type(std::type_index type, optional<string> plugin, optional<string> suite,
-                                     const std::map<string, vector<Scalar>> &parameters, const std::map<string, optional<string>> &files,
-                                     optional<string> request_id) {
+                                     const std::map<string, vector<Scalar>> &parameters, optional<string> request_id) {
   vector<detail::TemplateBinding> matches;
   if (const auto found = client_->bindings.find(type); found != client_->bindings.end())
     for (const auto &binding : found->second)
@@ -418,11 +419,10 @@ vector<Case> Cases::materialize_type(std::type_index type, optional<string> plug
   if (matches.size() != 1)
     throw invalid_argument("Materialize Cases: Register One Unambiguous Plugin and Suite Binding for This Template");
   const auto &binding = matches.front();
-  return materialize(binding.template_id, binding.plugin, binding.suite, parameters, files, move(request_id));
+  return materialize(binding.template_id, binding.plugin, binding.suite, parameters, move(request_id));
 }
 vector<Case> Cases::materialize(const string &template_id, const string &plugin, const string &suite,
-                                const std::map<string, vector<Scalar>> &parameters, const std::map<string, optional<string>> &files,
-                                optional<string> request_id) {
+                                const std::map<string, vector<Scalar>> &parameters, optional<string> request_id) {
   if (template_id.empty() || plugin.empty() || suite.empty())
     throw invalid_argument("Materialize Cases: Supply Explicit Plugin, Suite and Template Identities");
   client::SelectionPlan plan;
@@ -434,14 +434,6 @@ vector<Case> Cases::materialize(const string &template_id, const string &plugin,
     parameter->set_key(name);
     for (const auto &value : values)
       *parameter->mutable_value()->add_values() = detail::encode_scalar(value);
-  }
-  for (const auto &[name, file] : files) {
-    auto *input = selection->add_files();
-    input->set_key(name);
-    if (file)
-      input->mutable_value()->mutable_kind()->set_value(*file);
-    else
-      input->mutable_value()->mutable_kind()->mutable_clear();
   }
   client::CasesCreateOptions options;
   options.request_id = detail::mutation_identity(move(request_id));

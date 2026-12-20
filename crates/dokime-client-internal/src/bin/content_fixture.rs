@@ -340,6 +340,7 @@ async fn revisioned_traceability(ctx: &Context) -> Result<()> {
         value: Some(Value { kind: Some(Kind::Text("first".into())) }),
         source: "reader".into(),
         unit: "unit".into(),
+        ..Default::default()
     };
     let request = TraceabilitySetRequest {
         request_id: "first".into(),

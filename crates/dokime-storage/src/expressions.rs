@@ -564,9 +564,12 @@ impl Evaluation<'_> {
                 let Some(origin::Kind::PluginRun(run)) = self.cut.execution.origin.as_ref().and_then(|o| o.kind.as_ref()) else {
                     return Err(Error::Data("select parameters from a PluginRun origin"));
                 };
-                scalar::from_wire(
-                    run.test_case.as_ref().and_then(|c| c.parameters.get(key)).ok_or(Error::Data("declare the selected parameter"))?,
-                )?
+                let value =
+                    run.test_case.as_ref().and_then(|c| c.parameters.get(key)).ok_or(Error::Data("declare the selected parameter"))?;
+                match &value.kind {
+                    Some(dokime_protocol::model::value::Kind::File(file)) => ScalarValue::Text(file.name.clone()),
+                    _ => scalar::from_wire(value)?,
+                }
             }
             Some(Kind::Transform(transform)) => {
                 let input = transform.input.as_deref().ok_or(Error::Data("supply the transform input"))?;

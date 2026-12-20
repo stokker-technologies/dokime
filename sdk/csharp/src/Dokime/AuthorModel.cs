@@ -44,6 +44,8 @@ public abstract class Plugin
   public virtual string Version => GetType().Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
     ?? throw new ArgumentException("Describe Plugin: Set the Plugin Project Version");
   public virtual Task InitializeAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) => Task.CompletedTask;
+  public virtual Task<IReadOnlyList<Dokime.Operations.TraceabilityEntry>> TraceabilityAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) =>
+    Task.FromResult<IReadOnlyList<Dokime.Operations.TraceabilityEntry>>([]);
   public virtual Task FinalizeAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) => Task.CompletedTask;
   public virtual Func<Exception, Harmos.OperationException?>? Failure => null;
   public virtual IReadOnlyList<Type> Suites => [];

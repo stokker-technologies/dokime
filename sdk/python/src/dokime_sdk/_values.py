@@ -16,13 +16,15 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import IntEnum
 from fractions import Fraction
+from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, TypeVar
 
 # Third Party Imports
 from google.protobuf.timestamp_pb2 import Timestamp
+from harmos import FileReference
 
 # Local Imports
-from ._generated.proto.model.v1.scalar_pb2 import ExactNumber, Null, Value, ValueList
+from ._generated.proto.model.v1.scalar_pb2 import ExactNumber, FileValue, Null, Value, ValueList
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -35,9 +37,33 @@ if TYPE_CHECKING:
 
 # === Types === #
 
-type Scalar = None | bool | int | float | str | bytes | Fraction | datetime | list[Scalar] | tuple[Scalar, ...]
+type Scalar = File | None | bool | int | float | str | bytes | Fraction | datetime | list[Scalar] | tuple[Scalar, ...]
 
 # === Classes === #
+
+
+@dataclass(frozen=True)
+class File:
+    """An Immutable File Parameter, Available Locally During Execution."""
+
+    name: str
+    digest: str
+    _wire: bytes
+    _path: Path | None = None
+
+    @classmethod
+    def uploaded(cls, name: str, file: FileReference) -> "File":
+        """Select a Published Root Upload for Materialization."""
+        return cls(name, file.sha256.hex(), FileValue(name=name, file=file).SerializeToString())
+
+    @property
+    def path(self) -> Path:
+        if self._path is None:
+            raise ValueError("Read Input: Open File.path in an Execution Handler After Materialization")
+        return self._path
+
+    def __str__(self) -> str:
+        return self.name
 
 
 class ResultStatus(IntEnum):
@@ -175,6 +201,8 @@ class SampleRow[T: "Payload"]:
 
 
 def encode(value: Scalar) -> Value:
+    if isinstance(value, File):
+        return Value(file=FileValue.FromString(value._wire))
     if value is None:
         return Value(null=Null())
     if isinstance(value, bool):
@@ -206,6 +234,8 @@ def decode(value: Value) -> Scalar:
     kind = value.WhichOneof("kind")
     if kind is None:
         raise ValueError("Dokime Value has no kind")
+    if kind == "file":
+        return File(value.file.name, value.file.sha256.hex(), value.file.SerializeToString())
     if kind == "null":
         return None
     if kind == "list":

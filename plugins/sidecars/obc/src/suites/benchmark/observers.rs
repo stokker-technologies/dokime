@@ -109,6 +109,8 @@ pub fn template() -> Template {
     Template {
         id: "observers".into(),
         label: "Heavy Observers".into(),
+        description: "Capture a deterministic compute-heavy observer workload to measure sampling under load.".into(),
+        tags: vec!["bench".into(), "observers".into()],
         parameters: [Parameter::from(duration), iterations.into()].into_iter().collect(),
         records: charger::catalog(),
         streams: vec![TemplateStream::window_observer::<ComputationObserver>()],

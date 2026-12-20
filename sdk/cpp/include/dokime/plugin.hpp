@@ -26,6 +26,16 @@
 
 /* === Public Declarations === */
 
+namespace dokime::authoring {
+struct TraceabilityEntry {
+  std::string identifier;
+  Value value;
+  std::string label;
+  std::string unit;
+  std::string section;
+};
+} // namespace dokime::authoring
+
 namespace dokime {
 using harmos::LaneDeclaration;
 
@@ -74,6 +84,7 @@ struct Suite : templates::Declaration {
 
 class Plugin;
 using FailureMapper = std::function<std::optional<harmos::OperationError>(std::exception_ptr)>;
+using TraceabilityHandler = std::function<std::vector<authoring::TraceabilityEntry>(operations::Context &)>;
 // A Record Type the Plugin Writes Outside Any Template.
 struct PluginRecord {
   template <class T> PluginRecord(templates::Record<T> record);
@@ -120,6 +131,7 @@ struct PluginContents {
   std::vector<PluginResource> resources;
   SecretsDeclarations secrets;
   FailureMapper failure;
+  TraceabilityHandler traceability{};
 };
 
 class Plugin {
@@ -211,6 +223,7 @@ private:
   PromptDefinitions prompts_;
   RecordContracts records_;
   SecretsDeclarations secrets_;
+  TraceabilityHandler traceability_;
   std::shared_ptr<templates::detail::Executions> executions_;
 };
 template <class T> PluginRecord::PluginRecord(templates::Record<T> record) {

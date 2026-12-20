@@ -23,9 +23,10 @@ use std::time::Duration;
 
 // Local Imports
 use dokime::operations;
+use dokime::plugin::Traceability;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{Setting, SettingKind};
+use dokime::{Metadata, Setting, SettingKind, TraceabilityEntry, Value, value};
 
 /* === Constants === */
 
@@ -247,6 +248,19 @@ fn main() -> Result<()> {
     Plugin {
         id: "execution".into(),
         label: "Execution".into(),
+        traceability: Some(Traceability::new(async |_| {
+            Ok(vec![TraceabilityEntry {
+                metadata: Some(Metadata {
+                    identifier: "model".into(),
+                    ..Default::default()
+                }),
+                value: Some(Value {
+                    kind: Some(value::Kind::Text("Sampler".into())),
+                }),
+                section: "Instrument".into(),
+                ..Default::default()
+            }])
+        })),
         settings: vec![
             window(
                 "overflow_window",

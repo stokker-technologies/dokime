@@ -176,7 +176,6 @@ function nativeSelectionPlan(request: PreviewTestCycleRequest, cycleId = ""): Wi
               suite_id: request.suite_id,
               template_id: request.template_id,
               parameters: request.parameters,
-              files: request.files,
             },
           ]
         : [];
@@ -190,12 +189,6 @@ function nativeSelectionPlan(request: PreviewTestCycleRequest, cycleId = ""): Wi
       parameters: Object.entries(selection.parameters ?? {}).flatMap(([key, values]) =>
         values.length ? [{ key, value: { values: values.map(jsonToNativeValue) } }] : [],
       ),
-      files: Object.entries(selection.files ?? {}).map(([key, value]) => ({
-        key,
-        value: {
-          kind: { kind: value === null ? { case: "clear" as const, value: {} } : { case: "value" as const, value } },
-        },
-      })),
     };
   });
   const maxCases = request.max_cases ?? NATIVE_CASE_LIMIT;

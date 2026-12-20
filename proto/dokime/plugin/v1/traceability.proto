@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Traceability Contracts
+
+syntax = "proto3";
+
+package dokime.plugin.v1;
+
+// === Imports === //
+
+import "dokime/model/v1/traceability.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Plugins";
+
+// === Services === //
+
+// Host-only plugin operation named by the plugin's dokime.model.v1.TraceabilityContribution.
+// Application clients never receive this method in their resource tree.
+service Traceability {
+  // Read the default traceability entries the plugin contributes to every execution.
+  rpc Read(.dokime.plugin.v1.TraceabilityReadRequest) returns (.dokime.plugin.v1.TraceabilityReadResponse) {}
+}
+
+// === Requests and Responses === //
+
+// TraceabilityReadRequest for Traceability.Read.
+message TraceabilityReadRequest {}
+
+// TraceabilityReadResponse for Traceability.Read.
+message TraceabilityReadResponse {
+  repeated .dokime.model.v1.TraceabilityEntry entries = 1;
+}
+
+// === Resources === //
+
+// === Enums === //

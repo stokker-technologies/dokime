@@ -14,6 +14,8 @@
 #include "dokime/plugin/v1/executions.pb.h"
 #include "dokime/plugin/v1/steps.pb.h"
 #include "dokime/plugin/v1/test_cases.pb.h"
+#include "dokime/plugin/v1/traceability.pb.h"
+#include "inputs.hpp"
 #include <cctype>
 #include <google/protobuf/empty.pb.h>
 #include <google/protobuf/util/message_differencer.h>
@@ -32,6 +34,8 @@ using dokime::plugin::v1::StepsExecuteRequest;
 using dokime::plugin::v1::StepsExecuteResponse;
 using dokime::plugin::v1::TestCasesMaterializeRequest;
 using dokime::plugin::v1::TestCasesMaterializeResponse;
+using dokime::plugin::v1::TraceabilityReadRequest;
+using dokime::plugin::v1::TraceabilityReadResponse;
 using google::protobuf::Empty;
 using std::all_of;
 using std::find_if;
@@ -100,6 +104,8 @@ Value encode_scalar(const Scalar &value) {
       [&](const auto &item) {
         if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::monostate>)
           result.mutable_null();
+        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, File>)
+          *result.mutable_file() = item.value();
         else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, bool>)
           result.set_boolean(item);
         else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::int64_t>)
@@ -286,7 +292,7 @@ templates::Context Plugin::execution_context(harmos::plugin::Context &transport,
 Plugin::Plugin(string identifier, string version, PluginContents contents)
     : metadata_(metadata(identifier, contents.label ? move(*contents.label) : templates::build_label(identifier))), version_(version),
       plugin_(make_shared<dokime::detail::PluginState>()), native_(move(identifier), move(version)), secrets_(move(contents.secrets)),
-      executions_(make_shared<templates::detail::Executions>()) {
+      traceability_(move(contents.traceability)), executions_(make_shared<templates::detail::Executions>()) {
   if (metadata_.label().find_first_not_of(" \t\r\n\f\v") == string::npos)
     throw invalid_argument("Declare Plugin " + metadata_.identifier() + ": Give It a Label");
   metadata_.set_description(move(contents.description));
@@ -372,7 +378,6 @@ void Plugin::suite(Suite suite) {
     *definition.mutable_metadata() = metadata(id, value.label.empty() ? templates::build_label(value.name) : value.label);
     definition.mutable_parameters()->Assign(value.parameters.begin(), value.parameters.end());
     definition.mutable_documents()->Assign(value.documents.begin(), value.documents.end());
-    definition.mutable_files()->Assign(value.files.begin(), value.files.end());
     for (auto &record : value.records) {
       const auto identity = bindings->identifiers.at(record.declaration.key);
       *record.contract.mutable_metadata() = metadata(identity, record.declaration.label.empty() ? identity : record.declaration.label);
@@ -460,20 +465,29 @@ void Plugin::suite(Suite suite) {
             *custom.message.mutable_parameters() = request.parameters();
             *custom.message.mutable_streams() = result.streams();
             materialize(custom, request.parameters());
+            const auto &resolved = custom.message.parameters();
+            if (resolved.size() != request.parameters().size() || std::any_of(resolved.begin(), resolved.end(), [&](const auto &entry) {
+                  auto original = request.parameters().find(entry.first);
+                  return original == request.parameters().end() || !MessageDifferencer::Equals(entry.second, original->second);
+                }))
+              throw invalid_argument("Materialize Test Case: Preserve the Resolved Parameters");
             result = move(custom.message);
           }
           TestCasesMaterializeResponse response;
           *response.mutable_test_case() = move(result);
           return response;
         }));
-    if (value.initialize) {
+    if (value.initialize || std::any_of(value.parameters.begin(), value.parameters.end(), [](const Parameter &item) {
+          return item.type() == VALUE_TYPE_FILE;
+        })) {
       definition.set_initialize(build_identifier("initialize", {}, id));
       registrar.add(Operation<ExecutionsInitializeRequest, ExecutionsInitializeResponse>(
           build_identifier("initialize", {}, id), VISIBILITY_PROTECTED,
           [state, plugin, bindings, id, initialize = move(value.initialize)](harmos::plugin::Context &transport,
                                                                              ExecutionsInitializeRequest request) {
             auto ctx = execution_context(transport, request, id, state, bindings, "Initialize Execution", {}, plugin);
-            initialize(ctx);
+            if (initialize)
+              initialize(ctx);
             return ExecutionsInitializeResponse{};
           }));
     }
@@ -482,9 +496,9 @@ void Plugin::suite(Suite suite) {
     registrar.add(Operation<ExecutionsCleanupRequest, ExecutionsCleanupResponse>(
         build_identifier("cleanup", {}, id), VISIBILITY_PROTECTED,
         [state, plugin, bindings, id, cleanup = move(value.cleanup)](harmos::plugin::Context &transport, ExecutionsCleanupRequest request) {
-          auto ctx = execution_context(transport, request, id, state, bindings, "Clean Up Execution", {}, plugin);
-          ctx.termination_ = request.termination();
           try {
+            auto ctx = execution_context(transport, request, id, state, bindings, "Clean Up Execution", {}, plugin);
+            ctx.termination_ = request.termination();
             if (cleanup)
               cleanup(ctx);
           } catch (...) {
@@ -505,6 +519,7 @@ Plugin &Plugin::context_operations() {
   registrar.add(HostOperation::BackendEnvironment);
   registrar.add(HostOperation::ContentArtifactsCreate);
   registrar.add(HostOperation::FilesUploadsCreate);
+  registrar.add(HostOperation::FilesRead);
   registrar.add(HostOperation::FilesUploadsAppend);
   registrar.add(HostOperation::FilesUploadsPublish);
   registrar.add(HostOperation::FilesUploadsDelete);
@@ -561,8 +576,30 @@ harmos::plugin::Plugin Plugin::compose() const {
                                           return Empty{};
                                         }));
   registrar.add(Contribution{metadata_});
-  if (suites_.suites_size())
-    registrar.add(Contribution{suites_});
+  if (traceability_) {
+    TraceabilityContribution contribution;
+    contribution.set_read(identifier() + ".traceability.read");
+    registrar.add(Operation<TraceabilityReadRequest, TraceabilityReadResponse>(
+        contribution.read(), VISIBILITY_PROTECTED,
+        [plugin = plugin_, read = traceability_](harmos::plugin::Context &transport, const TraceabilityReadRequest &) {
+          operations::Context context(transport, plugin);
+          TraceabilityReadResponse response;
+          for (auto &entry : read(context)) {
+            auto *value = response.add_entries();
+            *value->mutable_metadata() = metadata(move(entry.identifier), move(entry.label));
+            *value->mutable_value() = move(entry.value);
+            value->set_unit(move(entry.unit));
+            value->set_section(move(entry.section));
+          }
+          return response;
+        }));
+    registrar.add(Contribution{contribution});
+  }
+  if (suites_.suites_size()) {
+    auto suites = suites_;
+    detail::register_inputs(registrar, identifier(), suites);
+    registrar.add(Contribution{suites});
+  }
   if (prompts_.prompts_size())
     registrar.add(Contribution{prompts_});
   if (records_.records_size())
@@ -606,7 +643,7 @@ PluginDescription Plugin::describe() const {
 Plugin::Plugin(Plugin &&other) noexcept
     : metadata_(move(other.metadata_)), version_(move(other.version_)), plugin_(move(other.plugin_)), bindings_(move(other.bindings_)),
       native_(move(other.native_)), suites_(move(other.suites_)), prompts_(move(other.prompts_)), records_(move(other.records_)),
-      secrets_(move(other.secrets_)), executions_(move(other.executions_)) {
+      secrets_(move(other.secrets_)), traceability_(move(other.traceability_)), executions_(move(other.executions_)) {
   plugin_->plugin = this;
 }
 } // namespace dokime

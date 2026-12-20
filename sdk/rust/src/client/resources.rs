@@ -71,6 +71,8 @@ use dokime_protocol::host::ExecutionsStopRequest;
 use dokime_protocol::host::ExecutionsStopResponse;
 use dokime_protocol::host::ExecutionsWatchRequest;
 use dokime_protocol::host::ExecutionsWatchResponse;
+use dokime_protocol::host::FilesDefaultRequest;
+use dokime_protocol::host::FilesDefaultResponse;
 use dokime_protocol::host::FilesDeleteRequest;
 use dokime_protocol::host::FilesDeleteResponse;
 use dokime_protocol::host::FilesGetRequest;
@@ -1479,6 +1481,20 @@ impl Clone for FilesUploadsDeleteOptions {
     fn clone(&self) -> Self {
         Self {
             request_id: self.request_id.clone(),
+            context: CallOptions {
+                metadata: self.context.metadata.clone(),
+                timeout: self.context.timeout,
+            },
+        }
+    }
+}
+#[derive(Default)]
+pub struct FilesDefaultOptions {
+    pub context: CallOptions,
+}
+impl Clone for FilesDefaultOptions {
+    fn clone(&self) -> Self {
+        Self {
             context: CallOptions {
                 metadata: self.context.metadata.clone(),
                 timeout: self.context.timeout,
@@ -4041,6 +4057,32 @@ impl Files {
             uploads: FilesUploads::new(client.clone()),
             client,
         }
+    }
+    pub async fn default(
+        &self, suite_id: impl Into<String>, template_id: impl Into<String>, parameter: impl Into<String>,
+    ) -> Result<FileReference, tonic::Status> {
+        self.default_with(suite_id, template_id, parameter, FilesDefaultOptions::default()).await
+    }
+    pub async fn default_with(
+        &self, suite_id: impl Into<String>, template_id: impl Into<String>, parameter: impl Into<String>, options: FilesDefaultOptions,
+    ) -> Result<FileReference, tonic::Status> {
+        let value = FilesDefaultRequest {
+            suite_id: suite_id.into(),
+            template_id: template_id.into(),
+            parameter: parameter.into(),
+        };
+        let request = options.context.request(value);
+        let response = self
+            .client
+            .unary::<FilesDefaultRequest, FilesDefaultResponse>(
+                PathAndQuery::from_static("/dokime.host.v1.Files/Default"),
+                request,
+                FilesDefaultResponse::default().descriptor(),
+            )
+            .await
+            .map_err(|error| action_error("files.default", error))?;
+        let response = response.into_inner();
+        response.file.ok_or_else(|| tonic::Status::data_loss("Read Files.Default: Missing Payload"))
     }
     pub async fn get(&self, file: FileReference) -> Result<FilesGetResponse, tonic::Status> {
         self.get_with(file, FilesGetOptions::default()).await

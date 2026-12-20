@@ -636,6 +636,7 @@ fn scalar(kind: Option<value::Kind>) -> (Option<f64>, Option<String>) {
         Some(value::Kind::UnsignedInteger(number)) => (Some(number as f64), None),
         Some(value::Kind::Boolean(flag)) => (None, Some(flag.to_string())),
         Some(value::Kind::Text(text)) => (None, Some(text)),
+        Some(value::Kind::File(file)) => (None, Some(file.name)),
         Some(value::Kind::Datetime(at)) => (None, Some(at.to_string())),
         Some(value::Kind::Exact(exact)) => {
             let sign = if exact.negative { "-" } else { "" };

@@ -192,6 +192,34 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
         }
     }
 
+    let has_reader = declarations
+        .sections
+        .iter()
+        .filter(|section| section.r#type == "dokime.model.v1.FilesContribution")
+        .filter_map(|section| dokime_protocol::model::FilesContribution::decode(section.payload.as_slice()).ok())
+        .any(|reader| {
+            declarations
+                .operations
+                .iter()
+                .any(|op| op.id == reader.read && op.visibility == harmos_protocol::model::Visibility::Protected as i32)
+        });
+    for parameter in suites.iter().flat_map(|suite| &suite.templates).flat_map(|template| &template.parameters) {
+        if parameter.r#type == dokime_protocol::model::ValueType::File as i32
+            && let Some(expression) = &parameter.expression
+        {
+            use dokime_protocol::model::{Value, parameter_expression, value};
+            let name = parameter.metadata.as_ref().map_or("file", |m| m.identifier.as_str());
+            if !matches!(&expression.kind, Some(parameter_expression::Kind::Literal(Value {kind: Some(value::Kind::File(input))}))
+                if !input.name.is_empty() && !input.name.contains(['/','\\']) && input.sha256.len()==32 && input.file.is_none())
+            {
+                findings.push(error_at(name, "Declare an Existing Default Asset With Its Name and SHA-256 Digest"));
+            }
+            if !has_reader {
+                findings.push(error_at(name, "Serve Files.Read for the Declared Default Asset"));
+            }
+        }
+    }
+
     // Suites and Templates Share One Namespace Under the Plugin Identifier.
     let mut identifiers = BTreeSet::new();
     for suite in &suites {
@@ -219,7 +247,6 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
                     .parameters
                     .iter()
                     .filter_map(|parameter| parameter.metadata.as_ref())
-                    .chain(template.files.iter().filter_map(|file| file.metadata.as_ref()))
                     .map(|metadata| metadata.identifier.as_str())
                     .collect(),
             };

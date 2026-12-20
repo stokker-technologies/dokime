@@ -86,19 +86,6 @@ function mapTemplate(template: Wire<TestCaseTemplate>, suite: string): SuiteTemp
     path: [suite, name],
     tags: uniqueStrings(template.tags),
     parameter_definitions: template.parameters.map(mapParameter),
-    file_definitions: template.files.map((file) => {
-      const identifier = file.metadata?.identifier;
-      if (!identifier) throw new Error("Read File Parameter: Missing Definition Identity");
-      return {
-        name: identifier,
-        default: file.defaultValue ?? null,
-        label: file.metadata?.label || null,
-        description: file.metadata?.description || null,
-        required: file.required,
-        media_types: file.mediaTypes,
-        metadata: metadataJson(file.metadata),
-      };
-    }),
     // The Declared Procedure; a Materialized Case Can Still Reshape Its Steps.
     steps: template.steps.map((step, index) => {
       const identifier = step.metadata?.identifier;

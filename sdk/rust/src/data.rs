@@ -41,6 +41,11 @@ use crate::{Metadata, Null, Parameter, ParameterExpression, Value, ValueList, Va
 // A resolved parameter scalar. Integer conversions refuse overflow and mixed types.
 pub trait FromValue: Sized {
     fn from_value(value: &Value) -> Result<Self>;
+
+    #[doc(hidden)]
+    fn from_parameter(value: Option<&Value>) -> Result<Self> {
+        Self::from_value(value.ok_or_else(|| invalid("Missing Parameter"))?)
+    }
 }
 
 /* === Implementations === */
@@ -102,13 +107,22 @@ impl FromValue for u64 {
 impl<T: FromValue> FromValue for Vec<T> {
     fn from_value(value: &Value) -> Result<Self> {
         match &value.kind {
-            Some(value::Kind::List(list)) => list.values.iter().map(T::from_value).collect(),
+            Some(value::Kind::List(list)) if !list.values.iter().any(|v| matches!(v.kind, Some(value::Kind::File(_)))) => {
+                list.values.iter().map(T::from_value).collect()
+            }
             _ => Err(invalid("Expected List")),
         }
     }
 }
 
 impl<T: FromValue> FromValue for Option<T> {
+    fn from_parameter(value: Option<&Value>) -> Result<Self> {
+        match value {
+            None | Some(Value { kind: Some(value::Kind::Null(_)) }) => Ok(None),
+            Some(value) => T::from_parameter(Some(value)).map(Some),
+        }
+    }
+
     fn from_value(value: &Value) -> Result<Self> {
         match value.kind {
             Some(value::Kind::Null(_)) => Ok(None),

@@ -25,6 +25,7 @@
 #include "dokime/payloads.hpp"
 
 using dokime::Metadata;
+using dokime::TraceabilityContribution;
 using grpc_event_engine::experimental::ShutdownDefaultEventEngine;
 using std::int64_t;
 using std::numeric_limits;
@@ -64,6 +65,11 @@ string address;
 
 TEST_CASE("Plain Operations Round Trip Through Host Routed Private Calls") {
   PluginHost host(address);
+  const auto description = host.describe();
+  for (const auto &section : description.declarations().sections())
+    REQUIRE(section.type() != TraceabilityContribution::descriptor()->full_name());
+  for (const auto &operation : description.declarations().operations())
+    REQUIRE(operation.id() != description.id() + ".traceability.read");
   roundtrip(host, "text", string("a value"));
   roundtrip(host, "text", string{});
   roundtrip(host, "flag", true);

@@ -53,7 +53,7 @@ pub async fn handle(context: &Context, request: ExecutionsImportRequest) -> Resu
             return Err(Error::Invalid("Import Execution: Supply a Nonempty Request ID".into()));
         }
         let archive = request.archive.ok_or_else(|| Error::Invalid("Import Execution: Select an Evidence Archive".into()))?;
-        crate::host::files::transfer::authorize(context, &archive)?;
+        crate::host::files::transfer::authorize(context, &archive, false)?;
         // The Host Settles an Admitted Import After a Caller's Deadline Drops Its Receiver, Unless It Stops.
         let (owned, request_id) = (context.clone(), request.request_id.clone());
         let receiver = crate::host::stoppable_work(context, "Import Execution", async move { import(&owned, archive, &request_id).await })?;
@@ -122,17 +122,25 @@ async fn restore<R: Read + Seek>(
     // File Identities Are Host-Local and Never Reused, So the Import Request Names the Republished File.
     let request_id = format!("{request_id}/{}", metadata.artifact_id);
     let published = artifact.stored.request.as_ref().and_then(|request| request.file.as_ref()).and_then(|file| file.metadata.as_ref());
+    let input = published.and_then(|file| file.scope.as_deref()).is_some_and(|scope| scope.starts_with("root/"));
     let file = FileMetadata {
         id: format!("imported/{request_id}"),
-        scope: Some(crate::host::content::artifact_scope(scope)?.to_string()),
+        scope: if input { None } else { Some(crate::host::content::artifact_scope(scope)?.to_string()) },
         media_type: published.map(|file| file.media_type.clone()).or(metadata.content_type.clone()).unwrap_or_default(),
         // Storage Refuses the File Unless Its Bytes Match the Archive's Manifest.
         expected_length: Some(artifact.length),
         expected_sha256: Some(artifact.sha256.clone()),
     };
-    let mut production = Production::create(context, "Import Execution", &request_id, file).await?;
-    let copied = imported.copy_artifact(&artifact, &mut production).map(|_| ()).map_err(Error::from);
-    let reference = production.finish(copied).await?;
+    let publish = async {
+        let mut production = Production::create(context, "Import Execution", &request_id, file).await?;
+        let copied = imported.copy_artifact(&artifact, &mut production).map(|_| ()).map_err(Error::from);
+        production.finish(copied).await
+    };
+    let reference = if input {
+        crate::host::files::default::retain(context, &artifact.sha256, artifact.length, publish).await?
+    } else {
+        publish.await?
+    };
     crate::host::content::restore_artifact(context, artifact.stored, reference, &request_id).await
 }
 

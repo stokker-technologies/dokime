@@ -666,6 +666,15 @@ namespace dokime::host::files {
 using ::dokime::host::v1::files::Uploads;
 }
 namespace dokime::host {
+using ::dokime::host::v1::FilesDefaultRequest;
+}
+namespace dokime::host {
+using ::dokime::host::v1::FilesDefaultResponse;
+}
+namespace dokime::host {
+using ::dokime::host::v1::Files;
+}
+namespace dokime::host {
 using ::dokime::host::v1::FilesGetRequest;
 }
 namespace dokime::host {
