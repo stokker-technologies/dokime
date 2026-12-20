@@ -72,6 +72,8 @@ pub fn template() -> Template {
     Template {
         id: "three_phase".into(),
         label: "Three Phase".into(),
+        description: "Measure balanced three-phase impedance, conversion efficiency and power factor under steady load.".into(),
+        tags: vec!["device".into(), "efficiency".into()],
         parameters: supply().into_iter().chain(timing("Observation Duration", 0.05)).chain(limits.map(Into::into)).collect(),
         records: charger::catalog(),
         prompts: crate::prompts::catalog().into(),

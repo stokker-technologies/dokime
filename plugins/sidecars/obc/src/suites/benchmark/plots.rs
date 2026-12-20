@@ -127,6 +127,8 @@ pub fn template() -> Template {
     Template {
         id: "plots".into(),
         label: "Plot Families".into(),
+        description: "Capture signal maps, traces and a thermal survey that exercise every plot family.".into(),
+        tags: vec!["bench".into(), "plots".into()],
         parameters: supply().into_iter().chain(timing("Capture Duration", 0.25)).collect(),
         records: charger::catalog().into_iter().chain([contracts().into()]).collect(),
         prompts: vec![prompt()],
