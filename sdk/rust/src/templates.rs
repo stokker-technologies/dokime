@@ -109,6 +109,8 @@ pub struct TraceabilitySetOptions {
     pub label: String,
     pub source: String,
     pub unit: String,
+    /// The heading the entry is shown under.
+    pub section: String,
 }
 
 #[derive(Default)]

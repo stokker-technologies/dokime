@@ -251,6 +251,7 @@ using ::dokime::detail::payloads::Summary;
 using ::dokime::detail::payloads::SummaryTile;
 using ::dokime::detail::payloads::Table;
 using ::dokime::detail::payloads::TableRow;
+using ::dokime::detail::payloads::TraceabilityContribution;
 using ::dokime::detail::payloads::TraceabilityEntry;
 using ::dokime::detail::payloads::TraceabilityGetResponse;
 using ::dokime::detail::payloads::TraceabilitySnapshot;

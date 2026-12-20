@@ -154,6 +154,7 @@ pub use crate::wire::model::TestCase;
 pub use crate::wire::model::TestCaseTemplate;
 pub use crate::wire::model::Trace;
 pub use crate::wire::model::TraceAxis;
+pub use crate::wire::model::TraceabilityContribution;
 pub use crate::wire::model::TraceabilityEntry;
 pub use crate::wire::model::TransformExpression;
 pub use crate::wire::model::Value;

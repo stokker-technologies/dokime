@@ -1499,6 +1499,11 @@ fn descriptor(&self) -> prost_reflect::MessageDescriptor {
 crate::descriptor_pool().get_message_by_name("dokime.model.v1.TraceabilityEntry").expect("generated protocol descriptor")
 }
 }
+impl prost_reflect::ReflectMessage for crate::dokime::model::v1::TraceabilityContribution {
+fn descriptor(&self) -> prost_reflect::MessageDescriptor {
+crate::descriptor_pool().get_message_by_name("dokime.model.v1.TraceabilityContribution").expect("generated protocol descriptor")
+}
+}
 impl prost_reflect::ReflectMessage for crate::dokime::host::v1::evidence::TraceabilityGetRequest {
 fn descriptor(&self) -> prost_reflect::MessageDescriptor {
 crate::descriptor_pool().get_message_by_name("dokime.host.v1.evidence.TraceabilityGetRequest").expect("generated protocol descriptor")
@@ -2662,5 +2667,15 @@ crate::descriptor_pool().get_message_by_name("dokime.plugin.v1.TestCasesMaterial
 impl prost_reflect::ReflectMessage for crate::dokime::plugin::v1::TestCasesMaterializeResponse {
 fn descriptor(&self) -> prost_reflect::MessageDescriptor {
 crate::descriptor_pool().get_message_by_name("dokime.plugin.v1.TestCasesMaterializeResponse").expect("generated protocol descriptor")
+}
+}
+impl prost_reflect::ReflectMessage for crate::dokime::plugin::v1::TraceabilityReadRequest {
+fn descriptor(&self) -> prost_reflect::MessageDescriptor {
+crate::descriptor_pool().get_message_by_name("dokime.plugin.v1.TraceabilityReadRequest").expect("generated protocol descriptor")
+}
+}
+impl prost_reflect::ReflectMessage for crate::dokime::plugin::v1::TraceabilityReadResponse {
+fn descriptor(&self) -> prost_reflect::MessageDescriptor {
+crate::descriptor_pool().get_message_by_name("dokime.plugin.v1.TraceabilityReadResponse").expect("generated protocol descriptor")
 }
 }
