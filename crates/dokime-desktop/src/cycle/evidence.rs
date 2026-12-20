@@ -10,6 +10,7 @@ use super::*;
 use crate::components::{Cell, Column, CompactTable, Row, Width};
 use crate::document::{Document, DocumentSection, Section, Source};
 use data::{Lines, StepLine};
+use gpui_kit::component::WindowExt as _;
 
 pub(super) struct Evidence {
     pub key: String,
@@ -107,9 +108,24 @@ impl Evidence {
             ],
             rows: rows
                 .iter()
-                .map(|p| Row {
-                    cells: vec![Cell::Unit(p.label.clone().into(), p.unit.clone().into()), Cell::Text(p.value.clone().into())],
-                    open: None,
+                .map(|p| {
+                    let (title, mut pairs) =
+                        (SharedString::from(p.label.clone()), vec![("Value".into(), SharedString::from(p.value.clone()))]);
+                    pairs.extend(p.details.iter().map(|(k, v)| (SharedString::from(k.clone()), SharedString::from(v.clone()))));
+                    let open: crate::components::Open = std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                        let (title, pairs) = (title.clone(), pairs.clone());
+                        window.open_dialog(cx, move |dialog, w, cx| {
+                            dialog
+                                .centered()
+                                .width(crate::components::detail_width(w))
+                                .title(title.clone())
+                                .child(crate::components::fields("parameter-details", &pairs, cx))
+                        });
+                    });
+                    Row {
+                        cells: vec![Cell::Unit(p.label.clone().into(), p.unit.clone().into()), Cell::Text(p.value.clone().into())],
+                        open: Some(open),
+                    }
                 })
                 .collect(),
         }

@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, HashMap};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 pub mod live;
+pub mod placeholder;
 pub mod traces;
 
 pub fn trace_key(e: &DataExpression) -> Option<&str> {
@@ -740,14 +741,14 @@ pub struct Statistics {
 pub fn statistics(plot: &Plot, data: &PlotPayload) -> Vec<Statistics> {
     let summaries: HashMap<_, _> = data.summaries.iter().map(|s| (s.series_id.as_str(), s)).collect();
     let number = |n: Option<f64>| {
-        n.filter(|v| v.is_finite()).map_or_else(|| "-".into(), |v| format!("{v:.d$}", d = if v.abs() >= 100. { 0 } else { 2 }))
+        n.filter(|v| v.is_finite()).map_or_else(|| "–".into(), |v| format!("{v:.d$}", d = if v.abs() >= 100. { 0 } else { 2 }))
     };
     let stat = |v: &Option<Value>| match v {
         Some(v) => match v.kind {
             Some(value::Kind::Number(n)) => number(Some(n)),
             _ => value(v, None),
         },
-        None => "-".into(),
+        None => "–".into(),
     };
     let mut analysed: HashMap<&str, [String; 7]> = HashMap::new();
     match data.analysis.as_ref().and_then(|a| a.result.as_ref()).and_then(|r| r.kind.as_ref()) {
@@ -762,8 +763,9 @@ pub fn statistics(plot: &Plot, data: &PlotPayload) -> Vec<Statistics> {
                         stat(&t.max),
                         stat(&t.mean),
                         stat(&t.median),
-                        number(Some(t.std)),
-                        number(Some(t.rms)),
+                        // With no samples the spread is undefined, not zero.
+                        number((s.count > 0).then_some(t.std)),
+                        number((s.count > 0).then_some(t.rms)),
                     ],
                 );
             }
@@ -771,15 +773,26 @@ pub fn statistics(plot: &Plot, data: &PlotPayload) -> Vec<Statistics> {
         Some(Analysis::BoxPlot(b)) => {
             for s in &b.series {
                 analysed
-                    .insert(&s.key, [s.count.to_string(), stat(&s.min), stat(&s.max), "-".into(), stat(&s.median), "-".into(), "-".into()]);
+                    .insert(&s.key, [s.count.to_string(), stat(&s.min), stat(&s.max), "–".into(), stat(&s.median), "–".into(), "–".into()]);
             }
         }
         _ => {}
     }
     let cells = |key: &str| {
         summaries.get(key).map_or_else(
-            || analysed.get(key).cloned().unwrap_or_else(|| std::array::from_fn(|_| "-".into())),
-            |v| [v.count.to_string(), stat(&v.min), stat(&v.max), stat(&v.mean), stat(&v.median), number(v.std), number(v.rms)],
+            || analysed.get(key).cloned().unwrap_or_else(|| std::array::from_fn(|_| "–".into())),
+            |v| {
+                let some = v.count > 0;
+                [
+                    v.count.to_string(),
+                    stat(&v.min),
+                    stat(&v.max),
+                    stat(&v.mean),
+                    stat(&v.median),
+                    number(v.std.filter(|_| some)),
+                    number(v.rms.filter(|_| some)),
+                ]
+            },
         )
     };
     if data.series.is_empty() {

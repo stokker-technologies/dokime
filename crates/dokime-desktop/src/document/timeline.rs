@@ -425,7 +425,7 @@ impl Render for Timeline {
         if self.entries.is_empty() {
             return body.when(self.error.is_none(), |el| {
                 let status = if self.loading { "Loading Records" } else { "No Records" };
-                el.child(status.test_text(status))
+                el.child(crate::components::empty_line(status, cx))
             });
         }
         body = body.child(self.controls(window, cx));
