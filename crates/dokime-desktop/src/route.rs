@@ -45,34 +45,36 @@ impl Route {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Appearance,
-    Identity,
-    Reports,
+    Connection,
     Updates,
-    Backends,
-    Remote,
-    Storage,
-    Sync,
-    Telemetry,
-    Plugins,
-    Secrets,
     Diagnostics,
     About,
+    Identity,
+    Reports,
+    Telemetry,
+    Sync,
+    Storage,
+    Sharing,
+    Plugins,
+    Secrets,
 }
 
+/// Settings pages: the Application group (this app on this machine) first, then the Server group
+/// (the connected host). `settings::GROUPS` slices this list.
 pub const SECTIONS: [(Section, &str); 13] = [
     (Section::Appearance, "Appearance"),
-    (Section::Identity, "Identity"),
-    (Section::Reports, "Reports"),
+    (Section::Connection, "Connection"),
     (Section::Updates, "Updates"),
-    (Section::Backends, "Backends"),
-    (Section::Remote, "Remote Access"),
-    (Section::Storage, "Storage"),
-    (Section::Sync, "Sync"),
-    (Section::Telemetry, "Telemetry"),
-    (Section::Plugins, "Installed Plugins"),
-    (Section::Secrets, "Secret Storage"),
     (Section::Diagnostics, "Diagnostics"),
     (Section::About, "About"),
+    (Section::Identity, "Identity"),
+    (Section::Reports, "Reports"),
+    (Section::Telemetry, "Telemetry"),
+    (Section::Sync, "Sync"),
+    (Section::Storage, "Storage"),
+    (Section::Sharing, "Sharing"),
+    (Section::Plugins, "Plugins"),
+    (Section::Secrets, "Secrets"),
 ];
 
 #[derive(Default)]
