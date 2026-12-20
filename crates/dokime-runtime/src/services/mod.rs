@@ -596,35 +596,213 @@ mod tests {
         value: u64,
     }
 
+    fn test_settings() -> (HostSettings, ClientSettings) {
+        let settings = HostSettings {
+            installation: None,
+            placement: PlacementSettings {
+                reconnect_delay: Duration::from_secs(1),
+                stream_window: NonZeroUsize::new(8).unwrap(),
+                interval_window: crate::INTERVAL_WINDOW,
+                interval_lag: crate::INTERVAL_LAG,
+                message_bytes: NonZeroUsize::new(4 * 1024 * 1024).unwrap(),
+                plugin_load: crate::PLUGIN_LOAD,
+            },
+            storage: storage_defaults(),
+            clock: Arc::new(ControlledClock::new(1_000_000_000)),
+            capture: CaptureSettings::default(),
+            credentials: credentials::namespace(),
+        };
+        let operations = ClientSettings {
+            read_timeout: crate::PLUGINS_TIMEOUT,
+            mutation_timeout: crate::PLUGINS_TIMEOUT,
+            watch_timeout: UNBOUNDED,
+            max_cases: 1000,
+            page_items: 50,
+            message_bytes: settings.placement.message_bytes.get(),
+            stream_buffer: settings.placement.stream_window.get(),
+        };
+        (settings, operations)
+    }
+
+    fn test_execution() -> Execution {
+        Execution {
+            identifier: "execution".into(),
+            cycle: "cycle".into(),
+            origin: Some(Origin {
+                kind: Some(origin::Kind::PluginRun(PluginRun {
+                    plugin: "fixture".into(),
+                    template: "fixture.test.run".into(),
+                    digest: vec![1],
+                    started_at: Some(Timestamp::default()),
+                    test_case: Some(Default::default()),
+                })),
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn report_at_records_preserves_filtered_histograms() -> Result<(), Box<dyn Error>> {
+        use dokime::prelude::{Plugin, Record, Stream, Suite, Template};
+        use dokime_operations::host::{documents, files};
+        use dokime_protocol::documents::{Document, Histogram, Section, Trace};
+        use dokime_protocol::host::{
+            FilesReadRequest,
+            evidence::RecordsAppendRequest,
+            plots::{PlotEnvelope, PlotHistogramSeries, PlotStatistics, SnapshotsListRequest, plot_analysis_result},
+        };
+        use dokime_protocol::model::{DocumentFilter, FieldReference, FilterOperator, Value, value};
+
+        #[derive(dokime::Row)]
+        #[dokime(package = "fixture.live")]
+        struct Distance {
+            meters: f64,
+        }
+
+        #[derive(dokime::Record)]
+        #[dokime(package = "fixture.events")]
+        struct Status {
+            event: String,
+        }
+
+        fn histogram(envelope: &PlotEnvelope) -> (PlotHistogramSeries, PlotStatistics) {
+            let payload = envelope.payload.as_ref().unwrap();
+            let Some(plot_analysis_result::Kind::Histogram(result)) =
+                payload.analysis.as_ref().and_then(|a| a.result.as_ref()?.kind.as_ref())
+            else {
+                panic!("Expected Histogram")
+            };
+            let series = &result.series[0];
+            assert_eq!(series.bins.iter().map(|bin| bin.count).sum::<u64>(), series.count);
+            (series.clone(), payload.statistics.clone().unwrap())
+        }
+
+        credentials::run(Box::pin(async {
+            let root = credentials::tempdir()?;
+            let (mut settings, operations) = test_settings();
+            settings.storage.flush_rows = NonZeroUsize::new(2).unwrap();
+            let host = Host::open(root.path(), settings, operations).await?;
+            let context = &host.assembly.as_ref().unwrap().context;
+            let sampled = FieldReference::new("fixture.distance").field("meters").at("fixture.status");
+            let plots = ["connected", "disconnected"].map(|event| Histogram {
+                id: event.into(),
+                y: vec![Trace::from(sampled.clone())],
+                filters: vec![DocumentFilter {
+                    expression: Some(sampled.clone().detail("event")),
+                    operator: FilterOperator::Eq as i32,
+                    value: Some(Value {
+                        kind: Some(value::Kind::Text(event.into())),
+                    }),
+                }],
+                ..Default::default()
+            });
+            let document = Document {
+                sections: vec![Section {
+                    cards: plots.clone().map(Into::into).into(),
+                    ..Section::new("Connections")
+                }],
+                ..Document::new("Report")
+            };
+            let template = Template {
+                id: "run".into(),
+                label: "Run".into(),
+                execution_document: Some(document.into()),
+                ..Template::of::<()>()
+            };
+            let suite = Suite {
+                id: "fixture.test".into(),
+                label: "Test".into(),
+                templates: vec![template],
+                ..Suite::of::<()>()
+            };
+            let catalog = Plugin {
+                id: "fixture".into(),
+                suites: vec![suite],
+                streams: vec![Stream::<Distance>::new("distance", "Distance").into()],
+                records: vec![Record::<Status>::new("status", "Status").into()],
+                ..Plugin::of::<()>("1.0.0")
+            }
+            .declarations()?;
+            host.store.create(&Execution {
+                catalog: catalog.encode_to_vec(),
+                ..test_execution()
+            })?;
+            let id = "execution";
+            host.store.open_stream(id, "fixture.distance")?;
+
+            // The first record has no preceding sample. The last lands one nanosecond before the stop.
+            for (source_ns, meters, event) in [
+                (0, None, "connected"),
+                (2, Some(10.), "connected"),
+                (900_000_000, Some(20.), "disconnected"),
+                (999_999_999, Some(30.), "connected"),
+            ] {
+                if let Some(meters) = meters {
+                    let sample = Sample {
+                        stream: "fixture.distance".into(),
+                        source_ns: source_ns - 1,
+                        row: Distance { meters }.encode_to_vec(),
+                        ..Default::default()
+                    };
+                    host.store.append_samples(id, &[sample]).await?;
+                }
+                let record = RecordsAppendRequest {
+                    kind: "fixture.status".into(),
+                    payload: Status { event: event.into() }.encode_to_vec(),
+                    ..Default::default()
+                };
+                let evidence = dokime_storage::Evidence {
+                    kind: format!("record:{}", record.kind),
+                    source_ns,
+                    payload: record.encode_to_vec(),
+                    ..Default::default()
+                };
+                host.store.append(id, evidence).await?;
+            }
+
+            let scope = EvidenceScope {
+                execution_id: Some(id.into()),
+                ..Default::default()
+            };
+            let requests = plots.into_iter().map(|plot| documents::plot::request(&plot.into(), scope.clone())).collect::<Result<_, _>>()?;
+            let live = snapshots::list::handle(context, SnapshotsListRequest { requests, ..Default::default() }).await?;
+            let expected = live.envelopes.iter().map(histogram).collect::<Vec<_>>();
+            let [(connected, _), (disconnected, _)] = expected.as_slice() else { panic!("Expected Two Histograms") };
+            let span = |s: &PlotHistogramSeries| (s.bins[0].lower, s.bins.last().unwrap().upper);
+            assert_eq!((connected.count, span(connected)), (2, (10., 30.)));
+            assert_eq!(disconnected.count, 1);
+            assert!((span(disconnected).0..=span(disconnected).1).contains(&20.));
+
+            host.store.close_streams(id)?;
+            host.store.close(id, Termination::Stopped, ExecutionOutcome::default()).await?;
+            host.store.seal(id, Timestamp { seconds: 1, nanos: 0 })?;
+            let file = reports::create::freeze(context, id).await?.file.unwrap();
+            let mut html = Vec::new();
+            while (html.len() as u64) < file.length {
+                let read = FilesReadRequest {
+                    file: Some(file.clone()),
+                    offset: html.len() as u64,
+                    ..Default::default()
+                };
+                let reply = files::read::handle(context, read).await?;
+                assert!(!reply.data.is_empty());
+                html.extend(reply.data);
+            }
+            let capture = reports::embedded(&html)?;
+            assert_eq!(capture.records.iter().map(|page| page.records.len()).sum::<usize>(), 4);
+            let frozen = &capture.executions[0].plots.as_ref().unwrap().envelopes;
+            assert_eq!(frozen.iter().map(histogram).collect::<Vec<_>>(), expected);
+            host.shutdown().await?;
+            Ok(())
+        }))
+    }
+
     #[test]
     fn live_plot_admission() -> Result<(), Box<dyn Error>> {
         credentials::run(Box::pin(async {
             // Start a Host With a Controlled Execution Clock and No Sampling Plugin.
             let root = credentials::tempdir()?;
-            let settings = HostSettings {
-                installation: None,
-                placement: PlacementSettings {
-                    reconnect_delay: Duration::from_secs(1),
-                    stream_window: NonZeroUsize::new(8).unwrap(),
-                    interval_window: crate::INTERVAL_WINDOW,
-                    interval_lag: crate::INTERVAL_LAG,
-                    message_bytes: NonZeroUsize::new(4 * 1024 * 1024).unwrap(),
-                    plugin_load: crate::PLUGIN_LOAD,
-                },
-                storage: storage_defaults(),
-                clock: Arc::new(ControlledClock::new(1_000_000_000)),
-                capture: CaptureSettings::default(),
-                credentials: credentials::namespace(),
-            };
-            let operations = ClientSettings {
-                read_timeout: crate::PLUGINS_TIMEOUT,
-                mutation_timeout: crate::PLUGINS_TIMEOUT,
-                watch_timeout: UNBOUNDED,
-                max_cases: 1000,
-                page_items: 50,
-                message_bytes: settings.placement.message_bytes.get(),
-                stream_buffer: settings.placement.stream_window.get(),
-            };
+            let (settings, operations) = test_settings();
             let host = Host::open(root.path(), settings, operations).await?;
             host.store.create(&Execution {
                 identifier: "execution".into(),
@@ -697,45 +875,9 @@ mod tests {
         credentials::run(Box::pin(async {
             // Seal a Run Before Its Report Is Frozen
             let root = credentials::tempdir()?;
-            let settings = HostSettings {
-                installation: None,
-                placement: PlacementSettings {
-                    reconnect_delay: Duration::from_secs(1),
-                    stream_window: NonZeroUsize::new(8).unwrap(),
-                    interval_window: crate::INTERVAL_WINDOW,
-                    interval_lag: crate::INTERVAL_LAG,
-                    message_bytes: NonZeroUsize::new(4 * 1024 * 1024).unwrap(),
-                    plugin_load: crate::PLUGIN_LOAD,
-                },
-                storage: storage_defaults(),
-                clock: Arc::new(ControlledClock::new(1_000_000_000)),
-                capture: CaptureSettings::default(),
-                credentials: credentials::namespace(),
-            };
-            let operations = ClientSettings {
-                read_timeout: crate::PLUGINS_TIMEOUT,
-                mutation_timeout: crate::PLUGINS_TIMEOUT,
-                watch_timeout: UNBOUNDED,
-                max_cases: 1000,
-                page_items: 50,
-                message_bytes: settings.placement.message_bytes.get(),
-                stream_buffer: settings.placement.stream_window.get(),
-            };
+            let (settings, operations) = test_settings();
             let host = Host::open(root.path(), settings.clone(), operations.clone()).await?;
-            host.store.create(&Execution {
-                identifier: "execution".into(),
-                cycle: "cycle".into(),
-                origin: Some(Origin {
-                    kind: Some(origin::Kind::PluginRun(PluginRun {
-                        plugin: "plugin".into(),
-                        template: "template".into(),
-                        digest: vec![1],
-                        started_at: Some(Timestamp::default()),
-                        test_case: Some(Default::default()),
-                    })),
-                }),
-                ..Default::default()
-            })?;
+            host.store.create(&test_execution())?;
             host.store.close("execution", Termination::Completed, ExecutionOutcome::default()).await?;
             host.store.seal("execution", Default::default())?;
 
