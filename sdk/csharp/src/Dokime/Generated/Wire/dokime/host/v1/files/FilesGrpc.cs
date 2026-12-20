@@ -46,6 +46,10 @@ namespace Dokime.Internal.Client;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.FilesDefaultRequest> __Marshaller_dokime_host_v1_FilesDefaultRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesDefaultRequest.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.FilesDefaultResponse> __Marshaller_dokime_host_v1_FilesDefaultResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesDefaultResponse.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.FilesGetRequest> __Marshaller_dokime_host_v1_FilesGetRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesGetRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.FilesGetResponse> __Marshaller_dokime_host_v1_FilesGetResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesGetResponse.Parser));
@@ -61,6 +65,14 @@ namespace Dokime.Internal.Client;
     static readonly grpc::Marshaller<global::Dokime.Clients.FilesDeleteRequest> __Marshaller_dokime_host_v1_FilesDeleteRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesDeleteRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.FilesDeleteResponse> __Marshaller_dokime_host_v1_FilesDeleteResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesDeleteResponse.Parser));
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Dokime.Clients.FilesDefaultRequest, global::Dokime.Clients.FilesDefaultResponse> __Method_Default = new grpc::Method<global::Dokime.Clients.FilesDefaultRequest, global::Dokime.Clients.FilesDefaultResponse>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Default",
+        __Marshaller_dokime_host_v1_FilesDefaultRequest,
+        __Marshaller_dokime_host_v1_FilesDefaultResponse);
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Method<global::Dokime.Clients.FilesGetRequest, global::Dokime.Clients.FilesGetResponse> __Method_Get = new grpc::Method<global::Dokime.Clients.FilesGetRequest, global::Dokime.Clients.FilesGetResponse>(
@@ -104,6 +116,12 @@ namespace Dokime.Internal.Client;
     [grpc::BindServiceMethod(typeof(Files), "BindService")]
     public abstract partial class FilesBase
     {
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.FilesDefaultResponse> Default(global::Dokime.Clients.FilesDefaultRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.FilesGetResponse> Get(global::Dokime.Clients.FilesGetRequest request, grpc::ServerCallContext context)
       {
@@ -157,6 +175,26 @@ namespace Dokime.Internal.Client;
       {
       }
 
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.FilesDefaultResponse Default(global::Dokime.Clients.FilesDefaultRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Default(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.FilesDefaultResponse Default(global::Dokime.Clients.FilesDefaultRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Default, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.FilesDefaultResponse> DefaultAsync(global::Dokime.Clients.FilesDefaultRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return DefaultAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.FilesDefaultResponse> DefaultAsync(global::Dokime.Clients.FilesDefaultRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Default, null, options, request);
+      }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::Dokime.Clients.FilesGetResponse Get(global::Dokime.Clients.FilesGetRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
@@ -241,6 +279,7 @@ namespace Dokime.Internal.Client;
     public static grpc::ServerServiceDefinition BindService(FilesBase serviceImpl)
     {
       return grpc::ServerServiceDefinition.CreateBuilder()
+          .AddMethod(__Method_Default, serviceImpl.Default)
           .AddMethod(__Method_Get, serviceImpl.Get)
           .AddMethod(__Method_Read, serviceImpl.Read)
           .AddMethod(__Method_Watch, serviceImpl.Watch)
@@ -254,6 +293,7 @@ namespace Dokime.Internal.Client;
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     public static void BindService(grpc::ServiceBinderBase serviceBinder, FilesBase serviceImpl)
     {
+      serviceBinder.AddMethod(__Method_Default, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.FilesDefaultRequest, global::Dokime.Clients.FilesDefaultResponse>(serviceImpl.Default));
       serviceBinder.AddMethod(__Method_Get, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.FilesGetRequest, global::Dokime.Clients.FilesGetResponse>(serviceImpl.Get));
       serviceBinder.AddMethod(__Method_Read, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.FilesReadRequest, global::Dokime.Clients.FilesReadResponse>(serviceImpl.Read));
       serviceBinder.AddMethod(__Method_Watch, serviceImpl == null ? null : new grpc::ServerStreamingServerMethod<global::Dokime.Clients.FilesWatchRequest, global::Dokime.Clients.FilesWatchResponse>(serviceImpl.Watch));

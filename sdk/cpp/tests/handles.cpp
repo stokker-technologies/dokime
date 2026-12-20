@@ -419,12 +419,11 @@ TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
   auto client = dokime::connect(settings);
   auto cycle = client.cycle("Capture", "cycle-request");
   const auto cases = client.cases().materialize("example.capture.confirmation", "example", "example.capture",
-                                                {{"limit", {dokime::Scalar{UINT64_MAX}}}}, {{"source", std::nullopt}}, "case-request");
+                                                {{"limit", {dokime::Scalar{UINT64_MAX}}}}, "case-request");
   REQUIRE(cases.size() == 1);
   REQUIRE(host.cycles.created.origins().empty());
   REQUIRE_FALSE(host.cycles.created.continue_automatically());
   REQUIRE(host.cases.created.plan().selections(0).parameters(0).value().values(0).unsigned_integer() == UINT64_MAX);
-  REQUIRE(host.cases.created.plan().selections(0).files(0).value().kind().has_clear());
   auto test_case = client.cases().get(cases.front().identifier());
   REQUIRE(std::get<std::uint64_t>(test_case.parameters().at("limit").value) == UINT64_MAX);
   auto execution = cycle.execution(test_case, "execution-request");

@@ -66,6 +66,8 @@ namespace dokime::detail {
 inline constexpr char stream_fingerprint_prefix[] = "harmos.protobuf.stream.v1\0";
 namespace payloads {
 using ::dokime::model::v1::ExactNumber;
+using ::dokime::model::v1::FileSource;
+using ::dokime::model::v1::FileValue;
 using ::dokime::model::v1::MapValue;
 using ::dokime::model::v1::Null;
 using ::dokime::model::v1::Value;
@@ -80,6 +82,10 @@ inline constexpr auto VALUE_TYPE_TEXT = static_cast<::dokime::model::v1::ValueTy
 inline constexpr auto VALUE_TYPE_BYTES = static_cast<::dokime::model::v1::ValueType>(6);
 inline constexpr auto VALUE_TYPE_LIST = static_cast<::dokime::model::v1::ValueType>(7);
 inline constexpr auto VALUE_TYPE_DATETIME = static_cast<::dokime::model::v1::ValueType>(8);
+inline constexpr auto VALUE_TYPE_FILE = static_cast<::dokime::model::v1::ValueType>(9);
+inline constexpr auto FILE_SOURCE_UNSPECIFIED = static_cast<::dokime::model::v1::FileSource>(0);
+inline constexpr auto FILE_SOURCE_DEFAULT = static_cast<::dokime::model::v1::FileSource>(1);
+inline constexpr auto FILE_SOURCE_UPLOADED = static_cast<::dokime::model::v1::FileSource>(2);
 using ::dokime::model::v1::ArtifactMetadata;
 using ::dokime::model::v1::ArtifactScope;
 using ::dokime::model::v1::EvidenceCondition;
@@ -310,6 +316,7 @@ using ::dokime::host::v1::executions::ProgressGetResponse;
 using ::dokime::model::v1::CapturedArtifact;
 using ::dokime::model::v1::CaptureGap;
 using ::dokime::model::v1::CaptureGapReason;
+using ::dokime::model::v1::FilesContribution;
 using ::dokime::model::v1::TraceabilityContribution;
 using ::dokime::model::v1::TraceabilityEntry;
 inline constexpr auto CAPTURE_GAP_REASON_UNSPECIFIED = static_cast<::dokime::model::v1::CaptureGapReason>(0);
@@ -382,7 +389,6 @@ inline constexpr auto ANSWER_OPERATOR_STARTS_WITH = static_cast<::dokime::model:
 inline constexpr auto ANSWER_OPERATOR_ENDS_WITH = static_cast<::dokime::model::v1::AnswerOperator>(11);
 using ::dokime::model::v1::DynamicDefault;
 using ::dokime::model::v1::DynamicDefaultKey;
-using ::dokime::model::v1::FileParameter;
 using ::dokime::model::v1::IntegerRange;
 using ::dokime::model::v1::LinearSpace;
 using ::dokime::model::v1::NumberRange;
@@ -612,10 +618,7 @@ using ::dokime::host::v1::CaseSummary;
 using ::dokime::host::v1::CasesWatchResponse;
 using ::dokime::host::v1::PlannedCase;
 using ::dokime::host::v1::RegisteredSelection;
-using ::dokime::host::v1::RegisteredSelectionFilesEntry;
 using ::dokime::host::v1::RegisteredSelectionParametersEntry;
-using ::dokime::host::v1::SelectedFile;
-using ::dokime::host::v1::SelectedFileKind;
 using ::dokime::host::v1::SelectionPlan;
 using ::dokime::host::v1::SelectionValues;
 inline constexpr auto CASE_STATUS_UNSPECIFIED = static_cast<::dokime::host::v1::CaseStatus>(0);
@@ -800,6 +803,7 @@ inline constexpr auto EXECUTION_COMMAND_PHASE_COMPLETED = static_cast<::dokime::
 inline constexpr auto EXECUTION_COMMAND_PHASE_REFUSED = static_cast<::dokime::host::v1::executions::ExecutionCommandPhase>(5);
 inline constexpr auto EXECUTION_COMMAND_PHASE_FAILED = static_cast<::dokime::host::v1::executions::ExecutionCommandPhase>(6);
 inline constexpr auto EXECUTION_COMMAND_PHASE_INTERRUPTED = static_cast<::dokime::host::v1::executions::ExecutionCommandPhase>(7);
+using ::dokime::host::v1::FilesDefaultResponse;
 using ::dokime::host::v1::executions::ProgressWatchResponse;
 using ::dokime::host::v1::executions::SchemasGetResponse;
 namespace host::plots {

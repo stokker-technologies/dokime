@@ -318,7 +318,6 @@ void Plugin::suite(Suite suite) {
     *definition.mutable_metadata() = metadata(id, value.label.empty() ? templates::build_label(value.name) : value.label);
     definition.mutable_parameters()->Assign(value.parameters.begin(), value.parameters.end());
     definition.mutable_documents()->Assign(value.documents.begin(), value.documents.end());
-    definition.mutable_files()->Assign(value.files.begin(), value.files.end());
     for (auto &record : value.records) {
       const auto identity = bindings->identifiers.at(record.declaration.key);
       *record.contract.mutable_metadata() = metadata(identity, record.declaration.label.empty() ? identity : record.declaration.label);

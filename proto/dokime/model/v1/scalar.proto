@@ -9,6 +9,7 @@ package dokime.model.v1;
 // === Imports === //
 
 import "google/protobuf/timestamp.proto";
+import "harmos/model/v1/file.proto";
 
 // === Options === //
 
@@ -33,7 +34,18 @@ message Value {
     .dokime.model.v1.ValueList list = 8;
     .google.protobuf.Timestamp datetime = 9;
     .dokime.model.v1.ExactNumber exact = 10;
+    .dokime.model.v1.FileValue file = 11;
   }
+}
+
+// A Declared Asset or Resolved Execution Input
+message FileValue {
+  string name = 1;
+  bytes sha256 = 2;
+  uint64 size_bytes = 3;
+  string media_type = 4;
+  .dokime.model.v1.FileSource source = 5;
+  optional .harmos.model.v1.FileReference file = 6;
 }
 
 // Exact fractions and wide totals retain their sign and reduced rational value.
@@ -71,4 +83,11 @@ enum ValueType {
   VALUE_TYPE_BYTES = 6;
   VALUE_TYPE_LIST = 7;
   VALUE_TYPE_DATETIME = 8;
+  VALUE_TYPE_FILE = 9;
+}
+
+enum FileSource {
+  FILE_SOURCE_UNSPECIFIED = 0;
+  FILE_SOURCE_DEFAULT = 1;
+  FILE_SOURCE_UPLOADED = 2;
 }

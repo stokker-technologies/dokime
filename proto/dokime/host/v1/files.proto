@@ -25,6 +25,10 @@ option csharp_namespace = "Dokime.Clients";
 
 // Owns the Files resource on the host; callers are checked before handler admission.
 service Files {
+  // Resolve and Store a Template's Default Input
+  rpc Default(.dokime.host.v1.FilesDefaultRequest) returns (.dokime.host.v1.FilesDefaultResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
   // Read a bounded byte range from the Files resource; plugin selectors default to and are restricted to trusted caller identity.
   rpc Get(.dokime.host.v1.FilesGetRequest) returns (.dokime.host.v1.FilesGetResponse) {
     option (harmos.model.v1.callers) = ALL;
@@ -44,6 +48,16 @@ service Files {
 }
 
 // === Requests and Responses === //
+
+message FilesDefaultRequest {
+  string suite_id = 1;
+  string template_id = 2;
+  string parameter = 3;
+}
+
+message FilesDefaultResponse {
+  .harmos.model.v1.FileReference file = 1;
+}
 
 // FilesGetRequest for Files.Get.
 message FilesGetRequest {

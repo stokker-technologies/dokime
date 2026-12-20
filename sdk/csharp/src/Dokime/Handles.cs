@@ -23,7 +23,7 @@ public sealed class Cases
   private readonly Client client;
   internal Cases(Client client) => this.client = client;
   public async Task<IReadOnlyList<Case>> MaterializeAsync<T>(IReadOnlyDictionary<string, IReadOnlyList<object?>>? parameters = null,
-    IReadOnlyDictionary<string, string?>? files = null, string? plugin = null, string? suite = null,
+    string? plugin = null, string? suite = null,
     string? requestId = null, CancellationToken cancellationToken = default) where T : TestTemplate, new()
   {
     var matches = client.Plugins.Bindings.Where(binding => binding.Type == typeof(T)
@@ -38,12 +38,6 @@ public sealed class Cases
       value.Values.Add(values.Select(Scalars.Encode));
       selection.Parameters.Add(new RegisteredSelectionParametersEntry { Key = key, Value = value });
     }
-    foreach (var (key, value) in files ?? new Dictionary<string, string?>())
-      selection.Files.Add(new RegisteredSelectionFilesEntry
-      {
-        Key = key,
-        Value = new SelectedFile { Kind = value is null ? new SelectedFileKind { Clear = new Null() } : new SelectedFileKind { Value = value } }
-      });
     var plan = new SelectionPlan();
     plan.Selections.Add(selection);
     var reply = await client.Transport.Cases.Create(plan, false, Client.Identity(requestId), client.Options(cancellationToken));

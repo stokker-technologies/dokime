@@ -2,7 +2,7 @@
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Value {
-    #[prost(oneof = "value::Kind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
+    #[prost(oneof = "value::Kind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
     pub kind: ::core::option::Option<value::Kind>,
 }
 /// Nested message and enum types in `Value`.
@@ -30,7 +30,25 @@ pub mod value {
         Datetime(::prost_types::Timestamp),
         #[prost(message, tag = "10")]
         Exact(super::ExactNumber),
+        #[prost(message, tag = "11")]
+        File(super::FileValue),
     }
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileValue {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub sha256: ::prost::alloc::vec::Vec<u8>,
+    #[prost(uint64, tag = "3")]
+    pub size_bytes: u64,
+    #[prost(string, tag = "4")]
+    pub media_type: ::prost::alloc::string::String,
+    #[prost(enumeration = "FileSource", tag = "5")]
+    pub source: i32,
+    #[prost(message, optional, tag = "6")]
+    pub file: ::core::option::Option<::harmos_protocol::model::FileReference>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -70,6 +88,7 @@ pub enum ValueType {
     Bytes = 6,
     List = 7,
     Datetime = 8,
+    File = 9,
 }
 impl ValueType {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -87,6 +106,7 @@ impl ValueType {
             Self::Bytes => "VALUE_TYPE_BYTES",
             Self::List => "VALUE_TYPE_LIST",
             Self::Datetime => "VALUE_TYPE_DATETIME",
+            Self::File => "VALUE_TYPE_FILE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -101,6 +121,37 @@ impl ValueType {
             "VALUE_TYPE_BYTES" => Some(Self::Bytes),
             "VALUE_TYPE_LIST" => Some(Self::List),
             "VALUE_TYPE_DATETIME" => Some(Self::Datetime),
+            "VALUE_TYPE_FILE" => Some(Self::File),
+            _ => None,
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum FileSource {
+    Unspecified = 0,
+    Default = 1,
+    Uploaded = 2,
+}
+impl FileSource {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "FILE_SOURCE_UNSPECIFIED",
+            Self::Default => "FILE_SOURCE_DEFAULT",
+            Self::Uploaded => "FILE_SOURCE_UPLOADED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "FILE_SOURCE_UNSPECIFIED" => Some(Self::Unspecified),
+            "FILE_SOURCE_DEFAULT" => Some(Self::Default),
+            "FILE_SOURCE_UPLOADED" => Some(Self::Uploaded),
             _ => None,
         }
     }
@@ -1611,6 +1662,12 @@ pub struct TraceabilityContribution {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FilesContribution {
+    #[prost(string, tag = "1")]
+    pub read: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CapturedArtifact {
     #[prost(string, tag = "1")]
     pub artifact: ::prost::alloc::string::String,
@@ -2052,6 +2109,8 @@ pub struct Parameter {
     pub max_items: ::core::option::Option<u32>,
     #[prost(bool, tag = "14")]
     pub runtime_writable: bool,
+    #[prost(string, repeated, tag = "15")]
+    pub media_types: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2166,18 +2225,6 @@ pub struct ParameterBinary {
     pub left: ::core::option::Option<::prost::alloc::boxed::Box<ParameterExpression>>,
     #[prost(message, optional, boxed, tag = "3")]
     pub right: ::core::option::Option<::prost::alloc::boxed::Box<ParameterExpression>>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct FileParameter {
-    #[prost(message, optional, tag = "1")]
-    pub metadata: ::core::option::Option<Metadata>,
-    #[prost(string, optional, tag = "2")]
-    pub default_value: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(bool, tag = "3")]
-    pub required: bool,
-    #[prost(string, repeated, tag = "4")]
-    pub media_types: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -2299,8 +2346,6 @@ pub struct TestCaseTemplate {
     pub metadata: ::core::option::Option<Metadata>,
     #[prost(message, repeated, tag = "2")]
     pub parameters: ::prost::alloc::vec::Vec<Parameter>,
-    #[prost(message, repeated, tag = "3")]
-    pub files: ::prost::alloc::vec::Vec<FileParameter>,
     #[prost(message, repeated, tag = "4")]
     pub documents: ::prost::alloc::vec::Vec<Document>,
     #[prost(string, repeated, tag = "5")]

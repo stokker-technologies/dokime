@@ -180,7 +180,6 @@ struct TemplateOptions {
   std::optional<std::string> identifier{};
   std::vector<Parameter> parameters{};
   std::vector<Document> documents{};
-  std::vector<FileParameter> files{};
   std::vector<Step> steps{};
   std::vector<Criterion> criteria{};
   std::vector<TemplateRecord> records{};
@@ -191,7 +190,6 @@ struct Template : Declaration {
   std::type_index type{typeid(void)};
   std::vector<Parameter> parameters;
   std::vector<Document> documents;
-  std::vector<FileParameter> files;
   std::vector<Step> steps;
   std::vector<Criterion> criteria;
   std::vector<TemplateRecord> records;
@@ -208,7 +206,6 @@ struct Template : Declaration {
     value.type = typeid(T);
     value.parameters = std::move(options.parameters);
     value.documents = std::move(options.documents);
-    value.files = std::move(options.files);
     value.steps = std::move(options.steps);
     value.criteria = std::move(options.criteria);
     value.records = std::move(options.records);
