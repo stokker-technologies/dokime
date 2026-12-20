@@ -198,7 +198,7 @@ mod tests {
         let coloured = recolored(&trace, Some("temperature"));
         assert_eq!(coloured.color.as_ref().and_then(field), Some("temperature"));
         assert!(recolored(&coloured, None).color.is_none());
-        assert!(!same(&[trace.clone()], &[coloured]));
-        assert!(same(&[trace.clone()], &[trace]));
+        assert!(!same(std::slice::from_ref(&trace), &[coloured]));
+        assert!(same(std::slice::from_ref(&trace), std::slice::from_ref(&trace)));
     }
 }

@@ -474,10 +474,7 @@ mod tests {
 
     #[test]
     fn unit_suffix_leaves_the_label() {
-        let value = Value {
-            kind: Some(Kind::Number(2.5)),
-            ..Default::default()
-        };
+        let value = Value { kind: Some(Kind::Number(2.5)) };
         for label in ["", "Rotate S"] {
             let row = parameter_row("rotate_s", label, "", &value, None);
             assert_eq!((row.label.as_str(), row.unit.as_str()), ("Rotate", "s"));
