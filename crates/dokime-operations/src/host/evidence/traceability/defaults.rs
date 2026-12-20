@@ -138,6 +138,10 @@ impl Defaults {
                     metadata.label.clone_from(&metadata.identifier);
                 }
                 metadata.identifier = format!("{}.{}", description.id, metadata.identifier);
+                if metadata.identifier.starts_with("inputs.") {
+                    tracing::warn!(entry = %metadata.identifier, "Read Plugin Traceability: Choose an Identifier Outside the Reserved 'inputs.' Namespace");
+                    return false;
+                }
                 entry.source.clone_from(&description.id);
                 true
             });
@@ -200,7 +204,8 @@ pub async fn inputs(resources: &Resources, template: &TestCaseTemplate, case: &T
                 },
                 true,
             )
-            .await?;
+            .await
+            .map_err(|error| Error::Precondition(format!("Record Inputs: Attach {name} Before Starting: {error}")))?;
         }
         let value = text(format!("{} · {source} · SHA-256 {}", input.name, hex(&file.sha256)));
         save(resources, &identifier, entry(&identifier, &metadata.label, value, "Inputs", SOURCE), resources.clock.now_ns()).await?;
