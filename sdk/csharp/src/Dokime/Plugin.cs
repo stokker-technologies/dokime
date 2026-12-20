@@ -201,7 +201,10 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       section.Suites_.Add(definition);
     }
     if (Suites.Count > 0)
+    {
+      Inputs.Register(registrar, identifier, section);
       registrar.Register(section);
+    }
     if (records.Records.Count > 0)
       registrar.Register(records);
     if (prompts.Prompts.Count > 0)
@@ -275,7 +278,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     definition.Materialize = Identifiers.Build("", "materialize", name);
     // Cleanup Always Exists to Release SDK-Owned Resources.
     definition.Cleanup = Identifiers.Build("", "cleanup", name);
-    if (template.InitializeBody is not null)
+    if (template.InitializeBody is not null || definition.Parameters.Any(item => item.Type == Dokime.ValueType.File))
       definition.Initialize = Identifiers.Build("", "initialize", name);
     suite.Templates.Add(definition);
 
@@ -385,11 +388,16 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       Validate(raw, request.Execution, name, request.TestCase, request.Origin, definition.Cleanup);
       var key = $"{name}/{raw.Scope()}";
       resources.TryGetValue(key, out var pending);
-      var owned = pending is null ? null : await pending.Value;
+      ExecutionResource? owned = null;
       try
       {
+        owned = pending is null ? null : await pending.Value;
         if (template.CleanupBody is not null)
+        {
+          if (owned is null)
+            await Inputs.PrepareAsync(raw, request.TestCase);
           await template.CleanupBody(new Dokime.Templates.Context(author, raw, request.TestCase, template, owned?.Instance, request.Termination));
+        }
       }
       finally
       {
@@ -403,7 +411,11 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
   private async Task<Dokime.Templates.Context> GetContextAsync(Harmos.Plugins.Context raw, Template template, TestCase testCase)
   {
     var key = $"{template.Definition.Metadata.Identifier}/{raw.Scope()}";
-    var pending = resources.GetOrAdd(key, _ => new Lazy<Task<ExecutionResource>>(() => Task.FromResult(new ExecutionResource(testCase.Clone(), template.CreateInstance()))));
+    var pending = resources.GetOrAdd(key, _ => new Lazy<Task<ExecutionResource>>(async () =>
+    {
+      await Inputs.PrepareAsync(raw, testCase);
+      return new ExecutionResource(testCase.Clone(), template.CreateInstance());
+    }));
     var owned = await pending.Value;
     if (!owned.TestCase.Equals(testCase))
       throw new ArgumentException("Read Execution Resource: Frozen Case Changed Within the Same Scope");

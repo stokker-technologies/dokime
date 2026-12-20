@@ -33,7 +33,9 @@ public sealed partial class Context : Dokime.Operations.Context
   {
     get;
   }
-  public IReadOnlyDictionary<string, object?> Parameters => TestCase.Parameters.ToDictionary(item => item.Key, item => Scalars.Decode(item.Value));
+  public IReadOnlyDictionary<string, object?> Parameters => TestCase.Parameters.ToDictionary(item => item.Key,
+    item => item.Value.File is null ? Scalars.Decode(item.Value) : File(item.Key));
+  public File? File(string identifier) => Templates.File.Read(TestCase, identifier, execution: true);
   internal Timestamp? At => Transport.At?.Clone();
   public ulong Sequence => Transport.Sequence;
 

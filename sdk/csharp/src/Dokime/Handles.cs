@@ -340,6 +340,7 @@ internal static class Scalars
   internal static Value Encode(object? value) => value switch
   {
     null => new() { Null = new Null() },
+    Templates.File file => new() { File = file.Value.Clone() },
     Rational rational => new() { Exact = rational.ToWire() },
     byte[] bytes => new() { Data = ByteString.CopyFrom(bytes) },
     DateTimeOffset at => new() { Datetime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(at) },
@@ -355,6 +356,7 @@ internal static class Scalars
   internal static object? Decode(Value value) => value.KindCase switch
   {
     Value.KindOneofCase.Null => null,
+    Value.KindOneofCase.File => new Templates.File(value.File),
     Value.KindOneofCase.Data => value.Data.ToByteArray(),
     Value.KindOneofCase.Datetime => value.Datetime.ToDateTimeOffset(),
     Value.KindOneofCase.List => value.List.Values.Select(Decode).ToArray(),
