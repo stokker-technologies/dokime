@@ -15,6 +15,7 @@
 #include "dokime/plugin/v1/steps.pb.h"
 #include "dokime/plugin/v1/test_cases.pb.h"
 #include "dokime/plugin/v1/traceability.pb.h"
+#include "inputs.hpp"
 #include <cctype>
 #include <google/protobuf/empty.pb.h>
 #include <google/protobuf/util/message_differencer.h>
@@ -405,20 +406,29 @@ void Plugin::suite(Suite suite) {
             *custom.message.mutable_parameters() = request.parameters();
             *custom.message.mutable_streams() = result.streams();
             materialize(custom, request.parameters());
+            const auto &resolved = custom.message.parameters();
+            if (resolved.size() != request.parameters().size() || std::any_of(resolved.begin(), resolved.end(), [&](const auto &entry) {
+                  auto original = request.parameters().find(entry.first);
+                  return original == request.parameters().end() || !MessageDifferencer::Equals(entry.second, original->second);
+                }))
+              throw invalid_argument("Materialize Test Case: Preserve the Resolved Parameters");
             result = move(custom.message);
           }
           TestCasesMaterializeResponse response;
           *response.mutable_test_case() = move(result);
           return response;
         }));
-    if (value.initialize) {
+    if (value.initialize || std::any_of(value.parameters.begin(), value.parameters.end(), [](const Parameter &item) {
+          return item.type() == VALUE_TYPE_FILE;
+        })) {
       definition.set_initialize(build_identifier("initialize", {}, id));
       registrar.add(Operation<ExecutionsInitializeRequest, ExecutionsInitializeResponse>(
           build_identifier("initialize", {}, id), VISIBILITY_PROTECTED,
           [state, plugin, bindings, id, initialize = move(value.initialize)](harmos::plugin::Context &transport,
                                                                              ExecutionsInitializeRequest request) {
             auto ctx = execution_context(transport, request, id, state, bindings, "Initialize Execution", {}, plugin);
-            initialize(ctx);
+            if (initialize)
+              initialize(ctx);
             return ExecutionsInitializeResponse{};
           }));
     }
@@ -450,6 +460,7 @@ Plugin &Plugin::context_operations() {
   registrar.add(HostOperation::BackendEnvironment);
   registrar.add(HostOperation::ContentArtifactsCreate);
   registrar.add(HostOperation::FilesUploadsCreate);
+  registrar.add(HostOperation::FilesRead);
   registrar.add(HostOperation::FilesUploadsAppend);
   registrar.add(HostOperation::FilesUploadsPublish);
   registrar.add(HostOperation::FilesUploadsDelete);
@@ -524,8 +535,11 @@ harmos::plugin::Plugin Plugin::compose() const {
         }));
     registrar.add(Contribution{contribution});
   }
-  if (suites_.suites_size())
-    registrar.add(Contribution{suites_});
+  if (suites_.suites_size()) {
+    auto suites = suites_;
+    detail::register_inputs(registrar, identifier_, suites);
+    registrar.add(Contribution{suites});
+  }
   if (prompts_.prompts_size())
     registrar.add(Contribution{prompts_});
   if (records_.records_size())

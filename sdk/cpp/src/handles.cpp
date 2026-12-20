@@ -199,6 +199,8 @@ google::protobuf::Timestamp timestamp(std::chrono::sys_time<nanoseconds> value) 
   return result;
 }
 Scalar decode_scalar(const Value &value) {
+  if (value.has_file())
+    return Scalar{File(value.file())};
   if (value.has_null())
     return {};
   if (value.has_boolean())
@@ -231,6 +233,8 @@ Value encode_scalar(const Scalar &value) {
       [&](const auto &item) {
         if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::monostate>)
           result.mutable_null();
+        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, File>)
+          *result.mutable_file() = item.value();
         else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, bool>)
           result.set_boolean(item);
         else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::int64_t>)

@@ -86,6 +86,9 @@ public:
   void step(const Step &step, std::string label, std::optional<std::string> identifier = {});
   void criterion(const Criterion &criterion, std::string label, std::optional<std::string> identifier = {});
   TestCase message;
+  std::optional<File> file(const std::string &identifier) const {
+    return File::read(message, identifier, false);
+  }
 
 private:
   std::shared_ptr<const detail::Bindings> bindings_;

@@ -418,12 +418,20 @@ TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
   settings.remote = host.endpoint;
   auto client = dokime::connect(settings);
   auto cycle = client.cycle("Capture", "cycle-request");
-  const auto cases = client.cases().materialize("example.capture.confirmation", "example", "example.capture",
-                                                {{"limit", {dokime::Scalar{UINT64_MAX}}}}, "case-request");
+  harmos::FileReference reference;
+  reference.set_sha256(string(32, 'a'));
+  reference.set_length(42);
+  const auto project = dokime::File::uploaded("project.xml", reference);
+  const auto cases =
+      client.cases().materialize("example.capture.confirmation", "example", "example.capture",
+                                 {{"limit", {dokime::Scalar{UINT64_MAX}}}, {"project", {dokime::Scalar{project}}}}, "case-request");
   REQUIRE(cases.size() == 1);
   REQUIRE(host.cycles.created.origins().empty());
   REQUIRE_FALSE(host.cycles.created.continue_automatically());
   REQUIRE(host.cases.created.plan().selections(0).parameters(0).value().values(0).unsigned_integer() == UINT64_MAX);
+  const auto &file = host.cases.created.plan().selections(0).parameters(1).value().values(0).file();
+  REQUIRE(file.name() == "project.xml");
+  REQUIRE(file.file().SerializeAsString() == reference.SerializeAsString());
   auto test_case = client.cases().get(cases.front().identifier());
   REQUIRE(std::get<std::uint64_t>(test_case.parameters().at("limit").value) == UINT64_MAX);
   auto execution = cycle.execution(test_case, "execution-request");

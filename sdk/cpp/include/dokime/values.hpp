@@ -14,6 +14,7 @@
 // Standard Library Imports
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -66,6 +67,32 @@ struct Artifact {
   std::optional<std::string> cycle;
   std::optional<std::string> execution;
 };
+namespace templates {
+class Context;
+class Case;
+} // namespace templates
+
+class File {
+public:
+  explicit File(FileValue value) : value_(std::move(value)) {}
+  static File uploaded(std::string name, ::harmos::model::v1::FileReference reference);
+  const std::string &name() const {
+    return value_.name();
+  }
+  std::string digest() const;
+  std::filesystem::path path() const;
+  const FileValue &value() const {
+    return value_;
+  }
+
+private:
+  friend class templates::Context;
+  friend class templates::Case;
+  static std::optional<File> read(const TestCase &test_case, const std::string &identifier, bool execution);
+  FileValue value_;
+  bool execution_ = false;
+};
+
 struct Scalar {
   struct Exact {
     std::string numerator;
@@ -73,7 +100,7 @@ struct Scalar {
     bool negative = false;
   };
   std::variant<std::monostate, bool, std::int64_t, std::uint64_t, double, std::string, std::vector<std::uint8_t>, Exact,
-               std::chrono::sys_time<std::chrono::nanoseconds>, std::vector<Scalar>>
+               std::chrono::sys_time<std::chrono::nanoseconds>, File, std::vector<Scalar>>
       value;
 };
 struct PromptQuestion {
