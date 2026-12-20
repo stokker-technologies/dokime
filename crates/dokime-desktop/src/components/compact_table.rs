@@ -37,13 +37,15 @@ pub enum Cell {
     Mono(SharedString),
     /// Text that stands out, such as a value that differs between compared runs.
     Marked(SharedString),
+    /// A name with its unit symbol muted beside it.
+    Unit(SharedString, SharedString),
     Element(AnyElement),
 }
 
 impl Cell {
     fn text(&self) -> Option<&SharedString> {
         match self {
-            Cell::Text(text) | Cell::Mono(text) | Cell::Marked(text) => Some(text),
+            Cell::Text(text) | Cell::Mono(text) | Cell::Marked(text) | Cell::Unit(text, _) => Some(text),
             Cell::Element(_) => None,
         }
     }
@@ -78,6 +80,13 @@ impl CompactTable {
                     Cell::Marked(text) => {
                         cell(*width).truncate().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().warning).child(text)
                     }
+                    Cell::Unit(text, unit) => cell(*width).child(
+                        h_flex()
+                            .gap_1()
+                            .min_w_0()
+                            .child(div().min_w_0().truncate().child(text))
+                            .child(div().flex_none().text_color(cx.theme().muted_foreground).child(unit)),
+                    ),
                     Cell::Element(element) => cell(*width).child(element),
                 });
             }

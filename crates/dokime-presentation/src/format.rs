@@ -60,9 +60,32 @@ pub fn field(key: &str, unit: &str) -> (String, String) {
 }
 
 pub fn unit(label: &str, symbol: &str) -> String {
-    match symbol.trim() {
+    match self::symbol(symbol).as_str() {
         "" => label.into(),
         u => format!("{label} [{u}]"),
+    }
+}
+/// A unit as its symbol: common ASCII spellings become Ω, µ and °, in one place for every view.
+pub fn symbol(unit: &str) -> String {
+    let unit = unit.trim();
+    let named = match unit.to_ascii_lowercase().as_str() {
+        "ohm" | "ohms" => Some("Ω"),
+        "kohm" | "kohms" => Some("kΩ"),
+        "mohm" | "mohms" if unit.starts_with('M') => Some("MΩ"),
+        "mohm" | "mohms" => Some("mΩ"),
+        "degc" | "deg c" | "deg_c" | "celsius" => Some("°C"),
+        "degf" | "deg f" | "deg_f" | "fahrenheit" => Some("°F"),
+        "deg" | "degree" | "degrees" => Some("°"),
+        "percent" | "pct" => Some("%"),
+        _ => None,
+    };
+    if let Some(named) = named {
+        return named.into();
+    }
+    // A leading u before a unit letter is the micro prefix: us, uA, uV, uF, uH, um, ug.
+    match unit.strip_prefix('u') {
+        Some(rest) if matches!(rest, "s" | "A" | "V" | "F" | "H" | "m" | "g" | "W" | "J" | "C" | "Hz" | "Ω") => format!("µ{rest}"),
+        _ => unit.into(),
     }
 }
 pub fn decimal(n: f64, digits: usize) -> String {
@@ -350,6 +373,16 @@ fn compact(s: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn units_read_as_symbols() {
+        for (ascii, symbol) in
+            [("ohm", "Ω"), ("kOhm", "kΩ"), ("us", "µs"), ("uA", "µA"), ("degC", "°C"), ("deg C", "°C"), ("V", "V"), ("ms", "ms"), ("", "")]
+        {
+            assert_eq!(super::symbol(ascii), symbol, "{ascii}");
+        }
+        assert_eq!(super::unit("Load", "ohm"), "Load [Ω]");
+    }
+
     use super::*;
     #[test]
     fn wall_clock_offset_crosses_midnight() {

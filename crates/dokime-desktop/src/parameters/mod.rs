@@ -72,7 +72,12 @@ impl Editor {
                         .on_click(move |_, w, cx| input.update(cx, |s, cx| s.set_value("", w, cx))),
                 );
             }
-            let label = div().text_sm().line_clamp(2).child(label(p));
+            let unit = format::symbol(&p.unit);
+            let label = h_flex()
+                .gap_1()
+                .text_sm()
+                .child(div().min_w_0().line_clamp(2).child(label(p)))
+                .children((!unit.is_empty()).then(|| div().flex_none().text_color(cx.theme().muted_foreground).child(unit)));
             let field = if flag {
                 let fallback = matches!(
                     p.expression.as_ref().and_then(|e| e.kind.as_ref()),
@@ -190,7 +195,7 @@ fn type_name(p: &Parameter) -> String {
 }
 
 pub(crate) fn label(p: &Parameter) -> String {
-    format::unit(p.metadata.as_ref().map_or("Parameter", |m| &m.label), &p.unit)
+    p.metadata.as_ref().map_or("Parameter", |m| &m.label).to_owned()
 }
 
 fn parse(p: &Parameter, raw: &str) -> Option<Vec<Value>> {

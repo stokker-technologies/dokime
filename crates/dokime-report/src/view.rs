@@ -112,7 +112,7 @@ fn page(r: Saved, index: usize) -> AnyView {
     let s = r.subjects[index];
     let mut content = vec![];
     if s.case.is_some() {
-        content.push(section("Parameters", "Values used for this case.", move || pairs(r.parameters(s))));
+        content.push(section("Parameters", "Values used for this case.", move || parameters(r.parameters(s))));
     }
     let executions = s.executions(r);
     if s.case.is_none() || s.execution.is_some() {
@@ -176,6 +176,18 @@ fn page(r: Saved, index: usize) -> AnyView {
 
 fn empty() -> AnyView {
     view! {<p>"No data recorded."</p>}.into_any()
+}
+
+/// Parameters with each unit symbol muted beside its name, as the app shows them.
+fn parameters(rows: Vec<dokime_presentation::cycle::ParameterRow>) -> AnyView {
+    if rows.is_empty() {
+        return empty();
+    }
+    let body = rows
+        .into_iter()
+        .map(|p| view! {<tr><td>{p.label}" "<small>{p.unit}</small></td><td title=p.value.clone()>{format::compact_decimal(&p.value)}</td></tr>})
+        .collect_view();
+    view! {<div class="card"><table><thead><tr><th>"Name"</th><th>"Value"</th></tr></thead><tbody>{body}</tbody></table></div>}.into_any()
 }
 
 fn pairs(values: Vec<(String, String)>) -> AnyView {

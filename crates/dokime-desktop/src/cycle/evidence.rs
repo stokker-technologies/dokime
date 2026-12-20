@@ -92,7 +92,7 @@ impl Evidence {
         .render(cx)
     }
 
-    fn parameters(rows: &[(String, String)], _: &App) -> CompactTable {
+    fn parameters(rows: &[model::ParameterRow], _: &App) -> CompactTable {
         CompactTable {
             id: "parameters".into(),
             columns: vec![
@@ -107,8 +107,8 @@ impl Evidence {
             ],
             rows: rows
                 .iter()
-                .map(|(name, value)| Row {
-                    cells: vec![Cell::Text(name.clone().into()), Cell::Text(value.clone().into())],
+                .map(|p| Row {
+                    cells: vec![Cell::Unit(p.label.clone().into(), p.unit.clone().into()), Cell::Text(p.value.clone().into())],
                     open: None,
                 })
                 .collect(),
