@@ -12,11 +12,11 @@ use crate::{
     settings_page::control_height,
 };
 use dokime_client_internal::{CycleStatus, SyncState};
-use dokime_presentation::cycle::Status;
+use dokime_presentation::cycle::{Status, Tone};
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme, Selectable, Sizable,
+        ActiveTheme, Icon, Selectable, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
         menu::DropdownMenu,
@@ -28,7 +28,7 @@ use gpui_kit::{
 };
 
 impl Shell {
-    fn run_indicator(&self, cx: &App) -> Option<(String, Route)> {
+    fn run_indicator(&self, cx: &App) -> Option<(&'static str, String, Route)> {
         let count = self.running(cx);
         let cycle = self.live_cycles(cx).next()?;
         let mut label = sidebar::label(cycle);
@@ -37,7 +37,7 @@ impl Shell {
             cycle: cycle.cycle_id.clone(),
             case: None,
             execution: None,
-            focus: true,
+            focus: false,
         };
         let latest = self
             .tree
@@ -76,14 +76,14 @@ impl Shell {
                 cycle: plan.cycle.cycle_id.clone(),
                 case: Some(node.case.case_id.clone()),
                 execution: node.id().map(str::to_owned),
-                focus: true,
+                focus: false,
             };
         }
         if count > 1 {
             label.push_str(&format!(" +{}", count - 1));
             route = Route::Cycles;
         }
-        Some((format!("{state} · {label}"), route))
+        Some((state, label, route))
     }
 
     pub(super) fn status(&self, width: Pixels, cx: &Context<Self>) -> Div {
@@ -178,14 +178,25 @@ impl Shell {
             .text_size(rems(0.8))
             .text_color(cx.theme().muted_foreground)
             .whitespace_nowrap();
-        if let Some((name, route)) = run {
+        if let Some((state, label, route)) = run {
+            // Coloured and iconed like the status pills; a click opens that execution.
+            let (icon, tone) = match state {
+                "Waiting" => (IconName::CircleAlert, Tone::Warning),
+                "Paused" => (IconName::CirclePause, Tone::Warning),
+                _ => (IconName::CirclePlay, Tone::Active),
+            };
+            let color = crate::components::tone_color(tone, cx);
+            let name = format!("{state} · {label}");
             bar = bar.child(
                 button("run")
                     .flex_shrink_1()
                     .max_w(rems(28.))
                     .min_w_0()
-                    .tooltip(name.clone())
-                    .label(name)
+                    .accessibility_label(name.clone())
+                    .when(name.chars().count() > 44, |b| b.tooltip(name.clone()))
+                    .child(Icon::new(icon).xsmall().text_color(color))
+                    .child(div().text_color(color).font_weight(FontWeight::MEDIUM).child(state))
+                    .child(div().min_w_0().truncate().child(format!("· {label}")))
                     .on_click(cx.listener(move |this, _, w, cx| this.visit(route.clone(), w, cx))),
             );
         } else if self.cycles.read(cx).error.is_some() {

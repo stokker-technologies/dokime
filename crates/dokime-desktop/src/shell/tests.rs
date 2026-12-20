@@ -77,12 +77,13 @@ fn palette(cx: &mut TestAppContext) {
             s.stale = false;
             cx.notify();
         });
-        assert!(w.try_find("toggle-cycles").is_none());
+        // A narrow window keeps the sidebar in place; its one toggle folds it to a rail of icons.
+        assert!(w.find("toggle-cycles").visible());
         w.click("toggle-sidebar", cx);
     });
     act(handle, cx, |w, cx| {
         assert!(w.find("connection-status").label().unwrap().ends_with("Connected"));
-        assert!(w.find("toggle-cycles").visible());
+        assert!(w.try_find("toggle-cycles").is_none());
         assert!(w.find("Notifications").visible());
         assert!(w.find("Theme").visible());
         assert!(w.find("Settings").visible());
@@ -187,7 +188,7 @@ fn palette(cx: &mut TestAppContext) {
         w.click("run", cx);
     });
     act(handle, cx, |_, cx| {
-        assert!(matches!(&shell.read(cx).history.current,Route::Cycle{execution:Some(id),focus:true,..} if id=="attempt"))
+        assert!(matches!(&shell.read(cx).history.current,Route::Cycle{execution:Some(id),focus:false,..} if id=="attempt"))
     });
     let desktop = session.read_with(cx, |s, _| s.desktop.clone());
     runtime.block_on(desktop.shutdown()).unwrap();

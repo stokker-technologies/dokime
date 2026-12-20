@@ -13,6 +13,7 @@ use dokime_client_internal::{
 };
 use dokime_sdk::{Metadata, SecretWritable};
 use gpui_kit::component::h_flex;
+use gpui_kit::component::{Disableable as _, button::ButtonVariants as _};
 use tonic::Status;
 
 pub(super) struct Secrets {
@@ -80,14 +81,31 @@ impl Settings {
             api.import_with(bytes, choices, preview.generation, false, options()?).await?;
             Ok(())
         });
-        let title = if entries.is_empty() { "No Stored Secrets" } else { "Stored Secrets" };
-        let mut items = vec![row(title, "Import keeps existing secrets. Store exported archives securely.", None, move |cx| {
-            h_flex()
-                .gap_1()
-                .child(button(cx, "Add Secret", add.clone()))
-                .child(button(cx, "Import", import.clone()))
-                .children((title == "Stored Secrets").then(|| button(cx, "Export", export.clone())))
-        })];
+        // Export warns before writing, since the archive carries the secrets it holds.
+        let export: RowAction = Rc::new(move |window, cx| {
+            let export = export.clone();
+            crate::components::Confirm {
+                title: "Export Secrets?".into(),
+                description: "Anyone with the archive can import these secrets. Store it securely and delete it once imported.".into(),
+                action: "Export".into(),
+                destructive: false,
+            }
+            .open(window, cx, move |w, cx| export(w, cx));
+        });
+        let empty = entries.is_empty();
+        let mut items =
+            vec![row("Stored Secrets", "Credentials plugins read, kept on the server. Import keeps existing ones.", None, move |cx| {
+                h_flex()
+                    .gap_1()
+                    .child(button(cx, "Import", import.clone()))
+                    .child(button(cx, "Export", export.clone()).disabled(empty))
+                    .child(button(cx, "Add Secret", add.clone()).primary())
+            })];
+        if empty {
+            items.push(SettingItem::render(|_, _, cx| {
+                crate::components::notice_card(crate::components::Notice::Empty("No Stored Secrets".into()), cx)
+            }));
+        }
         for metadata in entries {
             let m = metadata.clone();
             let edit = Self::action(cx, move |this, w, cx| this.edit_secret(Some(m.clone()), generation, w, cx));

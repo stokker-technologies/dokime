@@ -272,6 +272,8 @@ impl Render for Artifacts {
                 body = body.child(
                     v_flex()
                         .id("file-tree")
+                        .role(Role::Tree)
+                        .aria_label("Files")
                         .w_full()
                         .track_focus(&self.focus)
                         .focus_visible(|s| s.bg(theme.muted.opacity(0.25)))

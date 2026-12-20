@@ -57,7 +57,6 @@ impl Shell {
         };
         let nav = |name, icon, command, active, large| {
             row(name, name, Icon::new(icon), large).selected(active).on_click(cx.listener(move |this, _, w, cx| {
-                this.close_drawer(w, cx);
                 this.run_command(&command, w, cx);
             }))
         };

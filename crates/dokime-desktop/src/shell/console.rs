@@ -70,15 +70,25 @@ impl Lines {
 
     fn append(&mut self, events: Vec<Event>) {
         for event in events {
+            let Some(source) = source(&event) else { continue };
             let timestamp = event
                 .observed_at
                 .and_then(|at| time::OffsetDateTime::from_unix_timestamp(at.seconds).ok())
                 .map(|t| t.to_offset(crate::document::local_offset(t.unix_timestamp())))
                 .map(|t| format!("{:02}:{:02}:{:02}", t.hour(), t.minute(), t.second()))
                 .unwrap_or_default();
-            self.push(format!("{timestamp}  {:<5}  {}  {}", event.level, event.target, event.message.replace(['\r', '\n'], " ")));
+            self.push(format!("{timestamp}  {:<5}  {source}  {}", event.level, event.message.replace(['\r', '\n'], " ")));
         }
     }
+}
+
+/// Who a console line speaks for: Dokime's own targets, and plugin output under the plugin's id.
+/// Framework and library logs (GPUI, Harmos internals) stay in the log file only.
+fn source(event: &Event) -> Option<&str> {
+    if event.target.starts_with("harmos::plugin") {
+        return Some(event.fields.get("plugin").map_or("plugin", String::as_str));
+    }
+    (event.target.starts_with("dokime")).then_some(event.target.as_str())
 }
 
 async fn snapshot(host: host::Session) -> Result<(Lines, Position), tonic::Status> {

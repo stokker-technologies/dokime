@@ -28,6 +28,7 @@ use gpui_kit::{
         ActiveTheme, Disableable, Selectable, Sizable, ThemeMode, WindowExt, button::Button, button::ButtonVariants, h_flex,
         menu::DropdownMenu, v_flex,
     },
+    prelude::FluentBuilder as _,
     *,
 };
 use std::{
@@ -312,7 +313,7 @@ impl Panels {
     }
 
     pub(crate) fn panel(
-        &self, def: &DocumentPlotDefinition, heading: Option<&str>, target: Option<Target>, live: bool, cx: &mut Context<Document>,
+        &self, def: &DocumentPlotDefinition, heading: Option<(&str, &str)>, target: Option<Target>, live: bool, cx: &mut Context<Document>,
     ) -> Div {
         let original = def.clone();
         let mut def = def.clone();
@@ -351,7 +352,9 @@ impl Panels {
             .border_1()
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius);
-        let title = heading.or_else(|| def.metadata.as_ref().map(|m| m.label.as_str())).unwrap_or_default().to_owned();
+        let (title, description) = heading
+            .or_else(|| def.metadata.as_ref().map(|m| (m.label.as_str(), m.description.as_str())))
+            .map_or_else(Default::default, |(t, d)| (t.to_owned(), d.to_owned()));
         let next = self.next.clone();
         panel = panel.child(
             canvas(
@@ -422,12 +425,14 @@ impl Panels {
                 actions.push((name, icon, Rc::new(move |_, cx| view.update(cx, |v, cx| v.export(save, title.clone(), cx)))));
             }
         }
-        let mut toolbar = h_flex()
-            .items_center()
-            .px_2()
-            .pt_1()
-            .gap_1()
-            .child(div().flex_1().min_w_0().truncate().text_lg().child(title.clone()).test_text(title.clone()));
+        // Title with its declared description muted beneath, like a section heading, then room
+        // before the plot itself.
+        let heading = v_flex()
+            .flex_1()
+            .min_w_0()
+            .child(div().truncate().text_lg().child(title.clone()).test_text(title.clone()))
+            .when(!description.is_empty(), |h| h.child(div().text_sm().text_color(cx.theme().muted_foreground).child(description.clone())));
+        let mut toolbar = h_flex().items_start().px_2().pt_1().pb_2().gap_1().child(heading);
         if matches!(cx.try_global::<Density>(), Some(Density::Touch)) {
             // Icons explain themselves only on hover, so touch gets one menu of named actions.
             toolbar = toolbar.child(
@@ -852,7 +857,7 @@ mod tests {
         struct Panel(Entity<Document>, DocumentPlotDefinition);
         impl Render for Panel {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                self.0.update(cx, |doc, cx| doc.panels.panel(&self.1, Some("Signal"), None, true, cx))
+                self.0.update(cx, |doc, cx| doc.panels.panel(&self.1, Some(("Signal", "")), None, true, cx))
             }
         }
         let (window, doc) = open(cx, String::new(), 340.);
@@ -950,7 +955,7 @@ mod tests {
                     let mut panel = |name: &str| {
                         let mut def = DocumentPlotDefinition::default();
                         def.request.get_or_insert_default().plot_id = Some(name.into());
-                        doc.panels.panel(&def, Some(name), None, true, cx).flex_shrink_0()
+                        doc.panels.panel(&def, Some((name, "")), None, true, cx).flex_shrink_0()
                     };
                     v_flex()
                         .id("story")
