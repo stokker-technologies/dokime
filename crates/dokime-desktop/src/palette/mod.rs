@@ -366,7 +366,12 @@ fn about(w: &mut Window, cx: &mut App) {
 
 fn shortcuts(w: &mut Window, cx: &mut App) {
     w.open_dialog(cx, |dialog, w, cx| {
-        let mut body = v_flex().id("shortcuts").h(px(440.).min(w.viewport_size().height - px(192.))).overflow_y_scrollbar().gap_3().pr_2();
+        let mut body = v_flex()
+            .id("shortcuts")
+            .h(px(440.).min(w.viewport_size().height - px(192.)))
+            .overflow_y_scrollbar()
+            .gap_3()
+            .pr(crate::components::SCROLL_GUTTER);
         for menu in MENUS {
             let shortcuts = cx.try_global::<Shortcuts>();
             let bound = |name: &str| -> Vec<&'static str> { shortcuts.map(|s| s.keys(name).collect()).unwrap_or_default() };

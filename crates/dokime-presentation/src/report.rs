@@ -435,11 +435,14 @@ pub fn prompt(p: &PromptView) -> Option<Vec<String>> {
     ])
 }
 
-pub fn trace(executions: &[ReportExecution]) -> Vec<(String, Vec<(String, String)>)> {
+/// A traceability section's title and its rows of (label, unit, value).
+pub type TraceGroup = (String, Vec<(String, String, String)>);
+
+pub fn trace(executions: &[ReportExecution]) -> Vec<TraceGroup> {
     let snapshots: Vec<_> = executions.iter().flat_map(|e| &e.traceability).flat_map(|p| p.snapshots.iter().cloned()).collect();
     traceability::groups(&snapshots)
         .into_iter()
-        .map(|g| (g.title.into(), g.rows.into_iter().map(|r| (r.label, r.text)).collect()))
+        .map(|g| (g.title.into(), g.rows.into_iter().map(|r| (r.label, r.unit, r.text)).collect()))
         .collect()
 }
 

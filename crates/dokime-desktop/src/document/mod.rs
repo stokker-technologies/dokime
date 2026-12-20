@@ -438,14 +438,28 @@ impl Document {
                             // An empty section still reads as a card, like every other section.
                             components::notice_card(Notice::Empty("No Traceability Recorded".into()), cx)
                         } else {
-                            v_flex().gap_3().children(groups.into_iter().enumerate().map(|(i, group)| {
-                                CompactTable {
+                            // Masonry: each section is its own table, placed in the shortest column.
+                            let width = f32::from(match self.width.get(window) {
+                                w if w > px(0.) => w,
+                                _ => window.viewport_size().width,
+                            });
+                            let count = if width < 768. {
+                                1
+                            } else if width < 1440. {
+                                2
+                            } else {
+                                3
+                            };
+                            let mut columns: Vec<(usize, Div)> = (0..count).map(|_| (0, v_flex().flex_1().min_w_0().gap_3())).collect();
+                            for (i, group) in groups.into_iter().enumerate() {
+                                let height = group.rows.len() + 2;
+                                let table = CompactTable {
                                     id: format!("traceability-{i}").into(),
                                     selected: None,
                                     columns: vec![
                                         Column {
                                             label: group.title.to_owned().into(),
-                                            width: Width::Part(0.4),
+                                            width: Width::Part(0.45),
                                         },
                                         Column {
                                             label: "Value".into(),
@@ -456,13 +470,17 @@ impl Document {
                                         .rows
                                         .into_iter()
                                         .map(|row| Row {
-                                            cells: vec![Cell::Text(row.label.into()), Cell::Text(row.text.into())],
+                                            cells: vec![Cell::Unit(row.label.into(), row.unit.into()), Cell::Text(row.text.into())],
                                             open: None,
                                         })
                                         .collect(),
                                 }
-                                .render(cx)
-                            }))
+                                .render(cx);
+                                let shortest = columns.iter_mut().min_by_key(|(h, _)| *h).expect("one column at least");
+                                shortest.0 += height;
+                                shortest.1 = std::mem::replace(&mut shortest.1, div()).child(table);
+                            }
+                            h_flex().items_start().gap_3().children(columns.into_iter().map(|(_, column)| column))
                         }
                     }
                     Err(e) => components::notice(Notice::Failed(e.message().to_owned().into()), cx),

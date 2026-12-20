@@ -164,7 +164,20 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         }
         let label = ticks::cursor(x, viewport.x.span(), plot.x_kind, plot.axes.time_origin, &x_ticks, frame.cache.local_time);
         scene.readout.x = Some(label.clone());
-        let label = if let [Some((_, y))] = hovered.as_slice() { format!("{label} · {}", reading(&plot.y[0], *y)) } else { label };
+        // The chip reads with units: seconds on an elapsed axis, the trace's axis unit for y.
+        let with = |text: String, unit: &str| if unit.is_empty() { text } else { format!("{text} {unit}") };
+        let x_unit = match (plot.axes.time_origin, plot.x_kind) {
+            (Some(_), _) => "",
+            (None, AxisKind::Elapsed) => "s",
+            _ => plot.axes.x_unit.as_str(),
+        };
+        let label = with(label, x_unit);
+        let label = if let [Some((_, y))] = hovered.as_slice() {
+            let y_unit = if plot.y[0].axis == TraceAxis::Right { &plot.axes.right_unit } else { &plot.axes.y_unit };
+            format!("{label} · {}", with(reading(&plot.y[0], *y), y_unit))
+        } else {
+            label
+        };
         let width = text_width(&label, FONT) + 14.0;
         let rect = Rect {
             x: (pixel - width / 2.0).min(size[0] - width).max(0.),
@@ -205,6 +218,9 @@ fn nearest(trace: &Trace, x: f64) -> Option<(f64, f64)> {
 
 /// A reduced trace as lines where it is sparse and filled column spans where it is dense.
 fn series(reduced: &Reduced, mapping: &Mapping, color: Color, style: LineStyle, width: f32) -> Vec<Primitive> {
+    if style == LineStyle::Bars {
+        return bars(reduced, mapping, color, width);
+    }
     match reduced {
         Reduced::Points(points) => {
             let points: Vec<_> = points.iter().map(|[x, y]| if y.is_finite() { mapping.point(*x, *y) } else { [f32::NAN; 2] }).collect();
@@ -245,6 +261,36 @@ fn series(reduced: &Reduced, mapping: &Mapping, color: Color, style: LineStyle, 
                 .collect()
         }
     }
+}
+
+/// Bars from zero (or the axis floor) to each value; neighbours a column apart share no gap,
+/// wider spacing leaves a fifth of it between bars.
+fn bars(reduced: &Reduced, mapping: &Mapping, color: Color, column: f32) -> Vec<Primitive> {
+    let area = mapping.area;
+    let base = mapping.sy(0.).clamp(area.y, area.bottom());
+    let tops: Vec<(f64, f64)> = match reduced {
+        Reduced::Points(points) => points.iter().map(|[x, y]| (*x, *y)).collect(),
+        Reduced::Envelope(columns) => {
+            columns.iter().map(|[x, low, high]| (*x, if high.abs() >= low.abs() { *high } else { *low })).collect()
+        }
+    };
+    let tops: Vec<_> = tops.into_iter().filter(|(x, y)| x.is_finite() && y.is_finite()).collect();
+    let spacing = tops.windows(2).map(|w| mapping.sx(w[1].0) - mapping.sx(w[0].0)).fold(f32::INFINITY, f32::min);
+    let width = if spacing.is_finite() { (spacing * 0.8).max(column).max(1.) } else { column.max(3.) };
+    tops.into_iter()
+        .map(|(x, y)| {
+            let (x, top) = (mapping.sx(x), mapping.sy(y));
+            Primitive::Rect {
+                rect: Rect {
+                    x: x - width / 2.,
+                    y: top.min(base),
+                    w: width,
+                    h: (base - top).abs().max(1.),
+                },
+                color,
+            }
+        })
+        .collect()
 }
 
 /// The spread between a band's low and high reductions, as filled polygons.

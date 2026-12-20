@@ -124,7 +124,27 @@ fn paint(ctx: &Context, list: &[Primitive]) {
                     Align::End => "bottom",
                 });
                 ctx.set_fill_style_str(&color(t.color));
-                let _ = ctx.fill_text(&t.text, t.at[0].into(), t.at[1].into());
+                match &t.unit {
+                    // An axis title's unit follows it, a space apart, in its own fainter ink.
+                    Some((unit, ink)) => {
+                        let width = |s: &str| ctx.measure_text(s).map_or(0., |m| m.width());
+                        let (head, tail) = (format!("{} ", t.text), unit.as_str());
+                        let total = width(&head) + width(tail);
+                        let start = f64::from(t.at[0])
+                            - match t.horizontal {
+                                Align::Start => 0.,
+                                Align::Center => total / 2.,
+                                Align::End => total,
+                            };
+                        ctx.set_text_align("left");
+                        let _ = ctx.fill_text(&head, start, t.at[1].into());
+                        ctx.set_fill_style_str(&color(*ink));
+                        let _ = ctx.fill_text(tail, start + width(&head), t.at[1].into());
+                    }
+                    None => {
+                        let _ = ctx.fill_text(&t.text, t.at[0].into(), t.at[1].into());
+                    }
+                }
             }
         }
     }
@@ -483,34 +503,39 @@ pub fn plot(model: Plot, theme: Theme, cursor: Cursor, description: Option<Strin
 }
 
 fn legend(chart: RwSignal<Chart>, readout: RwSignal<Readout>, statistics: Vec<Vec<String>>) -> impl IntoView {
-    let head = ["Trace", "X", "Y", "Count", "Min", "Max", "Mean", "Median", "Std Dev", "RMS"];
     move || {
         let r = readout.get();
         if r.entries.is_empty() {
             return None;
         }
-        let rows = r
-            .entries
-            .iter()
+        // The app's table: columns for this plot kind and every value with its unit.
+        let table = chart.with(|c| dokime_plots::legend::table(&c.model, &r, &statistics));
+        let head = std::iter::once("Trace").chain(table.columns.iter().copied()).map(|h| view! {<th>{h}</th>}).collect_view();
+        let rows = table
+            .rows
+            .into_iter()
             .enumerate()
-            .map(|(i, e)| {
+            .map(|(i, row)| {
                 let off = chart.with(|c| c.view.hidden.contains(i));
-                let stats = statistics.iter().find(|row| row.first() == Some(&e.label));
-                let x = e.value.as_ref().and(r.x.clone()).unwrap_or_default();
-                let y = e.value.clone().unwrap_or_default();
-                let numbers = (1..8).map(|k| stats.and_then(|s| s.get(k).cloned()).unwrap_or_else(|| "–".into())).collect::<Vec<_>>();
+                let cells = row
+                    .cells
+                    .into_iter()
+                    .map(|v| {
+                        let unit = dokime_presentation::format::symbol(&v.unit);
+                        view! {<td>{v.text}{(!unit.is_empty()).then(|| view!{<small class="unit">{unit}</small>})}</td>}
+                    })
+                    .collect_view();
                 view! {
                     <tr class:off=off on:click=move|_|chart.update(|c|c.view.hidden.toggle(i))>
-                        <td><span class="swatch" style=format!("background:{}", color(e.color))></span>{e.label.clone()}</td>
-                        <td>{x}</td><td>{y}</td>
-                        {numbers.into_iter().map(|v|view!{<td>{v}</td>}).collect_view()}
+                        <td><span class="swatch" style=format!("background:{}", color(row.color))></span>{row.label}</td>
+                        {cells}
                     </tr>
                 }
             })
             .collect_view();
         Some(view! {
             <div class="card legend"><table>
-                <thead><tr>{head.map(|h|view!{<th>{h}</th>})}</tr></thead>
+                <thead><tr>{head}</tr></thead>
                 <tbody>{rows}</tbody>
             </table></div>
         })

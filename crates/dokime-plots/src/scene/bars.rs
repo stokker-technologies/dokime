@@ -49,7 +49,7 @@ pub(super) fn bar(p: &Bar, f: Frame<'_>) -> Scene {
         title: p.title.clone(),
         entries: entries(p.series.iter().map(|s| &s.label), f.theme),
         left_label: unit(&p.y_label, &p.axes.y_unit),
-        right_label: if pareto { "Cumulative [%]".into() } else { String::new() },
+        right_label: if pareto { unit("Cumulative", "%") } else { String::new() },
     };
     let (mut scene, m) = cartesian(
         &f,

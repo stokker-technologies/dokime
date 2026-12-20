@@ -149,13 +149,17 @@ fn ink(fill: Color) -> Color {
     if luminance > 0.179 { Color::hex(0) } else { Color::hex(0xffffff) }
 }
 
+/// Space between a row label and its first cell.
+const LABEL_GAP: f32 = 12.;
+
 fn matrix(
     f: Frame<'_>, h: Header, rows: &[(&String, &[f64])], cols: &[String], scale: crate::ColorScale, highlights: &[Highlight],
 ) -> Scene {
     let mut scene = Scene::default();
     let gutter = rows.iter().map(|(label, _)| text_width(label, FONT)).fold(0., f32::max);
-    let (top, footer) = layout(&h, f.size, gutter + 6., f.theme, &mut scene, f.viewport);
-    let a = area(f.size, top, gutter + 6., PAD, ROW + 4. + footer);
+    // Row labels keep a clear gap before the first cell.
+    let (top, footer) = layout(&h, f.size, gutter + LABEL_GAP, f.theme, &mut scene, f.viewport);
+    let a = area(f.size, top, gutter + LABEL_GAP, PAD, ROW + 4. + footer);
     scene.area = a;
     let w = a.w / cols.len().max(1) as f32;
     let height = a.h / rows.len().max(1) as f32;
@@ -165,7 +169,7 @@ fn matrix(
     }
     for (j, (row, values)) in rows.iter().enumerate() {
         let y = a.y + j as f32 * height;
-        scene.over.push(text([a.x - 4., y + height / 2.], row, FONT, f.theme.muted, Align::End, Align::Center));
+        scene.over.push(text([a.x - LABEL_GAP + 2., y + height / 2.], row, FONT, f.theme.muted, Align::End, Align::Center));
         for (i, (col, &v)) in cols.iter().zip(*values).enumerate() {
             let x = a.x + i as f32 * w;
             let r = Rect {
