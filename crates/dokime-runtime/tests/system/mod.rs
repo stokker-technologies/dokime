@@ -28,6 +28,7 @@ mod client_observes_runtime_state;
 mod client_pairs_and_rotates_remote_access;
 mod client_plans_parameter_selections;
 mod client_reads_appearance;
+mod client_reads_default_traceability;
 mod client_reads_interrupted_execution;
 mod client_reads_runtime;
 mod client_reuses_frozen_schemas;

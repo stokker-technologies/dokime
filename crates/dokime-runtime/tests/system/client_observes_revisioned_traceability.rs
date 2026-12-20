@@ -36,7 +36,6 @@ use dokime_client_internal::CyclesCreateOptions;
 use dokime_client_internal::EvidenceTraceabilityGetOptions;
 use dokime_client_internal::EvidenceTraceabilityWatchOptions;
 use dokime_client_internal::ExecutionsProgressWatchOptions;
-use dokime_protocol::host::evidence::TraceabilityGetRequest;
 use dokime_runtime::PluginProcess;
 use harmos_protocol::host::PluginPlacement;
 use harmos_protocol::host::PluginRemote;
@@ -132,97 +131,57 @@ fn client_observes_revisioned_traceability() -> Result<(), Box<dyn Error>> {
             };
 
             // Page a Stable Opening and Reject Continuations for a Different Selection
-            let request = TraceabilityGetRequest {
+            let traceability = &client.evidence.traceability;
+            let request = EvidenceTraceabilityGetOptions {
                 scope: Some(scope.clone()),
                 page: Some(PageRequest { page_size: 1, ..Default::default() }),
-                at: None,
                 ..Default::default()
             };
-            let first = client
-                .evidence
-                .traceability
-                .get_with(EvidenceTraceabilityGetOptions {
-                    scope: Some(((request.clone()).scope).unwrap_or_default()),
-                    page: (request.clone()).page,
-                    at: (request.clone()).at,
-                    entry: (request.clone()).entry,
-                    ..Default::default()
-                })
-                .await?;
-            assert_eq!(first.snapshots.len(), 1);
-            assert!(!first.next_page_token.is_empty());
-            assert_eq!(first.snapshots[0].entries[0].metadata.as_ref().unwrap().identifier, "serial");
-            assert!(first.snapshots[0].scope.as_ref().unwrap().origin.is_some());
-            let continuation = TraceabilityGetRequest {
-                at: first.resolved_at.clone(),
-                page: Some(PageRequest {
-                    page_size: 1,
-                    page_token: first.next_page_token.clone(),
-                    ..Default::default()
-                }),
-                ..request.clone()
-            };
-            let second = client
-                .evidence
-                .traceability
-                .get_with(EvidenceTraceabilityGetOptions {
-                    scope: Some(((continuation.clone()).scope).unwrap_or_default()),
-                    page: (continuation.clone()).page,
-                    at: (continuation.clone()).at,
-                    entry: (continuation.clone()).entry,
-                    ..Default::default()
-                })
-                .await?;
-            assert_eq!(second.snapshots[0].entries[0].metadata.as_ref().unwrap().identifier, "batch");
-            assert!(second.next_page_token.is_empty());
-            let mut wrong = continuation;
-            wrong.scope.as_mut().unwrap().step_id = Some("different-step".into());
-            assert!(
-                client
-                    .evidence
-                    .traceability
-                    .get_with(EvidenceTraceabilityGetOptions {
-                        scope: Some(((wrong.clone()).scope).unwrap_or_default()),
-                        page: (wrong.clone()).page,
-                        at: (wrong.clone()).at,
-                        entry: (wrong.clone()).entry,
-                        ..Default::default()
-                    })
-                    .await
-                    .is_err()
-            );
+            let mut options = request.clone();
+            let mut pages = Vec::new();
+            loop {
+                let page = traceability.get_with(options.clone()).await?;
+                assert_eq!(page.snapshots.len(), 1);
+                assert_eq!(page.snapshots[0].entries.len(), 1);
+                if pages.is_empty() {
+                    assert!(!page.next_page_token.is_empty());
+                    options.at = page.resolved_at.clone();
+                }
+                assert_eq!(page.resolved_at, options.at);
+                let token = page.next_page_token.clone();
+                pages.push((options.clone(), page));
+                if token.is_empty() {
+                    break;
+                }
+                options.page.as_mut().unwrap().page_token = token;
+            }
+            let snapshots = pages.iter().map(|(_, page)| &page.snapshots[0]);
+            let find = |id: &str| snapshots.clone().find(|row| row.entries[0].metadata.as_ref().unwrap().identifier == id);
+            let serial = find("serial").ok_or("Missing Serial")?;
+            let batch = find("batch").ok_or("Missing Batch")?;
+            assert!(serial.scope.as_ref().unwrap().origin.is_some());
+            assert_ne!(serial.revision, batch.revision);
 
-            let mut tiny = request.clone();
+            let mut wrong = pages[1].0.clone();
+            wrong.scope.as_mut().unwrap().step_id = Some("different-step".into());
+            assert!(traceability.get_with(wrong).await.is_err());
+            let mut tiny = request;
             tiny.page.as_mut().unwrap().max_bytes = 1;
-            assert!(
-                client
-                    .evidence
-                    .traceability
-                    .get_with(EvidenceTraceabilityGetOptions {
-                        scope: Some(((tiny.clone()).scope).unwrap_or_default()),
-                        page: (tiny.clone()).page,
-                        at: (tiny.clone()).at,
-                        entry: (tiny.clone()).entry,
-                        ..Default::default()
-                    })
-                    .await
-                    .is_err()
-            );
+            assert!(traceability.get_with(tiny).await.is_err());
 
             // Observe the Replacement and Cancel Only the Observer
-            let mut watch = client
-                .evidence
-                .traceability
+            let mut watch = traceability
                 .watch_with(
                     scope,
                     EvidenceTraceabilityWatchOptions {
-                        page: None,
-                        at: first.resolved_at.clone(),
+                        at: options.at.clone(),
                         ..Default::default()
                     },
                 )
                 .await?;
-            assert_eq!(watch.next().await?.unwrap().snapshots.len(), 2);
+            let opening = watch.next().await?.ok_or("Watch Traceability: Missing Opening")?;
+            assert!(opening.opening);
+            assert!(opening.snapshots.iter().eq(snapshots));
             let prompt = host.prompts.list(name.clone(), true).await?.prompts[0].prompt.as_ref().unwrap().prompt_id.clone();
             host.prompts.answers.create(prompt, "continue", MapValue::default(), true).await?;
             loop {
@@ -232,65 +191,27 @@ fn client_observes_revisioned_traceability() -> Result<(), Box<dyn Error>> {
                     assert!(row.entries[0].source.is_empty() && row.entries[0].unit.is_empty());
                     assert!(row.entries[0].metadata.as_ref().unwrap().label.is_empty());
                     assert!(row.entries[0].metadata.as_ref().unwrap().attributes.is_empty());
-                    assert_ne!(row.revision, first.snapshots[0].revision);
+                    assert_ne!(row.revision, serial.revision);
                     break;
                 }
             }
             drop(watch);
             while progress.next().await?.is_some() {}
-            let pinned = TraceabilityGetRequest {
-                at: first.resolved_at.clone(),
-                ..request.clone()
-            };
-            assert_eq!(
-                client
-                    .evidence
-                    .traceability
-                    .get_with(EvidenceTraceabilityGetOptions {
-                        scope: Some(((pinned.clone()).scope).unwrap_or_default()),
-                        page: (pinned.clone()).page,
-                        at: (pinned.clone()).at,
-                        entry: (pinned.clone()).entry,
-                        ..Default::default()
-                    })
-                    .await?,
-                first
-            );
-            let mut foreign = pinned.clone();
+            for (pinned, page) in &pages {
+                assert_eq!(&traceability.get_with(pinned.clone()).await?, page);
+            }
+            let mut foreign = pages[0].0.clone();
             foreign.at.as_mut().unwrap().positions[0].history.as_mut().unwrap().store = "another-store".into();
-            assert!(
-                client
-                    .evidence
-                    .traceability
-                    .get_with(EvidenceTraceabilityGetOptions {
-                        scope: Some(((foreign.clone()).scope).unwrap_or_default()),
-                        page: (foreign.clone()).page,
-                        at: (foreign.clone()).at,
-                        entry: (foreign.clone()).entry,
-                        ..Default::default()
-                    })
-                    .await
-                    .is_err()
-            );
+            assert!(traceability.get_with(foreign).await.is_err());
             process.close().await?;
 
-            // Retain the Same Scoped Page Across a Host Restart
+            // Retain the Same Scoped Pages Across a Host Restart
             let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
-            let restored = client
-                .evidence
-                .traceability
-                .get_with(EvidenceTraceabilityGetOptions {
-                    scope: Some(((pinned.clone()).scope).unwrap_or_default()),
-                    page: (pinned.clone()).page,
-                    at: (pinned.clone()).at,
-                    entry: (pinned.clone()).entry,
-                    ..Default::default()
-                })
-                .await?;
-            assert_eq!(restored.snapshots[0].entries, first.snapshots[0].entries);
-            assert_eq!(restored.resolved_at, first.resolved_at);
+            for (pinned, page) in pages {
+                assert_eq!(client.evidence.traceability.get_with(pinned).await?, page);
+            }
             process.close().await?;
             plugin.close().await?;
             Ok::<(), Box<dyn Error>>(())

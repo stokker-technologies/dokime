@@ -144,7 +144,8 @@ fn client_observes_runtime_state() -> Result<(), Box<dyn Error>> {
                     ..Default::default()
                 })
                 .await?;
-            assert!(traceability.snapshots.is_empty());
+            let mut entries = traceability.snapshots.iter().flat_map(|row| &row.entries);
+            assert!(entries.any(|entry| entry.metadata.as_ref().is_some_and(|metadata| metadata.identifier == "dokime.version")));
             let mut cancelled = observation.watch().await?;
             cancelled.next().await?.unwrap();
             drop(cancelled);
