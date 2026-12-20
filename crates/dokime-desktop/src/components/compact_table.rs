@@ -61,6 +61,8 @@ pub struct Row {
 
 pub struct CompactTable {
     pub id: SharedString,
+    /// The row a picker has chosen, drawn highlighted and announced as selected.
+    pub selected: Option<usize>,
     pub columns: Vec<Column>,
     pub rows: Vec<Row>,
 }
@@ -72,7 +74,14 @@ impl CompactTable {
         let header = header_row(cx).children(self.columns.into_iter().map(|c| cell(c.width).child(c.label)));
         let rows = self.rows.into_iter().enumerate().map(|(index, row)| {
             let open = row.open.or_else(|| details(&labels, &row.cells));
-            let mut line = body_row(cx).id(("row", index));
+            let chosen = self.selected == Some(index);
+            let mut line = body_row(cx)
+                .id(("row", index))
+                .when(self.selected.is_some(), |line| {
+                    let name = row.cells.first().and_then(Cell::text).cloned().unwrap_or_default();
+                    line.aria_selected(chosen).aria_label(name)
+                })
+                .when(chosen, |line| line.bg(cx.theme().accent).font_weight(FontWeight::SEMIBOLD));
             for (cell_value, width) in row.cells.into_iter().zip(&widths) {
                 line = line.child(match cell_value {
                     Cell::Text(text) => cell(*width).truncate().child(text),

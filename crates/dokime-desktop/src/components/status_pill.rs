@@ -22,14 +22,20 @@ pub fn tone_color(tone: Tone, cx: &App) -> Hsla {
     }
 }
 
-/// The icon a status shows beside its name.
+/// The icon a status shows beside its name: one Lucide circle family, so every state reads apart
+/// at a glance and none looks like a checkbox.
 pub fn status_icon(status: Status) -> IconName {
-    match status.tone() {
-        Tone::Success => IconName::CircleCheck,
-        Tone::Failure => IconName::CircleX,
-        Tone::Active => IconName::CirclePlay,
-        Tone::Warning => IconName::CircleStop,
-        Tone::Neutral => IconName::Circle,
+    use Status::*;
+    match status {
+        Passed | Completed => IconName::CircleCheck,
+        Failed | Errored => IconName::CircleX,
+        Blocked => IconName::CircleSlash,
+        Running | Finalizing => IconName::CirclePlay,
+        Queued | Planned | Pending | NotEvaluated => IconName::CircleDashed,
+        Stopped | Interrupted => IconName::CircleStop,
+        Invalidated => IconName::CircleAlert,
+        Skipped | NotRun => IconName::CircleMinus,
+        Unavailable => IconName::CircleOff,
     }
 }
 

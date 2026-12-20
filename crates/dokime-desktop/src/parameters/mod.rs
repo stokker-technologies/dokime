@@ -143,6 +143,10 @@ impl Editor {
     pub(crate) fn parameters(&self) -> impl Iterator<Item = &Parameter> {
         self.0.iter().map(|(p, _)| p)
     }
+    /// The text typed into the field at `index`, empty while it keeps its default.
+    pub(crate) fn raw(&self, index: usize, cx: &App) -> String {
+        self.0.get(index).map(|(_, input)| input.read(cx).value().trim().to_owned()).unwrap_or_default()
+    }
     /// Whether the field at `index` holds a value other than its default.
     pub(crate) fn changed(&self, index: usize, cx: &App) -> bool {
         self.0.get(index).is_some_and(|(_, input)| !input.read(cx).value().trim().is_empty())

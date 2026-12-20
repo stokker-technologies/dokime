@@ -14,12 +14,8 @@ use crate::{
 };
 use crate::{cycle::data::executions, shell::Shell};
 use component::date_picker::{DatePickerEvent, DatePickerState};
+use component::input::{InputEvent, InputState};
 use component::scroll::ScrollableElement as _;
-use component::{
-    ActiveTheme, h_flex,
-    input::{Input, InputEvent, InputState},
-    v_flex,
-};
 use dokime_client_internal as api;
 use dokime_presentation::cycle;
 use gpui_kit::*;
@@ -198,55 +194,84 @@ fn matches_cycle(c: &api::CycleSummary, query: &str) -> bool {
         || c.cycle_id.to_lowercase().contains(query)
 }
 
+impl Picker {
+    /// The search over open cycles, drawn by the step that hosts the picker beside its own actions.
+    pub(crate) fn search(&self) -> &Entity<InputState> {
+        &self.search
+    }
+}
+
 impl Render for Picker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use gpui_kit::{base::TestSupportExt, prelude::FluentBuilder};
+        use crate::components::{Cell, Column, CompactTable, Notice, Row, Width, notice_card, tone_pill};
+        use chrono::TimeZone as _;
+        use cycle::Tone;
         let data = self.cycles.read(cx);
-        let body = v_flex().gap_2().text_sm();
         if let Some(error) = &data.error {
-            return body.text_color(cx.theme().danger).child(error.message().to_owned());
+            return notice_card(Notice::Failed(error.message().to_owned().into()), cx).into_any_element();
         }
-        let Some(rows) = &data.value else { return body.child("Loading Open Cycles…") };
+        let Some(rows) = &data.value else { return notice_card(Notice::Loading, cx).into_any_element() };
         if rows.is_empty() {
-            let empty = "Create a cycle to add these cases.";
-            return body.child(div().id("empty-cycles").aria_label(empty).child(empty).test_support());
+            let empty = "No Open Cycles. Create one to add these cases.";
+            return div().id("empty-cycles").aria_label(empty).child(notice_card(Notice::Empty(empty.into()), cx)).into_any_element();
         }
         let query = self.search.read(cx).value().trim().to_lowercase();
-        let mut list = v_flex().id("open-cycles").max_h(rems(12.)).overflow_y_scrollbar();
-        let mut found = false;
-        for c in rows {
-            let name = c.metadata.as_ref().map_or("Untitled Cycle", |m| &m.label);
-            if !matches_cycle(c, &query) {
-                continue;
-            }
-            found = true;
-            let id = c.cycle_id.clone();
-            let selected = self.selected.as_ref() == Some(&id);
-            list = list.child(
-                h_flex()
-                    .id(format!("pick-{id}"))
-                    .aria_selected(selected)
-                    .aria_label(name.to_owned())
-                    .cursor_pointer()
-                    .gap_3()
-                    .px_2()
-                    .h(crate::settings_page::row_height(cx))
-                    .flex_shrink_0()
-                    .rounded(cx.theme().radius)
-                    .hover(|s| s.bg(cx.theme().muted))
-                    .when(selected, |row| row.bg(cx.theme().secondary).font_weight(FontWeight::SEMIBOLD))
-                    .child(div().min_w_0().flex_1().truncate().child(name.to_owned()))
-                    .child(if c.status() == api::CycleStatus::Paused { "Paused" } else { cycle::cycle_label(c, false) })
-                    .child(cycle::cases(c.case_count))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selected = Some(id.clone());
-                        cx.notify()
-                    }))
-                    .test_support(),
-            );
+        let shown: Vec<_> = rows.iter().filter(|c| matches_cycle(c, &query)).collect();
+        if shown.is_empty() {
+            return notice_card(Notice::Empty("No Matching Cycles".into()), cx).into_any_element();
         }
-        body.child(Input::new(&self.search).min_h(crate::settings_page::control_height(cx)))
-            .child(list)
-            .when(!found, |body| body.child("No Matching Cycles"))
+        let this = cx.entity().downgrade();
+        let selected = shown.iter().position(|c| self.selected.as_ref() == Some(&c.cycle_id));
+        let table = CompactTable {
+            id: "open-cycles".into(),
+            selected,
+            columns: vec![
+                Column { label: "Name".into(), width: Width::Rest },
+                Column {
+                    label: "Status".into(),
+                    width: Width::Rems(7.),
+                },
+                Column {
+                    label: "Cases".into(),
+                    width: Width::Rems(4.),
+                },
+                Column {
+                    label: "Created".into(),
+                    width: Width::Rems(9.),
+                },
+            ],
+            rows: shown
+                .iter()
+                .map(|c| {
+                    let name = c.metadata.as_ref().map(|m| m.label.as_str()).filter(|l| !l.is_empty()).unwrap_or("Untitled Cycle");
+                    let (label, tone) = match c.status() {
+                        api::CycleStatus::Paused => ("Paused", Tone::Warning),
+                        api::CycleStatus::Running => ("Running", Tone::Active),
+                        _ => (cycle::cycle_label(c, false), Tone::Neutral),
+                    };
+                    let created = c
+                        .created_at
+                        .and_then(|t| chrono::Local.timestamp_opt(t.seconds, 0).single())
+                        .map_or_else(String::new, |d| d.format("%Y-%m-%d %H:%M").to_string());
+                    let id = c.cycle_id.clone();
+                    let this = this.clone();
+                    Row {
+                        cells: vec![
+                            Cell::Text(name.to_owned().into()),
+                            Cell::Element(tone_pill(label, tone, cx).into_any_element()),
+                            Cell::Mono(c.case_count.to_string().into()),
+                            Cell::Mono(created.into()),
+                        ],
+                        open: Some(std::rc::Rc::new(move |_, cx: &mut App| {
+                            let _ = this.update(cx, |picker, cx| {
+                                picker.selected = Some(id.clone());
+                                cx.notify()
+                            });
+                        })),
+                    }
+                })
+                .collect(),
+        };
+        div().id("open-cycles-scroll").max_h(rems(14.)).pr_3().overflow_y_scrollbar().child(table.render(cx)).into_any_element()
     }
 }

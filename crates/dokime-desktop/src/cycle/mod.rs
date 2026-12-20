@@ -415,6 +415,7 @@ impl Cycle {
         } else {
             CompactTable {
                 id: "prompt-history".into(),
+                selected: None,
                 columns: vec![
                     Column {
                         label: "Prompt".into(),

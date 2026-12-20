@@ -812,6 +812,7 @@ impl Render for Statistics {
         div().id("statistics").max_h(rems(24.)).overflow_y_scrollbar().child(
             CompactTable {
                 id: "statistics-table".into(),
+                selected: None,
                 columns,
                 rows,
             }

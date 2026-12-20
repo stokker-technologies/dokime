@@ -7,7 +7,7 @@
 // ***
 
 use super::{
-    Memory, Template,
+    Memory, Template, new_cycle,
     review::{self, Review},
 };
 use crate::{
@@ -102,6 +102,7 @@ pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mu
             files,
             review: None,
             picker: None,
+            creating: None,
             store: None,
             error: None,
             busy: false,
@@ -133,6 +134,8 @@ struct Form {
     store: Option<crate::settings::Store>,
     review: Option<Review>,
     picker: Option<Entity<Picker>>,
+    /// The inline New Cycle form, shown in place of the open cycles so no third dialog opens.
+    creating: Option<Entity<new_cycle::Form>>,
     busy: bool,
     disconnected: bool,
     error: Option<String>,
@@ -140,6 +143,21 @@ struct Form {
     width: Pixels,
 }
 impl Form {
+    fn toggle_new_cycle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.creating.take().is_none() {
+            let session = self.session.clone();
+            let picker = self.picker.clone();
+            let form = cx.new(|cx| new_cycle::Form::new(session, picker, window, cx));
+            cx.subscribe(&form, |this, _, _: &new_cycle::Created, cx| {
+                this.creating = None;
+                cx.notify()
+            })
+            .detach();
+            self.creating = Some(form);
+        }
+        cx.notify()
+    }
+
     fn selection(&self, cx: &App) -> Result<api::RegisteredSelection, String> {
         let t = &self.template;
         let mut files = vec![];
@@ -462,7 +480,7 @@ impl Render for Form {
             .child(step("Add to Cycle", reviewing));
         let mut error = self.error.as_deref();
         let body = if let (Some(review), Some(picker)) = (&self.review, &self.picker) {
-            review.render(picker.clone(), self.session.clone(), self.busy, cx)
+            review.render(picker.clone(), self.creating.clone(), self.busy, cx.listener(|this, _, w, cx| this.toggle_new_cycle(w, cx)), cx)
         } else {
             let t = &self.template;
             let field_error = error.and_then(|message| {
