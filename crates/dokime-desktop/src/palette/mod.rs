@@ -56,7 +56,7 @@ impl Shell {
         match command {
             Settings(Some(
                 Section::Identity
-                | Section::Remote
+                | Section::Sharing
                 | Section::Reports
                 | Section::Sync
                 | Section::Telemetry

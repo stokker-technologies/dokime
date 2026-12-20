@@ -254,7 +254,7 @@ impl Render for Connection {
             body = body.child(Button::new("settings").min_h(crate::settings_page::control_height(cx)).ghost().label("Settings").on_click(
                 cx.listener(|this, _, _, cx| {
                     this.session
-                        .update(cx, |session, cx| session.navigate(crate::route::Route::Settings(crate::route::Section::Backends), cx));
+                        .update(cx, |session, cx| session.navigate(crate::route::Route::Settings(crate::route::Section::Connection), cx));
                 }),
             ));
         }

@@ -197,7 +197,7 @@ impl Shell {
                 .accessibility_label(connection.clone())
                 .child(div().rounded_full().flex_shrink_0().size(rems(0.4)).bg(color))
                 .child(state)
-                .on_click(cx.listener(|this, _, w, cx| this.visit(Route::Settings(Section::Backends), w, cx))),
+                .on_click(cx.listener(|this, _, w, cx| this.visit(Route::Settings(Section::Connection), w, cx))),
         );
         bar = bar.child(div().flex_1());
         if let Some(first) = operations.first() {

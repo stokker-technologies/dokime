@@ -80,7 +80,7 @@ pub(crate) struct Settings {
     secrets: Entity<Projection<secrets::Secrets>>,
     remote: Entity<Projection<remote::Remote>>,
     host: Entity<Projection<dokime_client_internal::host::SettingsGetResponse>>,
-    /// The plugin whose settings the Installed Plugins page shows in place of the list.
+    /// The plugin whose settings the Plugins page shows in place of the list.
     plugin: Option<String>,
     inline: std::cell::RefCell<inline::Inline>,
 }
@@ -399,13 +399,13 @@ impl Render for Settings {
             .state(&self.state)
             .sidebar_width((cx.theme().font_size * (200. / 15.)).min(px(250.)))
             .with_group_variant(GroupBoxVariant::Outline);
-        for (heading, range) in [("General", 0..4), ("Connections", 4..6), ("Data", 6..9), ("Plugins", 9..11), ("System", 11..13)] {
+        for (heading, range) in [("Application", 0..5), ("Server", 5..13)] {
             let mut group = SettingSection::new(heading);
             for &(section, title) in &SECTIONS[range] {
                 let items = match section {
                     Section::Appearance => self.appearance(cx),
                     Section::Updates => self.update_rows(cx),
-                    Section::Backends => self.backends(cx),
+                    Section::Connection => self.backends(cx),
                     Section::Identity | Section::Reports | Section::Telemetry | Section::Sync => self.preferences(section, cx),
                     Section::About => vec![row("Dokime", format!("Version {}", env!("CARGO_PKG_VERSION")), None, |_| div())],
                     Section::Diagnostics => [
@@ -420,7 +420,7 @@ impl Render for Settings {
                     .collect(),
                     Section::Storage => self.storage(cx),
                     Section::Secrets => self.secrets(cx),
-                    Section::Remote => self.remote(cx),
+                    Section::Sharing => self.remote(cx),
                     Section::Plugins => self.plugins(cx),
                 };
                 group = group.page(page(title, items));

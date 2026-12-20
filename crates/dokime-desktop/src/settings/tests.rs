@@ -93,18 +93,18 @@ fn dialog(cx: &mut TestAppContext) {
     });
     let titles = [
         "Theme",
-        "Operator",
-        "Report Points",
-        "Update Automatically",
         "Saved Backends",
-        "Remote Listener",
-        "Local Storage",
-        "Shared Store",
-        "Telemetry Interval",
-        "No Plugins Installed",
-        "No Stored Secrets",
+        "Update Automatically",
         "Application Root",
         "Dokime",
+        "Operator",
+        "Report Points",
+        "Telemetry Interval",
+        "Shared Store",
+        "Local Storage",
+        "Remote Listener",
+        "No Plugins Installed",
+        "No Stored Secrets",
     ];
     for (index, (section, _)) in super::SECTIONS.iter().enumerate() {
         act(handle, cx, |w, cx| settings.update(cx, |s, cx| s.present(Some(Route::Settings(*section)), w, cx)));
@@ -112,7 +112,7 @@ fn dialog(cx: &mut TestAppContext) {
             assert_eq!(settings.read(cx).state.read(cx).selected_index().page_ix, index);
             let title = gpui_kit::SharedString::from(format!("row-{}", titles[index]));
             assert!(w.find(title).visible());
-            if index == 4 {
+            if index == 1 {
                 w.scroll("Import Pairing", gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-400.))), cx);
             }
             w.close_dialog(cx);
