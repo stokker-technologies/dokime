@@ -102,6 +102,7 @@ fn main() -> Result<()> {
     };
     Plugin {
         id: plugin.into(),
+        label: "Secrets".into(),
         secrets,
         settings: vec![text],
         suites: vec![suite],

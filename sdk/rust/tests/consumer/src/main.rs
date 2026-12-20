@@ -49,6 +49,7 @@ fn main() -> dokime::Result<()> {
     let stream = Stream::<Reading>::new("consumer.temperature", "Temperature [°C]");
     Plugin {
         id: "consumer".into(),
+        label: "Consumer".into(),
         streams: vec![stream.into()],
         ..Plugin::of::<()>("1.0.0")
     }

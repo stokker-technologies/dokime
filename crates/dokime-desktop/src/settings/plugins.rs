@@ -28,10 +28,17 @@ pub(super) struct Plugin {
 }
 
 impl Plugin {
+    /// The plugin's own Metadata section; plugins built with an SDK before it carry none.
+    fn metadata(&self) -> Option<dokime_protocol::model::Metadata> {
+        dokime_protocol::model::plugin_metadata(self.entry.description.as_ref()?.declarations.as_ref()?)
+    }
     pub fn title(&self) -> String {
-        dokime_presentation::format::title(
-            &self.entry.description.as_ref().map(|d| d.id.as_str()).unwrap_or(&self.entry.name).replace('.', " "),
-        )
+        match self.metadata() {
+            Some(m) if !m.label.is_empty() => m.label,
+            _ => dokime_presentation::format::title(
+                &self.entry.description.as_ref().map(|d| d.id.as_str()).unwrap_or(&self.entry.name).replace('.', " "),
+            ),
+        }
     }
     pub fn visible(&self) -> bool {
         !self.settings.declarations.is_empty() || self.page.as_ref().is_some_and(|p| p.page.is_some()) || !self.secrets.is_empty()
@@ -226,7 +233,10 @@ impl Settings {
             // restart is offered only to a plugin that failed or went offline.
             let stuck = status == "Failed" || status == "Offline";
             let title = p.title();
-            rows.push(row(title, format!("{status} · {source}"), None, move |cx| {
+            // The plugin's own description leads, then its state and where it runs.
+            let description = p.metadata().map(|m| m.description).filter(|d| !d.is_empty());
+            let subtitle = description.map_or_else(|| format!("{status} · {source}"), |d| format!("{d} · {status} · {source}"));
+            rows.push(row(title, subtitle, None, move |cx| {
                 let toggle = toggle.clone();
                 h_flex()
                     .items_center()

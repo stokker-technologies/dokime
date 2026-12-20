@@ -25,9 +25,7 @@ use dokime::ValueType;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{
-    DataExpression, ExactNumber, FieldReference, FromValue, Setting, SettingKind, Value, encoding, value,
-};
+use dokime::{DataExpression, ExactNumber, FieldReference, FromValue, Setting, SettingKind, Value, encoding, value};
 
 /* === Constants === */
 

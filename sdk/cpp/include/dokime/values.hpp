@@ -139,3 +139,8 @@ template <class T> struct SampleRow {
 /* === Templates === */
 
 /* === Public Declarations === */
+
+namespace dokime::detail {
+google::protobuf::Timestamp timestamp(std::chrono::sys_time<std::chrono::nanoseconds> value);
+Value encode_scalar(const Scalar &value);
+} // namespace dokime::detail

@@ -171,6 +171,14 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
 
   private void Register(Registrar registrar)
   {
+    var label = author.Label;
+    if (string.IsNullOrWhiteSpace(label))
+      throw new ArgumentException($"Declare Plugin {identifier}: Give It a Label");
+    var metadata = new Metadata { Identifier = identifier, Label = label, Description = author.Description };
+    metadata.Tags.Add(author.Tags);
+    foreach (var (name, value) in author.Attributes)
+      metadata.Attributes.Add(name, Scalars.Encode(value));
+    registrar.Register(metadata);
     foreach (var type in author.GetType().Assembly.GetTypes())
       foreach (var field in type.GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
         if (typeof(Dokime.Operations.IOperationReference).IsAssignableFrom(field.FieldType)

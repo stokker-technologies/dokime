@@ -44,7 +44,6 @@ using std::string;
 using std::uint64_t;
 using std::uint8_t;
 using std::vector;
-using std::chrono::duration_cast;
 using std::chrono::nanoseconds;
 using std::chrono::seconds;
 
@@ -185,19 +184,6 @@ Artifact publish_artifact(const shared_ptr<ClientState> &client, const ArtifactS
 std::chrono::sys_time<nanoseconds> instant(const google::protobuf::Timestamp &value) {
   return std::chrono::sys_time<nanoseconds>(seconds(value.seconds()) + nanoseconds(value.nanos()));
 }
-google::protobuf::Timestamp timestamp(std::chrono::sys_time<nanoseconds> value) {
-  const auto elapsed = duration_cast<nanoseconds>(value.time_since_epoch()).count();
-  auto whole = elapsed / 1000000000;
-  auto fraction = elapsed % 1000000000;
-  if (fraction < 0) {
-    --whole;
-    fraction += 1000000000;
-  }
-  google::protobuf::Timestamp result;
-  result.set_seconds(whole);
-  result.set_nanos(static_cast<int>(fraction));
-  return result;
-}
 Scalar decode_scalar(const Value &value) {
   if (value.has_file())
     return Scalar{File(value.file())};
@@ -226,40 +212,6 @@ Scalar decode_scalar(const Value &value) {
     return Scalar{move(values)};
   }
   throw runtime_error("Decode Scalar: Read a Supported Host Value");
-}
-Value encode_scalar(const Scalar &value) {
-  Value result;
-  std::visit(
-      [&](const auto &item) {
-        if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::monostate>)
-          result.mutable_null();
-        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, File>)
-          *result.mutable_file() = item.value();
-        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, bool>)
-          result.set_boolean(item);
-        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::int64_t>)
-          result.set_integer(item);
-        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::uint64_t>)
-          result.set_unsigned_integer(item);
-        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, double>)
-          result.set_number(item);
-        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, string>)
-          result.set_text(item);
-        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, vector<std::uint8_t>>)
-          result.set_data(string(item.begin(), item.end()));
-        else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, Scalar::Exact>) {
-          result.mutable_exact()->set_numerator(item.numerator);
-          result.mutable_exact()->set_denominator(item.denominator);
-          result.mutable_exact()->set_negative(item.negative);
-        } else if constexpr (std::is_same_v<std::decay_t<decltype(item)>, std::chrono::sys_time<nanoseconds>>) {
-          *result.mutable_datetime() = timestamp(item);
-        } else {
-          for (const auto &element : item)
-            *result.mutable_list()->add_values() = encode_scalar(element);
-        }
-      },
-      value.value);
-  return result;
 }
 shared_ptr<ExecutionState> ExecutionState::bind(shared_ptr<ClientState> client, client::ExecutionDetail detail,
                                                 shared_ptr<CycleState> cycle, shared_ptr<CaseState> test_case) {
