@@ -24,7 +24,6 @@ pub(super) enum Action {
     New(String),
     Seal,
     Rerun(String, bool),
-    Follow,
     Library(String),
 }
 
@@ -62,7 +61,6 @@ impl Cycle {
                 actions.push(("Seal Cycle", Action::Seal));
             }
         }
-        actions.push((if self.follow { "Stop Following" } else { "Follow Active Execution" }, Action::Follow));
         let owner = cx.weak_entity();
 
         let key = node.map(Node::key).map(str::to_owned);
@@ -85,10 +83,6 @@ impl Cycle {
     pub(super) fn perform(&mut self, action: Action, label: &'static str, id: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
         let cycle = self.id.clone();
         match action {
-            Action::Follow => {
-                self.follow = !self.follow;
-                self.sync(w, cx)
-            }
             Action::Library(label) => self.navigate(crate::library::add_cases(cycle, label, cx), cx),
             Action::Settings(name, automatic) => self.settings(id, name, automatic, w, cx),
             Action::Archive(archive) => self.edit(id, None, None, Some(archive), cx),

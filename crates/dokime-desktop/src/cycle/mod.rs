@@ -53,7 +53,6 @@ pub struct Cycle {
     id: String,
     pub(crate) selected: Option<String>,
     pub(crate) marked: HashSet<String>,
-    pub(crate) follow: bool,
     pub(crate) plan: Entity<Projection<Plan>>,
     pending: Entity<Projection<Vec<api::PromptView>>>,
     history: Entity<Projection<Vec<api::PromptView>>>,
@@ -135,7 +134,6 @@ impl Cycle {
             id,
             selected: execution.or(case),
             marked: HashSet::new(),
-            follow: false,
             plan,
             pending,
             history,
@@ -149,7 +147,6 @@ impl Cycle {
     }
 
     pub(crate) fn select(&mut self, key: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
-        self.follow = false;
         let mods = w.modifiers();
         if let Some(key) = &key
             && mods.shift
@@ -183,11 +180,6 @@ impl Cycle {
             cx.notify();
             return;
         };
-        if self.follow
-            && let Some(active) = plan.rows.iter().find(|n| n.status() == model::Status::Running)
-        {
-            self.selected = Some(active.key().into())
-        }
         let node = self.selected.as_deref().and_then(|key| plan.rows.iter().find(|r| r.key() == key || r.newest && r.case.case_id == key));
         if let Some(node) = node {
             self.selected = Some(node.key().into());
@@ -236,7 +228,6 @@ impl Cycle {
                 Ok(next) => {
                     if let Some(id) = next {
                         this.selected = Some(id);
-                        this.follow = false;
                     }
                 }
                 Err(e) => this.error = Some(message(&e)),
@@ -340,7 +331,6 @@ impl Cycle {
                             .label(format!("Input Needed · {label}"))
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.selected = Some(id.clone());
-                                this.follow = false;
                                 this.sync(w, cx)
                             })),
                     );
