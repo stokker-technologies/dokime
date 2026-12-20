@@ -624,7 +624,7 @@ impl Shell {
                     })),
             )
             .child(Icon::new(IconName::ListChecks).small())
-            .child(div().ml_1().child("Cycles"))
+            .child(div().ml_1().text_base().child("Cycles"))
             .when(pending > 0, |d| d.child(div().text_xs().text_color(cx.theme().warning).child(pending.to_string())))
             .on_click(cx.listener(|this, _, w, cx| this.visit(Route::Cycles, w, cx)));
         v_flex().w_full().min_w_0().child(root).when(!self.tree.closed, |d| d.child(self.list(false, cx)))
@@ -778,9 +778,12 @@ impl Shell {
                 let elapsed = detail.map(|e| cycle::progress(e, &[], Some(&std::time::SystemTime::now().into()))).unwrap_or_default();
                 let name =
                     if execution.is_some() { format!("#{} {}", item.attempt, if waiting { "Waiting" } else { &state }) } else { name };
-                let tip = name.clone();
+                // Only a name long enough to be cut off by the sidebar gets a tooltip.
+                if name.chars().count() > 24 {
+                    let tip = name.clone();
+                    row = row.tooltip(move |w, cx| component::tooltip::Tooltip::new(tip.clone()).build(w, cx));
+                }
                 row = row
-                    .tooltip(move |w, cx| component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
                     .aria_selected(selected)
                     .aria_label(name.clone())
                     .cursor_pointer()

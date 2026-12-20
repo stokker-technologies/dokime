@@ -112,7 +112,8 @@ pub fn install(cx: &mut App) {
         c.list_active_border = c.input;
         c.scrollbar_thumb_hover = c.input;
         c.scrollbar = card.opacity(0.);
-        c.overlay = color(0x161616, 0x000000).opacity(0.4);
+        // A darker scrim, so a dialog stands clear of the page behind it in both themes.
+        c.overlay = color(0x161616, 0x000000).opacity(0.65);
         c.sidebar = c.background;
         c.sidebar_foreground = c.foreground;
         c.sidebar_border = c.border;

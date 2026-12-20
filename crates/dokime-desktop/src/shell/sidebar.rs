@@ -39,7 +39,8 @@ impl Shell {
         let unread = self.session.read(cx).inbox.read(cx).unread();
         let theme = self.settings.read(cx).personal.theme;
         let choices = [(Theme::System, "System"), (Theme::Light, "Light"), (Theme::Dark, "Dark")];
-        let row = |id: &'static str, name: &'static str, icon: Icon| {
+        // Library and Cycles head the sidebar, so their names are a step larger than the rest.
+        let row = |id: &'static str, name: &'static str, icon: Icon, large: bool| {
             Button::new(id)
                 .ghost()
                 .small()
@@ -50,16 +51,18 @@ impl Shell {
                 .accessibility_label(id)
                 .child(icon.small().text_color(cx.theme().muted_foreground))
                 .when(collapsed, |b| b.tooltip(id))
-                .when(!collapsed, |b| b.child(div().ml_1().flex_1().text_sm().child(name)))
+                .when(!collapsed, |b| {
+                    b.child(div().ml_1().flex_1().when(large, |d| d.text_base()).when(!large, |d| d.text_sm()).child(name))
+                })
         };
-        let nav = |name, icon, command, active| {
-            row(name, name, Icon::new(icon)).selected(active).on_click(cx.listener(move |this, _, w, cx| {
+        let nav = |name, icon, command, active, large| {
+            row(name, name, Icon::new(icon), large).selected(active).on_click(cx.listener(move |this, _, w, cx| {
                 this.close_drawer(w, cx);
                 this.run_command(&command, w, cx);
             }))
         };
         let owner = cx.weak_entity();
-        let theme_row = row("Theme", choices[theme as usize].1, Icon::empty().path("icons/sun-moon.svg"))
+        let theme_row = row("Theme", choices[theme as usize].1, Icon::empty().path("icons/sun-moon.svg"), false)
             .when(!collapsed, |b| b.child(div().text_xs().text_color(cx.theme().muted_foreground).child("Theme")))
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                 choices.into_iter().fold(menu, |menu, (choice, name)| {
@@ -76,9 +79,9 @@ impl Shell {
             .overflow_y_scrollbar()
             .p_2()
             .gap_1()
-            .when(collapsed, |top| top.child(nav("Cycles", IconName::ListChecks, Command::OpenCycles, *current == Route::Cycles)))
-            .when(!collapsed, |top| top.child(self.cycle_tree(cx)))
-            .child(nav("Library", IconName::Library, Command::OpenLibrary, matches!(current, Route::Library | Route::Test(_))));
+            .child(nav("Library", IconName::Library, Command::OpenLibrary, matches!(current, Route::Library | Route::Test(_)), true))
+            .when(collapsed, |top| top.child(nav("Cycles", IconName::ListChecks, Command::OpenCycles, *current == Route::Cycles, true)))
+            .when(!collapsed, |top| top.child(self.cycle_tree(cx)));
         let footer = v_flex()
             .flex_shrink_0()
             .border_t_1()
@@ -86,13 +89,13 @@ impl Shell {
             .p_2()
             .gap_1()
             .child(
-                nav("Notifications", IconName::Bell, Command::OpenNotifications, *current == Route::Notifications)
+                nav("Notifications", IconName::Bell, Command::OpenNotifications, *current == Route::Notifications, false)
                     .when(unread > 0 && !collapsed, |b| {
                         b.child(div().px_1p5().rounded_full().bg(cx.theme().muted).text_xs().child(unread.to_string()))
                     }),
             )
             .child(theme_row)
-            .child(nav("Settings", IconName::Settings, Command::Settings(None), false));
+            .child(nav("Settings", IconName::Settings, Command::Settings(None), false, false));
         v_flex()
             .h_full()
             .flex_shrink_0()

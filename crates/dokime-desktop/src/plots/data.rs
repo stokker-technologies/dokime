@@ -820,6 +820,31 @@ impl Render for Statistics {
     }
 }
 
+/// The plot's placeholder, centred over the panel and coloured by its state; over a drawn plot
+/// (a later read failed) it is a quiet line at the bottom instead.
+fn placeholder(label: Option<&str>, live: bool, drawn: bool, cx: &App) -> AnyElement {
+    use dokime_presentation::plots::placeholder::{Placeholder, placeholder};
+    let (state, text) = placeholder(label, live);
+    let theme = cx.theme();
+    let color = match state {
+        Placeholder::Loading | Placeholder::NoData => theme.muted_foreground,
+        Placeholder::Waiting => theme.info,
+        Placeholder::Failed => theme.danger,
+    };
+    let body = h_flex()
+        .gap_2()
+        .items_center()
+        .text_sm()
+        .text_color(color)
+        .children(state.busy().then(|| component::spinner::Spinner::new().small().color(color)))
+        .child(text.clone())
+        .test_text(text);
+    if drawn {
+        return div().absolute().bottom_1().left_2().text_xs().child(body).into_any_element();
+    }
+    v_flex().absolute().inset_0().items_center().justify_center().p_4().text_center().child(body).into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Document, DocumentPlotDefinition, Mode, PlotView, Theme, Viewport};
@@ -983,29 +1008,4 @@ mod tests {
         assert_eq!(requests.borrow().len(), 4);
         assert_eq!(requests.borrow().iter().filter(|id| *id == "Other").count(), 1);
     }
-}
-
-/// The plot's placeholder, centred over the panel and coloured by its state; over a drawn plot
-/// (a later read failed) it is a quiet line at the bottom instead.
-fn placeholder(label: Option<&str>, live: bool, drawn: bool, cx: &App) -> AnyElement {
-    use dokime_presentation::plots::placeholder::{Placeholder, placeholder};
-    let (state, text) = placeholder(label, live);
-    let theme = cx.theme();
-    let color = match state {
-        Placeholder::Loading | Placeholder::NoData => theme.muted_foreground,
-        Placeholder::Waiting => theme.info,
-        Placeholder::Failed => theme.danger,
-    };
-    let body = h_flex()
-        .gap_2()
-        .items_center()
-        .text_sm()
-        .text_color(color)
-        .children(state.busy().then(|| component::spinner::Spinner::new().small().color(color)))
-        .child(text.clone())
-        .test_text(text);
-    if drawn {
-        return div().absolute().bottom_1().left_2().text_xs().child(body).into_any_element();
-    }
-    v_flex().absolute().inset_0().items_center().justify_center().p_4().text_center().child(body).into_any_element()
 }

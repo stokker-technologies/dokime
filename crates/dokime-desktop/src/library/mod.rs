@@ -168,9 +168,11 @@ impl Library {
                     }))
                 })
                 .test_support();
-            let details = h_flex()
-                .pl_6()
-                .gap_2()
+            // The identifier sits at the header row's right end, small and muted; the description stays under the title.
+            let identifier = h_flex()
+                .ml_auto()
+                .gap_1()
+                .items_center()
                 .text_xs()
                 .text_color(muted)
                 .child(div().font_family(cx.theme().mono_font_family.clone()).child(id.clone()))
@@ -181,9 +183,10 @@ impl Library {
                         .icon(IconName::Copy)
                         .tooltip("Copy Suite Identifier")
                         .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(id.clone()))),
-                )
-                .child(div().flex_1().min_w_0().child(meta.description.clone()));
-            let mut section = v_flex().gap_2().flex_shrink_0().child(v_flex().child(header).child(details));
+                );
+            let header = header.child(identifier);
+            let details = (!meta.description.is_empty()).then(|| div().pl_6().text_sm().text_color(muted).child(meta.description.clone()));
+            let mut section = v_flex().gap_2().flex_shrink_0().child(v_flex().child(header).children(details));
             if open {
                 let mut table = crate::components::frame(cx).child(
                     crate::components::header_row(cx)
