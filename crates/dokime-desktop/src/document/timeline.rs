@@ -379,7 +379,7 @@ fn level(entry: &Entry, cx: &App) -> Div {
 
 fn details(entry: Arc<Entry>, weak: WeakEntity<Timeline>, window: &mut Window, cx: &mut App) {
     _ = weak.update(cx, |this, _| this.dialog = true);
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_dialog(cx, move |dialog, w, cx| {
         let weak = weak.clone();
         let record = &entry.record;
         // Level, title, then the time: what happened reads first, when it happened stays quiet.
@@ -392,6 +392,7 @@ fn details(entry: Arc<Entry>, weak: WeakEntity<Timeline>, window: &mut Window, c
             .child(div().text_xs().font_weight(FontWeight::NORMAL).text_color(cx.theme().muted_foreground).child(entry.at.clone()));
         dialog
             .centered()
+            .width(crate::components::detail_width(w))
             .title(title)
             .on_close(move |_, _, cx| {
                 _ = weak.update(cx, |this, cx| {

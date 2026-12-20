@@ -120,28 +120,39 @@ fn details(labels: &Rc<[SharedString]>, cells: &[Cell]) -> Option<Open> {
         // The first cell names the row, so it heads the dialog once rather than repeating as a field.
         let title = pairs[0].1.clone();
         let rest = pairs[1..].to_vec();
-        window.open_dialog(cx, move |dialog, _, cx| dialog.centered().title(title.clone()).child(fields("row-details", &rest, cx)));
+        window.open_dialog(cx, move |dialog, w, cx| {
+            dialog.centered().width(detail_width(w)).title(title.clone()).child(fields("row-details", &rest, cx))
+        });
     }))
 }
 
 /// Label and value pairs, each value selectable and preformatted, for detail dialogs.
 pub fn fields(id: &'static str, pairs: &[(SharedString, SharedString)], cx: &App) -> impl IntoElement + use<> {
-    v_flex().id(id).max_h(rems(28.)).overflow_y_scrollbar().gap_2().text_sm().children(pairs.iter().enumerate().map(
+    let theme = cx.theme();
+    v_flex().id(id).max_h(rems(32.)).overflow_y_scrollbar().gap_3().text_sm().children(pairs.iter().enumerate().map(
         |(i, (label, value))| {
-            h_flex()
-                .w_full()
-                .items_start()
-                .gap_3()
-                .child(div().w(relative(0.34)).flex_shrink_0().text_color(cx.theme().muted_foreground).child(label.clone()))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .child(SelectableText::new((id, i), value.clone()).test_text(value.clone())),
-                )
+            // Label above a read-only box, like the log viewer: every value looks the same and wraps.
+            v_flex().w_full().gap_1().child(div().text_xs().text_color(theme.muted_foreground).child(label.clone())).child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .px_2()
+                    .py_1p5()
+                    .bg(theme.popover)
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded(theme.radius)
+                    .font_family(theme.mono_font_family.clone())
+                    .whitespace_normal()
+                    .child(SelectableText::new((id, i), value.clone()).test_text(value.clone())),
+            )
         },
     ))
+}
+
+/// A detail dialog's width: roomy on a desktop, never wider than the window.
+pub fn detail_width(window: &Window) -> Pixels {
+    (window.rem_size() * 44.).min(window.viewport_size().width - px(48.))
 }
 
 /// The bordered box around a table.

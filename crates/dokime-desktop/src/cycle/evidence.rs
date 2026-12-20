@@ -14,7 +14,7 @@ use data::{Lines, StepLine};
 pub(super) struct Evidence {
     pub key: String,
     document: Vec<Entity<DocumentSection>>,
-    notes: Entity<notes::Notes>,
+    pub(super) notes: Entity<notes::Notes>,
     parameters: Entity<Projection<Lines>>,
     steps: Option<Entity<Projection<Vec<StepLine>>>>,
 }
