@@ -227,8 +227,12 @@ impl Document {
         ));
     }
 
-    /// Where a plot's trace edits are saved: the run's scope and the document's id.
+    /// Where a plot's trace edits are saved: the run's scope and the document's id, while it runs.
     fn target(&self, data: &Capture) -> Option<crate::plots::data::Target> {
+        // A sealed run's report is frozen, so its traces are no longer editable.
+        if !data.live {
+            return None;
+        }
         let document_id = self.pages.iter().flat_map(|p| &p.frames).find_map(|f| match f.frame.as_ref()?.kind.as_ref()? {
             api::document_frame_frame::Kind::Header(h) => Some(h.document_id.clone()),
             _ => None,

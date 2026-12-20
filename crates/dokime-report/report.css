@@ -99,6 +99,7 @@ canvas { width: 100%; height: clamp(270px,35vh,460px); display: block; cursor: c
   nav,button,input,select,.tabs,.pager,.controls { display: none }
   main,.shell,.grid { display: block; padding: 0 }
   .card,article { overflow: visible }
+  .browser>.body { height: auto; overflow: visible }
   h1,h2,h3 { break-after: avoid }
   tr,article,.file,canvas { break-inside: avoid }
   td,th { padding: 4px; min-width: 0; font-size: 9pt }

@@ -140,6 +140,16 @@ impl PlotView {
         }
     }
 
+    /// For when the series themselves change: shows every series again, since hidden indices would
+    /// land on other series (or hide the last one with no legend left to bring it back), and leaves
+    /// playback, so the new series draw rather than the frame held from before.
+    pub fn traces_changed(&mut self, cx: &mut Context<Self>) {
+        self.viewport.hidden = Default::default();
+        self.playback = Default::default();
+        cx.emit(PlotEvent::HiddenChanged(Box::new(self.viewport.hidden)));
+        cx.notify();
+    }
+
     /// Takes the latest report of how far the plot trails its sources, `None` while it keeps up.
     pub fn set_behind(&mut self, behind: Option<Duration>, cx: &mut Context<Self>) {
         let before = self.lag.shown();

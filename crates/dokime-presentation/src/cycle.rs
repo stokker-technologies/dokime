@@ -338,13 +338,16 @@ pub fn parameter_rows(values: &HashMap<String, Value>, defs: &[Parameter]) -> Ve
         }
     }
     for key in remaining {
-        rows.push(parameter(key, &format::title(key), "", &values[key]))
+        rows.push(parameter(key, "", "", &values[key]))
     }
     rows
 }
 fn parameter(key: &str, label: &str, u: &str, v: &Value) -> ParameterRow {
-    let fallback = format::title(key);
-    let label = if label.trim().is_empty() { &fallback } else { label };
+    // A name such as `duration_s` carries its unit: "Duration" with a muted "s", never "Duration S".
+    let (fallback, inferred) = format::field(key, u);
+    // A label that is only the identifier title-cased ("Duration S") is no label of its own.
+    let label = if label.trim().is_empty() || label == format::title(key) { &fallback } else { label };
+    let u = if u.trim().is_empty() { inferred.as_str() } else { u };
     let scale = match u.trim() {
         "µs" | "us" => Some(1e-6),
         "ms" => Some(0.001),
@@ -407,5 +410,17 @@ mod tests {
         let rows = rows(&cases, &executions);
         assert_eq!(rows[0].execution.unwrap().ordinal, 1);
         assert!(!rows[0].newest && rows[1].newest && rows[2].execution.is_none());
+    }
+
+    #[test]
+    fn unit_suffix_leaves_the_label() {
+        let value = Value {
+            kind: Some(Kind::Number(2.5)),
+            ..Default::default()
+        };
+        for label in ["", "Rotate S"] {
+            let row = parameter("rotate_s", label, "", &value);
+            assert_eq!((row.label.as_str(), row.unit.as_str()), ("Rotate", "s"));
+        }
     }
 }
