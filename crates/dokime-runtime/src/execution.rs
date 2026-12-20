@@ -407,107 +407,48 @@ fn launch(
     let (send, result) = oneshot::channel();
     let store = host.inner.store.clone();
     let owner = host.clone();
-    let observed = executions.clone();
     owner.spawn(async move {
-        let result = async {
-            let mut workers = JoinSet::new();
-            for (index, (execution, origin, entry)) in prepared.into_iter().enumerate() {
-                let host = host.clone();
-                workers.spawn(async move {
-                    let result = drive(host.clone(), execution.clone(), origin, entry).await;
-                    if result.is_err() {
-                        host.settled(&execution).await?;
-                        let cut = host.inner.store.cut(&execution)?;
-                        if cut.state == ExecutionState::Open {
-                            host.settle_content(&execution).await;
-                            host.inner.store.close_streams(&execution)?;
-                            host.inner
-                                .store
-                                .close(
-                                    &execution,
-                                    Termination::Interrupted,
-                                    ExecutionOutcome {
-                                        attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
-                                            termination: Termination::Interrupted as i32,
-                                            reason: "Execution Infrastructure Failed; Inspect the Host Diagnostic".into(),
-                                        })),
-                                    },
-                                )
-                                .await?;
-                            host.inner.store.seal(&execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
-                        }
-                    }
-                    host.finish_progress(&execution, result.as_ref().err().map(ToString::to_string))?;
-                    Ok::<_, Error>((index, result))
-                });
-            }
-            let mut settled = Vec::new();
-            let mut failure = None;
-            while let Some(result) = workers.join_next().await {
-                match result {
-                    Ok(Ok((index, result))) => match result {
-                        Ok(result) => settled.push((index, result)),
-                        Err(error) => {
-                            failure.get_or_insert(error);
-                        }
-                    },
-                    Ok(Err(error)) => {
-                        failure.get_or_insert(error);
-                    }
-                    Err(error) => {
-                        failure.get_or_insert(Error::Join(error));
-                    }
+        let mut workers = Vec::new();
+        for (execution, origin, entry) in prepared {
+            let host = host.clone();
+            // Join Each Driver Separately So Even a Panic Settles Its Evidence Before Any Sibling Has to Finish.
+            let driver = tokio::spawn(drive(host.clone(), execution.clone(), origin, entry));
+            workers.push(tokio::spawn(async move {
+                let result = driver.await.map_err(Error::Join).flatten();
+                let settled = if result.is_err() { settle_admitted(&host, &execution).await } else { Ok(()) };
+                let failure = settled.as_ref().err().or(result.as_ref().err()).map(ToString::to_string);
+                host.finish_progress(&execution, failure)?;
+                if let Err(error) = settled {
+                    tracing::error!(%execution, %error, "Settle Execution");
+                    return Err(error);
                 }
-            }
-            if let Some(error) = failure {
-                return Err(error);
-            }
-            settled.sort_by_key(|(index, _)| *index);
+                if let Some(context) = host.inner.context.get().and_then(Weak::upgrade)
+                    && !context.host.shutting_down()
+                    && let Err(error) = reports::create::freeze(&context, &execution).await
+                {
+                    tracing::warn!(%execution, %error, "Freeze Report: Download Creates It on Demand");
+                }
+                result
+            }));
+        }
+        // Each Worker Has Its Own Finalization Task. Collect Their Results in Admission Order.
+        let mut settled = Vec::new();
+        for worker in workers {
+            settled.push(worker.await);
+        }
+        let result = (|| {
             let mut executions = Vec::new();
             let mut outcomes = Vec::new();
             let mut states = Vec::new();
-            for (_, (execution, execution_states)) in settled {
+            for result in settled {
+                let (execution, execution_states) = result??;
                 outcomes.extend(host.inner.store.cut(&execution)?.execution.outcome);
                 executions.push(execution);
                 states.extend(execution_states);
             }
             let counts = OutcomeCounts::from_outcomes(outcomes.iter());
             Ok(Completed { executions, states, counts })
-        }
-        .await;
-        // Settle Every Admitted Execution Even If a Worker Failed to Join; the Cycle's Executions Settle Together.
-        let mut result = result;
-        let mut settling = JoinSet::new();
-        for execution in observed.clone() {
-            let host = host.clone();
-            settling.spawn(async move {
-                let settled = settle_admitted(&host, &execution).await;
-                let finished = host.finish_progress(&execution, settled.as_ref().err().map(ToString::to_string));
-                settled.and(finished)
-            });
-        }
-        while let Some(settled) = settling.join_next().await {
-            if let Err(error) = settled.map_err(Error::Join).and_then(|settled| settled) {
-                result = Err(error);
-            }
-        }
-        // Every Termination Freezes Its Reports, All at Once; an Evidence Archive Copies Files Only When an Export Asks for It.
-        if let Some(context) = host.inner.context.get().and_then(Weak::upgrade)
-            && !context.host.shutting_down()
-        {
-            let mut freezing = JoinSet::new();
-            for execution in
-                observed.iter().filter(|execution| host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Sealed))
-            {
-                let (context, execution) = (context.clone(), execution.clone());
-                freezing.spawn(async move {
-                    if let Err(error) = reports::create::freeze(&context, &execution).await {
-                        tracing::warn!(%execution, %error, "Freeze Report: Download Creates It on Demand");
-                    }
-                });
-            }
-            while freezing.join_next().await.is_some() {}
-        }
+        })();
         let _ = send.send(result);
     })?;
     Ok(Cycle { identifier, executions, store, result })
@@ -536,15 +477,13 @@ async fn follow_pauses(control: &RunControl, demand: &tokio::sync::Mutex<Demand>
 async fn settle_admitted(host: &ExecutionManager, execution: &str) -> Result<()> {
     // A Failed Worker's Binding Drains Before Its Streams Close.
     host.settled(execution).await?;
-    if host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Open) {
-        host.settle_content(execution).await;
-    }
-    let context = host.inner.context.get().and_then(Weak::upgrade);
-    let _finality = match context.as_ref() {
-        Some(context) => Some(context.administration.lock().await),
-        None => None,
-    };
     if host.inner.store.cut(execution)?.state == ExecutionState::Open {
+        host.settle_content(execution).await;
+        let context = host.context("Settle Execution")?;
+        let _finality = context.administration.lock().await;
+        if host.inner.store.cut(execution)?.state == ExecutionState::Sealed {
+            return Ok(());
+        }
         host.inner.store.close_streams(execution)?;
         host.inner
             .store
@@ -561,7 +500,7 @@ async fn settle_admitted(host: &ExecutionManager, execution: &str) -> Result<()>
             .await?;
     }
     if host.inner.store.cut(execution)?.state == ExecutionState::Closed {
-        host.inner.store.seal(execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
+        host.inner.store.seal(execution, clock::date(host.now_ns()).into())?;
     }
     Ok(())
 }
@@ -886,7 +825,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         resources.failure("streams", &source).await?;
         interruption.get_or_insert(source);
     }
-    let _finality = resources.context.administration.lock().await;
+    let finality = resources.context.administration.lock().await;
     host.inner.store.close_streams(&execution)?;
     if termination == Termination::Completed && control.stop_requested()? {
         termination = Termination::Stopped;
@@ -910,6 +849,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         })
     };
     host.inner.store.close(&execution, termination, ExecutionOutcome { attribution: Some(attribution) }).await?;
+    drop(finality);
     host.inner.store.seal(&execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
     states.push(RunState::Sealed);
     tracing::info!(execution = %execution, ?termination, "Sealed Execution");

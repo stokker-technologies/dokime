@@ -112,8 +112,9 @@ fn client_observes_revisioned_progress() -> Result<(), Box<dyn Error>> {
 
             // Refuse Seal Before Starting Without Admitting Work
             let error = client.executions.seal(name.clone()).await.unwrap_err();
-            assert_ne!(error.code(), Code::DeadlineExceeded);
-            assert!(error.message().contains(&name));
+            assert_eq!(error.code(), Code::FailedPrecondition);
+            assert!(!error.message().contains(&name));
+            assert!(error.message().contains("Start the Execution"));
             assert!(client.executions.get(name.clone()).await?.execution.unwrap().outcome.is_none());
             client.executions.start(name.clone(), Default::default()).await?;
 
@@ -131,8 +132,9 @@ fn client_observes_revisioned_progress() -> Result<(), Box<dyn Error>> {
             }
             // Refuse Seal During the Prompt Without Cancelling or Waiting
             let error = client.executions.seal(name.clone()).await.unwrap_err();
-            assert_ne!(error.code(), Code::DeadlineExceeded);
-            assert!(error.message().contains(&name));
+            assert_eq!(error.code(), Code::FailedPrecondition);
+            assert!(!error.message().contains(&name));
+            assert!(error.message().contains("Wait Until the Execution Is Sealed"));
             assert!(client.executions.get(name.clone()).await?.execution.unwrap().outcome.is_none());
             let first = client
                 .executions

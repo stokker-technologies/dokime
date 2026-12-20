@@ -613,10 +613,25 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
 #[tokio::test(flavor = "multi_thread")]
 async fn saved_samples_stay_readable_at_their_cut_and_closed_streams_refuse_more() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let (store, attached) = Store::open_attached(root.path()).await?;
+    let settings = StorageSettings {
+        write_flush_interval: Duration::from_secs(3600),
+        ..storage_defaults()
+    };
+    let (store, attached) = Store::open_attached_with(root.path(), settings).await?;
     store.create(&fixture::execution())?;
+    let mut short = fixture::execution();
+    short.identifier = "short".into();
+    store.create(&short)?;
     store.open_stream("execution", "readings")?;
     store.append_samples("execution", &fixture::samples(1024)).await?;
+
+    // Sealing the Short Run Leaves the Running Sibling's Pending Samples on Their Own Flush Schedule.
+    let saved = attached.storage().get_saved_position();
+    assert!(saved.sequence < attached.storage().cursor_accepted().sequence);
+    store.close("short", Termination::Completed, ExecutionOutcome::default()).await?;
+    store.seal("short", Default::default())?;
+    assert_eq!(attached.storage().get_saved_position(), saved);
+
     store.flush().await?;
     let cut = store.cut("execution")?;
     let mut live = 0;
