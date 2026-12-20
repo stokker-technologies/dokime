@@ -93,8 +93,10 @@ pub fn snapshot(timeout: Duration) -> Result<Snapshot> {
                 InterfaceLuid: entry.Luid,
                 ..Default::default()
             };
-            // SAFETY: The Row Names Its Interface by LUID.
-            unsafe { GetIfEntry2(&mut interface) }.ok().map_err(probe)?;
+            // SAFETY: The Row Names Its Interface by LUID. An Interface That Vanished Since the Listing Is Skipped.
+            if unsafe { GetIfEntry2(&mut interface) }.is_err() {
+                continue;
+            }
             let Some(kind) = adapter_kind(&interface, !entry.FirstUnicastAddress.is_null()) else {
                 continue;
             };
