@@ -549,6 +549,9 @@ impl Render for Cycle {
         };
         // One action row: progress with the live controls while running, the outputs once ended.
         let mut actions = self.controls(plan, node, cx);
+        // A cycle's report needs every execution ended; offer it once they have, rather than
+        // letting the click fail.
+        let ongoing = node.is_none() && plan.rows.iter().any(|n| n.status().active());
         if sealed || node.is_none() {
             for (label, key, icon, archive) in [
                 (if id.is_some() { "Save Report" } else { "Download Report" }, "Report.html", IconName::Download, false),
@@ -560,7 +563,8 @@ impl Render for Cycle {
                         .min_h(crate::settings_page::control_height(cx))
                         .icon(icon)
                         .label(label)
-                        .disabled(self.busy.contains(key) || (!sealed && (archive || node.is_some())))
+                        .disabled(self.busy.contains(key) || ongoing || (!sealed && (archive || node.is_some())))
+                        .when(ongoing, |b| b.tooltip("Available once all executions have ended"))
                         .on_click(cx.listener(move |this, _, _, cx| this.download(id.clone(), archive, cx))),
                 );
             }
@@ -580,7 +584,7 @@ impl Render for Cycle {
             .child(action_row.mt_3());
         let mut content = v_flex().w_full().gap_5().child(header);
         if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
-            content = content.child(div().text_color(cx.theme().danger).child(error))
+            content = content.child(components::notice_card(components::Notice::Failed(error.into()), cx))
         }
         if !self.forms.is_empty() || self.pending.read(cx).error.is_some() {
             content = content.child(self.questions(plan, cx))

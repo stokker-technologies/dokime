@@ -174,6 +174,18 @@ impl PlotView {
         self.viewport
     }
 
+    /// What the last frame's cursor reads: the traces with their colours and hovered values.
+    pub fn readout(&self) -> Option<&dokime_plots::scene::Readout> {
+        self.prepared.as_ref().map(|(_, scene)| &scene.readout)
+    }
+
+    /// Shows or hides one trace, as a click on its legend entry does.
+    pub fn toggle_trace(&mut self, key: usize, cx: &mut Context<Self>) {
+        self.viewport.hidden.toggle(key);
+        cx.emit(PlotEvent::HiddenChanged(Box::new(self.viewport.hidden)));
+        cx.notify();
+    }
+
     pub fn stats(&self) -> &FrameStats {
         &self.stats
     }

@@ -68,7 +68,16 @@ pub(super) fn layout(
         y += TITLE_FONT + 7.0;
     }
     let mut footer = PAD;
-    if header.entries.len() > 1 {
+    scene.readout.entries = header
+        .entries
+        .iter()
+        .map(|e| super::ReadoutEntry {
+            label: e.label.clone(),
+            color: e.color,
+            value: e.value.clone(),
+        })
+        .collect();
+    if viewport.legend && header.entries.len() > 1 {
         let start = over.len();
         let left = PAD + left;
         let (mut x, mut row) = (left, 0);

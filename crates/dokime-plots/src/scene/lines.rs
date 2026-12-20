@@ -163,6 +163,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
             });
         }
         let label = ticks::cursor(x, viewport.x.span(), plot.x_kind, plot.axes.time_origin, &x_ticks, frame.cache.local_time);
+        scene.readout.x = Some(label.clone());
         let label = if let [Some((_, y))] = hovered.as_slice() { format!("{label} · {}", reading(&plot.y[0], *y)) } else { label };
         let width = text_width(&label, FONT) + 14.0;
         let rect = Rect {

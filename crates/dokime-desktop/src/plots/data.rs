@@ -171,12 +171,7 @@ impl Card {
             self.label = frame.label;
             cx.notify();
         }
-        if !frame.stats.is_empty() {
-            self.stats.get_or_insert_with(|| cx.new(|_| Statistics::default())).update(cx, |table, cx| {
-                table.rows = frame.stats;
-                cx.notify();
-            });
-        }
+        let stats = std::mem::take(&mut frame.stats);
         if let Some(plot) = &mut frame.plot {
             self.annotate(plot, markers, true);
         }
@@ -190,10 +185,15 @@ impl Card {
             });
         } else if let Some(plot) = frame.plot {
             let view = cx.new(|cx| {
-                let mut view = PlotView::new(plot, Viewport::new(Mode::Fit), theme(cx));
+                // The card's statistics table is the legend, so the plot draws none of its own.
+                let mut viewport = Viewport::new(Mode::Fit);
+                viewport.legend = false;
+                let mut view = PlotView::new(plot, viewport, theme(cx));
                 view.card = true;
                 view
             });
+            let legend = view.clone();
+            self.stats = Some(cx.new(|cx| Statistics::new(legend, cx)));
             let mut previous = None;
             cx.observe(&view, move |_, view, cx| {
                 let v = view.read(cx).viewport();
@@ -206,6 +206,14 @@ impl Card {
             .detach();
             self.view = Some(view);
             cx.notify();
+        }
+        if !stats.is_empty()
+            && let Some(table) = &self.stats
+        {
+            table.update(cx, |table, cx| {
+                table.rows = stats;
+                cx.notify();
+            });
         }
     }
 }
@@ -343,15 +351,8 @@ impl Panels {
             request.viewport = Some(PlotWindow { from: viewport.x.min, to: viewport.x.max });
         }
         let key = id.clone();
-        // Bordered like the report's cards, so plots and tables beside them line up.
-        let mut panel = v_flex()
-            .relative()
-            .h(px(300.) * crate::settings_page::plot_zoom(cx))
-            .w_full()
-            .bg(cx.theme().popover)
-            .border_1()
-            .border_color(cx.theme().border)
-            .rounded(cx.theme().radius);
+        // The chart sits inside the plot's one card, with no frame of its own.
+        let mut panel = v_flex().relative().flex_shrink_0().h(px(300.) * crate::settings_page::plot_zoom(cx)).w_full();
         let (title, description) = heading
             .or_else(|| def.metadata.as_ref().map(|m| (m.label.as_str(), m.description.as_str())))
             .map_or_else(Default::default, |(t, d)| (t.to_owned(), d.to_owned()));
@@ -388,6 +389,7 @@ impl Panels {
             panel = panel.child(placeholder(label, live, view.is_some(), cx));
         }
         let stats = card.and_then(|c| c.stats.clone());
+        let legend = stats.clone();
         let mut actions: Vec<(&'static str, IconName, Action)> = vec![];
         let (doc, key) = (cx.weak_entity(), id.clone());
         actions.push((
@@ -396,23 +398,6 @@ impl Panels {
             Rc::new(move |window, cx| {
                 let view = cx.new(|cx| PlotSettings::new(doc.clone(), key.clone(), original.clone(), target.clone(), cx));
                 window.open_dialog(cx, move |d, _, _| d.centered().title("Plot Settings").child(view.clone()));
-            }),
-        ));
-        actions.push((
-            "Statistics",
-            IconName::ChartColumn,
-            Rc::new(move |window, cx| {
-                let stats = stats.clone();
-                window.open_dialog(cx, move |d, window, cx| {
-                    let body = match stats.clone() {
-                        Some(stats) => stats.into_any_element(),
-                        None => crate::components::notice(crate::components::Notice::Loading, cx).into_any_element(),
-                    };
-                    d.centered()
-                        .width((window.rem_size() * 52.).min(window.viewport_size().width - px(48.)))
-                        .title("Statistics")
-                        .child(body)
-                });
             }),
         ));
         if let Some(view) = view {
@@ -427,12 +412,8 @@ impl Panels {
         }
         // Title with its declared description muted beneath, like a section heading, then room
         // before the plot itself.
-        let heading = v_flex()
-            .flex_1()
-            .min_w_0()
-            .child(div().truncate().text_lg().child(title.clone()).test_text(title.clone()))
-            .when(!description.is_empty(), |h| h.child(div().text_sm().text_color(cx.theme().muted_foreground).child(description.clone())));
-        let mut toolbar = h_flex().items_start().px_2().pt_1().pb_2().gap_1().child(heading);
+        let heading = div().flex_1().min_w_0().truncate().text_lg().child(title.clone()).test_text(title.clone());
+        let mut toolbar = h_flex().items_center().gap_1().child(heading);
         if matches!(cx.try_global::<Density>(), Some(Density::Touch)) {
             // Icons explain themselves only on hover, so touch gets one menu of named actions.
             toolbar = toolbar.child(
@@ -462,7 +443,21 @@ impl Panels {
                 );
             }
         }
-        v_flex().w_full().bg(cx.theme().popover).child(toolbar).child(panel)
+        // One card per plot: title and actions, the chart, its description, then the statistics
+        // table that doubles as the legend.
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .p_3()
+            .gap_2()
+            .bg(cx.theme().popover)
+            .border_1()
+            .border_color(cx.theme().border)
+            .rounded(cx.theme().radius)
+            .child(toolbar)
+            .child(panel)
+            .when(!description.is_empty(), |c| c.child(div().text_sm().text_color(cx.theme().muted_foreground).child(description)))
+            .children(legend)
     }
 }
 
@@ -786,43 +781,86 @@ struct Edit {
     base: Vec<dokime_sdk::Trace>,
 }
 
-#[derive(Default)]
+/// The plot's legend and statistics in one table: a row per trace with its colour, the values
+/// under the cursor (or the locked cursor) and the whole run's statistics, updated live. A click
+/// shows or hides the trace; a double click shows it alone.
 struct Statistics {
+    view: Entity<PlotView>,
     rows: Vec<[String; 8]>,
+}
+
+impl Statistics {
+    fn new(view: Entity<PlotView>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&view, |_, _, cx| cx.notify()).detach();
+        Self { view, rows: vec![] }
+    }
 }
 
 impl Render for Statistics {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use crate::components::{Cell, Column, CompactTable, Row, Width};
-        let columns = ["Trace", "Count", "Min", "Max", "Mean", "Median", "Std Dev", "RMS"]
+        let view = self.view.read(cx);
+        let hidden = view.viewport().hidden;
+        let Some(readout) = view.readout().cloned() else { return div().into_any_element() };
+        if readout.entries.is_empty() {
+            return div().into_any_element();
+        }
+        let columns = ["Trace", "X", "Y", "Count", "Min", "Max", "Mean", "Median", "Std Dev", "RMS"]
             .into_iter()
             .enumerate()
             .map(|(i, label)| Column {
                 label: label.into(),
-                width: if i == 0 { Width::Rest } else { Width::Rems(5.5) },
+                width: match i {
+                    0 => Width::Rest,
+                    1 => Width::Rems(8.),
+                    _ => Width::Rems(5.),
+                },
             })
             .collect();
-        let rows = self
-            .rows
+        let muted = cx.theme().muted_foreground;
+        let rows = readout
+            .entries
             .iter()
-            .map(|row| Row {
-                cells: row
-                    .iter()
-                    .enumerate()
-                    .map(|(i, v)| if i == 0 { Cell::Text(v.clone().into()) } else { Cell::Mono(v.clone().into()) })
-                    .collect(),
-                open: None,
+            .enumerate()
+            .map(|(index, entry)| {
+                let off = hidden.contains(index);
+                let color = if off { muted } else { super::hsla(entry.color) };
+                let name = h_flex()
+                    .gap_2()
+                    .min_w_0()
+                    .child(div().size(rems(0.6)).flex_none().rounded(px(2.)).bg(color))
+                    .child(div().min_w_0().truncate().when(off, |d| d.text_color(muted)).child(entry.label.clone()));
+                let stats = self.rows.iter().find(|row| row[0] == entry.label);
+                let mut cells = vec![
+                    Cell::Element(name.into_any_element()),
+                    Cell::Mono(entry.value.as_ref().and(readout.x.clone()).unwrap_or_default().into()),
+                    Cell::Mono(entry.value.clone().unwrap_or_default().into()),
+                ];
+                cells.extend((1..8).map(|i| Cell::Mono(stats.map_or_else(|| "–".to_owned(), |row| row[i].clone()).into())));
+                let view = self.view.clone();
+                Row {
+                    cells,
+                    open: Some(Rc::new(move |_, cx: &mut App| view.update(cx, |v, cx| v.toggle_trace(index, cx)))),
+                }
             })
             .collect();
-        div().id("statistics").max_h(rems(24.)).overflow_y_scrollbar().child(
-            CompactTable {
-                id: "statistics-table".into(),
-                selected: None,
-                columns,
-                rows,
-            }
-            .render(cx),
-        )
+        div()
+            .id("statistics")
+            .w_full()
+            .min_w_0()
+            .overflow_x_scrollbar()
+            .child(
+                div().min_w(rems(52.)).child(
+                    CompactTable {
+                        id: "statistics-table".into(),
+                        selected: None,
+                        columns,
+                        rows,
+                    }
+                    .render(cx),
+                ),
+            )
+            .into_any_element()
     }
 }
 
@@ -896,10 +934,7 @@ mod tests {
         });
         assert_eq!(view.read_with(cx, |v, _| v.viewport.mode), Mode::Fit);
         assert_eq!(doc.read_with(cx, |d, _| d.panels.settings["p"].seconds), Some(5.));
-        act(window, cx, |w, cx| {
-            w.click("Statistics-p", cx);
-            w.press("escape", cx);
-        });
+        act(window, cx, |w, cx| w.press("escape", cx));
         act(window, cx, |w, cx| w.click("Copy Image-p", cx));
         let bytes = cx.update(|cx| {
             let item = cx.read_from_clipboard().unwrap();

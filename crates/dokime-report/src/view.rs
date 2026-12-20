@@ -340,6 +340,8 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
                 // Every card, plots included, heads with its title and its declared description muted beneath.
                 let title=report::label(&binding.metadata);
                 let description=binding.metadata.as_ref().map(|m|m.description.clone()).filter(|d|!d.is_empty());
+                // A plot's description sits under its chart; other cards keep it under the title.
+                let (description,plot_description)=if matches!(kind,Body::Owner(_)){(None,description)}else{(description,None)};
                 let body=lazy(move||match (result,kind){
                     (Binding::Failure(f),_)=>view!{<aside>{f.message.as_str()}</aside>}.into_any(),
                     (Binding::Pending(_),_)=>"Data Unavailable".into_any(),
@@ -358,8 +360,7 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
                         let def=match result{Binding::Plot(p)=>Some(p),_=>owner.plot.as_ref()};
                         match def.ok_or_else(||"Plot Unavailable".to_string()).and_then(|d|report::chart(s.notes(r),s.execution,d,owner.plot_id.as_deref(),&theme)){
                             Ok(chart)=>{
-                                let stats=(!chart.statistics.is_empty()).then(||view!{<details><summary>"Statistics"</summary>{table(&["Series","Count","Min","Max","Mean","Median","Std Dev","RMS"],chart.statistics)}</details>});
-                                view!{{canvas::plot(chart.plot,theme,cursor)}{stats}}.into_any()
+                                canvas::plot(chart.plot,theme,cursor,plot_description.clone(),chart.statistics)
                             }
                             Err(e)=>{
                                 // The same states as the app's plot placeholder; a sealed run never waits.

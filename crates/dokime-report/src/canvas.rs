@@ -10,7 +10,7 @@
 
 use dokime_plots::{
     Color, Mode, Plot, Theme, Viewport,
-    scene::{self, Align, Cache, Frame, Primitive, Rect},
+    scene::{self, Align, Cache, Frame, Primitive, Readout, Rect},
 };
 use dokime_presentation::report;
 use leptos::{html, prelude::*};
@@ -158,6 +158,8 @@ struct Chart {
     cursor: Cursor,
     /// A cursor a click or tap locked in place, in data coordinates; another click releases it.
     locked: Option<[f64; 2]>,
+    /// What the last frame's cursor read, for the statistics table under the plot.
+    readout: RwSignal<Readout>,
 }
 
 impl Chart {
@@ -333,6 +335,9 @@ impl Chart {
         });
         self.area = scene.area;
         self.legend = scene.legend;
+        if self.readout.with_untracked(|r| r != &scene.readout) {
+            self.readout.set(scene.readout.clone());
+        }
         canvas.set_width((f64::from(w) * scale).round() as u32);
         canvas.set_height((f64::from(h) * scale).round() as u32);
         let ctx = context(canvas);
@@ -356,7 +361,10 @@ impl Chart {
     }
 }
 
-pub fn plot(model: Plot, theme: Theme, cursor: Cursor) -> AnyView {
+/// A plot as one card's body: the chart, its playback controls, the description, then the
+/// statistics table that doubles as the legend (swatch, cursor values, whole-run statistics).
+pub fn plot(model: Plot, theme: Theme, cursor: Cursor, description: Option<String>, statistics: Vec<Vec<String>>) -> AnyView {
+    let readout = RwSignal::new(Readout::default());
     let last = report::samples(&model).saturating_sub(1);
     let index = RwSignal::new(last);
     let clock = RwSignal::new(None::<(usize, f64)>);
@@ -372,8 +380,12 @@ pub fn plot(model: Plot, theme: Theme, cursor: Cursor) -> AnyView {
         last_tap: None,
         locked: None,
         area: Rect::default(),
-        view: Viewport::new(Mode::Fit),
+        view: Viewport {
+            legend: false,
+            ..Viewport::new(Mode::Fit)
+        },
         legend: vec![],
+        readout,
         hover: None,
         cache: Cache::default(),
     });
@@ -462,5 +474,42 @@ pub fn plot(model: Plot, theme: Theme, cursor: Cursor) -> AnyView {
             }>{[1,2,5,10,60,600].map(|s|view!{<option value=s>{s}"×"</option>})}</select>
         }})}
         </div>
+        {description.map(|d|view!{<p class="description">{d}</p>})}
+        {legend(chart, readout, statistics)}
     }.into_any()
+}
+
+fn legend(chart: RwSignal<Chart>, readout: RwSignal<Readout>, statistics: Vec<Vec<String>>) -> impl IntoView {
+    let head = ["Trace", "X", "Y", "Count", "Min", "Max", "Mean", "Median", "Std Dev", "RMS"];
+    move || {
+        let r = readout.get();
+        if r.entries.is_empty() {
+            return None;
+        }
+        let rows = r
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let off = chart.with(|c| c.view.hidden.contains(i));
+                let stats = statistics.iter().find(|row| row.first() == Some(&e.label));
+                let x = e.value.as_ref().and(r.x.clone()).unwrap_or_default();
+                let y = e.value.clone().unwrap_or_default();
+                let numbers = (1..8).map(|k| stats.and_then(|s| s.get(k).cloned()).unwrap_or_else(|| "–".into())).collect::<Vec<_>>();
+                view! {
+                    <tr class:off=off on:click=move|_|chart.update(|c|c.view.hidden.toggle(i))>
+                        <td><span class="swatch" style=format!("background:{}", color(e.color))></span>{e.label.clone()}</td>
+                        <td>{x}</td><td>{y}</td>
+                        {numbers.into_iter().map(|v|view!{<td>{v}</td>}).collect_view()}
+                    </tr>
+                }
+            })
+            .collect_view();
+        Some(view! {
+            <div class="card legend"><table>
+                <thead><tr>{head.map(|h|view!{<th>{h}</th>})}</tr></thead>
+                <tbody>{rows}</tbody>
+            </table></div>
+        })
+    }
 }

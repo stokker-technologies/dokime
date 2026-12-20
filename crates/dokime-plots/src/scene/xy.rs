@@ -222,6 +222,7 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
                 radius: 4.0,
                 color: trace_color(trace, trace_index, theme),
             });
+            scene.readout.x = Some(ticks::cursor(x, viewport.x.span(), x_kind, plot.axes.time_origin, &x_ticks, cache.local_time));
             let mut lines = vec![
                 trace.label.clone(),
                 format!(
