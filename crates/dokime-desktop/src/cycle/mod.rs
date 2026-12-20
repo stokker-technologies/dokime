@@ -281,9 +281,9 @@ impl Cycle {
         }
         for (verb, label, icon, enabled) in [
             ("Start", "Start", IconName::Play, c.can_start),
-            ("Pause", "Pause Execution", IconName::Pause, c.can_pause && !c.paused),
-            ("Resume", "Resume Execution", IconName::Play, c.can_resume && c.paused),
-            ("Stop", if c.running { "Stop Execution" } else { "Cancel Execution" }, IconName::Square, c.can_stop),
+            ("Pause", "Pause", IconName::Pause, c.can_pause && !c.paused),
+            ("Resume", "Resume", IconName::Play, c.can_resume && c.paused),
+            ("Stop", "Stop", IconName::Square, c.can_stop),
         ] {
             if !enabled {
                 continue;
@@ -501,28 +501,10 @@ impl Render for Cycle {
                 .child(div().text_sm().text_color(cx.theme().muted_foreground).child(model::cases(plan.cycle.case_count)))
         };
         let state_row = state_row.gap_2().items_center().ml_auto().child(self.menu(plan, node, cx));
-        let header = v_flex().gap_1().child(h_flex().w_full().gap_2().items_center().flex_wrap().child(name.min_w_0()).child(state_row));
-        let mut actions = self.controls(plan, node, cx);
-        for (label, key, icon, archive) in [
-            ("Export Evidence", "Evidence.zip", IconName::FileArchive, true),
-            (if id.is_some() { "Save Report" } else { "Download Report" }, "Report.html", IconName::Download, false),
-        ] {
-            let id = id.clone();
-            actions = actions.child(
-                Button::new(key)
-                    .min_h(crate::settings_page::control_height(cx))
-                    .icon(icon)
-                    .label(label)
-                    .disabled(self.busy.contains(key) || (!sealed && (archive || node.is_some())))
-                    .on_click(cx.listener(move |this, _, _, cx| this.download(id.clone(), archive, cx))),
-            );
-        }
-        let mut content = v_flex().w_full().gap_5().child(header.child(actions.mt_2()));
-        if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
-            content = content.child(div().text_color(cx.theme().danger).child(error))
-        }
-        if !sealed {
-            let line = if let Some(n) = node {
+        let title_row = h_flex().w_full().gap_2().items_center().flex_wrap().child(name.min_w_0()).child(state_row);
+        // One muted line says what is happening now, or why the run ended.
+        let subtitle: Option<String> = if !sealed {
+            Some(if let Some(n) = node {
                 if self
                     .pending
                     .read(cx)
@@ -531,7 +513,7 @@ impl Render for Cycle {
                     .flatten()
                     .any(|v| v.prompt.as_ref().and_then(|p| p.scope.as_ref()).and_then(|s| s.execution_id.as_deref()) == Some(n.key()))
                 {
-                    "Waiting for your answer below.".into()
+                    "Waiting for Your Answer Below".into()
                 } else if let Some(c) = self
                     .progress
                     .as_ref()
@@ -540,13 +522,15 @@ impl Render for Cycle {
                     .and_then(|e| e.controls.as_ref().or_else(|| e.summary.as_ref()?.controls.as_ref()))
                     && (c.stop_requested || c.paused)
                 {
-                    if c.stop_requested { "Stopping and saving evidence.".into() } else { "Execution paused.".into() }
+                    if c.stop_requested { "Stopping and Saving Evidence".into() } else { "Paused".into() }
+                } else if let Some(step) = self.progress.as_ref().and_then(|p| p.read(cx).step_label(cx)) {
+                    step
                 } else {
                     match n.status() {
                         model::Status::Planned if n.execution.is_none() => "Create an execution to run this case.",
                         model::Status::Planned => "Not started. Select Start to run this execution.",
-                        model::Status::Finalizing => "Finalizing and saving evidence.",
-                        _ => "Execution in progress.",
+                        model::Status::Finalizing => "Finalizing and Saving Evidence",
+                        _ => "Running",
                     }
                     .to_owned()
                 }
@@ -554,22 +538,48 @@ impl Render for Cycle {
                 format!("Running · {}", n.title)
             } else {
                 status.to_owned()
-            };
-            let mut control = v_flex().gap_3().child(line);
-            if let Some(progress) = &self.progress {
-                control = control.children(progress.read(cx).step(cx))
+            })
+        } else {
+            node.and_then(|n| n.execution.as_ref())
+                .and_then(|e| e.outcome.as_ref())
+                .and_then(model::outcome)
+                .map(|(_, reason)| reason.to_owned())
+                .filter(|r| !r.is_empty())
+        };
+        // One action row: progress with the live controls while running, the outputs once ended.
+        let mut actions = self.controls(plan, node, cx);
+        if sealed || node.is_none() {
+            for (label, key, icon, archive) in [
+                (if id.is_some() { "Save Report" } else { "Download Report" }, "Report.html", IconName::Download, false),
+                ("Export Evidence", "Evidence.zip", IconName::FileArchive, true),
+            ] {
+                let id = id.clone();
+                actions = actions.child(
+                    Button::new(key)
+                        .min_h(crate::settings_page::control_height(cx))
+                        .icon(icon)
+                        .label(label)
+                        .disabled(self.busy.contains(key) || (!sealed && (archive || node.is_some())))
+                        .on_click(cx.listener(move |this, _, _, cx| this.download(id.clone(), archive, cx))),
+                );
             }
-            content = content.child(
-                v_flex()
-                    .gap_3()
-                    .child(components::heading("Status".into(), "Progress of the Selected Case".into(), vec![], cx))
-                    .child(components::card(control, cx)),
-            );
         }
-        if let Some((_, reason)) = node.and_then(|n| n.execution.as_ref()).and_then(|e| e.outcome.as_ref()).and_then(model::outcome)
-            && !reason.is_empty()
-        {
-            content = content.child(reason.to_owned());
+        let bar = if sealed { None } else { self.progress.as_ref().and_then(|p| p.read(cx).bar(cx)) };
+        let action_row = h_flex()
+            .w_full()
+            .gap_3()
+            .items_center()
+            .flex_wrap()
+            .children(bar.map(|b| b.flex_1().min_w(rems(12.))))
+            .child(actions.when(!sealed && node.is_some(), |a| a.ml_auto()));
+        let header = v_flex()
+            .gap_1()
+            .child(title_row)
+            .children(subtitle.map(|s| div().text_color(cx.theme().muted_foreground).child(s)))
+            .child(action_row.mt_3());
+        let mut content = v_flex().w_full().gap_5().child(header);
+        if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
+            content = content.child(div().text_color(cx.theme().danger).child(error))
         }
         if !self.forms.is_empty() || self.pending.read(cx).error.is_some() {
             content = content.child(self.questions(plan, cx))
