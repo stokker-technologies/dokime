@@ -845,17 +845,21 @@ mod tests {
     #[test]
     fn metadata_is_contributed_and_a_label_is_required() -> Result<()> {
         struct ObcPlugin;
+        let bus = crate::Value {
+            kind: Some(crate::value::Kind::Text("can".into())),
+        };
         let declarations = Plugin {
             description: "Drives the on-board computer.".into(),
             tags: vec!["bench".into()],
+            attributes: [("bus".into(), bus.clone())].into(),
             ..Plugin::of::<ObcPlugin>("1.0.0")
         }
         .declarations()?;
-        let section = declarations.sections.iter().find(|section| section.r#type == "dokime.model.v1.Metadata").expect("Metadata");
-        let metadata = <crate::Metadata as prost::Message>::decode(section.payload.as_slice()).expect("Decode Metadata");
+        let metadata = dokime_protocol::model::plugin_metadata(&declarations).expect("Plugin Metadata");
         assert_eq!((metadata.identifier.as_str(), metadata.label.as_str()), ("obc", "Obc"));
         assert_eq!(metadata.description, "Drives the on-board computer.");
         assert_eq!(metadata.tags, ["bench"]);
+        assert_eq!(metadata.attributes["bus"], bus);
 
         let unlabelled = Plugin {
             label: " ".into(),
