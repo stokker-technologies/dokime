@@ -259,12 +259,7 @@ impl Form {
         let t = &self.template;
         let mut body = v_flex().gap_3().child(t.metadata.description.clone());
         if !t.parameters.is_empty() {
-            body = body.child(self.editor.render(error, self.busy, self.columns(cx), cx)).child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Separate values with commas or use 1..5, arange(1,5) or linspace(1,5,3)."),
-            );
+            body = body.child(self.editor.render(error, self.busy, self.columns(cx), cx));
         }
         for (i, (file, input)) in t.files.iter().zip(&self.files).enumerate() {
             let input = input.clone();
