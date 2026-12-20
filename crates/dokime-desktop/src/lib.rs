@@ -16,6 +16,7 @@ pub mod cycles;
 pub mod document;
 pub mod error;
 pub mod history;
+mod keymap;
 pub mod library;
 pub mod native_session;
 pub mod notifications;
