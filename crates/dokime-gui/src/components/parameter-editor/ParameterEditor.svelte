@@ -4,18 +4,16 @@
   import { Clipboard, RotateCcw } from "@lucide/svelte";
   import { failureOf } from "../../lib/notification-details";
   import { toast } from "../../lib/notifications";
-  import type { FileDefinition } from "../../lib/types";
   import { cn } from "../../lib/utils";
   import ErrorCard from "../ErrorCard.svelte";
-  import { type FileRowState, parameterInputId } from "../start-cycle-form-model";
+  import { parameterInputId } from "../start-cycle-form-model";
   import Button from "../ui/Button.svelte";
   import { buttonVariants } from "../ui/button-variants";
   import ExpressionReference from "./ExpressionReference.svelte";
-  import FileValueCell from "./FileValueCell.svelte";
   import {
     acceptsExpressions,
     type EditorParameterRow,
-    editorProblemCount,
+    editorProblems,
     expansionStatement,
     groupEditorRows,
     isEditedRow,
@@ -24,35 +22,19 @@
   import ParameterValueCell from "./ParameterValueCell.svelte";
 
   let {
-    fileDefinitions,
-    fileRows,
     onChangeRaw,
-    onFileChange,
-    onFilePathChange,
     onResetAll,
     onResetRow,
-    onResetFile,
     rows,
   }: {
-    fileDefinitions: FileDefinition[];
-    fileRows: FileRowState[];
     onChangeRaw: (name: string, raw: string) => void;
-    onFileChange: (definition: FileDefinition, file: File | undefined) => void;
-    onFilePathChange: (name: string, path: string) => void;
     onResetAll: () => void;
     onResetRow: (name: string) => void;
-    onResetFile: (name: string) => void;
     rows: EditorParameterRow[];
   } = $props();
   const groups = $derived(groupEditorRows(rows));
-  const edited = $derived(
-    rows.some(isEditedRow) ||
-      fileDefinitions.some((definition) => {
-        const row = fileRows.find((candidate) => candidate.name === definition.name);
-        return row && (row.path !== (definition.default ?? "") || row.error !== null);
-      }),
-  );
-  const problems = $derived(editorProblemCount(rows, fileRows, fileDefinitions));
+  const edited = $derived(rows.some(isEditedRow));
+  const problems = $derived(editorProblems(rows).length);
   const rowStyle =
     "grid min-h-[var(--parameter-row-height)] grid-cols-[minmax(0,2fr)_minmax(0,3fr)_--spacing(10)] items-center gap-3 border-b border-l-2 border-border/60 px-4 py-1";
   const groupStyle = "px-4 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase";
@@ -82,15 +64,9 @@
   </div>
 {/snippet}
 
-{#snippet iconAction(label: string, hint: string, Icon: typeof RotateCcw, onclick: () => void, testId?: string, disabled?: boolean)}
+{#snippet iconAction(label: string, hint: string, Icon: typeof RotateCcw, onclick: () => void, testId?: string)}
   <Tooltip.Root>
-    <Tooltip.Trigger
-      aria-label={label}
-      {disabled}
-      {onclick}
-      data-testid={testId}
-      class={buttonVariants({ variant: "ghost", size: "icon-sm" })}
-    >
+    <Tooltip.Trigger aria-label={label} {onclick} data-testid={testId} class={buttonVariants({ variant: "ghost", size: "icon-sm" })}>
       <Icon aria-hidden="true" />
     </Tooltip.Trigger>
     <Tooltip.Portal>
@@ -112,7 +88,7 @@
           ? `${problems} ${problems === 1 ? "problem" : "problems"} to fix before the summary.`
           : "Values you change are remembered for this template."}
       </p>
-      <Button disabled={!edited || fileRows.some((row) => row.uploading)} onclick={onResetAll} size="sm" variant="ghost">Reset All</Button>
+      <Button disabled={!edited} onclick={onResetAll} size="sm" variant="ghost">Reset All</Button>
     </div>
     <div class="grid" data-testid="parameter-editor-grid">
       {#each groups as group, index (group.label)}
@@ -169,51 +145,6 @@
           {/each}
         </section>
       {/each}
-      {#if fileDefinitions.length}
-        <section class="grid">
-          <p class={[groupStyle, groups.length ? "pt-4" : "pt-1"]}>Files</p>
-          {#each fileDefinitions as definition (definition.name)}
-            {@const row = fileRows.find((candidate) => candidate.name === definition.name) ?? {
-              error: null,
-              name: definition.name,
-              path: definition.default ?? "",
-              uploading: false,
-            }}
-            {@const label = definition.label ?? definition.name}
-            <div class={cn(rowStyle, "border-l-transparent")}>
-              {@render labelCell(label, `${parameterInputId(definition.name)}-file`, definition.description)}
-              <div class="grid min-w-0 gap-1">
-                <div class="flex min-w-0 items-center gap-1">
-                  <div class="min-w-0 flex-1">
-                    <FileValueCell
-                      {definition}
-                      {row}
-                      onFileChange={(file) => onFileChange(definition, file)}
-                      onPathChange={(path) => onFilePathChange(definition.name, path)}
-                    />
-                  </div>
-                  <span class="size-6"></span>
-                </div>
-                {#if row.error}
-                  <ErrorCard notificationContext="action" failure={failureOf(row.failure, "Operation Failed")} />
-                {/if}
-              </div>
-              <div class="justify-self-center">
-                {#if row.path !== (definition.default ?? "") || row.error}
-                  {@render iconAction(
-                    `Reset ${label} to Template Default`,
-                    "Reset to Template Default",
-                    RotateCcw,
-                    () => onResetFile(definition.name),
-                    undefined,
-                    row.uploading,
-                  )}
-                {/if}
-              </div>
-            </div>
-          {/each}
-        </section>
-      {/if}
     </div>
   </div>
 </Tooltip.Provider>
