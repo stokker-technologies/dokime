@@ -46,6 +46,8 @@ pub(crate) struct Panels {
     next: Rc<RefCell<Selection>>,
     cards: HashMap<String, Card>,
     settings: HashMap<String, Settings>,
+    /// Each plot's traces as the document last bound them, read by Plot Settings.
+    bound: RefCell<HashMap<String, Vec<dokime_sdk::Trace>>>,
     markers: Vec<dokime_plots::Marker>,
     dark: bool,
 }
@@ -320,10 +322,13 @@ impl Panels {
         let view = card.and_then(|c| c.view.as_ref());
         // An execution watch follows published samples beyond the document's current read cut.
         request.at = None;
+        self.bound.borrow_mut().insert(id.clone(), def.traces.clone());
         if let Some(settings) = self.settings.get(&id) {
             request.window_s = settings.seconds;
             // The viewer's traces replace the document's in this plot's own request only.
-            if let Some(traces) = &settings.traces {
+            if let Some(Edit { shown: traces, .. }) = settings.traces.as_ref().filter(|e| e.base == def.traces) {
+                // The document's fixed unit belongs to its own traces; the series carry theirs.
+                request.unit = None;
                 request.y_expressions = traces.iter().filter_map(|t| t.y.clone()).collect();
                 request.color_expressions = if traces.iter().any(|t| t.color.is_some()) {
                     traces.iter().filter(|t| t.y.is_some()).map(|t| t.color.clone().unwrap_or_default()).collect()
@@ -497,7 +502,14 @@ impl PlotSettings {
     fn change(&self, cx: &mut App, change: impl FnOnce(&mut Settings)) {
         let key = self.key.clone();
         let _ = self.doc.update(cx, |doc, cx| {
-            change(doc.panels.settings.entry(key).or_default());
+            let settings = doc.panels.settings.entry(key.clone()).or_default();
+            let before = settings.traces.as_ref().map(|e| e.shown.clone());
+            change(settings);
+            if settings.traces.as_ref().map(|e| &e.shown) != before.as_ref()
+                && let Some(view) = doc.panels.cards.get(&key).and_then(|c| c.view.clone())
+            {
+                view.update(cx, |view, cx| view.traces_changed(cx));
+            }
             cx.notify();
         });
     }
@@ -506,17 +518,34 @@ impl PlotSettings {
     fn traces(&self, cx: &App) -> Vec<dokime_sdk::Trace> {
         self.doc
             .upgrade()
-            .and_then(|d| d.read(cx).panels.settings.get(&self.key)?.traces.clone())
+            .map(|d| {
+                let panels = &d.read(cx).panels;
+                let bound = panels.bound.borrow().get(&self.key).cloned().unwrap_or_else(|| self.def.traces.clone());
+                match panels.settings.get(&self.key).and_then(|s| s.traces.clone()) {
+                    Some(edit) if edit.base == bound => edit.shown,
+                    _ => bound,
+                }
+            })
             .unwrap_or_else(|| self.def.traces.clone())
     }
 
     /// Saves `traces` (`None` restores the document's) and shows them at once; only this plot's
     /// watch restarts, since only its request changes.
     fn save(&mut self, traces: Option<Vec<dokime_sdk::Trace>>, cx: &mut Context<Self>) {
+        // One save at a time, so a later edit never races an earlier one on the revision.
+        if self.saving {
+            return;
+        }
         let Some(target) = self.target.clone() else { return };
         let Some(host) = self.doc.upgrade().and_then(|d| d.read(cx).session.read(cx).client.clone()) else { return };
         let shown = traces.clone().unwrap_or_else(|| self.def.document_traces.clone());
-        self.change(cx, |s| s.traces = Some(shown));
+        let base = self
+            .doc
+            .upgrade()
+            .and_then(|d| d.read(cx).panels.bound.borrow().get(&self.key).cloned())
+            .unwrap_or_else(|| self.def.traces.clone());
+        let before = self.doc.upgrade().and_then(|d| d.read(cx).panels.settings.get(&self.key).and_then(|s| s.traces.clone()));
+        self.change(cx, |s| s.traces = Some(Edit { shown, base }));
         self.saving = true;
         self.error = None;
         let plot = self.key.clone();
@@ -554,6 +583,10 @@ impl PlotSettings {
             let _ = this.update(cx, |this, cx| {
                 this.saving = false;
                 this.error = result.err().map(|e| e.message().to_owned());
+                // A rejected edit is not shown as saved: the plot goes back to what it drew.
+                if this.error.is_some() {
+                    this.change(cx, |s| s.traces = before);
+                }
                 cx.notify();
             });
         })
@@ -597,6 +630,8 @@ impl Render for PlotSettings {
         }
         let kind = request.map_or(dokime_sdk::PlotKind::TimeSeries, |r| r.plot_type());
         let (axes, coloring) = traces::editable(kind);
+        // A sigma band draws one colour per series, so colouring by a value has no effect there.
+        let coloring = coloring && request.is_none_or(|r| r.xy_interval.is_none());
         let shown = self.traces(cx);
         let label = |f: &str| choices.iter().find(|c| traces::field(c) == Some(f)).map_or_else(|| f.to_owned(), |c| c.label.clone());
         let options: Vec<(String, String)> = choices.iter().filter_map(|c| traces::field(c).map(|f| (f.to_owned(), label(f)))).collect();
@@ -616,8 +651,10 @@ impl Render for PlotSettings {
                 }
             }
         };
+        let saving = self.saving;
         let picker = |id: SharedString, current: String, options: Vec<(String, String)>, pick: Pick| {
             Button::new(id)
+                .disabled(saving)
                 .small()
                 .outline()
                 .min_h(crate::settings_page::control_height(cx))
@@ -655,6 +692,7 @@ impl Render for PlotSettings {
                 let (trace, edit) = (trace.clone(), edit.clone());
                 row = row.child(
                     Button::new(("axis", i))
+                        .disabled(saving)
                         .small()
                         .outline()
                         .min_h(crate::settings_page::control_height(cx))
@@ -732,8 +770,16 @@ impl Render for PlotSettings {
 #[derive(Default, Clone)]
 struct Settings {
     seconds: Option<f64>,
-    /// The viewer's saved traces, shown before the document re-reads them.
-    traces: Option<Vec<dokime_sdk::Trace>>,
+    /// The viewer's saved traces, shown until the document's own traces move on.
+    traces: Option<Edit>,
+}
+
+/// Traces the viewer saved, with the document's traces they replaced. Once the document reads
+/// anything else (this save, or another client's), the edit gives way to the document.
+#[derive(Clone, Default)]
+struct Edit {
+    shown: Vec<dokime_sdk::Trace>,
+    base: Vec<dokime_sdk::Trace>,
 }
 
 #[derive(Default)]

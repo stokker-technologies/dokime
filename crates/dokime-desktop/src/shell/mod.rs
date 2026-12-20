@@ -305,8 +305,14 @@ impl Shell {
 
     fn toggle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut route = self.history.current.clone();
-        if let Route::Cycle { focus, .. } = &mut route {
+        if let Route::Cycle { focus, case, execution, .. } = &mut route {
             *focus = !*focus;
+            // Keep the row picked since the route was opened, not the one the route started on.
+            if let Ok(page) = self.page.clone().downcast::<crate::cycle::Cycle>()
+                && let Some(selected) = page.read(cx).selected.clone()
+            {
+                (*case, *execution) = (None, Some(selected));
+            }
             self.visit(route, window, cx);
         }
     }
@@ -383,7 +389,7 @@ impl Render for Shell {
                     .small()
                     .size(height)
                     .icon(if focus { IconName::Minimize2 } else { IconName::Maximize2 })
-                    .tooltip(if focus { "Exit Focus Mode (F11)" } else { "Focus Mode (F11)" })
+                    .tooltip(shortcut_tooltip(if focus { "Exit Focus Mode" } else { "Focus Mode" }, "ToggleFocusMode", cx))
                     .on_click(cx.listener(|this, _, w, cx| this.toggle_focus(w, cx))),
             );
         }
@@ -492,3 +498,24 @@ impl Render for Shell {
 
 #[cfg(test)]
 mod tests;
+
+/// `title`, with the first keys bound to the command `name` (as the keybindings files have them).
+fn shortcut_tooltip(title: &str, name: &str, cx: &App) -> String {
+    let keys = cx.try_global::<crate::keymap::Shortcuts>().and_then(|s| s.keys(name).next());
+    let Some(keys) = keys else { return title.to_owned() };
+    let label = keys
+        .split(' ')
+        .map(|stroke| {
+            stroke
+                .split('-')
+                .map(|part| {
+                    let mut chars = part.chars();
+                    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+                })
+                .collect::<Vec<_>>()
+                .join("+")
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("{title} ({label})")
+}

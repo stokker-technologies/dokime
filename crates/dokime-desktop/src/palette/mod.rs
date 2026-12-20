@@ -307,7 +307,8 @@ impl Shell {
 }
 
 fn keys(bindings: &[&'static str]) -> impl IntoElement + use<> {
-    let parsed: Vec<_> = bindings.iter().filter_map(|key| Keystroke::parse(key).ok()).collect();
+    // A binding can be a sequence of keystrokes, such as "ctrl-k ctrl-s": each is drawn in turn.
+    let parsed: Vec<_> = bindings.iter().flat_map(|keys| keys.split_whitespace()).filter_map(|key| Keystroke::parse(key).ok()).collect();
     h_flex().gap_1().children(parsed.into_iter().map(Kbd::new))
 }
 

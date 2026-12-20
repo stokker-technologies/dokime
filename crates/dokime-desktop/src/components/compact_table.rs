@@ -101,12 +101,18 @@ impl CompactTable {
 
 /// Shows a row's full text in a dialog, so text a narrow column cuts off is readable by tap.
 fn details(labels: &Rc<[SharedString]>, cells: &[Cell]) -> Option<Open> {
-    let pairs: Vec<(SharedString, SharedString)> = labels
+    let mut pairs: Vec<(SharedString, SharedString)> = labels
         .iter()
         .zip(cells)
         .filter_map(|(label, cell)| Some((label.clone(), cell.text()?.clone())))
         .filter(|(_, v)| !v.is_empty())
         .collect();
+    // A unit shown muted beside a name keeps its own field, so the dialog does not lose it.
+    let units = cells.iter().filter_map(|cell| match cell {
+        Cell::Unit(_, unit) if !unit.is_empty() => Some(("Unit".into(), unit.clone())),
+        _ => None,
+    });
+    pairs.extend(units);
     if pairs.is_empty() {
         return None;
     }

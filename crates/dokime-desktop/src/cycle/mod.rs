@@ -483,17 +483,20 @@ impl Render for Cycle {
                     })),
             );
         }
-        // Title, status and runtime read as one line, with the menu at its end.
-        name = if let Some(p) = &self.progress {
-            name.child(p.clone())
+        // The title leads; status, runtime and the menu sit together at the row's right end.
+        let state_row = if let Some(p) = &self.progress {
+            h_flex().child(p.clone())
         } else if let Some(n) = node {
-            name.child(components::status_pill(n.status(), cx))
+            h_flex().child(components::status_pill(n.status(), cx))
         } else {
             let tone = if plan.cycle.running_count > 0 { model::Tone::Active } else { model::Tone::Neutral };
-            name.child(components::tone_pill(status, tone, cx))
+            h_flex()
+                .gap_2()
+                .child(components::tone_pill(status, tone, cx))
                 .child(div().text_sm().text_color(cx.theme().muted_foreground).child(model::cases(plan.cycle.case_count)))
         };
-        let header = v_flex().gap_1().child(name.items_center().flex_wrap().child(self.menu(plan, node, cx)));
+        let state_row = state_row.gap_2().items_center().ml_auto().child(self.menu(plan, node, cx));
+        let header = v_flex().gap_1().child(h_flex().w_full().gap_2().items_center().flex_wrap().child(name.min_w_0()).child(state_row));
         let mut actions = self.controls(plan, node, cx);
         for (label, key, icon, archive) in [
             ("Export Evidence", "Evidence.zip", IconName::FileArchive, true),
