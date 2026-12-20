@@ -6,7 +6,6 @@
 //
 // ***
 
-pub(crate) mod evidence;
 use crate::{
     components::{Cell, Column, CompactTable, Row, Width},
     library::context,

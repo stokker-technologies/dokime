@@ -26,8 +26,6 @@ mod error_card;
 pub use error_card::*;
 mod confirm;
 pub use confirm::*;
-mod table_panel;
-pub use table_panel::*;
 mod pill;
 pub use pill::*;
 
