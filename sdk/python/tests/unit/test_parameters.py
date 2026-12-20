@@ -8,11 +8,13 @@
 from unittest import TestCase
 
 # Third Party Imports
-from harmos import plugin
+from harmos import FileReference, plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
 # Local Imports
 from dokime_sdk import Plugin, Suite
+from dokime_sdk._generated.proto.model.v1.scalar_pb2 import FILE_SOURCE_DEFAULT, FileValue, Value
+from dokime_sdk._values import decode, encode
 from dokime_sdk.templates import Context, Parameter, Parameters, TestTemplate
 
 # Type Checking Imports
@@ -54,6 +56,21 @@ class RadioPlugin(Plugin):
 
 
 class ParameterTests(TestCase):
+    def test_materialization_preserves_the_input_without_exposing_a_local_path(self) -> None:
+        class Project(Parameters):
+            project = Parameter.file("Project File", required=False)
+
+        self.assertIsNone(Project().project)
+        reference = FileReference(sha256=b"x" * 32, length=4)
+        wire = Value(file=FileValue(name="project.xml", sha256=reference.sha256, size_bytes=4, source=FILE_SOURCE_DEFAULT, file=reference))
+        file = Project({"project": decode(wire)}).project
+        assert file is not None
+        self.assertEqual((file.name, file.digest), ("project.xml", reference.sha256.hex()))
+        self.assertEqual(encode(file), wire)
+        self.assertRaises(AttributeError, setattr, file, "name", "changed")
+        with self.assertRaisesRegex(ValueError, "Execution Handler"):
+            _ = file.path
+
     def test_attributes_freeze_constraints_in_the_host_template_contract(self) -> None:
         owner = RadioPlugin()
         parameters = {value.metadata.identifier: value for value in owner._suites[0].templates[0].definition().parameters}

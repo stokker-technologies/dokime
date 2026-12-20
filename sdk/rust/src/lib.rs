@@ -26,6 +26,7 @@ mod configuration;
 mod context;
 mod data;
 mod follow;
+mod inputs;
 pub mod operations;
 mod payload;
 pub mod templates;

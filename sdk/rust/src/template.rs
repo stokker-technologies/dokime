@@ -44,7 +44,7 @@ use crate::{
     plugin::Prompt,
     stream::Registration,
 };
-use crate::{Document, FileParameter, Metadata, Parameter, TestCase, TestCaseTemplate, Value};
+use crate::{Document, Metadata, Parameter, TestCase, TestCaseTemplate, Value};
 use dokime_protocol::plugin::{
     CriteriaEvaluateRequest, ExecutionsCleanupRequest, ExecutionsInitializeRequest, StepsExecuteRequest, TestCasesMaterializeRequest,
 };
@@ -94,7 +94,6 @@ pub struct Template {
     pub tags: Vec<String>,
     pub parameters: TemplateParameters,
     pub parameter_groups: Vec<Metadata>,
-    pub files: Vec<FileParameter>,
     pub documents: Vec<Document>,
     pub steps: Vec<Step>,
     pub criteria: Vec<Criterion>,
@@ -321,7 +320,6 @@ impl Template {
             tags: Vec::new(),
             parameters: TemplateParameters::default(),
             parameter_groups: Vec::new(),
-            files: Vec::new(),
             documents: Vec::new(),
             steps: Vec::new(),
             criteria: Vec::new(),
@@ -348,7 +346,6 @@ impl Template {
                 cleanup: Some(build_identifier(&self.id, "cleanup", false)),
                 parameters: self.parameters.0,
                 parameter_groups: self.parameter_groups,
-                files: self.files,
                 documents: self.documents,
                 tags: self.tags,
                 ..Default::default()
@@ -493,10 +490,6 @@ impl Composed {
                 .map(|parameter| parameter.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str())),
             "Parameter",
         )?;
-        validate_names(
-            self.definition.files.iter().map(|file| file.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str())),
-            "File Parameter",
-        )?;
         validate_names(self.definition.parameter_groups.iter().map(|group| group.identifier.as_str()), "Parameter Group")?;
         validate_names(self.streams.iter().map(String::as_str), "Execution Stream")?;
         let mut case = TestCase {
@@ -573,6 +566,7 @@ impl Composed {
                     if !present {
                         return Err(Error::Invalid("Step Does Not Match the Frozen Test Case".into()));
                     }
+                    crate::inputs::prepare(&context).await?;
                     step.handler.execute(&context).await?;
                     Ok(Wire(StepsExecuteResponse {}))
                 },
@@ -599,6 +593,7 @@ impl Composed {
                             if !present {
                                 return Err(Error::Invalid("Criterion Does Not Match the Frozen Test Case".into()));
                             }
+                            crate::inputs::prepare(&context).await?;
                             let passed = criterion.handler.execute(&context).await?;
                             Ok(Wire(CriteriaEvaluateResponse { passed }))
                         },
@@ -667,6 +662,7 @@ impl Composed {
                     async move |transport: &plugin::Context, Wire(request): Wire<ExecutionsInitializeRequest>| {
                         let context =
                             Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &template)?;
+                        crate::inputs::prepare(&context).await?;
                         initialize.execute(&context).await?;
                         Ok(Wire(ExecutionsInitializeResponse {}))
                     },
@@ -685,6 +681,7 @@ impl Composed {
                     let _end = context.end(store.clone());
                     let context = context.with_termination(request.termination)?;
                     if let Some(cleanup) = &cleanup {
+                        crate::inputs::prepare(&context).await?;
                         cleanup.execute(&context).await?;
                     }
                     Ok(Wire(ExecutionsCleanupResponse {}))

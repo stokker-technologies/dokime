@@ -39,7 +39,7 @@ from dokime_sdk._generated.proto.model.v1.prompts_pb2 import PromptDefinitions
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContract, RecordContracts
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import Suites
 
-from . import _logs
+from . import _inputs, _logs
 from ._authoring import (
     Materialization,
     Observer,
@@ -233,6 +233,9 @@ class Plugin:
         methods["initialize"] = self._lifecycle("initialize")
         methods["finalize"] = self._lifecycle("finalize")
         contributions: list[Message] = [Suites(suites=[item.definition() for item in self._suites])] if self._suites else []
+        if self._suites:
+            _inputs.register(self.identifier, self._suites, methods, contributions)
+        adapter = type("DokimeOperations", (), methods)()
         if self._plugin_records:
             contributions.append(
                 RecordContracts(
@@ -408,6 +411,7 @@ class Plugin:
                 template,
                 termination=request.termination if isinstance(request, ExecutionsCleanupRequest) else None,
             )
+            await context._prepare_inputs()
             function = handler or template._methods.get(kind)
             arguments: dict[str, object] = {}
             if kind in ("step", "criterion"):

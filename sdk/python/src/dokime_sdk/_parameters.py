@@ -17,7 +17,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, ClassVar, TypeVar, cast, overload
+from typing import Any, ClassVar, Literal, TypeVar, cast, overload
 
 # Third Party Imports
 # Local Imports
@@ -25,6 +25,7 @@ from ._generated.proto.model.v1.parameters_pb2 import Parameter as ParameterMess
 from ._generated.proto.model.v1.parameters_pb2 import ParameterExpression
 from ._generated.proto.model.v1.scalar_pb2 import (
     VALUE_TYPE_BOOLEAN,
+    VALUE_TYPE_FILE,
     VALUE_TYPE_INTEGER,
     VALUE_TYPE_LIST,
     VALUE_TYPE_NUMBER,
@@ -33,7 +34,7 @@ from ._generated.proto.model.v1.scalar_pb2 import (
     Value,
     ValueType,
 )
-from ._values import Scalar, encode
+from ._values import File, Scalar, encode
 
 # Type Checking Imports
 
@@ -61,6 +62,7 @@ class Parameter[T]:
 
     _message: ParameterMessage
     _type: type[T]
+    _asset: str | None = None
 
     def __set_name__(self, owner: type, name: str) -> None:
         if self._message.metadata.identifier and self._message.metadata.identifier != name:
@@ -80,6 +82,23 @@ class Parameter[T]:
 
     def __set__(self, instance: "Parameters", value: object) -> None:
         raise AttributeError("Change Parameter: Supply Its Value When Materializing the Test Case")
+
+    @overload
+    @classmethod
+    def file(
+        cls, label: str, *, default: str | None = None, media_types: Sequence[str] = (), required: Literal[True] = True
+    ) -> "Parameter[File]": ...
+
+    @overload
+    @classmethod
+    def file(
+        cls, label: str, *, default: str | None = None, media_types: Sequence[str] = (), required: Literal[False]
+    ) -> "Parameter[File | None]": ...
+
+    @classmethod
+    def file(cls, label: str, *, default: str | None = None, media_types: Sequence[str] = (), required: bool = True) -> "Parameter[Any]":
+        message = ParameterMessage(metadata={"label": label}, type=VALUE_TYPE_FILE, required=required, media_types=media_types)
+        return Parameter(message, File, default)
 
     @classmethod
     def integer(
@@ -191,6 +210,8 @@ class Parameter[T]:
         return message
 
     def _read(self, value: Scalar) -> T:
+        if self._type is File and value is None and not self._message.required:
+            return cast(T, None)
         if not isinstance(value, self._type) or isinstance(value, bool) and self._type is int:
             raise TypeError(f"Read Parameter: Supply a Host-Resolved {self._type.__name__} for {self._message.metadata.label}")
         return cast(T, value)

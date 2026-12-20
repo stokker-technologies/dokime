@@ -28,7 +28,7 @@ from zipfile import ZipFile
 from google.protobuf.message import Message
 from grpc import StatusCode
 from grpc.aio import ServicerContext, server
-from harmos import CLASSIFICATION_REFUSED
+from harmos import CLASSIFICATION_REFUSED, FileReference
 from harmos._generated.proto.model.v1.failure_pb2 import Failure
 
 # Local Imports
@@ -52,6 +52,7 @@ from dokime_sdk._generated.proto.host.v1.prompts_pb2_grpc import PromptsServicer
 from dokime_sdk._generated.proto.host.v1.reports_pb2_grpc import ReportsServicer, add_ReportsServicer_to_server
 from dokime_sdk._values import Outcome, PromptAnswer, PromptQuestion, ResultStatus, Termination, decode
 from dokime_sdk.operations import OperationError
+from dokime_sdk.templates import File
 
 # Type Checking Imports
 
@@ -340,8 +341,7 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
             "suite.template",
             plugin="plugin",
             suite="suite",
-            parameters={"count": [2**64 - 1]},
-            files={"input": None},
+            parameters={"count": [2**64 - 1], "input": [File.uploaded("data.csv", FileReference(length=42))]},
             request_id="cases-id",
         )
         request = self.trace[-1]
@@ -349,7 +349,8 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         assert isinstance(request, cases_pb2.CasesCreateRequest)
         self.assertFalse(request.validate_only)
         self.assertEqual(decode(request.plan.selections[0].parameters[0].value.values[0]), 2**64 - 1)
-        self.assertEqual(request.plan.selections[0].files[0].value.kind.WhichOneof("kind"), "clear")
+        selected = request.plan.selections[0].parameters[1].value.values[0].file
+        self.assertEqual((selected.name, selected.file.length), ("data.csv", 42))
         execution = await cycle.execution(cases[0], request_id="execution-id")
         request = self.trace[-1]
         assert isinstance(request, executions_pb2.ExecutionsCreateRequest)
