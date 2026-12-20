@@ -305,20 +305,26 @@ mod tests {
                 color: theme.foreground,
             })
             .into();
+        series.axes.bands.push(ReferenceBand {
+            min: 0.,
+            max: 1.,
+            label: "Nominal".into(),
+            color: theme.foreground,
+        });
         let marked = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
-        assert_eq!(marked.area.y, plain.area.y + ROW);
+        assert_eq!(marked.area.y, plain.area.y + 2. * ROW);
         assert_eq!(marked.area.bottom(), plain.area.bottom());
         let mut labels = vec![];
         for item in &marked.over {
             if let Primitive::Text(t) = item
-                && matches!(t.text.as_str(), "First" | "Adjacent" | "Last")
+                && matches!(t.text.as_str(), "First" | "Adjacent" | "Last" | "Nominal")
             {
                 assert!(t.at[1] >= plain.area.y && t.at[1] + t.size <= marked.area.y);
                 assert!(t.at[0] >= marked.area.x && t.at[0] + text_width(&t.text, t.size) <= marked.area.right());
                 labels.push(t.text.as_str());
             }
         }
-        assert_eq!(labels, ["First", "Last"]);
+        assert_eq!(labels, ["Nominal", "First", "Last"]);
     }
 
     #[test]

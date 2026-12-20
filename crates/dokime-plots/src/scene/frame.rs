@@ -326,12 +326,17 @@ impl Primitive {
 }
 
 pub(super) fn marker_height(axes: &Axes) -> f32 {
-    if axes.markers.is_empty() { 0. } else { ROW }
+    ROW * (usize::from(!axes.markers.is_empty()) + axes.bands.iter().filter(|b| !b.label.is_empty()).count()) as f32
 }
 
 pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option<[f32; 2]>, theme: &Theme) {
     let a = map.area;
+    let mut top = a.y - marker_height(axes);
     for band in &axes.bands {
+        if !band.label.is_empty() {
+            scene.over.push(text([a.x, top + 1.], &band.label, FONT, band.color, Align::Start, Align::Start));
+            top += ROW;
+        }
         let y = map.sy(project(band.max, axes.log_y));
         let bottom = map.sy(project(band.min, axes.log_y));
         if y.is_finite() && bottom > y {
@@ -339,7 +344,6 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
                 rect: Rect { x: a.x, y, w: a.w, h: bottom - y },
                 color: band.color.with_alpha(0.16),
             });
-            scene.data.push(text([a.right() - 4., y], &band.label, FONT, band.color, Align::End, Align::Start));
         }
     }
     for line in &axes.lines {
@@ -349,7 +353,6 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
             scene.data.push(text([a.x + 4., y], &line.label, FONT, line.color, Align::Start, Align::End));
         }
     }
-    let top = a.y - marker_height(axes);
     let mut end = a.x;
     let mut hits = vec![];
     let hover = hover.filter(|p| (a.x..=a.right()).contains(&p[0]) && (top..=a.bottom()).contains(&p[1]));
