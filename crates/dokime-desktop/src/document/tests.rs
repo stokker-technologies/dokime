@@ -99,10 +99,10 @@ fn execution_document(cx: &mut TestAppContext) {
             std::thread::yield_now();
         }
     };
-    until(cx, &|w, _| w.try_find("Report").is_some());
+    until(cx, &|w, _| w.try_find("Execution Document").is_some());
     act(window, cx, |w, cx| {
         let data = doc.read(cx).capture.read(cx).value.as_ref().unwrap();
-        assert!(w.find("Report").bounds().top() < w.find("Records").bounds().top());
+        assert!(w.find("Execution Document").bounds().top() < w.find("Records").bounds().top());
         if !data.trace.as_ref().unwrap().snapshots.is_empty() {
             assert!(w.find("Traceability").bounds().top() > w.find("Records").bounds().top());
         }
@@ -187,9 +187,9 @@ fn execution_document(cx: &mut TestAppContext) {
         scroll(cx);
     }
     act(window, cx, |w, cx| {
-        let before = w.find("Report").bounds().size.height;
+        let before = w.find("Execution Document").bounds().size.height;
         w.click("root/0", cx);
-        assert!(w.find("Report").bounds().size.height < before);
+        assert!(w.find("Execution Document").bounds().size.height < before);
         w.click("root/0", cx);
     });
     scroll(cx);

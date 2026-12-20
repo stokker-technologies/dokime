@@ -79,6 +79,8 @@ pub(crate) struct Settings {
     secrets: Entity<Projection<secrets::Secrets>>,
     remote: Entity<Projection<remote::Remote>>,
     host: Entity<Projection<dokime_client_internal::host::SettingsGetResponse>>,
+    /// The plugin whose settings the Installed Plugins page shows in place of the list.
+    plugin: Option<String>,
 }
 
 impl EventEmitter<crate::shell::Layout> for Settings {}
@@ -142,6 +144,7 @@ impl Settings {
             notice: None,
             profiles: vec![],
             host,
+            plugin: None,
         };
         this.apply(personal, cx);
         this
@@ -214,9 +217,8 @@ impl Settings {
     }
     fn present(&mut self, route: Option<Route>, window: &mut Window, cx: &mut Context<Self>) {
         self.notice = None;
-        let plugins = self.plugin_pages(cx).len();
-        let plugin = match &route {
-            Some(Route::Plugin { plugin }) => Some(self.plugin_index(plugin, cx)),
+        self.plugin = match &route {
+            Some(Route::Plugin { plugin }) => Some(plugin.clone()),
             _ => None,
         };
         self.state.update(cx, |state, cx| {
@@ -224,7 +226,6 @@ impl Settings {
             if let Some(route) = route {
                 let section = if let Route::Settings(section) = route { section } else { Section::Plugins };
                 let page_ix = SECTIONS.iter().position(|(id, _)| *id == section).unwrap_or_default();
-                let page_ix = plugin.unwrap_or(if page_ix > 8 { page_ix + plugins } else { page_ix });
                 state.set_selected_index(SelectIndex { page_ix, group_ix: None }, cx);
             }
         });
@@ -401,13 +402,9 @@ impl Settings {
                     .into()
                 }),
                 (!managed && !checked).then(|| toggle.clone()),
-                move |cx| {
+                move |_| {
                     let toggle = toggle.clone();
-                    Switch::new("automatic")
-                        .min_h(control_height(cx))
-                        .checked(checked)
-                        .disabled(managed)
-                        .on_click(move |_, w, cx| toggle(w, cx))
+                    Switch::new("automatic").checked(checked).disabled(managed).on_click(move |_, w, cx| toggle(w, cx))
                 },
             ),
             row("Running Version", env!("CARGO_PKG_VERSION"), None, move |cx| button(cx, "Check Now", check.clone())),
@@ -446,11 +443,6 @@ impl Render for Settings {
                     Section::Plugins => self.plugins(cx),
                 };
                 group = group.page(page(title, items));
-                if section == Section::Plugins {
-                    for plugin in self.plugin_pages(cx) {
-                        group = group.page(page(plugin.title(), self.plugin(plugin, cx)));
-                    }
-                }
             }
             body = body.section(group);
         }

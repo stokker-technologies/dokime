@@ -433,7 +433,7 @@ impl Document {
                 } else if doc.warnings.is_empty() {
                     return div().into_any_element();
                 }
-                ("Report", "Measurements and Analysis", report.into_any_element())
+                ("Execution Document", "Measurements and Analysis", report.into_any_element())
             }
             Section::Records => ("Records", "Newest First", self.timeline.clone().into_any_element()),
             Section::Traceability => {

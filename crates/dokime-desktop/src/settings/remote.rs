@@ -91,9 +91,9 @@ impl Settings {
             }
         });
         let mut rows = vec![
-            row("Remote Listener", "Allow connections from paired devices.", enabled.then(|| toggle.clone()), move |cx| {
+            row("Remote Listener", "Allow connections from paired devices.", enabled.then(|| toggle.clone()), move |_| {
                 let toggle = toggle.clone();
-                Switch::new("remote-enabled").min_h(super::control_height(cx)).checked(enabled).on_click(move |_, w, cx| toggle(w, cx))
+                Switch::new("remote-enabled").checked(enabled).on_click(move |_, w, cx| toggle(w, cx))
             }),
             row("Listener Address", endpoint, None, move |cx| button(cx, "Edit", edit.clone())),
         ];

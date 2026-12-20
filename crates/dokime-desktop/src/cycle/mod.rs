@@ -495,15 +495,17 @@ impl Render for Cycle {
                     })),
             );
         }
-        let name = name.child(self.menu(plan, node, cx));
-        let mut header = v_flex().gap_1().child(name);
-        header = if let Some(p) = &self.progress {
-            header.child(p.clone())
+        // Title, status and runtime read as one line, with the menu at its end.
+        name = if let Some(p) = &self.progress {
+            name.child(p.clone())
+        } else if let Some(n) = node {
+            name.child(components::status_pill(n.status(), cx))
         } else {
-            header.child(div().text_sm().text_color(cx.theme().muted_foreground).child(
-                node.map_or_else(|| format!("{status} · {}", model::cases(plan.cycle.case_count)), |n| n.status().label().to_owned()),
-            ))
+            let tone = if plan.cycle.running_count > 0 { model::Tone::Active } else { model::Tone::Neutral };
+            name.child(components::tone_pill(status, tone, cx))
+                .child(div().text_sm().text_color(cx.theme().muted_foreground).child(model::cases(plan.cycle.case_count)))
         };
+        let header = v_flex().gap_1().child(name.items_center().flex_wrap().child(self.menu(plan, node, cx)));
         let mut actions = self.controls(plan, node, cx);
         for (label, key, icon, archive) in [
             ("Export Evidence", "Evidence.zip", IconName::FileArchive, true),

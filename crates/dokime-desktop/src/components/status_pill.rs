@@ -36,7 +36,12 @@ pub fn status_icon(status: Status) -> IconName {
 /// A status as a small pill in its tone's colour on a faint tint of it, readable in both themes
 /// and as wide as its text.
 pub fn status_pill(status: Status, cx: &App) -> Div {
-    let color = tone_color(status.tone(), cx);
+    tone_pill(status.label(), status.tone(), cx)
+}
+
+/// A label as a pill in `tone`'s colour, for states a [`Status`] doesn't name (Stopping, Paused).
+pub fn tone_pill(label: impl Into<SharedString>, tone: Tone, cx: &App) -> Div {
+    let color = tone_color(tone, cx);
     h_flex().child(
         div()
             .flex_none()
@@ -48,6 +53,6 @@ pub fn status_pill(status: Status, cx: &App) -> Div {
             .bg(color.opacity(0.14))
             .border_1()
             .border_color(color.opacity(0.4))
-            .child(status.label()),
+            .child(label.into()),
     )
 }
