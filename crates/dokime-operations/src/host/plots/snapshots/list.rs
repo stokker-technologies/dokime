@@ -512,8 +512,8 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let bins = NonZeroUsize::new(request.panel_width.map(|width| width as usize).unwrap_or(display / 4).min(display / 4).max(1)).unwrap();
     let (after, through) =
         store.step_range(execution, request.scope.as_ref().and_then(|scope| scope.step_id.as_deref()).unwrap_or_default(), cut.frontier)?;
-    // An Open Execution's Fields Fold Only the Rows Saved Since Their Live Series Last Read.
-    let live = cut.state == ExecutionState::Open;
+    // A Historical Cut Needs Its Own Exact Statistics, Even on the First Read After Reconnect.
+    let live = cut.state == ExecutionState::Open && through == store.accepted_frontier(execution)?;
     let field_bounds =
         |stream: &str, field: &str| match live.then(|| store.live_bounds(execution, stream, field, through)).transpose()?.flatten() {
             Some(bounds) => Ok::<_, Error>(bounds),

@@ -233,14 +233,33 @@ impl Files {
 /// Read and Verify One Chunk's Projected Columns, Its Messages Between `offset` and `end`, From Its Stream File.
 pub(super) fn read(
     root: &Path, file: i64, (offset, end, hash): (u64, u64, &[u8]), projection: &Projection, maximum: usize,
+    selected: Option<&[BatchIndex]>,
 ) -> Result<RecordBatch> {
     let path = path(root, file);
     let handle = File::open(&path).map_err(|source| Error::backend("Open Stream File", BackendFailure::Corrupt, source))?;
-    let messages = ipc::read_span(&mut BufReader::new(handle), offset, end, hash, maximum).map_err(product)?;
-    let batches = messages
-        .iter()
-        .map(|(buffer, index)| ipc::decode_query_buffer(buffer, index, projection, maximum).map_err(product))
-        .collect::<Result<Vec<_>>>()?;
+    let mut reader = BufReader::new(handle);
+    let batches = match selected {
+        Some(indices) => {
+            let mut remaining = maximum as u64;
+            indices
+                .iter()
+                .map(|index| {
+                    let next = index.end().map_err(product)?;
+                    if index.offset < offset || next > end {
+                        return Err(super::incompatible());
+                    }
+                    remaining = remaining.checked_sub(next - index.offset).ok_or_else(super::exhausted)?;
+                    let buffer = ipc::read_buffer(&mut reader, index).map_err(product)?;
+                    ipc::decode_query_buffer(&buffer, index, projection, maximum).map_err(product)
+                })
+                .collect::<Result<Vec<_>>>()?
+        }
+        None => ipc::read_span(&mut reader, offset, end, hash, maximum)
+            .map_err(product)?
+            .iter()
+            .map(|(buffer, index)| ipc::decode_query_buffer(buffer, index, projection, maximum).map_err(product))
+            .collect::<Result<Vec<_>>>()?,
+    };
     match batches.as_slice() {
         [batch] => Ok(batch.clone()),
         _ => arrow_select::concat::concat_batches(

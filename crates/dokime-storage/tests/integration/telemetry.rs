@@ -886,6 +886,97 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_page_seeks_to_the_matching_batches_of_a_growing_chunk() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
+    store.create(&fixture::execution())?;
+    store.open_stream("execution", "readings")?;
+    let mut cuts = Vec::new();
+    // One Chunk, Three Commits. The Third Batch Arrives Late.
+    for (batch, start) in [0, 20, 10].into_iter().enumerate() {
+        let rows = (0..10)
+            .map(|offset| Sample {
+                stream: "readings".into(),
+                sequence: batch as u64 * 10 + offset,
+                source_ns: (start + offset as i64) * 1000,
+                row: Row { value: offset, label: String::new() }.encode_to_vec(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        store.append_samples("execution", &rows).await?;
+        cuts.push(store.flush().await?);
+    }
+    for (after, through, start_ns, end_ns, expected) in
+        [(cuts[1], cuts[2], i64::MIN, i64::MAX, 20..30), (0, cuts[2], 11_000, 16_000, 21..27), (cuts[0], cuts[1], 20_000, 29_000, 10..20)]
+    {
+        let before = attached.work().await?;
+        let rows = store.sample_window(SampleWindow {
+            execution: "execution",
+            streams: &[],
+            fields: &[],
+            after,
+            through,
+            start_ns,
+            end_ns,
+            latest: false,
+            limit: NonZeroUsize::MAX,
+        })?;
+        assert_eq!(rows.iter().map(|row| row.sequence).collect::<Vec<_>>(), expected.collect::<Vec<_>>());
+        assert_eq!(attached.work().await?.source_rows - before.source_rows, 10);
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_series_match_full_reads_after_late_samples_and_resolution_changes() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let settings = StorageSettings {
+        flush_interval: Duration::ZERO,
+        ..storage_defaults()
+    };
+    let (store, attached) = Store::open_attached_with(root.path(), settings).await?;
+    store.create(&fixture::execution())?;
+    store.open_stream("execution", "readings")?;
+    let mut rows = fixture::samples(268);
+    for (index, row) in rows.iter_mut().enumerate() {
+        row.source_ns = 997 + index as i64 * 1000;
+    }
+    // A New Extreme Inside an Old Cell, Then a New Earliest Value.
+    rows[256].source_ns = rows[13].source_ns;
+    rows[260].source_ns = 17;
+    let mut first = None;
+    for (range, bins) in [(0..256, 16), (256..260, 8), (260..264, 32), (264..268, 32)] {
+        store.append_samples("execution", &rows[range.clone()]).await?;
+        let through = store.flush().await?;
+        let before = attached.work().await?;
+        let (reader, _cancel) = store.read_session()?;
+        let (start_ns, end_ns) = reader.live_bounds("execution", "readings", "value", through)?.unwrap().unwrap();
+        let window = NumericWindow {
+            start_ns,
+            end_ns,
+            bins: NonZeroUsize::new(bins).unwrap(),
+            ..numeric_at(through)
+        };
+        let live = reader.live_time_series_window(window, Downsample::MinMax, 64)?.unwrap();
+        if range.start == 256 || range.start == 264 {
+            assert_eq!(attached.work().await?.source_rows - before.source_rows, range.len() as u64);
+        }
+        assert_eq!(live, reader.time_series_window(window)?);
+        assert_eq!(reader.live_time_series_window(window, Downsample::Auto, 64)?, Some(live));
+        first.get_or_insert(window);
+    }
+    // A Prior Cut Cannot Borrow Later Rows. At Seal the Full Read Includes the Exact Median.
+    assert!(store.live_time_series_window(first.unwrap(), Downsample::Auto, 64)?.is_none());
+    store.close_streams("execution")?;
+    store.close("execution", Termination::Completed, Default::default()).await?;
+    store.seal("execution", Default::default())?;
+    let (_, summary, count) = store.time_series_window(numeric(rows.len() as u64))?;
+    assert_eq!(count, rows.len() as u64);
+    assert!(summary.median.is_some());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn live_plots_fold_new_rows_into_what_one_read_of_every_row_draws() -> Result<()> {
     // One Store Refreshed as Rows Arrive, and at Each Refresh a Fresh Store Saving the Same Rows at Once
     let open = async |rows: &[Sample]| -> Result<((tempfile::TempDir, dokime_storage::Attached), Store)> {
