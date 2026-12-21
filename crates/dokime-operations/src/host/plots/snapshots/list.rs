@@ -76,7 +76,7 @@ use dokime_storage::{ExecutionCut, ExecutionState, FrozenCatalog, KindWindow, Nu
 pub const ID: &str = "dokime.host.v1.plots.Snapshots/List";
 
 // M4 Keeps Four Points per Pixel Column; a 4K-Wide Plot Needs 4 x 3840 to Draw Every Sample Exactly.
-const DEFAULT_POINTS: u64 = 15_360;
+pub(crate) const DEFAULT_POINTS: u64 = 15_360;
 
 /* === Macros === */
 

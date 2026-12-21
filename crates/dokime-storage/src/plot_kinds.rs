@@ -91,14 +91,12 @@ struct Instant {
     bytes: usize,
 }
 
-/// One cartesian group's statistics and an evenly spaced sample of its rows, gathered in a single read.
+/// One cartesian group's statistics and its coordinate extrema, gathered in a single read.
 struct CartesianGroup {
     count: u64,
     totals: Totals,
     ranked: Ranked,
-    /// Every `stride`th row, halved and the stride doubled whenever it holds more than twice the display budget.
     rows: Vec<Input>,
-    stride: u64,
 }
 
 pub struct KindWindow<'a> {
@@ -202,44 +200,34 @@ impl Store {
                     totals: Totals::default(),
                     ranked: Ranked::new(budget),
                     rows: Vec::new(),
-                    stride: 1,
                 }),
             };
             count += 1;
             group.count += 1;
             group.totals.push(group.count, Number::Float(row.y));
             group.ranked.push(&ScalarValue::Float(row.y))?;
-            if (group.count - 1).is_multiple_of(group.stride) {
-                group.rows.push(row);
-                if group.rows.len() > 2 * request.limit {
-                    let mut index = 0;
-                    group.rows.retain(|_| {
-                        index += 1;
-                        index % 2 == 1
-                    });
-                    group.stride *= 2;
-                }
+            group.rows.push(row);
+            if group.rows.len() > 2 * request.limit {
+                thin(&mut group.rows, request.limit);
             }
             Ok(())
         })?;
 
-        // Each Group Draws Its Share of the Budget, Evenly Spaced Over the Rows Kept for It.
+        // Share the Display Budget in Proportion to Each Group's Sample Count.
         let mut points = (request.limit as u64).min(count);
         let mut samples = count;
         let mut remaining = groups.len() as u64;
         let mut rows = Vec::new();
         let mut summaries = BTreeMap::new();
         let mut keys = Vec::new();
-        for (key, group) in groups {
+        for (key, mut group) in groups {
             remaining -= 1;
             let share = (u128::from(points) * u128::from(group.count) / u128::from(samples)) as u64;
             let limit = share.max(1).min(points - remaining).min(group.count) as usize;
             points -= limit as u64;
             samples -= group.count;
-            // Thinning Keeps More Rows Than the Share, So Each Pick Is a Distinct Row.
-            let mut kept = group.rows.into_iter().map(Some).collect::<Vec<_>>();
-            let last = kept.len() - 1;
-            rows.extend((0..limit).filter_map(|pick| kept[if limit <= 1 { 0 } else { pick * last / (limit - 1) }].take()));
+            thin(&mut group.rows, limit);
+            rows.extend(group.rows);
             let median = Some(group.ranked.finish(&[harmos_query::Aggregate::Median])?.remove(0));
             summaries.insert(key.clone(), summary(&NumericSummary::of(&group.totals)?, &median, false)?);
             keys.push((key, group.count));
@@ -971,6 +959,60 @@ struct Input {
     c: ScalarValue,
     g: ScalarValue,
 }
+
+/// Keep both axes' extrema in each span of source positions. A path may
+/// double back in x, so never reorder samples by either coordinate.
+fn thin(rows: &mut Vec<Input>, limit: usize) {
+    if rows.len() <= limit {
+        return;
+    }
+    rows.sort_by_key(|row| row.position);
+    let mut keep = vec![false; rows.len()];
+    let first = rows[0].position;
+    let span = rows.last().unwrap().position - first;
+    let width = (u128::from(span) / (limit / 4).max(1) as u128 + 1).next_power_of_two();
+    let bucket = |row: &Input| u128::from(row.position - first) / width;
+    let mut start = 0;
+    for group in rows.chunk_by(|a, b| bucket(a) == bucket(b)) {
+        let (mut left, mut right, mut low, mut high) = (0, 0, 0, 0);
+        for (i, row) in group.iter().enumerate().skip(1) {
+            if compare_cells(&row.x, &group[left].x).is_lt() {
+                left = i
+            }
+            if compare_cells(&row.x, &group[right].x).is_ge() {
+                right = i
+            }
+            if row.y < group[low].y {
+                low = i
+            }
+            if row.y > group[high].y {
+                high = i
+            }
+        }
+        for i in [low, high, left, right].into_iter().take(limit) {
+            keep[start + i] = true;
+        }
+        start += group.len();
+    }
+    // Coincident extrema leave room for more distinct samples.
+    let marked = keep.iter().filter(|&&v| v).count();
+    let extra = limit - marked;
+    let available = rows.len() - marked;
+    let mut fraction = 0;
+    let mut keep = keep.into_iter();
+    rows.retain(|_| {
+        if keep.next().unwrap() {
+            return true;
+        }
+        fraction += extra;
+        if fraction < available {
+            return false;
+        }
+        fraction -= available;
+        true
+    });
+}
+
 impl Store {
     /// The Earliest of the Latest `frames` Source Instants With a Grid Cell, Read From the Newest Chunks Back; None When
     /// Frames Come From a Field or a Projection, or Fewer Instants Exist, So Every Row Can Matter.

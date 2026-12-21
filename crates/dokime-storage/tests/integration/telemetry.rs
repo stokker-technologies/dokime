@@ -253,6 +253,46 @@ async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_single_sample_peak_survives_every_reduction_and_the_finest_read_is_exact() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    store.create(&fixture::execution())?;
+    store.open_stream("execution", "readings")?;
+    let mut samples = fixture::samples(8192);
+    samples[1237].row = Row { value: 100_000, ..Default::default() }.encode_to_vec();
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
+    let stored: Vec<_> = samples.iter().map(|s| Some(Row::decode(s.row.as_slice()).unwrap().value as f64)).collect();
+    for limit in [4, 64, 1024, samples.len()] {
+        let window = NumericWindow {
+            bins: NonZeroUsize::new(limit / 4).unwrap(),
+            start_ns: 0,
+            end_ns: samples.len() as i64 - 1,
+            ..numeric(samples.len() as u64)
+        };
+        let (time, summary, _) = store.sampled_time_series_window(window, Downsample::MinMax, limit)?;
+        assert_eq!(summary.count, samples.len() as u64);
+        let ((xy, _, _), _) = store.cartesian_window(KindWindow {
+            window,
+            x: Some("value"),
+            z: None,
+            color: Some("value"),
+            group: None,
+            limit,
+        })?;
+        for column in [&time, &xy.series[0]] {
+            let values: Vec<_> = column.y.iter().map(|point| point.value).collect();
+            assert!(values.len() <= limit);
+            assert!(values.contains(&Some(100_000.)));
+            if limit == samples.len() {
+                assert_eq!(values, stored);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn time_series_preserves_all_samples_within_budget_for_every_technique() -> Result<()> {
     let root = tempfile::tempdir()?;
     let (store, _attached) = Store::open_attached(root.path()).await?;

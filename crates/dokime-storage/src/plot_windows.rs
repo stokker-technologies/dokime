@@ -118,7 +118,7 @@ impl Store {
             return Err(Error::Data("narrow the raw plot window or select downsampling"));
         }
         if count > limit as u64 && draw_bins {
-            return Ok((binned(&bins, boolean), summary, count));
+            return Ok((binned(&bins, boolean && technique != Downsample::MinMax), summary, count));
         }
         let schema = Arc::new(Schema::new(vec![
             Field::new("time", DataType::Int64, false),

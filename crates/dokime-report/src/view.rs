@@ -372,7 +372,7 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
                         let def=match result{Binding::Plot(p)=>Some(p),_=>owner.plot.as_ref()};
                         match def.ok_or_else(||"Plot Unavailable".to_string()).and_then(|d|report::chart(s.notes(r),s.execution,d,owner.plot_id.as_deref(),&theme)){
                             Ok(chart)=>{
-                                canvas::plot(chart.plot,theme,cursor,plot_description.clone(),chart.statistics)
+                                canvas::plot(chart,theme,cursor,plot_description.clone())
                             }
                             Err(e)=>{
                                 // The same states as the app's plot placeholder; a sealed run never waits.
