@@ -2583,7 +2583,7 @@ dependencies = [
 
 [[package]]
 name = "dokime"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "dokime-derive",
  "dokime-protocol",
@@ -2605,7 +2605,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-benches"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "criterion",
  "dokime",
@@ -2637,7 +2637,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-cli"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "clap",
  "dokime",
@@ -2668,7 +2668,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-client-internal"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "dokime",
  "dokime-protocol",
@@ -2683,7 +2683,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-derive"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -2693,7 +2693,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-desktop"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2743,7 +2743,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-operations"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -2779,7 +2779,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-packaging"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -2811,7 +2811,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-plots"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "rayon",
  "resvg",
@@ -2819,7 +2819,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-presentation"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "dokime-plots",
  "dokime-protocol",
@@ -2835,7 +2835,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-protocol"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "gungraun",
  "harmos-protocol",
@@ -2850,7 +2850,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-protocol-generator"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "heck 0.5.0",
  "prost-build",
@@ -2862,7 +2862,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-report"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "dokime-plots",
  "dokime-presentation",
@@ -2877,7 +2877,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-runtime"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2922,7 +2922,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-storage"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -2956,7 +2956,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-test-support"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "ctor",
  "dokime-runtime",
@@ -8618,7 +8618,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-fabric"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "arrow-array",
  "arrow-ipc",
@@ -8639,7 +8639,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-fabric-standin"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "base64 0.23.1",
  "serde_json",
@@ -8649,7 +8649,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-host"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "dokime",
  "harmos",
@@ -8664,7 +8664,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-obc"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "dokime",
  "prost",
