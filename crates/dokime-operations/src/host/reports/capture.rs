@@ -30,6 +30,7 @@ use prost::Message;
 
 // Local Imports
 use crate::host::files::transfer;
+use crate::host::plots::snapshots::list;
 use crate::host::{Context, documents};
 use crate::{Error, Result};
 use dokime_protocol::host::{self, evidence, executions, plots};
@@ -194,7 +195,7 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
             tracing::debug!(phase = "documents", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
             let phase = Instant::now();
             let requests = plot_requests(&mut document)?;
-            let mut envelopes = crate::host::plots::snapshots::list::snapshots_at(
+            let mut envelopes = list::snapshots_at(
                 &reader,
                 cut,
                 requests.iter().map(|plot| detail_request(plot, cut.frontier)).collect(),
@@ -318,17 +319,14 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
             ..Default::default()
         };
         let mut document = documents::get::response_at(context, scope, &cuts, &reader).await?;
-        let envelopes = crate::host::plots::snapshots::list::batch(
-            Some(context),
-            &reader,
-            plot_requests(&mut document)?,
-            None,
-            context.settings.page_items,
-            context.host.now_ns(),
-            &context.host.identity().epoch,
-            None,
-        )
-        .await?;
+        let requests = plot_requests(&mut document)?;
+        let bounds = list::Bounds {
+            maximum: context.settings.page_items,
+            now_ns: context.host.now_ns(),
+            epoch: &context.host.identity().epoch,
+            message_bytes: None,
+        };
+        let envelopes = list::batch(Some(context), &reader, requests, None, bounds).await?;
         capture.plots = Some(plots::SnapshotsListResponse {
             envelopes,
             resolved_at: Some(resolved_at.clone()),
