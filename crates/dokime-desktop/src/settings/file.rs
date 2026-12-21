@@ -29,19 +29,24 @@ pub enum Density {
 
 impl Default for Density {
     fn default() -> Self {
-        #[cfg(windows)]
-        {
-            use windows::Win32::UI::WindowsAndMessaging::{
-                GetSystemMetrics, NID_INTEGRATED_TOUCH, NID_READY, SM_CONVERTIBLESLATEMODE, SM_DIGITIZER,
-            };
-            let touch = NID_INTEGRATED_TOUCH | NID_READY;
-            // Slate mode alone also reads zero on machines without a convertible sensor.
-            if unsafe { GetSystemMetrics(SM_DIGITIZER) as u32 & touch == touch && GetSystemMetrics(SM_CONVERTIBLESLATEMODE) == 0 } {
-                return Self::Touch;
-            }
-        }
-        Self::Comfortable
+        if touch_screen() { Self::Touch } else { Self::Comfortable }
     }
+}
+
+/// A ready integrated touch screen on a tablet that is not docked as a laptop.
+#[cfg(windows)]
+fn touch_screen() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, NID_INTEGRATED_TOUCH, NID_READY, SM_CONVERTIBLESLATEMODE, SM_DIGITIZER,
+    };
+    let touch = NID_INTEGRATED_TOUCH | NID_READY;
+    // Slate mode alone also reads zero on machines without a convertible sensor.
+    unsafe { GetSystemMetrics(SM_DIGITIZER) as u32 & touch == touch && GetSystemMetrics(SM_CONVERTIBLESLATEMODE) == 0 }
+}
+
+#[cfg(not(windows))]
+fn touch_screen() -> bool {
+    false
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
