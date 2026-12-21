@@ -361,7 +361,7 @@ fn prepared_installer_layout_lists_and_runs_its_shipped_template() -> Result<(),
                 files.insert(name.into(), b"example terms".to_vec());
             }
             let organization = b"[app]\nlabel='Example Test Hub'\n[app.artwork]\napplication='icon.png'\ninstaller='icon.png'\n";
-            let icon = include_bytes!("../../../dokime-gui/src-tauri/icons/icon.png");
+            let icon = include_bytes!("icon.png");
             fs::write(source.path().join("organization/organization.toml"), organization)?;
             fs::write(source.path().join("organization/icon.png"), icon)?;
             files.insert("organization/organization.toml".into(), organization.to_vec());
