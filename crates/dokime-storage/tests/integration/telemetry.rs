@@ -1510,7 +1510,7 @@ async fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() ->
                 group: None,
                 limit: 8,
             },
-            Some(kind),
+            &[(kind, 0.)],
             true,
         )?;
         assert_eq!(count, 101);
@@ -2428,15 +2428,15 @@ async fn grouped_categories_preserve_durable_last_and_explicit_pie_totals() -> R
         limit: 8,
     };
 
-    let (category, count, groups) = store.category_window(request(), None, false)?;
+    let (category, count, groups) = store.category_window(request(), &[], false)?;
     assert_eq!(count, 2);
     assert_eq!(groups, vec![(String::new(), 2)]);
     assert_eq!(category.series[0].y[0].value, Some(8.0));
     let (heat, _, _) = store.heat_strip_window(request(), Reduction::Last)?;
     assert_eq!(heat.series[0].y.iter().map(|y| y.value).collect::<Vec<_>>(), vec![Some(8.0), Some(4.0)]);
-    assert!(store.category_window(request(), None, true).is_err());
+    assert!(store.category_window(request(), &[], true).is_err());
     for (aggregate, expected) in [(Aggregate::Max, 8.0), (Aggregate::Mean, 6.0), (Aggregate::Count, 2.0), (Aggregate::Sum, 12.0)] {
-        let (category, count, _) = store.category_window(request(), Some(aggregate), true)?;
+        let (category, count, _) = store.category_window(request(), &[(aggregate, 0.)], true)?;
         assert_eq!(count, 2);
         assert_eq!(category.series[0].y[0].value, Some(expected));
     }

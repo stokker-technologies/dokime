@@ -75,7 +75,7 @@ struct ValueGroup {
     facet: ScalarValue,
     latest: Option<Input>,
     count: u64,
-    accumulator: Option<Accumulator>,
+    accumulators: Vec<Accumulator>,
 }
 
 /// One Heat Strip Playback Instant's Groups by Facet and Cell.
@@ -160,13 +160,13 @@ impl Instant {
 }
 
 impl ValueGroup {
-    fn new(row: &Input, aggregate: Option<Aggregate>) -> Result<Self> {
+    fn new(row: &Input, reductions: &[(Aggregate, f64)]) -> Result<Self> {
         Ok(Self {
             cell: row.x.clone(),
             facet: row.g.clone(),
             latest: None,
             count: 0,
-            accumulator: aggregate.map(|kind| expressions::accumulator(kind, 0.0)).transpose()?,
+            accumulators: reductions.iter().map(|&(kind, p)| expressions::accumulator(kind, p)).collect::<Result<_>>()?,
         })
     }
 
@@ -179,7 +179,7 @@ impl ValueGroup {
             return Ok(());
         }
         self.count += 1;
-        if let Some(accumulator) = &mut self.accumulator {
+        for accumulator in &mut self.accumulators {
             accumulator.push(row.position, &row.scalar).map_err(|error| Error::Invalid(error.to_string()))?;
         }
         let replace = self.latest.as_ref().is_none_or(|previous| {
@@ -323,7 +323,7 @@ impl Store {
                 column.x.push(value(group.cell));
                 raw += group.count;
                 let total = match group.latest {
-                    Some(latest) => match group.accumulator {
+                    Some(latest) => match group.accumulators.into_iter().next() {
                         Some(accumulator) => accumulator.finish(&mut || Ok(())).map_err(|error| Error::Invalid(error.to_string()))?,
                         None => latest.scalar,
                     },
@@ -339,78 +339,72 @@ impl Store {
         }
         Ok((frame, count, counts))
     }
-    pub fn category_window(&self, request: KindWindow<'_>, aggregate: Option<Aggregate>, unique: bool) -> Result<CartesianRead> {
-        let grouped = self.grouped_values(&request, aggregate, false)?;
-        let rows = grouped.into_values().map(|group| {
-            let n = group.count;
-            let row = group.latest.ok_or(Error::Data("Read Category Plot: Supply a Numeric Value"))?;
-            let total = match group.accumulator {
-                Some(accumulator) => accumulator.finish(&mut || Ok(())).map_err(|error| Error::Invalid(error.to_string()))?,
-                None => row.scalar,
-            };
-            let y = scalar::number(&total).ok_or(Error::Data("Read Category Total: Select a Numeric Aggregate"))?;
-            Ok::<_, Error>((row.x, y, row.g, n as i64, total))
-        });
-        let mut columns: BTreeMap<String, PlotColumn> = BTreeMap::new();
-        let mut points = 0;
-        let mut count = 0;
-        let mut raw_counts = BTreeMap::<String, u64>::new();
-        for row in rows {
-            let (x, y, group, n, total) = row?;
-            points += 1;
-            count += n as u64;
-            if points > request.limit {
-                return Err(Error::Invalid("Read Category Plot: Narrow the Window or Aggregate Fewer Categories".into()));
-            }
-            if unique && aggregate.is_none() && n > 1 {
-                return Err(Error::Invalid("Read Pie or Pareto Plot: Aggregate Duplicate Category Totals Explicitly".into()));
-            }
-            if unique && (!y.is_finite() || y < 0.0) {
-                return Err(Error::Invalid("Read Pie or Pareto Plot: Supply Finite Nonnegative Category Totals".into()));
-            }
-            let group = text(group);
-            *raw_counts.entry(group.clone()).or_default() += n as u64;
-            let column = columns.entry(group).or_default();
-            column.x.push(value(x));
-            column.y.push(NullableNumber { value: Some(y) });
-            column.totals.push(scalar::wire(&total)?);
-        }
-        if columns.is_empty() && request.group.is_none() {
-            columns.insert(String::new(), PlotColumn::default());
-        }
-        let keys = columns.keys().map(|key| (key.clone(), raw_counts.get(key).copied().unwrap_or(0))).collect();
-        Ok((
-            PlotFrame {
-                mode: Some(PlotCartesianMode::Faceted as i32),
-                series: columns.into_values().collect(),
-                point_count: points as u64,
-                ..Default::default()
-            },
-            count,
-            keys,
-        ))
-    }
-    fn grouped_values(
-        &self, request: &KindWindow<'_>, aggregate: Option<Aggregate>, heat_strip: bool,
-    ) -> Result<BTreeMap<(String, String, i64), ValueGroup>> {
+    /// Read each category once for every requested reduction of this field.
+    /// Within each facet the columns are in reduction order. No reduction selects the latest row.
+    pub fn category_window(&self, request: KindWindow<'_>, reductions: &[(Aggregate, f64)], unique: bool) -> Result<CartesianRead> {
         let budget = self.storage_settings().query_bytes.get();
+        let width = reductions.len().max(1);
         let mut bytes = 0usize;
-        let mut groups = BTreeMap::<(String, String, i64), ValueGroup>::new();
-        self.kind_values(request, heat_strip, |row| {
-            if missing(&row.x) || heat_strip && missing(&row.g) {
+        let mut groups = BTreeMap::<(String, String), ValueGroup>::new();
+        self.kind_values(&request, false, |row| {
+            if missing(&row.x) {
                 return Ok(());
             }
-            let key = (serde_json::to_string(&row.g)?, serde_json::to_string(&row.x)?, if heat_strip { row.time } else { 0 });
-            if !groups.contains_key(&key) {
-                bytes = bytes.saturating_add(group_bytes(&key.0, &key.1, heat_strip));
-                if groups.len() >= request.limit || bytes > budget {
-                    return Err(Error::Data("Read Grouped Plot: Narrow the Window or Select Fewer Cells and Facets"));
+            let key = (serde_json::to_string(&row.g)?, serde_json::to_string(&row.x)?);
+            let full = groups.len() >= request.limit;
+            let group = match groups.entry(key) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    let (facet, cell) = entry.key();
+                    bytes = bytes.saturating_add(group_bytes(facet, cell, false).saturating_mul(width));
+                    if full || bytes > budget {
+                        return Err(Error::Data("Read Grouped Plot: Narrow the Window or Select Fewer Cells and Facets"));
+                    }
+                    entry.insert(ValueGroup::new(&row, reductions)?)
                 }
-                groups.insert(key.clone(), ValueGroup::new(&row, aggregate)?);
-            }
-            groups.get_mut(&key).unwrap().absorb(row, aggregate, heat_strip)
+            };
+            group.absorb(row, None, false)
         })?;
-        Ok(groups)
+        let mut columns = BTreeMap::<String, (u64, Vec<PlotColumn>)>::new();
+        let empty = || (0, vec![PlotColumn::default(); width]);
+        let mut frame = PlotFrame {
+            mode: Some(PlotCartesianMode::Faceted as i32),
+            ..Default::default()
+        };
+        let mut count = 0;
+        for group in groups.into_values() {
+            if unique && reductions.is_empty() && group.count > 1 {
+                return Err(Error::Invalid("Read Pie or Pareto Plot: Aggregate Duplicate Category Totals Explicitly".into()));
+            }
+            let row = group.latest.ok_or(Error::Data("Read Category Plot: Supply a Numeric Value"))?;
+            let (n, traces) = columns.entry(text(row.g)).or_insert_with(empty);
+            *n += group.count;
+            count += group.count;
+            let mut accumulators = group.accumulators.into_iter();
+            for column in traces {
+                let total = match accumulators.next() {
+                    Some(a) => a.finish(&mut || Ok(()))?,
+                    None => row.scalar.clone(),
+                };
+                let y = scalar::number(&total).ok_or(Error::Data("Read Category Total: Select a Numeric Aggregate"))?;
+                if unique && (!y.is_finite() || y < 0.0) {
+                    return Err(Error::Invalid("Read Pie or Pareto Plot: Supply Finite Nonnegative Category Totals".into()));
+                }
+                column.x.push(scalar::wire(&row.x)?);
+                column.y.push(NullableNumber { value: Some(y) });
+                column.totals.push(scalar::wire(&total)?);
+                frame.point_count += 1;
+            }
+        }
+        if columns.is_empty() && request.group.is_none() {
+            columns.insert(String::new(), empty());
+        }
+        let mut keys = Vec::new();
+        for (key, (n, traces)) in columns {
+            keys.extend(std::iter::repeat_n((key, n), width));
+            frame.series.extend(traces);
+        }
+        Ok((frame, count, keys))
     }
     /// Heat Strip Groups at Evenly Spaced Playback Instants Within the Display and Memory Budgets.
     ///
@@ -453,7 +447,7 @@ impl Store {
                     }
                     (groups, bytes) = (groups - freed, bytes - freed_bytes);
                     if fresh {
-                        instant.groups.insert(cell.clone(), ValueGroup::new(&row, aggregate)?);
+                        instant.groups.insert(cell.clone(), ValueGroup::new(&row, aggregate.map(|kind| (kind, 0.)).as_slice())?);
                         instant.bytes += extra;
                         (groups, bytes) = (groups + 1, bytes + extra);
                     }

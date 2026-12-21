@@ -370,7 +370,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     };
     let kind = PlotKind::try_from(request.plot_type).map_err(|_| Error::Invalid("Query Plot: Select a Declared Plot Kind".into()))?;
     let mut fields = if request.y_expressions.is_empty() && !stream.is_empty() { request.y_keys.clone() } else { Vec::new() };
-    let mut aggregate = None;
+    let mut aggregates = BTreeMap::<String, Vec<(Aggregate, f64)>>::new();
     for expression in &request.y_expressions {
         match expression.kind.as_ref() {
             Some(data_expression::Kind::Stream(reference)) if reference.identifier == stream => fields.push(reference.field.clone()),
@@ -384,10 +384,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 fields.push(reference.field.clone());
                 let reducer = Aggregate::try_from(expression.kind)
                     .map_err(|_| Error::Invalid("Query Plot Aggregate: Select a Declared Reducer".into()))?;
-                if aggregate.is_some_and(|previous| previous != reducer) {
-                    return Err(Error::Invalid("Query Plot Aggregate: Use One Reducer per Plot or Split the Series".into()));
-                }
-                aggregate = Some(reducer);
+                aggregates.entry(reference.field.clone()).or_default().push((reducer, expression.percentile));
             }
             _ => return Err(Error::Invalid("Query Plot: Select Numeric Columns from the Requested Stream".into())),
         }
@@ -437,15 +434,11 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     if request.z_stream.as_ref().is_some_and(|selected| selected != stream) {
         return Err(Error::Invalid("Query Plot: Select Coordinate Columns from One Stream".into()));
     }
-    if aggregate.is_some_and(|kind| !matches!(kind, Aggregate::Count | Aggregate::Sum | Aggregate::Min | Aggregate::Max | Aggregate::Mean))
-    {
-        return Err(Error::Invalid("Query Category Plot: Select Count, Sum, Min, Max or Mean".into()));
-    }
     if request.panel_width == Some(0) || request.panel_height == Some(0) {
         return Err(Error::Invalid("Query Plot: Supply Positive Panel Dimensions".into()));
     }
     let temporal = matches!(kind, PlotKind::Unspecified | PlotKind::TimeSeries | PlotKind::Xy | PlotKind::Trajectory);
-    if aggregate.is_some()
+    if !aggregates.is_empty()
         && (!matches!(kind, PlotKind::Bar | PlotKind::Pie)
             || request.y_expressions.iter().any(|expression| !matches!(expression.kind, Some(data_expression::Kind::Aggregate(_)))))
     {
@@ -493,15 +486,14 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     if request.pareto && (kind != PlotKind::Bar || request.arrangement.is_some() || group.is_some()) {
         return Err(Error::Invalid("Query Pareto: Select One Ungrouped Bar Series".into()));
     }
-    if request.arrangement.is_some() && (kind != PlotKind::Bar || group.is_none()) {
+    let traces = if aggregates.is_empty() { fields.len() } else { request.y_expressions.len() };
+    if request.arrangement.is_some() && (kind != PlotKind::Bar || (group.is_none() && traces < 2)) {
         return Err(Error::Invalid("Query Grouped Bars: Select a Series Column".into()));
     }
     if request.xy_interval.is_some() && (kind != PlotKind::Xy || request.xy_interval != Some(XyInterval::Sigma as i32)) {
         return Err(Error::Invalid("Query XY Intervals: Select Sigma on an XY Plot".into()));
     }
-    if fields.len() != 1
-        && (matches!(kind, PlotKind::Pie | PlotKind::Contour | PlotKind::GridChart | PlotKind::HeatStrip) || request.pareto)
-    {
+    if traces != 1 && (matches!(kind, PlotKind::Pie | PlotKind::Contour | PlotKind::GridChart | PlotKind::HeatStrip) || request.pareto) {
         return Err(Error::Invalid("Query Plot: Select Exactly One Value Column for This Kind".into()));
     }
     let requested = usize::try_from(request.max_points.unwrap_or(DEFAULT_POINTS))
@@ -621,7 +613,9 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         .unwrap_or_default();
     for field in fields {
         let measured = field_unit(if kind == PlotKind::Contour { z.as_deref().unwrap_or(&field) } else { &field });
-        let unit = if aggregate == Some(Aggregate::Count) || request.reduction == Some(Reduction::Count as i32) {
+        let reductions = aggregates.get(&field).map_or(&[][..], Vec::as_slice);
+        let reduction = |index: usize| reductions.get(index % reductions.len().max(1)).copied();
+        let unit = if request.reduction == Some(Reduction::Count as i32) {
             ""
         } else if !declared.is_empty() && (!multiple || measured.is_empty()) {
             declared
@@ -630,6 +624,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         } else {
             &measured
         };
+        let trace_unit = |index| if matches!(reduction(index), Some((Aggregate::Count, _))) { "" } else { unit };
         let display_unit = match request.fft.filter(|_| kind == PlotKind::FrequencySeries).map(|o| o.level_unit()) {
             Some(FrequencyLevelUnit::Db) => "dB",
             Some(FrequencyLevelUnit::Dbu) => "dBu",
@@ -787,7 +782,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 count
             } else {
                 let (mut series, count, groups) = if matches!(kind, PlotKind::Bar | PlotKind::Pie) {
-                    store.category_window(settings, aggregate, kind == PlotKind::Pie || request.pareto)?
+                    store.category_window(settings, reductions, kind == PlotKind::Pie || request.pareto)?
                 } else {
                     let (read, paths) = store.cartesian_window(settings)?;
                     for path in paths.values() {
@@ -801,8 +796,8 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     }
                 }
                 if kind == PlotKind::Bar {
-                    for column in &series.series {
-                        stats::bar(&mut statistics, unit, column)?;
+                    for (i, column) in series.series.iter().enumerate() {
+                        stats::bar(&mut statistics, trace_unit(i), column)?;
                     }
                 }
                 column_groups = Some(groups);
@@ -921,10 +916,17 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 } else {
                     display as u64
                 };
+                let group = if reductions.len() > 1 {
+                    let (kind, rank) = reduction(index).unwrap();
+                    let name = if kind == Aggregate::Percentile { format!("P{rank}") } else { format!("{kind:?}") };
+                    if group.is_empty() { name } else { format!("{group}/{name}") }
+                } else {
+                    group
+                };
                 payload.series.push(PlotSeries {
                     key: if group.is_empty() { field.clone() } else { format!("{field}/{group}") },
                     label: if group.is_empty() { field.clone() } else { group },
-                    unit: Some(display_unit.into()),
+                    unit: Some(trace_unit(index).into()),
                     raw_points,
                     downsampled: raw_points > served,
                     ..Default::default()
@@ -1769,9 +1771,16 @@ mod tests {
             max_points: Some(100),
             ..requests[2].clone()
         });
+        let v = || field("level_v").unwrap();
+        requests.push(PlotRequest {
+            y_expressions: vec![v().min(), v().percentile(95.), v().count()],
+            arrangement: Some(dokime_protocol::model::BarArrangement::Grouped as i32),
+            y_keys: vec![],
+            ..requests[5].clone()
+        });
         let live = super::snapshots(&store, requests.clone(), 1000, 0, "epoch", None).await.unwrap();
         let (reader, _cancel) = store.read_session().unwrap();
-        let frozen = snapshots_at(&reader, &cut, requests, 1000, 0, "epoch").await.unwrap();
+        let frozen = snapshots_at(&reader, &cut, requests, 4, 0, "epoch").await.unwrap();
         assert_eq!(live, frozen);
         let capture = ReportCapture {
             executions: vec![ReportExecution {
@@ -1825,6 +1834,11 @@ mod tests {
         check(11, &[1.5, 13., 4.8, 5.]);
         assert_eq!(table(11), table(12));
         assert_eq!(table(2), table(13));
+        assert_eq!(table(14).rows.len(), 3);
+        assert_eq!(table(14).columns[1].unit, "V");
+        assert_eq!(cells(data(14), 0)[1].value, bars[1].value);
+        assert_eq!(cells(data(14), 2)[1].unit.as_deref(), Some(""));
+        assert_eq!(cells(data(14), 2)[1].value, bars[0].value);
 
         store.close_streams("execution").unwrap();
         store.close("execution", dokime_protocol::model::Termination::Completed, Default::default()).await.unwrap();
