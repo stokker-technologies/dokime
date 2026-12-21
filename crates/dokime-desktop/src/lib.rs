@@ -20,7 +20,6 @@ mod keymap;
 pub mod library;
 pub mod native_session;
 pub mod notifications;
-pub mod paths;
 pub mod plots;
 pub mod route;
 #[path = "settings.rs"]
@@ -33,6 +32,7 @@ mod theme;
 mod touch;
 
 pub use app::run;
+pub use dokime_runtime::paths;
 pub mod parameters;
 
 pub mod updates;

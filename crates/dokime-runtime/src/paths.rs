@@ -112,6 +112,14 @@ impl ApplicationPaths {
         Self::resolve_with(identifier, root, cfg!(windows), environment)
     }
 
+    /// The installed distribution's data folder, ignoring both root overrides.
+    pub(crate) fn installed_data() -> Option<PathBuf> {
+        let identity = distribution_identity(&env::current_exe().ok()?, DEFAULT_APPLICATION_ID).ok()?;
+        Self::resolve_with(&identity.identifier, None, cfg!(windows), |key| env::var_os(key).map(PathBuf::from))
+            .ok()
+            .map(|paths| paths.default_data())
+    }
+
     pub fn new(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
         let logs = root.join("logs");
@@ -131,7 +139,7 @@ impl ApplicationPaths {
     }
 
     pub fn plugins(&self) -> PathBuf {
-        self.default_data().join(dokime_runtime::layout::PLUGINS)
+        self.default_data().join(crate::layout::PLUGINS)
     }
 
     pub fn cache(&self) -> PathBuf {

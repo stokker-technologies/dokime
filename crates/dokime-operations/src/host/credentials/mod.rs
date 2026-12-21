@@ -54,8 +54,8 @@ static FILE_ONLY: AtomicBool = AtomicBool::new(cfg!(test));
 ///
 /// One host configuration value, default [`CredentialNamespace::DEFAULT`]: a host only reads, writes and
 /// removes credentials inside its own namespace, so hosts in different namespaces never share an entry.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CredentialNamespace(String);
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CredentialNamespace(Option<String>);
 
 /// Native entries serialize access because concurrent Windows calls can resurrect deleted entries.
 pub struct Entry(Backend);
@@ -85,6 +85,14 @@ impl CredentialNamespace {
     /// The Namespace Every Released Host Has Used, So Existing Credentials Stay Readable.
     pub const DEFAULT: &str = "dokime";
 
+    pub fn configured(namespace: Option<String>) -> Result<Self, String> {
+        match std::env::var("DOKIME_CREDENTIAL_NAMESPACE") {
+            Ok(value) => Self::new(value),
+            Err(std::env::VarError::NotPresent) => namespace.map_or_else(|| Ok(Self::default()), Self::new),
+            Err(std::env::VarError::NotUnicode(_)) => Err("Set DOKIME_CREDENTIAL_NAMESPACE to a Unicode value".into()),
+        }
+    }
+
     pub fn new(namespace: impl Into<String>) -> Result<Self, String> {
         let namespace = namespace.into();
         let native = !namespace.is_empty()
@@ -96,26 +104,35 @@ impl CredentialNamespace {
                 "Configure the Credential Namespace: Use 1 to 64 ASCII Letters, Digits, Dots, Dashes or Underscores or file:<absolute folder>, Not {namespace:?}"
             ));
         }
-        Ok(Self(namespace))
+        Ok(Self(Some(namespace)))
     }
+
+    /// Resolve the implicit namespace only once the host knows its actual data folder.
+    pub fn resolve(&self, root: &Path, default: impl FnOnce() -> Option<PathBuf>, development: bool) -> Result<Self, String> {
+        if self.0.is_some() || !development {
+            return Ok(self.clone());
+        }
+        let root = std::path::absolute(root).map_err(|error| format!("Resolve Credential Folder: {error}"))?;
+        if default().as_ref() == Some(&root) {
+            return Ok(self.clone());
+        }
+        let folder = root.join(dokime_storage::CREDENTIALS);
+        let path = folder.to_str().ok_or("Resolve Credential Folder: Use a Unicode Path")?;
+        Self::new(format!("file:{path}"))
+    }
+
     pub fn as_str(&self) -> &str {
-        &self.0
+        self.0.as_deref().unwrap_or(Self::DEFAULT)
     }
     pub fn folder(&self) -> Option<&Path> {
-        self.0.strip_prefix("file:").map(Path::new)
+        self.as_str().strip_prefix("file:").map(Path::new)
     }
 
     pub fn service(&self, owner: &str) -> String {
         match self.folder() {
             Some(folder) => format!("file:{}", folder.join(owner).display()),
-            None => format!("{}.{owner}", self.0),
+            None => format!("{}.{owner}", self.as_str()),
         }
-    }
-}
-
-impl Default for CredentialNamespace {
-    fn default() -> Self {
-        Self(Self::DEFAULT.to_owned())
     }
 }
 
@@ -244,6 +261,24 @@ fn failure(path: &Path, action: &str, error: io::Error) -> keyring::Error {
 }
 
 /* === Tests === */
+
+#[test]
+fn host_namespace_follows_the_data_folder_only_in_development() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let default = root.path().join("default");
+    let other = root.path().join("other");
+    let installed = || Some(default.clone());
+    let implicit = CredentialNamespace::default();
+    for name in ["dokime", "custom"] {
+        let explicit = CredentialNamespace::new(name)?;
+        assert_eq!(explicit.resolve(&other, installed, true)?, explicit);
+    }
+    assert_eq!(implicit.resolve(&default, installed, true)?, implicit);
+    assert_eq!(implicit.resolve(&other, installed, false)?, implicit);
+    let local = implicit.resolve(&other, installed, true)?;
+    assert_eq!(local.folder(), Some(other.join("credentials").as_path()));
+    Ok(())
+}
 
 #[test]
 fn file_entries_replace_and_remove_independently() -> Result<(), Box<dyn std::error::Error>> {

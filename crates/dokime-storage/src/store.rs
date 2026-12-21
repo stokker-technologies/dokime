@@ -68,10 +68,21 @@ pub const IDENTITY: &str = "backend-id";
 pub const PLUGINS: &str = "plugins";
 /// The Folder of the Host's Own Logs.
 pub const LOGS: &str = "logs";
+/// File-backed credentials live outside the evidence reset and its archive.
+pub const CREDENTIALS: &str = "credentials";
 /// The File Whose Lock Makes One Host the Root's Owner.
 pub const LEASE: &str = "local.lock";
 /// Everything a Root Holds Beside Its Evidence; Anything Else Is Another Program's Folder.
-pub const HOST_ENTRIES: [&str; 6] = [IDENTITY, crate::settings::FILE, PLUGINS, LOGS, LEASE, EVIDENCE];
+pub const HOST_ENTRIES: &[&str] = &[
+    IDENTITY,
+    crate::settings::FILE,
+    PLUGINS,
+    LOGS,
+    LEASE,
+    EVIDENCE,
+    #[cfg(debug_assertions)]
+    CREDENTIALS,
+];
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
 pub(crate) const FORMAT_VERSION: i32 = 10;

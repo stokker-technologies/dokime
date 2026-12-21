@@ -72,7 +72,7 @@ pub(crate) async fn run(args: Args, mut settings: Settings) -> Result<()> {
     settings.pairing = None;
     settings.endpoint = None;
     settings.storage = None;
-    settings.credential_namespace = format!("file:{}", root.path().join("credentials").display());
+    settings.credential_namespace = Some(format!("file:{}", root.path().join("credentials").display()));
     let mut server = None;
     let mut process = None;
     let mut desktop = None;
@@ -121,7 +121,7 @@ pub(crate) async fn run(args: Args, mut settings: Settings) -> Result<()> {
             let mut command = process::command(executable);
             command
                 .args(["--endpoint", &endpoint, "--shutdown-stdin"])
-                .env("DOKIME_CREDENTIAL_NAMESPACE", &settings.credential_namespace)
+                .env("DOKIME_CREDENTIAL_NAMESPACE", settings.credentials()?.as_str())
                 .env_remove("DOKIME_REMOTE")
                 .stdin(Stdio::piped());
             desktop = Some(Command::from(command).kill_on_drop(true).spawn()?);

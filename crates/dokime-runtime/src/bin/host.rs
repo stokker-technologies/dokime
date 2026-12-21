@@ -67,7 +67,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut controlled = false;
     let mut manual = false;
     let mut environment = None;
-    let mut credentials = CredentialNamespace::default();
+    let mut credentials = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--endpoint" => endpoint = Some(arguments.next().ok_or("Start Host: Supply --endpoint HOST:PORT")?.parse()?),
@@ -75,9 +75,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "--launch-plugin" => plugin = Some(PathBuf::from(arguments.next().ok_or("Start Plugin: Supply --launch-plugin PATH")?)),
             "--controlled-clock" => controlled = true,
             "--manual-clock" => manual = true,
-            "--credential-namespace" => {
-                credentials = CredentialNamespace::new(arguments.next().ok_or("Start Host: Supply --credential-namespace NAME")?)?
-            }
+            "--credential-namespace" => credentials = Some(arguments.next().ok_or("Start Host: Supply --credential-namespace NAME")?),
             "--env-file" => environment = Some(PathBuf::from(arguments.next().ok_or("Start Host: Supply --env-file PATH")?)),
             _ => return Err(format!("Start Host: Unknown Argument {argument}").into()),
         }
@@ -97,7 +95,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     let host_settings = HostSettings {
         installation: None,
-        credentials,
+        credentials: CredentialNamespace::configured(credentials)?,
         storage: dokime_storage::storage_defaults(),
         clock,
         placement: PlacementSettings {

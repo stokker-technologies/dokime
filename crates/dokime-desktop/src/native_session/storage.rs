@@ -236,6 +236,9 @@ impl StorageRoot {
                 let entry = entry.map_err(|error| archive_failure(&directory, &error))?;
                 let path = entry.path();
                 let file_name = entry.file_name().to_string_lossy().into_owned();
+                if cfg!(debug_assertions) && prefix.is_empty() && file_name == dokime_runtime::layout::CREDENTIALS {
+                    continue;
+                }
                 let name = format!("{prefix}{file_name}");
                 let kind = entry.file_type().map_err(|error| archive_failure(&path, &error))?;
                 if kind.is_dir() {
