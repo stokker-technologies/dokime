@@ -390,7 +390,7 @@ impl Chart {
 /// statistics table that doubles as the legend (swatch, cursor values, whole-run statistics).
 pub fn plot(chart: report::Chart<'_>, theme: Theme, cursor: Cursor, description: Option<String>) -> AnyView {
     let report::Chart { plot: mut model, statistics, context } = chart;
-    let detail = crate::zoom::Pyramid::read(context).and_then(|p| crate::detail::Detail::new(&mut model, p));
+    let detail = dokime_protocol::zoom::Pyramid::read(context).and_then(|p| crate::detail::Detail::new(&mut model, p));
     let readout = RwSignal::new(Readout::default());
     let last = report::samples(&model).saturating_sub(1);
     let index = RwSignal::new(last);

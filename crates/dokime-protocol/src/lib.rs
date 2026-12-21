@@ -16,6 +16,7 @@ pub mod host;
 pub mod model;
 pub mod parameters;
 pub mod plugin;
+pub mod zoom;
 
 #[rustfmt::skip]
 mod reflection;

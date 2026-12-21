@@ -3053,7 +3053,6 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "dokime-protocol",
- "dokime-report",
  "dokime-storage",
  "flate2",
  "harmos-operations",
@@ -3145,6 +3144,7 @@ dependencies = [
  "prost",
  "prost-reflect",
  "prost-types",
+ "rayon",
  "tonic",
  "tonic-prost",
 ]
@@ -3171,7 +3171,6 @@ dependencies = [
  "js-sys",
  "leptos",
  "prost",
- "rayon",
  "send_wrapper",
  "wasm-bindgen",
  "web-sys",

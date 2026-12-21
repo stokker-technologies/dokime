@@ -6,8 +6,8 @@
 //
 // ***
 
-use crate::zoom::Pyramid;
 use dokime_plots::{Plot, Trace, Viewport};
+use dokime_protocol::zoom::Pyramid;
 
 // Keep the source columns shared. A pan within one level reuses the
 // projected columns and the scene cache, as does a cursor move.
@@ -61,6 +61,67 @@ impl Detail {
             if let (Some(by), Some(colors)) = (&mut row.color_by, &source.color_by) {
                 by.values = pick(&colors.values);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_and_playback_keep_xy_colours_attached_to_their_samples() {
+        use dokime_plots::{ColorBy, Mode, Plot, Viewport, Xy};
+        use dokime_protocol::host::plots::{NullableNumber, PlotColumn, PlotEnvelope, PlotFrame, PlotPayload, PlotRequest};
+        use dokime_protocol::model::{PlotKind, Value, value::Kind};
+        use dokime_protocol::zoom::index;
+
+        let source = dokime_plots::Trace {
+            x: (0..8192).map(f64::from).collect(),
+            y: (0..8192).map(|i| if i == 137 { 1e6 } else { f64::from(i) }).collect(),
+            color_by: Some(ColorBy {
+                label: String::new(),
+                values: (0..8192).map(|i| -f64::from(i)).collect(),
+                scale: Default::default(),
+            }),
+            ..Default::default()
+        };
+        let column = PlotColumn {
+            x: source.x.iter().map(|&x| Value { kind: Some(Kind::Number(x)) }).collect(),
+            y: source.y.iter().map(|&y| NullableNumber { value: Some(y) }).collect(),
+            ..Default::default()
+        };
+        let mut envelope = PlotEnvelope {
+            payload: Some(PlotPayload {
+                frame: Some(PlotFrame {
+                    series: vec![column],
+                    point_count: 8192,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let request = PlotRequest {
+            plot_type: PlotKind::Trajectory as i32,
+            ..Default::default()
+        };
+        index(&[request], std::slice::from_mut(&mut envelope));
+        let pyramid = Pyramid::read(envelope.payload.as_ref().unwrap().context.as_ref()).unwrap();
+        let mut model = Plot::Xy(Xy {
+            y: vec![source.clone()],
+            ..Default::default()
+        });
+        let mut detail = Detail::new(&mut model, pyramid).unwrap();
+        for (mode, playing, full) in
+            [(Mode::Fit, false, false), (Mode::Held, false, true), (Mode::Fit, false, false), (Mode::Fit, true, true)]
+        {
+            detail.update(&mut model, &Viewport::new(mode), 800., playing);
+            let Plot::Xy(plot) = &model else { unreachable!() };
+            let trace = &plot.y[0];
+            assert_eq!(trace == &source, full);
+            assert!(trace.y.contains(&1e6));
+            assert!(trace.x.iter().zip(trace.color_by.as_ref().unwrap().values.iter()).all(|(x, color)| *x == -*color));
         }
     }
 }
