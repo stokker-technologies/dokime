@@ -141,22 +141,31 @@ impl Settings {
         }
         let choose = Self::choose(cx, None, super::install::install);
         let owner = cx.weak_entity();
+        // The organization's policy can lock plugins: no installs, upgrades or removals here.
+        let managed = !crate::organization::plugin_installs_allowed();
         let title = if entries.is_empty() { "No Plugins Installed" } else { "Install or Update" };
-        let mut rows = vec![row(title, "Drop a .dokime archive here or choose one.", None, move |cx| {
-            let owner = owner.clone();
-            div()
-                .id("plugin-drop")
-                .on_drop(move |paths: &ExternalPaths, _, cx| {
-                    if let [path] = paths.paths() {
-                        let _ = owner.update(cx, |this, cx| {
-                            if let Some(host) = this.session.read(cx).client.clone() {
-                                this.run(super::install::install(host, path.clone()), cx);
-                            }
-                        });
-                    }
-                })
-                .child(button(cx, "Choose Archive", choose.clone()))
-        })];
+        let mut rows = if managed {
+            vec![row("Plugins Managed", "Your organization manages the plugins on this computer.", None, |_| div())]
+        } else {
+            vec![]
+        };
+        if !managed {
+            rows.push(row(title, "Drop a .dokime archive here or choose one.", None, move |cx| {
+                let owner = owner.clone();
+                div()
+                    .id("plugin-drop")
+                    .on_drop(move |paths: &ExternalPaths, _, cx| {
+                        if let [path] = paths.paths() {
+                            let _ = owner.update(cx, |this, cx| {
+                                if let Some(host) = this.session.read(cx).client.clone() {
+                                    this.run(super::install::install(host, path.clone()), cx);
+                                }
+                            });
+                        }
+                    })
+                    .child(button(cx, "Choose Archive", choose.clone()))
+            }));
+        }
         for p in entries {
             let action = |remove: bool| {
                 let (name, revision, host) = (p.entry.name.clone(), p.entry.revision.clone(), host.clone());
@@ -243,7 +252,7 @@ impl Settings {
                     .gap_1()
                     .when(stuck, |row| row.child(icon_button(cx, "Restart", IconName::RotateCcw, restart.clone())))
                     .children(settings.clone().map(|action| icon_button(cx, "Settings", IconName::Settings, action)))
-                    .child(icon_button(cx, "Remove", IconName::Trash, remove.clone()))
+                    .when(!managed, |row| row.child(icon_button(cx, "Remove", IconName::Trash, remove.clone())))
                     .child(div().ml_2().child(
                         Switch::new("enabled").accessibility_label("Enabled").checked(enabled).on_click(move |_, w, cx| toggle(w, cx)),
                     ))

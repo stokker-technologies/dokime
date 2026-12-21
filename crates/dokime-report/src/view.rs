@@ -163,14 +163,22 @@ fn page(r: Saved, index: usize) -> AnyView {
                     return view! {<div class="card"><p class="state" data-tone="empty">"No Traceability Recorded"</p></div>}.into_any();
                 }
                 // Masonry: each authored section is its own table, flowing into balanced columns.
+                // Each section is its own small card of Parameter / Value rows with a copy button.
                 let cards = groups
                     .into_iter()
                     .map(|(name, rows)| {
                         let body = rows
                             .into_iter()
-                            .map(|(label, unit, value)| view! {<tr><td>{label}" "<small>{unit}</small></td><td>{value}</td></tr>})
+                            .map(|(label, unit, value)| {
+                                let copy = value.clone();
+                                let (name, full) = (label.clone(), value.clone());
+                                view! {<tr><td title=name>{label}" "<small>{unit}</small></td><td><pre title=full>{value}</pre></td>
+                                <td class="copy"><button class="icon" title="Copy Value" aria-label="Copy Value" on:click=move |_| {
+                                    let _ = window().navigator().clipboard().write_text(&copy);
+                                }>"⧉"</button></td></tr>}
+                            })
                             .collect_view();
-                        view! {<div class="card"><table><thead><tr><th>{name}</th><th>"Value"</th></tr></thead><tbody>{body}</tbody></table></div>}
+                        view! {<div class="card trace"><h4>{name}</h4><table><tbody>{body}</tbody></table></div>}
                     })
                     .collect_view();
                 view! {<div class="masonry">{cards}</div>}.into_any()
