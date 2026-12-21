@@ -48,6 +48,21 @@ impl Settings {
         .detach();
     }
 
+    /// Who runs the tests from this app. Saved with the app's own settings and sent with every
+    /// cycle and execution it creates; empty lets the host name the signed-in OS user.
+    pub(super) fn identity(&self) -> Vec<SettingItem> {
+        let file = crate::settings::path(&self.paths.root);
+        let current = crate::settings::load(&file).ok().and_then(|s| s.operator).unwrap_or_default();
+        let control = self.inline("Operator", current, "", move |this, text, cx| {
+            let operator = (!text.is_empty()).then(|| text.chars().take(80).collect::<String>());
+            let store = crate::settings::Store::new(file.clone());
+            this.notice =
+                store.update(|settings| Ok(settings.operator = operator)).err().map(|e| format!("Could not save the operator: {e}"));
+            cx.notify();
+        });
+        vec![row("Operator", "Who runs the tests from this computer. Leave empty to use the signed-in user.", None, control)]
+    }
+
     pub(super) fn preferences(&self, section: Section, cx: &Context<Self>) -> Vec<SettingItem> {
         let snapshot = self.host.read(cx);
         let Some(value) = snapshot.value.as_ref().and_then(|v| v.value.as_ref()) else {
@@ -87,7 +102,6 @@ impl Settings {
                     ),
                 ]
             }
-            Section::Identity => vec![row("Operator", "Who runs the tests.", None, |_| "Signed-in host user")],
             _ => {
                 use gpui_kit::component::{Sizable, button::Button, menu::DropdownMenu};
                 let current = value.sync.as_ref().map_or("", |v| v.plugin.as_str());

@@ -398,14 +398,15 @@ impl Render for Settings {
             .state(&self.state)
             .sidebar_width((cx.theme().font_size * (200. / 15.)).min(px(250.)))
             .with_group_variant(GroupBoxVariant::Outline);
-        for (heading, range) in [("Application", 0..4), ("Server", 4..11)] {
+        for (heading, range) in [("Application", 0..5), ("Server", 5..11)] {
             let mut group = SettingSection::new(heading);
             for &(section, title) in &SECTIONS[range] {
                 let items = match section {
                     Section::Appearance => self.appearance(cx),
                     Section::Updates => self.update_rows(cx),
                     Section::Connection => self.backends(cx),
-                    Section::Identity | Section::Reports | Section::Sync => self.preferences(section, cx),
+                    Section::Identity => self.identity(),
+                    Section::Reports | Section::Sync => self.preferences(section, cx),
                     Section::Diagnostics => [
                         ("Application Root", self.paths.root.clone()),
                         ("Logs", self.paths.logs()),
