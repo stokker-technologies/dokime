@@ -260,9 +260,6 @@ def main() -> None:
     if options.language is None or "python" in options.language:
         # The Product Root Barrel Is the SDK's Own Public-Home Inventory.
         _run(root, [sys.executable, str(root / "sdk/python/tools/generate.py"), *(["--check"] if options.check else [])])
-    if options.language is None:
-        # The Desktop Dispatch Table Embeds the Descriptor Digest, So It Follows Every Protocol Change.
-        _run(root / "crates/dokime-gui", ["node", "tools/host-bindings.ts", *(["--check"] if options.check else [])])
 
 
 # === Private Functions === #

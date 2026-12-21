@@ -40,7 +40,7 @@ use harmos_protocol::model::PageRequest;
 
 /* === Constants === */
 
-/// One Watch's Plots, as `WATCH_PLOTS` in crates/dokime-gui/src/plots/live-data.svelte.ts Bounds Them.
+/// One Watch's Plots.
 const WATCH_PLOTS: usize = 8;
 /// The Desktop's Watch Reopen Back-Off.
 const REOPEN_INITIAL: Duration = Duration::from_secs(1);

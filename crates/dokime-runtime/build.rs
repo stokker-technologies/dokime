@@ -45,7 +45,7 @@ fn main() {
     println!("cargo:rerun-if-changed={}", template.display());
     assert!(
         template.is_file(),
-        "Build Report Template: Run `mise run generate` Before Compiling dokime-runtime (missing {})",
+        "Build Report Template: Run `mise run generate:report` Before Compiling dokime-runtime (missing {})",
         template.display()
     );
     source_identity::emit();

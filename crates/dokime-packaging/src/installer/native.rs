@@ -261,25 +261,18 @@ pub(super) fn prepare(
     } else {
         bundle.deb.files = linux_files.clone();
         bundle.rpm.files = linux_files;
-        // Classic Names Resolve On Ubuntu 22.04 And Debian 12; Later Releases' t64 Packages Provide Them.
         bundle.deb.depends = Some(vec![
-            "libwebkit2gtk-4.1-0".into(),
-            "libgtk-3-0".into(),
-            "libayatana-appindicator3-1".into(),
-            "libasound2".into(),
-            "libsoup-3.0-0".into(),
-            "libjavascriptcoregtk-4.1-0".into(),
-            "librsvg2-2".into(),
+            "libxkbcommon-x11-0".into(),
+            "libwayland-client0".into(),
+            "libvulkan1".into(),
+            "libfontconfig1".into(),
             "libssl3".into(),
         ]);
         bundle.rpm.depends = Some(vec![
-            "webkit2gtk4.1".into(),
-            "gtk3".into(),
-            "libayatana-appindicator-gtk3".into(),
-            "alsa-lib".into(),
-            "libsoup3".into(),
-            "javascriptcoregtk4.1".into(),
-            "librsvg2".into(),
+            "libxkbcommon-x11".into(),
+            "libwayland-client".into(),
+            "vulkan-loader".into(),
+            "fontconfig".into(),
             "openssl-libs".into(),
         ]);
     }

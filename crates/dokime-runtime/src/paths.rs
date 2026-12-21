@@ -11,6 +11,8 @@
 
 /* === Re-Exports === */
 
+pub use dokime_packaging::DEFAULT_APPLICATION_ID;
+
 /* === Imports === */
 
 // Standard Library Imports
@@ -25,7 +27,6 @@ use std::{
 
 /* === Constants === */
 
-pub const DEFAULT_APPLICATION_ID: &str = "com.stokker.dokime";
 
 /* === Macros === */
 
@@ -134,10 +135,6 @@ impl ApplicationPaths {
         self.logs.clone()
     }
 
-    pub fn webview(&self) -> PathBuf {
-        self.root.join(if cfg!(windows) { "EBWebView" } else { "webview" })
-    }
-
     pub fn plugins(&self) -> PathBuf {
         self.default_data().join(crate::layout::PLUGINS)
     }
@@ -215,7 +212,6 @@ mod distribution_tests {
                 (plain.default_data(), branded.default_data()),
                 (plain.plugins(), branded.plugins()),
                 (plain.logs(), branded.logs()),
-                (plain.webview(), branded.webview()),
             ] {
                 assert_ne!(plain, branded);
                 assert!(branded.to_string_lossy().contains("com.example.testhub"));

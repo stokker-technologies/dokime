@@ -31,6 +31,9 @@ use std::{error, result};
 
 /* === Constants === */
 
+pub const DEFAULT_APPLICATION_ID: &str = "com.stokker.dokime";
+pub const UPDATER_PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM1M0IzREQzMjg1MjExOUQKUldTZEVWSW8wejA3eFpFQVpuSXJnWFRHK1VEWjdmdTZTUVQ0ODBjejBnWHdwQk9lNVNxbHBRYnYK";
+
 /* === Macros === */
 
 /* === Type Aliases === */

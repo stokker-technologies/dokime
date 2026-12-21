@@ -27,16 +27,9 @@ __pycache__/
 .mypy_cache/
 .pyright/
 
-# Web and Tauri
+# Web
 **/node_modules/
-/crates/dokime-gui/dist/
-/crates/dokime-gui/dist-report/
-/crates/dokime-gui/.run/
-/crates/dokime-gui/test-results/
-/crates/dokime-gui/playwright-report/
-/crates/dokime-gui/src-tauri/gen/
 
-/crates/dokime-gui/src-tauri/target/
 /sdk/rust/tests/consumer/target/
 /examples/*/dist/
 
@@ -86,7 +79,7 @@ Thumbs.db
 # Local Machine State
 /.stkr/generated/
 
-# Core dumps left by an aborted WebView under the e2e gate.
+# Core dumps
 /core
 /core.*
 

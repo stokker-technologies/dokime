@@ -82,15 +82,8 @@ pub struct Identity {
 
 impl Identity {
     pub(super) fn compiled() -> Result<Self, Error> {
-        let config: Value = serde_json::from_str(include_str!("../../../dokime-gui/src-tauri/tauri.conf.json"))?;
-        let identifier =
-            config["identifier"].as_str().ok_or_else(|| Error::Invalid("Rebuild the CLI With Its Product Identifier".into()))?;
-        let mut identity = Self::new(identifier.to_owned()).map_err(Error::Invalid)?;
-        identity.updater_public_key = config["plugins"]["updater"]["pubkey"]
-            .as_str()
-            .filter(|key| !key.is_empty())
-            .ok_or_else(|| Error::Invalid("Rebuild the CLI With Its Updater Verification Key".into()))?
-            .to_owned();
+        let mut identity = Self::new(crate::DEFAULT_APPLICATION_ID.to_owned()).map_err(Error::Invalid)?;
+        identity.updater_public_key = crate::UPDATER_PUBLIC_KEY.to_owned();
         Ok(identity)
     }
 
