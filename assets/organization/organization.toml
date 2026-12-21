@@ -13,7 +13,7 @@
 #   theme/        authored CSS: typography.css, base.css, light.css, dark.css
 #   fonts/        vendored woff2 faces (offline; never fetched at runtime)
 #
-# Frontend builds regenerate the compiled default brand from this pack.
+# The desktop and offline report use this pack for their default appearance.
 #
 # Typography and application palette values live in theme/. Native installer
 # sidebar appearance is configured here without evaluating CSS.

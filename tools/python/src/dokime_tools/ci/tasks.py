@@ -68,7 +68,6 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--registry", choices=("pypi",), help="Publish One Registry Package from Its Own Trusted Publisher Job")
     parser.add_argument("--channel", choices=("stable", "nightly"), default="stable")
     parser.add_argument("--project", choices=("sdk/python", "tools/python"))
-    parser.add_argument("--scene", choices=("cycle", "plots", "report", "history", "library", "cycles", "touch"))
     parser.add_argument("--select")
     parser.add_argument("--filterset", help="Select Focused Rust Stories with a Nextest Filterset")
     parser.add_argument("--binary")
@@ -127,14 +126,12 @@ def main(arguments: list[str] | None = None) -> int:
     if args.operation == "screenshots":
         import dokime_tools.screenshots.run
 
-        options = ["--check"] if args.check else []
-        if args.scene:
-            options += ["--scene", args.scene]
-        return dokime_tools.screenshots.run.main(options)
+        dokime_tools.screenshots.run.check(Path.cwd())
+        return 0
     supported = {
         "lint": {"rust", "python", "typescript"},
-        "build": {"rust", "python", "typescript"},
-        "test": {"rust", "python", "typescript"},
+        "build": {"rust", "python"},
+        "test": {"rust", "python"},
         "bench": {"rust"},
         "package": {"rust", "python"},
     }
@@ -271,7 +268,9 @@ def main(arguments: list[str] | None = None) -> int:
             creationflags=spawn_flags(),
         ).returncode
     tasks: list[tuple[str, list[str]]] | None = []
-    languages = [args.language] if args.language else ["rust", "python", "typescript"]
+    languages = [args.language] if args.language else ["rust", "python"]
+    if not args.language and args.operation in ("format", "lint", "check"):
+        languages.append("typescript")
     profile = ["--profile", args.profile]
     if args.operation == "format":
         tasks = format.select(args, languages)

@@ -13,8 +13,6 @@
 
 # Standard Library Imports
 import json
-import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +20,6 @@ from unittest.mock import patch
 
 # Third Party Imports
 # Local Imports
-from dokime_tools.process import spawn_flags
 from dokime_tools.test import execution, lanes, traces
 
 # Type Checking Imports
@@ -89,9 +86,10 @@ class TraceSummaryTests(unittest.TestCase):
             (root / "tools").mkdir()
             (root / "tools/project.toml").write_text("", encoding="utf-8")
 
+            (root / "tests/integration").mkdir(parents=True)
             destinations = []
 
-            def execute(command: list[str], cwd: Path, environment: dict[str, str], *, timeout_s: float | None = None) -> int:
+            def execute(command: list[str], cwd: Path, environment: dict[str, str]) -> int:
                 trace_directory = Path(environment["DOKIME_TEST_TRACE_DIR"])
                 self.assertTrue(trace_directory.is_relative_to(root))
                 destinations.append(trace_directory.parent)
@@ -99,52 +97,9 @@ class TraceSummaryTests(unittest.TestCase):
                 raise RuntimeError("fixture runner failure")
 
             with patch.object(execution, "execute", side_effect=execute):
-                self.assertRaises(RuntimeError, lanes.run, root, "integration", "typescript", ".", "dev", ["node", "fixture", "{junit}"])
+                self.assertRaises(RuntimeError, lanes.run, root, "integration", "python", ".", "dev", [], prepared=True)
             summary = destinations[0] / "time-summary.json"
             self.assertEqual(json.loads(summary.read_text(encoding="utf-8"))["trace_files"], 1)
-        finally:
-            temporary_directory.cleanup()
-
-    def test_desktop_export(self) -> None:
-        module = Path(__file__).resolve().parents[4] / "crates/dokime-gui/e2e/test-trace.ts"
-        temporary_directory = tempfile.TemporaryDirectory()
-        temporary = temporary_directory.name
-        try:
-            root = Path(temporary)
-            script = root / "fixture.ts"
-            script.write_text(
-                f"import {{ traceSpan }} from {json.dumps(module.as_uri())};\n"
-                'await traceSpan("scene", "scene", async () => {\n'
-                '  await Promise.all([traceSpan("left", "step", async () => {}), traceSpan("right", "step", async () => {})]);\n'
-                "});\n"
-                'try { await traceSpan("refusal", "step", async () => {throw new Error("fixture-private-payload");}); }\n'
-                "catch { process.exitCode = 7; }\n",
-                encoding="utf-8",
-            )
-            result = subprocess.run(
-                ["node", str(script)],
-                env={**os.environ, "DOKIME_TEST_TRACE_DIR": str(root)},
-                creationflags=spawn_flags(),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 7, result.stderr)
-            files = list(root.glob("*.pftrace"))
-            self.assertEqual(len(files), 1)
-            text = files[0].read_text(encoding="utf-8")
-            self.assertNotIn("fixture-private-payload", text)
-            events = json.loads(text)["traceEvents"]
-            scene = next(event for event in events if event["name"] == "scene")
-            children = []
-            for children_event in events:
-                if children_event["name"] not in ("left", "right"):
-                    continue
-                children.append(children_event)
-
-            self.assertEqual(len(children), 2)
-            self.assertTrue(all(event["args"]["parent_id"] == scene["args"]["span_id"] for event in children))
-            self.assertTrue(any(event["cat"] == "story" for event in events))
         finally:
             temporary_directory.cleanup()
 

@@ -6,14 +6,13 @@
 #
 # ***
 
-"""Start the Desktop with Live Reload on a Disposable Root and Credential Namespace."""
+"""Start the Desktop on a Disposable Root and Credential Namespace."""
 
 # === Imports === #
 
 # Standard Library Imports
 import argparse
 import ctypes
-import json
 import os
 import shutil
 import signal
@@ -29,7 +28,7 @@ from typing import Any
 # Third Party Imports
 # Local Imports
 from dokime_tools import policy
-from dokime_tools.build import cargo, configuration
+from dokime_tools.build import configuration
 from dokime_tools.process import spawn_flags
 
 # Type Checking Imports
@@ -39,7 +38,6 @@ from dokime_tools.process import spawn_flags
 # === Constants === #
 
 ROOT = configuration.ROOT
-GUI = ROOT / "crates/dokime-gui"
 # Inherited Variables That Would Point the Desktop at Real Data or Another Host.
 REDIRECTS = ("DOKIME_OUTPUT_ROOT", "DOKIME_REMOTE")
 # Windows Process Creation Flag; Started Processes Run Only Once They Belong to the Job.
@@ -187,27 +185,13 @@ def plugin_paths(arguments: list[str] | None = None) -> list[Path]:
     return plugins
 
 
-def command(environment: Mapping[str, str]) -> list[str]:
-    """Run Tauri Dev; Frontend Edits Only Hot-Reload, Rust Edits Regenerate the Report Before Each Rust Run."""
-    build: dict[str, object] = {
-        # Tauri Prepends `run`; Uv Consumes It Before Invoking the Development Runner.
-        "runner": {
-            "cmd": "uv",
-            "args": ["--no-sync", "--project", str(ROOT / "tools/python"), "python", "-m", "dokime_tools.dev.runtime"],
-        },
-    }
-    if port := environment.get("DOKIME_DEV_PORT"):
-        build["devUrl"] = f"http://127.0.0.1:{int(port)}"
-    return ["node", "node_modules/@tauri-apps/cli/tauri.js", "dev", "--features", "console", "--config", json.dumps({"build": build})]
-
-
 def main(arguments: list[str] | None = None) -> int:
     plugins = plugin_paths(arguments)
     extension = ".exe" if os.name == "nt" else ""
 
-    # Generate the Desktop Messages and Settings the Frontend Imports
+    # Generate the Report Before Building the Runtime
     subprocess.run(
-        ["mise", "run", "generate:typescript"],
+        ["mise", "run", "generate:report"],
         cwd=ROOT,
         check=True,
         creationflags=spawn_flags(),
@@ -228,6 +212,10 @@ def main(arguments: list[str] | None = None) -> int:
             "build",
             "--locked",
             *[argument for package in shipped for argument in ("--package", package, "--bin", package)],
+            "--package",
+            "dokime-desktop",
+            "--bin",
+            "dokime-desktop",
             "--package",
             "dokime-cli",
             "--bin",
@@ -332,29 +320,10 @@ def main(arguments: list[str] | None = None) -> int:
         # The Reaped Host's Identifier May Be Reused; Stop Never Signals It Again.
         owner.processes.remove(server)
 
-        # Rebuild the Report Renderer on Frontend Edits; Debug Runtimes Read It at Report Time, So No Restart
-        owner.start(
-            [
-                "node",
-                GUI / "node_modules/vite/bin/vite.js",
-                "build",
-                "--mode",
-                "report",
-                "--watch",
-                "--outDir",
-                ROOT / "target/generated/report",
-            ],
-            cwd=GUI,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=sys.stderr,
-        )
-
-        # Start Tauri Dev With Vite Live Reload; Closing the Window Ends It
         desktop = owner.start(
-            command(environment),
-            cwd=GUI,
-            env=cargo.compiler_environment("dev", source=environment),
+            [ROOT / "target/debug" / f"dokime-desktop{extension}"],
+            cwd=ROOT,
+            env=environment,
             stdin=sys.stdin,
             stdout=sys.stdout,
             stderr=sys.stderr,

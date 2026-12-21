@@ -240,7 +240,7 @@ class WorkflowTests(unittest.TestCase):
             temporary.cleanup()
 
     def test_bootstrap_commands_run_in_order_and_stop_on_failure(self) -> None:
-        commands = ["mise run ci:prerequisites -- --gui-runtime", "mise run ci:prerequisites -- --desktop"]
+        commands = ["mise run ci:prerequisites -- --gui-runtime", "mise run ci:prerequisites -- --gui-packages"]
         environment = SimpleNamespace(name="posix", environ={"SETUP_BOOTSTRAP": json.dumps(commands)})
         with patch.object(bootstrap, "os", environment), patch.object(bootstrap.subprocess, "run") as command:
             self.assertEqual(bootstrap.main(["--commands"]), 0)

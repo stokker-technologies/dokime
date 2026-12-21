@@ -54,7 +54,6 @@ env:
   MISE_EXPERIMENTAL: '1'
   CARGO_INCREMENTAL: '0'
   CARGO_HOME: ${{ github.workspace }}/.cache/cargo
-  pnpm_config_store_dir: ${{ github.workspace }}/.cache/pnpm
   UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
   GIT_CONFIG_COUNT: '1'
   GIT_CONFIG_KEY_0: core.longpaths
@@ -75,7 +74,7 @@ jobs:
       CI_PROFILE: ${{ inputs.profile }}
       CI_OUTPUTS: '[{"archive":"target/ci/package-{profile}-rust-windows.tar.zst","paths":["target/package/{profile}/{target}/rust"]}]'
       DOKIME_RELEASE_CONTEXT: 'true'
-      MISE_ENABLE_TOOLS: git-cliff,github:EmbarkStudios/cargo-about,minisign,node,pnpm,powershell,python,rust,uv
+      MISE_ENABLE_TOOLS: git-cliff,github:EmbarkStudios/cargo-about,minisign,powershell,python,rust,uv
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -221,12 +220,6 @@ jobs:
         key: ${{ steps.setup.outputs.mise-cache-primary-key }}
         path: ${{ steps.setup.outputs.mise-path }}
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.pnpm-cache-hit != 'true' &&
-        steps.setup.outputs.pnpm-path != ''
-      with:
-        key: ${{ steps.setup.outputs.pnpm-cache-primary-key }}
-        path: ${{ steps.setup.outputs.pnpm-path }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit != 'true' &&
         steps.setup.outputs.uv-path != ''
       with:
@@ -239,7 +232,7 @@ jobs:
         path: ${{ steps.setup.outputs.sccache-path }}
         key: ${{ steps.setup.outputs.sccache-cache-primary-key }}
     env:
-      MISE_ENABLE_TOOLS: aqua:anchore/syft,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,node,pnpm,powershell,python,rust,sccache,uv
+      MISE_ENABLE_TOOLS: aqua:anchore/syft,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,powershell,python,rust,sccache,uv
       COMPILER_CACHE_BACKEND: disk
       SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
       COMPILER_CACHE_MODE: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && 'READ_WRITE'

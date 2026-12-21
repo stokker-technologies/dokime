@@ -27,7 +27,6 @@ use std::{
 // Third Party Imports
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
@@ -82,15 +81,8 @@ pub struct Identity {
 
 impl Identity {
     pub(super) fn compiled() -> Result<Self, Error> {
-        let config: Value = serde_json::from_str(include_str!("../../../dokime-gui/src-tauri/tauri.conf.json"))?;
-        let identifier =
-            config["identifier"].as_str().ok_or_else(|| Error::Invalid("Rebuild the CLI With Its Product Identifier".into()))?;
-        let mut identity = Self::new(identifier.to_owned()).map_err(Error::Invalid)?;
-        identity.updater_public_key = config["plugins"]["updater"]["pubkey"]
-            .as_str()
-            .filter(|key| !key.is_empty())
-            .ok_or_else(|| Error::Invalid("Rebuild the CLI With Its Updater Verification Key".into()))?
-            .to_owned();
+        let mut identity = Self::new(crate::DEFAULT_APPLICATION_ID.to_owned()).map_err(Error::Invalid)?;
+        identity.updater_public_key = crate::UPDATER_PUBLIC_KEY.to_owned();
         Ok(identity)
     }
 
@@ -287,7 +279,7 @@ mod tests {
         assert!(matches!(validate(source.path(), &manifest.dokime), Err(Error::UnindexedDistribution { .. })));
         fs::remove_file(source.path().join("organization/unindexed.css"))?;
         let path = source.path().join("distribution.json");
-        let metadata: Value = serde_json::from_slice(&fs::read(&path)?)?;
+        let metadata: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
         for (field, value) in
             [("schema", serde_json::json!(2)), ("version", serde_json::json!("2.0.0")), ("target", serde_json::json!("unsupported"))]
         {

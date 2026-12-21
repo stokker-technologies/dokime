@@ -13,7 +13,6 @@
 
 # Standard Library Imports
 import os
-import signal
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -54,37 +53,16 @@ def console() -> dict:
     }
 
 
-def execute(command: Sequence[str], cwd: Path, environment: dict[str, str] | None, *, timeout_s: float | None = None) -> int:
+def execute(command: Sequence[str], cwd: Path, environment: dict[str, str] | None) -> int:
     from .job import own_children
 
     own_children()
     if os.name == "nt":
         command = [sys.executable, "-m", "dokime_tools.test.job", "--", *command]
     try:
-        process = subprocess.Popen(
-            list(command), cwd=cwd, env=environment, start_new_session=os.name != "nt" and timeout_s is not None, **console()
-        )
+        process = subprocess.Popen(list(command), cwd=cwd, env=environment, **console())
         try:
-            try:
-                return process.wait(timeout=timeout_s)
-            except subprocess.TimeoutExpired:
-                print(f"{command[0]}: script lane exceeded its {timeout_s}-second hang guard", file=sys.stderr)
-                if os.name == "nt":
-                    subprocess.run(
-                        ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
-                        check=False,
-                        capture_output=True,
-                        creationflags=spawn_flags(),
-                    )
-                else:
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                if process.poll() is None:
-                    process.kill()
-                process.wait()
-                return 1
+            return process.wait()
         finally:
             if process.stdout is not None:
                 process.stdout.close()

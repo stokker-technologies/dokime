@@ -11,16 +11,13 @@
 # === Imports === #
 
 # Standard Library Imports
-import json
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, call, patch
 
 # Third Party Imports
 # Local Imports
-from dokime_tools.dev import desktop, runtime
+from dokime_tools.dev import desktop
 
 # Type Checking Imports
 
@@ -34,38 +31,6 @@ from dokime_tools.dev import desktop, runtime
 
 
 class DevelopmentDesktopTests(unittest.TestCase):
-    def test_rust_rebuilds_regenerate_the_report_and_frontend_edits_never_restart(self) -> None:
-        # Frontend Sources Are Not Tauri Inputs: Their Edits Hot-Reload Without Restarting the Runtime
-        command = desktop.command({"DOKIME_DEV_PORT": "5180"})
-        build = json.loads(command[command.index("--config") + 1])["build"]
-        self.assertNotIn("additionalWatchFolders", build)
-        self.assertEqual(build["devUrl"], "http://127.0.0.1:5180")
-        self.assertEqual(build["runner"]["cmd"], "uv")
-        self.assertEqual(build["runner"]["args"][-2:], ["-m", runtime.__name__])
-
-        # Each Rust Rebuild Completes Generation Before Cargo Runs
-        actions = Mock()
-        actions.cargo.return_value = subprocess.CompletedProcess([], 0)
-        generation_patch = patch.object(runtime.frontend, "build_report", actions.generate)
-        cargo_patch = patch.object(runtime.subprocess, "run", actions.cargo)
-        generation_patch.start()
-        cargo_patch.start()
-        try:
-            arguments = ["--features", "console", "--no-default-features", "--", "--example"]
-            self.assertEqual(runtime.main(arguments), 0)
-            self.assertEqual([action[0] for action in actions.mock_calls], ["generate", "cargo"])
-            actions.generate.assert_called_once_with([])
-            self.assertEqual(actions.cargo.call_args.args[0], ["cargo", "run", *arguments])
-
-            # Failed Generation Must Never Launch a Runtime With a Stale Template
-            actions.reset_mock()
-            actions.generate.side_effect = subprocess.CalledProcessError(1, ["vite", "build"])
-            self.assertEqual(runtime.main(arguments), 101)
-            self.assertEqual(actions.mock_calls, [call.generate([])])
-        finally:
-            cargo_patch.stop()
-            generation_patch.stop()
-
     def test_repeatable_plugin_arguments_accept_bundles_and_manifest_folders(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory()
         try:

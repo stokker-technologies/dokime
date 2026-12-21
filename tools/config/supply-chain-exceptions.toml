@@ -97,7 +97,7 @@ package = "zbus_names"
 version = "4.3.5"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
-reason = "Re-reviewed 2026-12-16: tauri-plugin-opener 2.7.3 and zbus-secret-service-keyring-store 1.0.1 are still the latest stable releases and still require zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zbus_names version; the maintained replacement is zbus 6's names module. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zbus_names 4.3.4; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zbus_names 4.3.4. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
+reason = "Re-reviewed 2026-12-16: zbus-secret-service-keyring-store 1.0.1 still requires zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zbus_names version; the maintained replacement is zbus 6's names module. dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zbus_names 4.3.4. Upgrade the keyring store when it adopts zbus 6."
 owner = "orchestrator"
 expires = 2026-12-23
 
@@ -108,7 +108,7 @@ package = "zvariant"
 version = "5.15.1"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
-reason = "Re-reviewed 2026-12-16: tauri-plugin-opener 2.7.3 and zbus-secret-service-keyring-store 1.0.1 are still the latest stable releases and still require zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zvariant version; the maintained replacement is zbus 6's wire module. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zvariant 5.15.0; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zvariant 5.15.0. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
+reason = "Re-reviewed 2026-12-16: zbus-secret-service-keyring-store 1.0.1 still requires zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zvariant version; the maintained replacement is zbus 6's wire module. dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zvariant 5.15.0. Upgrade the keyring store when it adopts zbus 6."
 owner = "orchestrator"
 expires = 2026-12-23
 
@@ -119,7 +119,7 @@ package = "zvariant_derive"
 version = "5.15.1"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
-reason = "Re-reviewed 2026-12-16: tauri-plugin-opener 2.7.3 and zbus-secret-service-keyring-store 1.0.1 are still the latest stable releases and still require zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zvariant_derive version; the maintained replacement is zbus 6's derive macros. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zvariant 5.15.0 -> zvariant_derive 5.15.0; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zvariant 5.15.0 -> zvariant_derive 5.15.0. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
+reason = "Re-reviewed 2026-12-16: zbus-secret-service-keyring-store 1.0.1 still requires zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zvariant_derive version; the maintained replacement is zbus 6's derive macros. dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zvariant 5.15.0 -> zvariant_derive 5.15.0. Upgrade the keyring store when it adopts zbus 6."
 owner = "orchestrator"
 expires = 2026-12-23
 

@@ -18,8 +18,6 @@ from pathlib import Path
 
 # Third Party Imports
 # Local Imports
-import dokime_tools.screenshots.run
-
 from .. import policy
 from . import context, registry, version
 
@@ -71,8 +69,6 @@ def prepare(directory: Path, settings: dict) -> None:
     if re.fullmatch(context.STABLE, planned) is None:
         raise policy.ToolError(f"Prepare Release: the next version is not a stable version: {planned}")
     refresh(directory, settings, planned)
-    if policy.policy(directory, "screenshots").get("scenes"):
-        dokime_tools.screenshots.run.capture(directory)
     print(f"Prepared v{planned}; review the changes, or let Release / Prepare open the release review")
 
 
@@ -86,10 +82,6 @@ def refresh(directory: Path, settings: dict, planned: str) -> None:
         if (directory / "Cargo.toml").is_file():
             # Cold runners start with an empty Cargo home, so the workspace-only update may fetch the index.
             commands.append(["cargo", "update", "--workspace"])
-        for lock in tracked(directory, "*package-lock.json"):
-            commands.append(["npm", "install", "--package-lock-only", "--ignore-scripts", "--prefix", str(directory / Path(lock).parent)])
-        for lock in tracked(directory, "*pnpm-lock.yaml"):
-            commands.append(["pnpm", "install", "--lockfile-only", "--ignore-scripts", "--dir", str(directory / Path(lock).parent)])
         for lock in tracked(directory, "*uv.lock"):
             commands.append(["uv", "lock", "--project", str(directory / Path(lock).parent)])
     for command in commands:

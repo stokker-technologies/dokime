@@ -75,7 +75,7 @@ use probe::Footprint;
 /// The Desktop's Live Plot Window and Point Budget.
 const WINDOW_S: f64 = 300.0;
 const POINTS: u64 = 2000;
-/// The Desktop's Client Read Timeout, `read_timeout` in crates/dokime-gui/src-tauri/src/connection/host.rs `desktop_settings`.
+/// The Desktop's Client Read Timeout, `read_timeout` in crates/dokime-desktop/src/connection/host.rs `desktop_settings`.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// The Soak Plugin's Declared Rates: Each Telemetry Channel Every 1 ms, Distance Every 100 ms.
 const TELEMETRY_HZ: f64 = 1000.0;

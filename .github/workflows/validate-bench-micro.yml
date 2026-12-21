@@ -9,7 +9,6 @@ env:
   MISE_EXPERIMENTAL: '1'
   CARGO_INCREMENTAL: '0'
   CARGO_HOME: ${{ github.workspace }}/.cache/cargo
-  pnpm_config_store_dir: ${{ github.workspace }}/.cache/pnpm
   UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
   GIT_CONFIG_COUNT: '1'
   GIT_CONFIG_KEY_0: core.longpaths
@@ -48,6 +47,6 @@ jobs:
         retention-days: 7
         include-hidden-files: true
     env:
-      MISE_ENABLE_TOOLS: aqua:bufbuild/buf,cargo:gungraun-runner,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,node,pnpm,protoc,python,rust,uv
+      MISE_ENABLE_TOOLS: aqua:bufbuild/buf,cargo:gungraun-runner,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,protoc,python,rust,uv
       CI_BENCH: 'true'
       CI_BENCH_LAYER: micro

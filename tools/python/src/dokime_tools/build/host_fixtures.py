@@ -22,10 +22,9 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 import dokime_tools.test.policy
-from dokime_tools.build import cargo, configuration, frontend, outputs, paths, protocol
+from dokime_tools.build import cargo, configuration, outputs, paths, protocol, report
 from dokime_tools.ci import transport
 from dokime_tools.package.staging import sync_output
-from dokime_tools.prepare import generated
 from dokime_tools.process import spawn_flags
 from dokime_tools.test import archive
 
@@ -71,13 +70,8 @@ def build(profile: str, language: str = "auto", fixture: str | None = None) -> N
         if shutil.which("cmake"):
             languages.add("cpp")
 
-    # Prepare Product Resources for the Complete Rust Producer.
-    if "rust" in languages and fixture is None:
-        generated.prepare()
-
-    # Prepare the Report for Focused Rust Fixtures Too.
-    if "rust" in languages and not (root / "target/generated/report/report.html").is_file():
-        frontend.build_report([])
+    if "rust" in languages and (fixture is None or not (root / "target/generated/report/report.html").is_file()):
+        report.generate()
 
     # Build the Rust SDK Fixtures.
     if "rust" in languages:

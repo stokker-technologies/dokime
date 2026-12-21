@@ -30,9 +30,7 @@ fn version() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).expect("package version")
 }
 fn source(feed: String) -> Result<Source, String> {
-    let config: serde_json::Value =
-        serde_json::from_str(include_str!("../../../dokime-gui/src-tauri/tauri.conf.json")).map_err(|e| e.to_string())?;
-    let key = Key::parse(config["plugins"]["updater"]["pubkey"].as_str().unwrap_or_default()).map_err(|e| e.to_string())?;
+    let key = Key::parse(dokime_packaging::UPDATER_PUBLIC_KEY).map_err(|e| e.to_string())?;
     Ok(Source {
         feed,
         key: Some(key),

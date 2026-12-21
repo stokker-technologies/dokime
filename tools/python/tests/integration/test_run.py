@@ -14,18 +14,17 @@
 import io
 import json
 import os
-import subprocess
 import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 # Third Party Imports
 # Local Imports
 from dokime_tools.build import paths
-from dokime_tools.test import archive, benchmark, execution, job, lanes, policy, report
+from dokime_tools.test import archive, benchmark, execution, lanes, policy, report
 
 # Type Checking Imports
 
@@ -33,7 +32,6 @@ from dokime_tools.test import archive, benchmark, execution, job, lanes, policy,
 
 # === Constants === #
 
-ROOT = Path(__file__).resolve().parents[4]
 
 # === Types === #
 
@@ -49,9 +47,8 @@ class RunTests(unittest.TestCase):
             scratch.mkdir()
             junit = scratch / "junit.xml"
             junit.write_text('<testsuite><testcase name="passes"/></testsuite>', encoding="utf-8")
-            rules = policy.load(ROOT)
             with patch.object(execution, "execute", return_value=0) as execute:
-                result = lanes.record(directory, rules, "unit-rust", "unit", "rust", ".", "dev", [], directory, {}, junit, scratch)
+                result = lanes.record(directory, "unit-rust", "unit", "rust", ".", "dev", [], directory, {}, junit, scratch)
                 self.assertEqual(result["outcome"], "passed")
                 namespace = execute.call_args.args[2]["DOKIME_CREDENTIAL_NAMESPACE"]
                 self.assertEqual(namespace, f"file:{Path(execute.call_args.args[2]['TEMP']).parent / 'credentials'}")
@@ -59,7 +56,7 @@ class RunTests(unittest.TestCase):
 
                 execute.side_effect = RuntimeError("Controlled Runner Failure")
                 self.assertRaises(
-                    RuntimeError, lanes.record, directory, rules, "unit-rust", "unit", "rust", ".", "dev", [], directory, {}, junit, scratch
+                    RuntimeError, lanes.record, directory, "unit-rust", "unit", "rust", ".", "dev", [], directory, {}, junit, scratch
                 )
                 self.assertFalse(Path(execute.call_args.args[2]["TEMP"]).exists())
         finally:
@@ -147,7 +144,7 @@ class RunTests(unittest.TestCase):
             temporary_directory.cleanup()
 
     def test_completed_story_measurements_preserve_results(self) -> None:
-        for language in ("python", "typescript", "javascript"):
+        for language in ("python", "rust"):
             for instrumented in (False, True):
                 temporary_directory = tempfile.TemporaryDirectory()
                 temporary = temporary_directory.name
@@ -171,12 +168,13 @@ class RunTests(unittest.TestCase):
                             environment = {lanes.COVERAGE_VARIABLE: "1"} if instrumented else {}
                             with patch.object(execution, "execute", return_value=0):
                                 result = lanes.record(
-                                    directory, rules, key, "unit", language, ".", "dev", [], directory, environment, junit, scratch
+                                    directory, key, "unit", language, ".", "dev", [], directory, environment, junit, scratch
                                 )
                         finally:
                             scratch_directory.close()
                         self.assertEqual((result["outcome"], result["passed"], result["failed"], result["skipped"]), ("passed", 1, 0, 1))
-                        self.assertEqual(result["durations"], [("fixture", "passes", directory.name, seconds)])
+                        owner = "fixture" if language == "rust" else directory.name
+                        self.assertEqual(result["durations"], [("fixture", "passes", owner, seconds)])
                         destination = report.location(directory, "dev", key)
                         self.assertEqual((destination / "junit.xml").read_text(), document)
                         self.assertEqual(
@@ -184,57 +182,6 @@ class RunTests(unittest.TestCase):
                         )
                 finally:
                     temporary_directory.cleanup()
-
-    def test_script_hang_kills_owned_process_tree(self) -> None:
-        temporary_directory = tempfile.TemporaryDirectory()
-        temporary = temporary_directory.name
-        try:
-            directory = Path(temporary).resolve()
-            rules = policy.load(ROOT)
-            process = Mock(pid=1234, stdout=None, stderr=None, stdin=None)
-            process.wait.side_effect = [subprocess.TimeoutExpired("fixture", rules.deadline("system")), 0, 0]
-            process.poll.return_value = None
-            scratch_directory = lanes.prepare_scratch(directory, "system-typescript", "dev")
-            scratch = scratch_directory.path
-            try:
-                junit = scratch / "junit.xml"
-                junit.write_text('<testsuite><testcase name="finished"/></testsuite>', encoding="utf-8")
-                with (
-                    patch.object(job, "own_children"),
-                    patch.object(execution.subprocess, "Popen", return_value=process) as spawn,
-                    patch.object(execution.subprocess, "run") as terminate,
-                    patch.object(execution.os, "killpg", create=True) as kill_group,
-                ):
-                    result = lanes.record(
-                        directory,
-                        rules,
-                        "system-typescript",
-                        "system",
-                        "typescript",
-                        ".",
-                        "dev",
-                        ["fixture"],
-                        directory,
-                        None,
-                        junit,
-                        scratch,
-                    )
-                self.assertIn("fixture", spawn.call_args.args[0])
-                self.assertEqual(process.wait.call_args_list[0].kwargs, {"timeout": rules.deadline("system")})
-                if os.name == "nt":
-                    terminate.assert_called_once()
-                    self.assertEqual(terminate.call_args.args[0], ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"])
-                    kill_group.assert_not_called()
-                else:
-                    terminate.assert_not_called()
-                    kill_group.assert_called_once_with(process.pid, execution.signal.SIGKILL)
-                process.kill.assert_called_once_with()
-                self.assertEqual(process.wait.call_count, 3)
-            finally:
-                scratch_directory.close()
-            self.assertEqual(result["outcome"], "failed")
-        finally:
-            temporary_directory.cleanup()
 
 
 # === Public Functions === #

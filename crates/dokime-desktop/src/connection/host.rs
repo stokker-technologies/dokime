@@ -570,9 +570,6 @@ fn expired(opened: Instant) -> bool {
 
 /* === Private Functions === */
 
-/// The WebView always receives one generated `harmos.model.v1.Failure` protobuf in
-/// `error.detail.details`, including plain statuses. Postcard is a host carrier
-/// encoding, never a desktop wire contract. Unknown bytes remain support diagnostics.
 fn log_plugin_failure(entry: &PluginEntry, seen: &mut HashMap<String, (u64, model::Failure)>) -> bool {
     let Some(failure) = &entry.failure else {
         seen.remove(&entry.name);

@@ -27,7 +27,6 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 from ..build import paths
-from ..prepare import generated
 from ..process import spawn_flags
 from . import archive, policy, report
 
@@ -70,24 +69,6 @@ def command(category: str, language: str, profile: str, workers: int, archive_di
             extra = ["-n", str(workers), "--dist=worksteal", "--max-worker-restart=0"]
         elif category == "acceptance":
             extra = ["--build-profile", profile]
-    elif language == "typescript":
-        arguments += ["--project", "crates/dokime-gui"]
-        if category == "system":
-            extra = ["node", "e2e/system.ts", "--profile", profile, "--junit", "{junit}"]
-        elif category in ("unit", "integration"):
-            extra = [
-                "node",
-                "./node_modules/vitest/vitest.mjs",
-                "run",
-                f"tests/{category}",
-                "--reporter=default",
-                "--reporter=junit",
-                "--outputFile.junit={junit}",
-                "--testTimeout={timeout_ms}",
-                f"--maxWorkers={workers}",
-            ]
-        else:
-            raise policy.TestError(f"Run Schedule Tests: no native command for {category}-{language}")
     else:
         raise policy.TestError(f"Run Schedule Tests: no native command for {category}-{language}")
     return arguments + (["--", *extra] if extra else [])
@@ -99,12 +80,8 @@ def prepare(directory: Path, profile: str) -> None:
     lanes = policy.lanes(directory)
     if not lanes:
         raise policy.TestError("Run Schedule Tests: no declared test lanes")
-    worker_pools = sum(
-        language == "rust" or language == "typescript" and category != "system" or language == "python" and category == "integration"
-        for category, language in lanes
-    )
-    desktop = int(("system", "typescript") in lanes)
-    workers = max(1, ((os.process_cpu_count() or 1) - desktop) // max(1, worker_pools))
+    worker_pools = sum(language == "rust" or language == "python" and category == "integration" for category, language in lanes)
+    workers = max(1, (os.process_cpu_count() or 1) // max(1, worker_pools))
     destination = report.native_directory(directory, Path("target/test-reports") / f"run-{profile}-{paths.target()}")
     for name in ("time-summary.md", "time-summary.json", "prepared.json"):
         (destination / name).unlink(missing_ok=True)
@@ -113,7 +90,6 @@ def prepare(directory: Path, profile: str) -> None:
     (destination / "integration-python-tooling.json").unlink(missing_ok=True)
 
     archive.install_wheels(directory, profile)
-    generated.restore(profile)
     extracted = Path(tempfile.mkdtemp(prefix="inputs-", dir=destination))
     if any(language == "rust" for _, language in lanes):
         archive.extract(directory, profile, extracted)

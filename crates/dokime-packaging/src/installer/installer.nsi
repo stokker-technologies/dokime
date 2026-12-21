@@ -84,30 +84,6 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-Section "WebView2"
-  ; Read Both Runtime Scopes; Bootstrap Missing Runtimes as the Current User.
-  ReadRegStr $0 HKCU "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
-  ${If} $0 == ""
-    ReadRegStr $0 HKLM "Software\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
-  ${EndIf}
-  ${If} $0 == ""
-    InitPluginsDir
-    {{#if webview2_bootstrapper_path}}
-    File "/oname=$PLUGINSDIR\webview2.exe" "{{webview2_bootstrapper_path}}"
-    {{else}}
-    NSISdl::download "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$PLUGINSDIR\webview2.exe"
-    Pop $0
-    ${If} $0 != "success"
-      Abort "Install the WebView2 Runtime for This User and Run Setup Again."
-    ${EndIf}
-    {{/if}}
-    ExecWait '"$PLUGINSDIR\webview2.exe" /silent /install' $0
-    ${If} $0 != 0
-      Abort "Install the WebView2 Runtime for This User and Run Setup Again."
-    ${EndIf}
-  ${EndIf}
-SectionEnd
-
 Section "Install"
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   SetOutPath "$INSTDIR"

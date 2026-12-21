@@ -1,5 +1,4 @@
 packages:
-  - crates/dokime-gui
   - sites/docs
 
 overrides:

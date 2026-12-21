@@ -27,7 +27,7 @@ from unittest.mock import patch
 import dokime_tools.build.rust.tests
 import dokime_tools.test.archive
 from dokime_tools.build import cargo, cli_fixtures, desktop_fixtures, host_fixtures, lint, paths
-from dokime_tools.prepare import generated
+from dokime_tools.build import report as report_build
 
 # Type Checking Imports
 
@@ -136,7 +136,7 @@ class HostFixtureTests(unittest.TestCase):
             report.write_bytes(b"report")
             with (
                 patch.object(host_fixtures.configuration, "ROOT", root),
-                patch.object(host_fixtures.generated, "prepare") as prepare,
+                patch.object(host_fixtures.report, "generate") as prepare,
                 patch.object(host_fixtures.subprocess, "run") as run,
                 patch.object(host_fixtures.shutil, "copy2") as copy,
             ):
@@ -165,7 +165,7 @@ class HostFixtureTests(unittest.TestCase):
                 with (
                     self.subTest(consumer=consume),
                     patch.object(host_fixtures.configuration, "ROOT", Path(temporary_directory.name)),
-                    patch.object(generated, "prepare", side_effect=ValueError("generation failed")),
+                    patch.object(report_build, "generate", side_effect=ValueError("generation failed")),
                     patch.object(host_fixtures.subprocess, "run") as run,
                     patch.object(cargo, "clippy") as clippy,
                     patch.object(cargo, "archive") as archive,
@@ -214,7 +214,7 @@ class HostFixtureTests(unittest.TestCase):
                 with (
                     self.subTest(language=language),
                     patch.object(host_fixtures.configuration, "ROOT", root),
-                    patch.object(host_fixtures.generated, "prepare") as prepare,
+                    patch.object(host_fixtures.report, "generate") as prepare,
                     patch.object(host_fixtures.subprocess, "run") as run,
                     patch.object(host_fixtures.protocol, "library", return_value=root / "library"),
                     patch.object(host_fixtures.shutil, "copy2"),
@@ -276,7 +276,7 @@ class HostFixtureTests(unittest.TestCase):
             report.write_bytes(b"report")
             with (
                 patch.object(host_fixtures.configuration, "ROOT", root),
-                patch.object(host_fixtures.generated, "prepare"),
+                patch.object(host_fixtures.report, "generate"),
                 patch.object(host_fixtures.subprocess, "run") as run,
                 patch.object(host_fixtures.protocol, "library", return_value=root / "library"),
                 patch.object(host_fixtures.shutil, "copy2"),
@@ -321,7 +321,7 @@ class HostFixtureTests(unittest.TestCase):
                 output = paths.output(root, "build", profile)
                 fixtures = output / "fixtures/host"
                 fixtures.mkdir(parents=True)
-                for name in ("dokime", "dokime-rust-thermal", "plugin-obc"):
+                for name in ("dokime", "plugin-obc"):
                     (fixtures / f"{name}{extension}").write_bytes(profile.encode())
                 with (
                     self.subTest(profile=profile),
@@ -330,13 +330,10 @@ class HostFixtureTests(unittest.TestCase):
                     patch.object(desktop_fixtures.archive, "stamp"),
                 ):
                     desktop_fixtures.build(profile)
-                    self.assertEqual((output / "fixtures/desktop" / f"dokime{extension}").read_bytes(), profile.encode())
-                    commands = [call.args[0] for call in run.call_args_list]
-                    self.assertEqual({command[0] for command in commands}, {str(fixtures / f"dokime{extension}")})
-                    self.assertEqual(
-                        [Path(command[-1]).name for command in commands],
-                        ["thermal.dokime", "plugin-obc.dokime"],
-                    )
+                    run.assert_called_once()
+                    command = run.call_args.args[0]
+                    self.assertEqual(command[0], str(fixtures / f"dokime{extension}"))
+                    self.assertEqual(Path(command[-1]), output / "fixtures/desktop/plugin-obc.dokime")
                     (fixtures / f"dokime{extension}").unlink()
                     self.assertRaises(ValueError, desktop_fixtures.build, profile)
             finally:
@@ -376,7 +373,7 @@ class HostFixtureTests(unittest.TestCase):
                 with (
                     self.subTest(profile=profile),
                     patch.object(host_fixtures.configuration, "ROOT", root),
-                    patch.object(host_fixtures.generated, "prepare"),
+                    patch.object(host_fixtures.report, "generate"),
                     patch.object(host_fixtures.protocol, "library", return_value=root / "library"),
                     patch.object(host_fixtures.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run,
                 ):

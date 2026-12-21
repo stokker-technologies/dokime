@@ -20,7 +20,7 @@ inputs:
   prepare-arguments:
     description: Arguments for Project Preparation
     required: false
-    default: ''
+    default: '--without-docs'
   cache-backend:
     description: Cache-backend
     required: false

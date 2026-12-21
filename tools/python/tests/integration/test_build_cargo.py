@@ -13,7 +13,6 @@
 import io
 import os
 import shlex
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -28,7 +27,7 @@ from unittest.mock import patch
 # Local Imports
 import dokime_tools.build.rust.__main__
 import dokime_tools.task.test
-from dokime_tools.build import cargo, organization
+from dokime_tools.build import cargo
 from dokime_tools.ci import tasks
 from dokime_tools.test import archive
 
@@ -166,50 +165,6 @@ class CompilerEnvironmentTests(unittest.TestCase):
         self.assertEqual(source, {"CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER": "link.exe"})
 
 
-class IconInputTests(unittest.TestCase):
-    def test_icon_generation_does_not_rewrite_identical_compiler_inputs(self) -> None:
-        temporary_directory = tempfile.TemporaryDirectory()
-        temporary = temporary_directory.name
-        try:
-            root = Path(temporary)
-            brand = root / "assets/organization"
-            (brand / "icons").mkdir(parents=True)
-            (brand / "icons/icon.png").write_bytes(b"source fixture")
-            destination = root / "crates/dokime-gui/src-tauri/icons"
-            destination.mkdir(parents=True)
-            small = b"ic08" + (13).to_bytes(4, "big") + b"small"
-            large = b"ic09" + (13).to_bytes(4, "big") + b"large"
-            header = b"icns" + (8 + len(small) + len(large)).to_bytes(4, "big")
-            outputs = {"icon.ico": b"icon fixture", "64x64.png": b"png fixture", "icon.icns": header + large + small}
-
-            def render(command: list[str], **options: Any) -> None:
-                directory = Path(command[command.index("--output") + 1])
-                for name, content in outputs.items():
-                    (directory / name).write_bytes(content)
-
-            with (
-                patch.object(organization.configuration, "ROOT", root),
-                patch.object(organization, "BRAND", brand),
-                patch.object(organization.subprocess, "run", side_effect=render),
-                patch.object(shutil, "copyfile", wraps=shutil.copyfile) as copies,
-            ):
-                organization.generate_icons()
-                self.assertEqual(copies.call_count, len(outputs))
-                self.assertEqual((destination / "icon.icns").read_bytes(), header + small + large)
-                outputs["icon.icns"] = header + small + large
-                organization.generate_icons()
-                self.assertEqual(copies.call_count, len(outputs))
-                outputs["icon.ico"] = b"changed icon fixture"
-                organization.generate_icons()
-                self.assertEqual(copies.call_count, len(outputs) + 1)
-                self.assertEqual((destination / "icon.ico").read_bytes(), outputs["icon.ico"])
-                for invalid in (b"icns", b"icns" + (16).to_bytes(4, "big") + b"ic08" + bytes(4)):
-                    outputs["icon.icns"] = invalid
-                    self.assertRaises(ValueError, organization.generate_icons)
-        finally:
-            temporary_directory.cleanup()
-
-
 class FocusedCargoTests(unittest.TestCase):
     def test_focused_test_passes_features_before_harness_arguments(self) -> None:
         arguments = [
@@ -284,7 +239,7 @@ class FocusedCargoTests(unittest.TestCase):
         command = shlex.split(output.getvalue())
         output.close()
         self.assertEqual(result, 0)
-        self.assertEqual(command, ["mise", "run", "build:product", "--", "--profile", "dev"])
+        self.assertEqual(command, ["mise", "run", "build:rust", "--", "--profile", "dev"])
         receive.assert_not_called()
         send.assert_not_called()
         execute.assert_not_called()

@@ -37,10 +37,8 @@ def select(args: argparse.Namespace, profile: list[str]) -> list[tuple[str, list
         tasks = [("build:rust:bench", ["--binary", args.binary] if args.binary else [])]
     elif args.artifact == "tests":
         tasks = [("build:rust:tests", profile + (["--timings"] if args.timings else []))]
-    elif args.language:
-        tasks = [(f"build:{args.language}", profile)]
     else:
-        tasks = [("build:product", profile)]
+        tasks = [(f"build:{args.language or 'rust'}", profile)]
     return tasks
 
 

@@ -53,43 +53,6 @@ DOWNLOAD_ATTEMPTS = 6
 DOWNLOAD_BASE_DELAY_S = 2
 DOWNLOAD_MAX_DELAY_S = 30
 
-# These Published npm Versions Omit Standalone License Files.
-SHELL_LICENSE_SOURCES = {
-    (
-        "@bufbuild/protobuf",
-        "2.17.0",
-    ): "https://raw.githubusercontent.com/bufbuild/protobuf-es/01a8c3b7c95d17758c641b2b9e8ee2f14a3ee9d7/LICENSE",
-}
-
-# These Published npm Versions Declare MIT but Publish No License Text Upstream; Their Manifest Author Holds the Copyright.
-SHELL_DECLARED_MIT = {
-    ("is-reference", "3.0.3"): "Rich Harris",
-    ("locate-character", "3.0.0"): "Rich Harris",
-}
-
-MIT_TEXT = """MIT License
-
-Copyright (c) {holder}
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-"""
-
 # These Published Python Wheels Omit Standalone License Files.
 PYTHON_LICENSE_SOURCES = {
     ("grpcio-tools", "1.85.1"): (
@@ -229,52 +192,6 @@ def python_notices(lock: dict) -> tuple[str, int]:
         count += 1
     print(f"Python wheels: {cache_hits} cache hits, {downloads} downloads; {license_downloads} pinned license sources", file=sys.stderr)
     return "\n\n".join(sections), count
-
-
-def shell_notices(document: dict) -> tuple[str, int]:
-    """Include Installed License Text for Every Production pnpm Dependency."""
-    sections = ["Shell Production Dependency Notices"]
-    inventory = set()
-    for license_name, packages in sorted(document.items()):
-        for package in packages:
-            versions = package.get("versions", [package.get("version", "")])
-            sections.append(f"\n{package['name']} {', '.join(versions)}\n{license_name}")
-            inventory.update((package["name"], version) for version in versions)
-            texts = set()
-            for path in package["paths"]:
-                if not Path(path).is_dir():
-                    raise policy.ToolError(
-                        f"Collect Third-Party Notices: missing shell dependency: {path}; run pnpm install in crates/dokime-gui"
-                    )
-                for source in sorted(Path(path).iterdir()):
-                    if source.is_file() and source.name.lower().startswith(("license", "licence", "copying", "notice")):
-                        texts.add(source.read_text(encoding="utf-8"))
-            if not texts:
-                for version in versions:
-                    holder = SHELL_DECLARED_MIT.get((package["name"], version))
-                    if holder is not None and license_name == "MIT":
-                        texts.add(
-                            "License Text: Declared MIT by the Published Manifest; Upstream Publishes No License File\n\n"
-                            + MIT_TEXT.format(holder=holder)
-                        )
-                        continue
-                    url = SHELL_LICENSE_SOURCES.get((package["name"], version))
-                    if url is None:
-                        raise policy.ToolError(f"Collect Third-Party Notices: missing shell license text: {package['name']}")
-                    texts.add(f"License Source: {url}\n\n" + download(url).decode("utf-8"))
-            if package["name"] == "@bufbuild/protobuf":
-                for path in package["paths"]:
-                    for relative in ("dist/esm/index.js", "dist/esm/wire/varint.js"):
-                        header = []
-                        for line in (Path(path) / relative).read_text(encoding="utf-8").splitlines():
-                            if not line.startswith("//"):
-                                break
-                            header.append(line.removeprefix("//").lstrip())
-                        if not header:
-                            raise policy.ToolError(f"Collect Third-Party Notices: missing protobuf copyright header: {relative}")
-                        texts.add("\n".join(header))
-            sections.extend(sorted(texts))
-    return "\n\n".join(sections), len(inventory)
 
 
 def native_notices(sources: dict[str, Path]) -> str:
@@ -478,17 +395,11 @@ def generate(directory: Path, *, strict: bool = True) -> dict:
         for crates_item in crates_license_["used_by"]:
             crates.add((crates_item["crate"]["name"], crates_item["crate"]["version"]))
 
-    if not (directory / "crates/dokime-gui/node_modules").is_dir():
-        raise policy.ToolError("Collect Third-Party Notices: missing shell dependencies; run pnpm install in crates/dokime-gui")
-    shell = json.loads(
-        policy.execute(directory, ["pnpm", "--dir", "crates/dokime-gui", "licenses", "list", "--prod", "--json"], capture=True)
-    )
-    shell_text, shell_count = shell_notices(shell)
     python_text, python_count = python_notices(tomllib.loads((directory / "uv.lock").read_text(encoding="utf-8")))
-    text = (output / "rust.txt").read_text(encoding="utf-8") + "\n\n" + shell_text + "\n\n" + python_text + "\n"
+    text = (output / "rust.txt").read_text(encoding="utf-8") + "\n\n" + python_text + "\n"
     shutil.copyfile(directory / "NOTICE", output / "NOTICE")
     (output / "THIRD-PARTY-NOTICES").write_text(text, encoding="utf-8", newline="\n")
-    counts = {"rust": len(crates), "shell": shell_count, "python": python_count}
+    counts = {"rust": len(crates), "python": python_count}
     (output / "counts.json").write_text(json.dumps(counts, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(counts))
     return counts

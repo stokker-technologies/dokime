@@ -24,7 +24,7 @@ import dokime_tools.test.scratch
 
 from .. import temporary
 from ..build import paths
-from . import archive, execution, nextest, policy, pytest, report, traces, vitest
+from . import archive, execution, nextest, policy, pytest, report, traces
 
 # Type Checking Imports
 
@@ -33,7 +33,6 @@ from . import archive, execution, nextest, policy, pytest, report, traces, vites
 # === Constants === #
 
 COVERAGE_VARIABLE = "COVERAGE"
-SCRIPTS = ("typescript", "javascript")
 
 # === Types === #
 
@@ -95,8 +94,7 @@ def run(
             command = pytest.run(cwd, f"tests/{category}", deadline, junit, arguments)
             environment = pytest.environment(directory)
         else:
-            junit = scratch / "junit.xml"
-            command = vitest.run(extra, junit, deadline)
+            raise policy.TestError(f"Unsupported test language {language}")
 
         environment["TEST_PROFILE"] = profile
         if language == "python" and category == "system":
@@ -119,7 +117,6 @@ def run(
         try:
             lane = record(
                 directory,
-                rules,
                 key,
                 category,
                 language,
@@ -164,7 +161,6 @@ def prepare_scratch(directory: Path, key: str, profile: str) -> temporary.Direct
 
 def record(
     directory: Path,
-    rules: policy.Policy,
     key: str,
     category: str,
     language: str,
@@ -181,10 +177,7 @@ def record(
     destination = report.location(directory, profile, key)
     scratch_root = dokime_tools.test.scratch.Root(environment, destination)
     try:
-        if language in SCRIPTS:
-            status = execution.execute(command, cwd, scratch_root.environment, timeout_s=rules.deadline(category))
-        else:
-            status = execution.execute(command, cwd, scratch_root.environment)
+        status = execution.execute(command, cwd, scratch_root.environment)
     finally:
         scratch_root.close()
     seconds = time.time() - started

@@ -87,7 +87,7 @@ def collect(directory: Path) -> tuple[dict, list[Path]]:
             if path.name == "coverage.xml":
                 root = ElementTree.fromstring(path.read_bytes())
                 parts = path.relative_to(source).parts
-                language = next((part for part in parts if part in {"rust", "python", "typescript"}), "unknown")
+                language = next((part for part in parts if part in {"rust", "python"}), "unknown")
                 coverage.append(
                     {
                         "language": language,

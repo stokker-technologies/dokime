@@ -76,19 +76,19 @@ lane = "uv run --no-sync --project tools/python python -m dokime_tools.test.run 
 
 [tasks."prepare"]
 description = "Prepare Tools and Inputs"
-usage = 'flag "--refresh-lock" help="Refresh the Python Workspace Lock Before Synchronizing"; flag "--without-frontend" help="Prepare Only Python Tooling and SDK Inputs"; flag "--tools-only" help="Prepare Only Repository Tooling"; flag "--docs-only" help="Prepare Tooling and Documentation Dependencies"'
+usage = 'flag "--refresh-lock" help="Refresh the Python Workspace Lock Before Synchronizing"; flag "--without-docs" help="Prepare Only Python Tooling and SDK Inputs"; flag "--tools-only" help="Prepare Only Repository Tooling"; flag "--docs-only" help="Prepare Tooling and Documentation Dependencies"'
 run = [
   "{% if usage.refresh_lock %}uv lock{% endif %}",
   "uv sync --locked --all-groups",
   "{% if not usage.tools_only and not usage.docs_only %}{{vars.tools}} dokime_tools.build.protocol --inputs-only{% endif %}",
   "{% if not usage.tools_only and not usage.docs_only %}mise run build:python{% endif %}",
   "{% if not usage.tools_only and not usage.docs_only %}mise -C sdk/python run install{% endif %}",
-  "{% if not usage.tools_only and (usage.docs_only or not usage.without_frontend) %}pnpm install --frozen-lockfile{% endif %}",
+  "{% if not usage.tools_only and (usage.docs_only or not usage.without_docs) %}pnpm install --frozen-lockfile{% endif %}",
 ]
 
 [tasks."generate:report"]
 description = "Build the Offline HTML Report"
-run = "{{vars.tools}} dokime_tools.build.frontend report"
+run = "{{vars.tools}} dokime_tools.build.report"
 
 [tasks."generate"]
 description = "Generate Every Checked-In Binding From the Contracts"
@@ -169,7 +169,7 @@ run = "{{vars.tools}} dokime_tools.ci.workflow release-verify"
 # === Dev === #
 
 [tasks.dev]
-description = "Start the Desktop with Live Reload and the Shipped Plugins on a Disposable Root"
+description = "Start the Desktop and the Shipped Plugins on a Disposable Root"
 run = "{{vars.tools}} dokime_tools.dev.desktop"
 
 # === Internal Steps === #
@@ -207,7 +207,7 @@ description = "Format TypeScript"
 usage = 'flag "--check"'
 run = [
   "pnpm -r exec biome format{% if usage.check %}{% else %} --write{% endif %} .",
-  "pnpm exec biome format{% if usage.check %}{% else %} --write{% endif %} biome.json tsconfig.json package.json tools/config/vite.base.ts tools/typescript",
+  "pnpm exec biome format{% if usage.check %}{% else %} --write{% endif %} biome.json package.json",
 ]
 
 [tasks."lint:python"]
@@ -229,17 +229,17 @@ env = { CARGO_BUILD_WARNINGS = "deny" }
 [tasks."lint:typescript"]
 hide = true
 description = "Lint TypeScript"
-run = ["pnpm -r exec biome lint .", "pnpm exec biome lint biome.json tsconfig.json package.json tools/config/vite.base.ts tools/typescript"]
+run = ["pnpm -r exec biome lint .", "pnpm exec biome lint biome.json package.json"]
 
 [tasks."typecheck:typescript"]
 hide = true
-description = "Typecheck Frontend Workspace Packages"
+description = "Typecheck the Documentation Site"
 usage = 'flag "--project <project>"'
 run = "{% if usage.project %}pnpm --dir {{usage.project}} run typecheck{% else %}pnpm -r --if-present run typecheck{% endif %}"
 
 [tasks.screenshots]
 hide = true
-description = "Capture Product Screenshots"
+description = "Validate Product Screenshots"
 run = "{{vars.tools}} dokime_tools.ci.tasks screenshots"
 
 [tasks."check:python"]
@@ -286,12 +286,6 @@ hide = true
 description = "Check TypeScript Formatting and Lint Without Type Checking"
 run = [{ task = "format:typescript --check" }, { task = "lint:typescript" }]
 
-[tasks."build:product"]
-hide = true
-description = "Build Shipping Binaries, Bundles and Frontend"
-usage = 'flag "--profile <profile>" default="dev"'
-run = [{ task = "build:typescript --profile {{usage.profile}}" }, { task = "build:rust --profile {{usage.profile}}" }]
-
 [tasks."build:python"]
 hide = true
 description = "Build the Pure Python SDK Wheel"
@@ -302,7 +296,10 @@ run = "{{vars.tools}} dokime_tools.build.python --profile {{usage.profile}}"
 hide = true
 description = "Build Shipping Native Executables and Plugin Bundle"
 usage = 'flag "--profile <profile>" default="dev"'
-run = "{{vars.tools}} dokime_tools.release.sbom --auditable {{usage.profile}} -- python -m dokime_tools.build.rust --profile {{usage.profile}}"
+run = [
+  { task = "generate:report" },
+  "{{vars.tools}} dokime_tools.release.sbom --auditable {{usage.profile}} -- python -m dokime_tools.build.rust --profile {{usage.profile}}",
+]
 
 [tasks."build:rust:tests"]
 hide = true
@@ -318,7 +315,7 @@ run = [
 
 [tasks."build:desktop-fixtures"]
 hide = true
-description = "Build and Export Desktop SDK Fixtures"
+description = "Bundle the OBC Plugin for Runtime System Tests"
 usage = 'flag "--profile <profile>" default="dev"'
 run = "{{vars.tools}} dokime_tools.build.desktop_fixtures --profile {{usage.profile}}"
 
@@ -334,16 +331,10 @@ description = "Build and Export Execution Host SDK Fixtures"
 usage = 'flag "--profile <profile>" default="dev"; flag "--language <language>"; flag "--fixture <fixture>"; flag "--export"'
 run = "{{vars.tools}} dokime_tools.build.host_fixtures --profile {{usage.profile}}{% if usage.language %} --language {{usage.language}}{% endif %}{% if usage.fixture %} --fixture {{usage.fixture}}{% endif %}{% if usage.export %} --export{% endif %}"
 
-[tasks."build:typescript"]
-hide = true
-description = "Build the Generated GUI Client and Frontend"
-usage = 'flag "--profile <profile>" default="dev"'
-run = "{{vars.tools}} dokime_tools.build.typescript --profile {{usage.profile}}"
-
 [tasks."build:rust:bench"]
 hide = true
 description = "Build Native Benchmarks and Matching Hosts"
-usage = 'flag "--binary <binary>" { choices "protocol" "storage" "plugins" "desktop" }'
+usage = 'flag "--binary <binary>" { choices "protocol" "storage" "plugins" }'
 run = "{{vars.tools}} dokime_tools.build.bench{% if usage.binary %} --binary {{usage.binary}}{% endif %}"
 
 [tasks."test:python"]
@@ -471,10 +462,9 @@ hide = true
 description = "Measure Rust Coverage over Instrumented Lanes"
 usage = 'flag "--profile <profile>" default="dev"'
 run = [
-  "{{vars.tools}} dokime_tools.prepare.generated --profile {{usage.profile}}",
   "mise run generate:report",
   "{{vars.tools}} dokime_tools.test.archive --install-wheels --profile {{usage.profile}}",
-  "{{vars.tools}} dokime_tools.test.run coverage --language rust --profile {{usage.profile}} -- --features dokime-gui/testing",
+  "{{vars.tools}} dokime_tools.test.run coverage --language rust --profile {{usage.profile}}",
 ]
 
 [tasks."test:rust:acceptance"]
@@ -486,7 +476,6 @@ flag "--prepared"
 flag "--select <select>"
 '''
 run = [
-  "{% if not usage.prepared %}{{vars.tools}} dokime_tools.prepare.generated --profile {{usage.profile}}{% endif %}",
   '''{% if usage.prepared %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category acceptance --language rust{% else %}{{vars.lane}} --profile {{usage.profile}} --category acceptance --language rust{% if usage.select %} -- -E "{{usage.select}}"{% endif %}{% endif %}''',
 ]
 
@@ -503,7 +492,7 @@ run = '''{{vars.tools}} dokime_tools.test.run bench --tier micro{% if usage.bina
 
 [tasks."bench:rust:system"]
 hide = true
-description = "Measure Prepared System Benchmarks: Storage, Plugins and Desktop"
+description = "Measure Prepared System Benchmarks: Storage and Plugins"
 usage = '''
 flag "--binary <binary>"
 flag "--select <select>"
@@ -511,7 +500,6 @@ flag "--refresh-baseline"
 flag "--once"
 '''
 run = [
-  "{% if not usage.binary or usage.binary == 'desktop' %}{{vars.tools}} dokime_tools.prepare.generated --profile bench{% endif %}",
   '''{{vars.tools}} dokime_tools.test.run bench --tier system{% if usage.binary %} --binary {{usage.binary}}{% endif %}{% if usage.refresh_baseline %} --refresh-baseline{% endif %}{% if usage.select or usage.once %} --{% endif %}{% if usage.once %} --test{% endif %}{% if usage.select %} "{{usage.select}}"{% endif %}''',
 ]
 
@@ -526,72 +514,9 @@ flag "--output <output>" help="Report Directory; target/soak/<start>-<process> b
 flag "--no-sync" help="Skip Syncing Through the Local Fabric Stand-In"
 '''
 run = [
-  "{{vars.tools}} dokime_tools.prepare.generated --generate --stage --profile {% if usage.quick %}dev{% else %}bench{% endif %}",
+  "mise run generate:report",
   "cargo build --locked --profile {% if usage.quick %}dev{% else %}bench{% endif %} --package dokime-runtime --bin dokime-host --package plugin-obc --bin plugin-obc --package plugin-fabric --bin plugin-fabric --package dokime-benches --bin soak",
   "cargo run --locked --profile {% if usage.quick %}dev{% else %}bench{% endif %} --package dokime-benches --bin soak -- --interval {{usage.interval}}{% if usage.quick %} --quick{% endif %}{% if usage.duration %} --duration {{usage.duration}}{% endif %}{% if usage.rotate %} --rotate {{usage.rotate}}{% endif %}{% if usage.output %} --output {{usage.output}}{% endif %}{% if usage.no_sync %} --no-sync{% endif %}",
-]
-
-[tasks."test:typescript"]
-hide = true
-description = "Test TypeScript Layers"
-usage = '''
-flag "--profile <profile>" default="dev"
-flag "--prepared"
-'''
-depends = [
-  "test:typescript:unit --profile {{usage.profile}}{% if usage.prepared %} --prepared{% endif %}",
-  "test:typescript:integration --profile {{usage.profile}}{% if usage.prepared %} --prepared{% endif %}",
-  "test:typescript:system --profile {{usage.profile}}{% if usage.prepared %} --prepared{% endif %}",
-]
-
-[tasks."prepare:desktop"]
-hide = true
-description = "Prepare the Native WebView Driver"
-run = "{{vars.tools}} dokime_tools.ci.bootstrap --desktop --gui-runtime"
-
-[tasks."test:typescript:system"]
-hide = true
-description = "Test Desktop Execution and Connection Journeys"
-usage = '''
-flag "--profile <profile>" default="dev"
-flag "--prepared"
-flag "--select <select>"
-'''
-run = [
-  "{% if not usage.prepared %}{{vars.tools}} dokime_tools.prepare.generated --profile {{usage.profile}}{% endif %}",
-  '''{% if usage.prepared %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category system --language typescript{% else %}{{vars.lane}} --profile {{usage.profile}} --category system --language typescript --project crates/dokime-gui -- node e2e/system.ts --profile {{usage.profile}} --junit {junit}{% if usage.select %} --select {{usage.select}}{% endif %}{% endif %}''',
-]
-
-[tasks."test:typescript:unit"]
-hide = true
-description = "Test Unit TypeScript Against Freshly Generated Modules Without Rewriting Sources"
-
-usage = '''
-flag "--profile <profile>" default="dev"
-flag "--prepared"
-flag "--select <select>"
-flag "--project <project>" default="crates/dokime-gui"
-'''
-run = [
-  "{% if not usage.prepared %}{{vars.tools}} dokime_tools.prepare.generated --profile {{usage.profile}}{% endif %}",
-  '''{% if usage.prepared and not usage.select and usage.project == 'crates/dokime-gui' %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category unit --language typescript{% endif %}''',
-  '''{% if not usage.prepared or usage.select or usage.project != 'crates/dokime-gui' %}{{vars.lane}} {% if usage.prepared %}--prepared {% endif %}--profile {{usage.profile}} --category unit --language typescript --project {{usage.project}} -- node ./node_modules/vitest/vitest.mjs run {% if usage.select %}{{usage.select}}{% else %}tests/unit{% endif %} --reporter=default --reporter=junit --outputFile.junit={junit} --testTimeout={timeout_ms}{% endif %}''',
-]
-
-[tasks."test:typescript:integration"]
-hide = true
-description = "Test Integration TypeScript Against Freshly Generated Modules Without Rewriting Sources"
-
-usage = '''
-flag "--profile <profile>" default="dev"
-flag "--prepared"
-flag "--select <select>"
-flag "--project <project>" default="crates/dokime-gui"
-'''
-run = [
-  "{% if not usage.prepared %}{{vars.tools}} dokime_tools.prepare.generated --profile {{usage.profile}}{% endif %}",
-  '''{% if usage.prepared and not usage.select and usage.project == 'crates/dokime-gui' %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category integration --language typescript{% endif %}''',
-  '''{% if not usage.prepared or usage.select or usage.project != 'crates/dokime-gui' %}{{vars.lane}} {% if usage.prepared %}--prepared {% endif %}--profile {{usage.profile}} --category integration --language typescript --project {{usage.project}} -- node ./node_modules/vitest/vitest.mjs run {% if usage.select %}{{usage.select}}{% else %}tests/integration{% endif %} --reporter=default --reporter=junit --outputFile.junit={junit} --testTimeout={timeout_ms}{% endif %}''',
 ]
 
 [tasks."package:python"]
@@ -633,7 +558,6 @@ run = [
   { tasks = [
     "test:python --profile {{usage.profile}} --prepared",
     "test:rust --profile {{usage.profile}} --prepared",
-    "test:typescript --profile {{usage.profile}} --prepared",
   ] },
   "{{vars.tools}} dokime_tools.test.schedule --finish --profile {{usage.profile}}",
 ]
@@ -652,11 +576,6 @@ run = "{{vars.tools}} dokime_tools.release.run finalize"
 hide = true
 description = "Publish the Pure Python SDK to Its Registry"
 run = "{{vars.tools}} dokime_tools.release.run python"
-
-[tasks."generate:typescript"]
-hide = true
-description = "Generate Desktop Messages from Frozen Definitions"
-run = "{{vars.tools}} dokime_tools.prepare.generated --generate"
 
 [tasks.ci]
 hide = true

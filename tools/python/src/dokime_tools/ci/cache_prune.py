@@ -92,6 +92,7 @@ def run(request: Request | None = None) -> int:
             # A Concurrent Run or Provider Eviction Already Removed It.
             if error.code != 404:
                 raise
+            error.close()
             continue
         released += cache.get("size_in_bytes", 0)
         print(f"Prune Cache: {cache['ref']} {cache['key']}", flush=True)

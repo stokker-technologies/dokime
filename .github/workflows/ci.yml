@@ -24,7 +24,6 @@ env:
   MISE_EXPERIMENTAL: '1'
   CARGO_INCREMENTAL: '0'
   CARGO_HOME: ${{ github.workspace }}/.cache/cargo
-  pnpm_config_store_dir: ${{ github.workspace }}/.cache/pnpm
   UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
   GIT_CONFIG_COUNT: '1'
   GIT_CONFIG_KEY_0: core.longpaths
@@ -192,7 +191,7 @@ jobs:
       env:
         RESULTS: ${{ toJSON(needs) }}
     env:
-      MISE_ENABLE_TOOLS: python,uv,node,pnpm
+      MISE_ENABLE_TOOLS: python,uv
   rehearsal:
     # Stages Exactly What Publication Uploads and Dry-Runs Every Registry on the Release Review, So Merging It Is the Release.
     name: Release / Rehearsal

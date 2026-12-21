@@ -38,7 +38,7 @@ from . import assembly, changelog, definition, verification
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Assemble Existing Build Outputs")
-    parser.add_argument("language", choices=("rust", "python", "typescript", "native"))
+    parser.add_argument("language", choices=("rust", "python", "native"))
     parser.add_argument("--profile", choices=("dev", "release"), default="dev")
     parser.add_argument("--target")
     options = parser.parse_args()
@@ -132,8 +132,7 @@ def main() -> None:
             scratch_directory.close()
         return
     else:
-        kind = {"typescript": "web", "native": "bin"}[options.language]
-        source = paths.output(directory, "build", options.profile, options.target) / kind
+        source = paths.output(directory, "build", options.profile, options.target) / "bin"
     paths.replace(directory, source, destination / options.language)
 
 
