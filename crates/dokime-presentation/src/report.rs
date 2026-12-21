@@ -769,7 +769,7 @@ mod tests {
                 ..Default::default()
             }];
             let chart = chart(std::iter::empty(), Some(&execution), &def, None, &theme).unwrap();
-            assert_eq!(chart.statistics, crate::plots::statistics(&descriptor, &data));
+            assert_eq!(chart.statistics, crate::plots::statistics(&crate::plots::descriptor(&def).unwrap(), &data));
             assert_eq!(chart.statistics.rows[0].cells[0].unit, "mV");
             assert_eq!(chart.statistics.rows[0].cells[0].text, exact.to_string());
             assert_eq!(format::compact_decimal(&chart.statistics.rows[0].cells[0].text), "1.15292e+18");

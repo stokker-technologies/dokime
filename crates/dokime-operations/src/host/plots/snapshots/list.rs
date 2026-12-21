@@ -1659,6 +1659,187 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn tables_follow_the_samples_through_live_frozen_and_embedded_reports() {
+        use PlotKind::*;
+        use dokime_protocol::{
+            host::{ReportCapture, ReportExecution},
+            model::{GridChart as Grid, PlotFftOptions, Reduction},
+        };
+        let (_root, store) = readings(&[("x_m", Type::Double), ("y_m", Type::Double), ("level_v", Type::Uint64)]).await;
+        let rows = [1, 2, 2, 2, 3, 4, 5, 6, 20]
+            .into_iter()
+            .enumerate()
+            .map(|(i, cell)| Sample {
+                stream: "readings".into(),
+                source_ns: 1,
+                sequence: i as u64,
+                row: Tracking {
+                    value: i as f64 * 3.,
+                    lost: i as f64 * 4.,
+                    cell,
+                }
+                .encode_to_vec(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        store.append_samples("execution", &rows).await.unwrap();
+        store.flush().await.unwrap();
+        let cut = store.cut("execution").unwrap();
+        let field = |name: &str| Some(FieldReference::new("readings").field(name));
+        let request = |kind: PlotKind| PlotRequest {
+            plot_id: Some(kind.as_str_name().into()),
+            scope: Some(EvidenceScope {
+                execution_id: Some("execution".into()),
+                ..Default::default()
+            }),
+            stream: "readings".into(),
+            plot_type: kind as i32,
+            y_keys: vec!["level_v".into()],
+            ..Default::default()
+        };
+        let requests = vec![
+            PlotRequest {
+                y_keys: vec!["level_v".into(), "y_m".into()],
+                unit: Some("V".into()),
+                ..request(TimeSeries)
+            },
+            PlotRequest {
+                max_points: Some(4),
+                ..request(Histogram)
+            },
+            PlotRequest {
+                x_key: Some("x_m".into()),
+                y_keys: vec!["y_m".into()],
+                max_points: Some(2),
+                ..request(Xy)
+            },
+            PlotRequest {
+                x_key: Some("x_m".into()),
+                y_keys: vec!["y_m".into()],
+                max_points: Some(4),
+                ..request(Trajectory)
+            },
+            PlotRequest { x_key: Some("x_m".into()), ..request(Xy) },
+            PlotRequest {
+                x_key: Some("x_m".into()),
+                ..request(Bar)
+            },
+            PlotRequest {
+                x_key: Some("x_m".into()),
+                ..request(Pie)
+            },
+            PlotRequest {
+                cell_expression: field("x_m"),
+                ..request(HeatStrip)
+            },
+            PlotRequest {
+                grid: Some(Grid {
+                    row: field("x_m"),
+                    column: field("y_m"),
+                    ..Default::default()
+                }),
+                reduction: Some(Reduction::Mean as i32),
+                ..request(GridChart)
+            },
+            request(BoxPlot),
+            PlotRequest {
+                fft: Some(PlotFftOptions {
+                    sample_rate_hz: Some(9.),
+                    ..Default::default()
+                }),
+                ..request(FrequencySeries)
+            },
+            PlotRequest {
+                x_key: Some("x_m".into()),
+                y_keys: vec!["y_m".into()],
+                z_field: Some("level_v".into()),
+                max_points: Some(9),
+                ..request(Contour)
+            },
+        ];
+        let mut requests = requests;
+        requests.push(PlotRequest {
+            max_points: Some(400),
+            ..requests[11].clone()
+        });
+        requests.push(PlotRequest {
+            xy_interval: Some(super::XyInterval::Sigma as i32),
+            max_points: Some(100),
+            ..requests[2].clone()
+        });
+        let live = super::snapshots(&store, requests.clone(), 1000, 0, "epoch", None).await.unwrap();
+        let (reader, _cancel) = store.read_session().unwrap();
+        let frozen = snapshots_at(&reader, &cut, requests, 1000, 0, "epoch").await.unwrap();
+        assert_eq!(live, frozen);
+        let capture = ReportCapture {
+            executions: vec![ReportExecution {
+                plots: Some(SnapshotsListResponse { envelopes: frozen, ..Default::default() }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let report = crate::host::reports::round_trip(&capture);
+        assert_eq!(live, report.executions[0].plots.as_ref().unwrap().envelopes);
+        let data = |i: usize| live[i].payload.as_ref().unwrap();
+        let table = |i| data(i).statistics.as_ref().unwrap();
+        let check = |i, expected: &[f64]| {
+            let row = cells(data(i), 0);
+            assert_eq!(row.len(), expected.len());
+            for (c, &v) in row.iter().zip(expected) {
+                let actual = match c.value.as_ref().and_then(|v| v.kind.as_ref()).unwrap() {
+                    value::Kind::Number(v) => *v,
+                    value::Kind::UnsignedInteger(v) => *v as f64,
+                    other => panic!("{other:?}"),
+                };
+                assert!((actual - v).abs() < 1e-9, "plot {i}: {actual} vs {v}");
+            }
+        };
+        assert_eq!(table(0).columns[1].unit, "V");
+        assert_eq!(cells(data(0), 1)[1].unit.as_deref(), Some("m"));
+        assert!(table(0).columns[0].unit.is_empty());
+        let h = cells(data(1), 0);
+        assert_eq!(count(data(1), 0), 9);
+        assert_eq!(h[1].value.as_ref().unwrap().kind, Some(value::Kind::UnsignedInteger(5)));
+        assert!(matches!(h[2].value.as_ref().unwrap().kind,Some(value::Kind::Number(v)) if (v-(274_f64/9.).sqrt()).abs()<1e-9));
+        assert!(matches!(h[3].value.as_ref().unwrap().kind,Some(value::Kind::Number(v)) if (v-2.).abs()<0.01));
+        for i in [2, 3] {
+            check(i, &[9., 24., 32., 40.]);
+        }
+        assert!(cells(data(4), 0)[3].value.is_none());
+        assert_eq!(table(4).columns[2].unit, "V");
+        let bars = cells(data(5), 0);
+        for (j, n) in [9, 45, 20].into_iter().enumerate() {
+            assert_eq!(bars[j].value.as_ref().unwrap().kind, Some(value::Kind::UnsignedInteger(n)));
+        }
+        assert_eq!(bars[3].value.as_ref().unwrap().kind, Some(value::Kind::Text("24".into())));
+        assert!(data(6).statistics.is_none());
+        for i in [7, 8] {
+            check(i, &[1., 20., 5., 9.]);
+        }
+        assert_eq!(
+            table(10).columns.iter().map(|c| c.unit.as_str()).collect::<Vec<_>>(),
+            ["Hz", "V", "%", "%", "%", "%", "%", "Hz", "dB", "V", "V"]
+        );
+        check(11, &[1.5, 13., 4.8, 5.]);
+        assert_eq!(table(11), table(12));
+        assert_eq!(table(2), table(13));
+
+        store.close_streams("execution").unwrap();
+        store.close("execution", dokime_protocol::model::Termination::Completed, Default::default()).await.unwrap();
+        store.seal("execution", Default::default()).unwrap();
+        let sealed = store.cut("execution").unwrap();
+        let boxes = snapshots_at(&reader, &sealed, vec![request(BoxPlot)], 1000, 0, "epoch").await.unwrap();
+        let row = cells(boxes[0].payload.as_ref().unwrap(), 0);
+        for (c, n) in row.iter().zip([9., 3., 2., 5., 3., 1.]) {
+            assert!(match c.value.as_ref().unwrap().kind {
+                Some(value::Kind::Number(v)) => v == n,
+                Some(value::Kind::UnsignedInteger(v)) => v as f64 == n,
+                _ => false,
+            });
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn nonfinite_samples_are_skipped_like_missing_values_by_every_plot() {
         // Declare a Tracked Distance, an Always-Lost Distance and a Status Record
         let (_root, store) = readings(&[("value", Type::Double), ("lost", Type::Double), ("cell", Type::Uint64)]).await;
