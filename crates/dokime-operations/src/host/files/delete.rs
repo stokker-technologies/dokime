@@ -52,9 +52,9 @@ pub async fn handle(context: &Context, request: FilesDeleteRequest) -> Result<Fi
         let file = request.file.ok_or_else(|| Error::Invalid(format!("{ID}: Supply Its Reference")))?;
         let _guard = context.administration.lock().await;
         let _input = context.inputs.admit(&super::default::key(&file.sha256)).await;
-        super::get::verify(context, &file, None).await?;
+        let deleted = context.host.store().file_deleted(&file)?;
         transfer::authorize(context, &file, false)?;
-        if crate::host::content::retained(context, &file).await? {
+        if !deleted && crate::host::content::retained(context, &file).await? {
             return Err(Error::Precondition(format!("{ID}: Retain Content Attached to Execution Evidence")));
         }
         let receipt = release(context, file, &request.request_id).await?;

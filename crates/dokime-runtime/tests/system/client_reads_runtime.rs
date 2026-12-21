@@ -132,13 +132,14 @@ fn registered_backend_retains_uploaded_content_after_restart() -> Result<(), Box
             let client = Client::from_channel(channel, support::client_settings())?;
             let retained = client.files.get(file.clone()).await?;
             assert_eq!(retained.file, Some(file.clone()));
+            // A Forged Scope Cannot Delete the Original Publication.
+            let mut forged = file.clone();
+            forged.metadata.as_mut().unwrap().scope = Some("execution/untrusted-selector".into());
+            assert!(client.files.delete(forged).await.is_err());
             let reopened = client.files.read(file.clone(), 0, bytes.len() as u64).await?;
             assert_eq!(reopened.data, first.data);
             assert_eq!(reopened.sha256, first.sha256);
-            // Deletion Resolves Ownership From Storage, Even If the Client Changes the Scope.
-            let mut deletion = file.clone();
-            deletion.metadata.as_mut().unwrap().scope = Some("execution/untrusted-selector".into());
-            client.files.delete(deletion).await?;
+            client.files.delete(file.clone()).await?;
             assert!(client.files.read(file, 0, bytes.len() as u64).await.is_err());
             process.close().await?;
             Ok::<(), Box<dyn Error>>(())

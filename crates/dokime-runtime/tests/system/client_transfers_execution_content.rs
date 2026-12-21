@@ -47,7 +47,6 @@ use dokime_client_internal::FilesUploadsCreateOptions;
 use dokime_client_internal::FilesUploadsPublishOptions;
 use dokime_client_internal::FilesUploadsResumeOptions;
 use dokime_client_internal::FilesWatchOptions;
-use dokime_protocol::host::FilesDeleteRequest;
 use dokime_protocol::host::content::ArtifactsCreateRequest;
 use dokime_protocol::host::evidence_subject;
 use dokime_protocol::model::{Metadata, Value, value};
@@ -564,36 +563,19 @@ fn native_file_upload_recovery_preserves_history() -> Result<(), Box<dyn Error>>
             }
             assert!(completed);
             assert_eq!(followed, bytes);
-            // Publish a Root Fixture to Exercise Resource Deletion and Replay.
-            let sdk =
-                Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?;
-            let uploaded = super::support::bundles::upload(&sdk, bytes.clone()).await?;
-            assert_eq!(uploaded.sha256, Sha256::digest(&bytes).to_vec());
-            let deleted = FilesDeleteRequest {
-                file: Some(uploaded),
-                request_id: "delete-file".into(),
+
+            // Only the Original Reference Can Replay the Delete After Its Bytes Are Gone.
+            let options = FilesDeleteOptions {
+                request_id: Some("delete-file".into()),
+                ..Default::default()
             };
-            let receipt = file_client
-                .delete_with(
-                    ((deleted.clone()).file).unwrap_or_default(),
-                    FilesDeleteOptions {
-                        request_id: Some((deleted.clone()).request_id),
-                        ..Default::default()
-                    },
-                )
-                .await?;
-            assert_eq!(
-                file_client
-                    .delete_with(
-                        ((deleted.clone()).file).unwrap_or_default(),
-                        FilesDeleteOptions {
-                            request_id: Some((deleted.clone()).request_id),
-                            ..Default::default()
-                        }
-                    )
-                    .await?,
-                receipt
-            );
+            let receipt = file_client.delete_with(reference.clone(), options.clone()).await?;
+            assert!(receipt.completed);
+            assert!(file_client.get(reference.clone()).await.is_err());
+            let mut forged = reference.clone();
+            forged.sha256[0] ^= 1;
+            assert!(file_client.delete_with(forged, options.clone()).await.is_err());
+            assert_eq!(file_client.delete_with(reference, options).await?, receipt);
             process.close().await?;
             Ok::<_, Box<dyn Error>>(())
         })
