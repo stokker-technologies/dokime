@@ -55,8 +55,6 @@ def select(args: argparse.Namespace, languages: list[str], profile: list[str]) -
         if args.project != "tools/python":
             for language in languages:
                 for layer in layers:
-                    if language == "typescript" and layer == "acceptance":
-                        continue
                     if language == "python" and not (Path("sdk/python/tests") / layer).is_dir():
                         continue
                     options = profile.copy()

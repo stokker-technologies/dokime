@@ -8,9 +8,6 @@ expected_lanes = [
   "rust:integration",
   "rust:system",
   "rust:acceptance",
-  "typescript:system",
-  "typescript:unit",
-  "typescript:integration",
 ]
 
 [conventions.testing.deadlines]
@@ -29,13 +26,10 @@ unit = 512
 roots = ["tools/python", "sdk/python"]
 
 [languages.rust]
-exclude = ["crates/dokime-gui/node_modules"]
 roots = ["crates", "plugins", "sdk/rust"]
 
 [languages.typescript]
-exclude = ["crates/dokime-gui/node_modules", "crates/dokime-gui/src-tauri"]
-generated = ["target/generated/typescript", "crates/dokime-gui/src/lib/rpc/generated", "crates/dokime-gui/src/generated/organization"]
-roots = ["crates/dokime-gui", "sites/docs"]
+roots = ["sites/docs"]
 
 [[package.executables]]
 command = "dokime"
@@ -68,12 +62,6 @@ lock_commands = [
     "--manifest-path",
     "sdk/rust/tests/consumer/Cargo.toml",
     "--workspace",
-  ],
-  [
-    "pnpm",
-    "install",
-    "--lockfile-only",
-    "--ignore-scripts",
   ],
   [
     "uv",
@@ -194,8 +182,6 @@ files = [
   "Cargo.toml",
   "pyproject.toml",
   "sdk/python/pyproject.toml",
-  "crates/dokime-gui/package.json",
-  "crates/dokime-gui/src-tauri/tauri.conf.json",
 ]
 value = "0.1.26"
 

@@ -17,7 +17,6 @@ import importlib.util
 import json
 import os
 import platform
-import shutil
 import sys
 import time
 import tomllib
@@ -27,11 +26,10 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 import dokime_tools.policy
-import dokime_tools.test.desktop
 
 from ..build import paths
 from ..release import reports
-from . import archive, desktop_bench, execution, lanes, policy, report, scratch
+from . import archive, execution, lanes, policy, report, scratch
 
 # Type Checking Imports
 
@@ -43,9 +41,8 @@ CRITERION = report.BENCHMARKS / "criterion"
 # Micro Benchmarks Count Instructions Under Callgrind, So A Pull Request Compares Exactly Against The `dev` Baseline.
 GUNGRAUN = report.BENCHMARKS / "gungraun"
 BASELINE = "dev"
-# System Benchmarks Live In The Root Benchmark Crate; The Desktop Bench Stays Beside The Frontend It Instruments.
+# System Benchmarks Live In The Root Benchmark Crate.
 SYSTEM = Path("benches/Cargo.toml")
-DESKTOP = "desktop"
 TIERS = ("micro", "system")
 
 # === Types === #
@@ -106,7 +103,7 @@ def rust(
         if not (message.get("reason") == "compiler-artifact" and "bench" in target.get("kind", []) and message.get("executable")):
             continue
         manifest = Path(message["manifest_path"])
-        if (manifest == SYSTEM or name == DESKTOP) != (tier == "system") or binary not in (None, name):
+        if (manifest == SYSTEM) != (tier == "system") or binary not in (None, name):
             continue
         executed = True
         owner = manifest.parent / name
@@ -130,14 +127,8 @@ def rust(
             # One Measurement per Selected Case, Printed Instead of Estimated.
             environment["DOKIME_BENCH_ONCE"] = "1"
         command = [str(directory / message["executable"]), "--bench"]
-        observations = home / "desktop"
-        if name == DESKTOP:
-            observations.mkdir(exist_ok=True)
-            for diagnostic in ("observations.json", "completion.json", "host-shutdown.json"):
-                (observations / diagnostic).unlink(missing_ok=True)
-            shutil.copyfile(paths.output(directory, "build", "bench") / "fixtures/stamp.json", observations / "fixture-stamp.json")
         start = len(rows)
-        code, peak = _system(directory, [*command, *extra], directory / manifest.parent, environment, home, desktop=name == DESKTOP)
+        code, peak = _system([*command, *extra], directory / manifest.parent, environment, home)
         status = status or code
         _refuse_links(home)
         for path in sorted(home.rglob("new/estimates.json")):
@@ -158,8 +149,6 @@ def rust(
             )
         if output.is_file():
             rows.extend({"bench": name, **json.loads(entry)} for entry in output.read_text(encoding="utf-8").splitlines() if entry)
-        if name == DESKTOP and (observations / "observations.json").is_file():
-            rows.extend({"bench": name, **row} for row in desktop_bench.rows(observations / "observations.json"))
         if peak is not None:
             # A Selection Runs Its Own Process, So Its Peak Is Named After the Benchmark Groups It Measured, or
             # After Its Cases When It Reports No Timings (the Plugins Bench Runs One SDK Language per Selection).
@@ -189,18 +178,10 @@ def _codegen(directory: Path) -> dict:
     return {name: profiles.get(name, {}) for name in ("release", "bench")}
 
 
-def _system(
-    directory: Path, command: list[str], cwd: Path, environment: dict[str, str], home: Path, *, desktop: bool
-) -> tuple[int, int | None]:
+def _system(command: list[str], cwd: Path, environment: dict[str, str], home: Path) -> tuple[int, int | None]:
     """System Benches Run Real Hosts in Reclaimed Scratch."""
-    root = scratch.Root(environment, home / ("desktop" if desktop else "scratch"))
+    root = scratch.Root(environment, home / "scratch")
     try:
-        if desktop:
-            display = dokime_tools.test.desktop.Environment(directory, root.environment)
-            try:
-                return execution.measure(command, cwd, root.environment, output=home / "run.log")
-            finally:
-                display.close()
         return execution.measure(command, cwd, root.environment, output=home / "run.log")
     finally:
         root.close()

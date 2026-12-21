@@ -31,4 +31,4 @@ jobs:
 env:
   CARGO_INCREMENTAL: '0'
   MISE_LOCKED: '1'
-  MISE_ENABLE_TOOLS: python,uv,node,pnpm
+  MISE_ENABLE_TOOLS: python,uv

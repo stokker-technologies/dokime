@@ -7,7 +7,7 @@
 # ***
 
 
-"""Lint Rust Selections That Embed Desktop Frontend Assets"""
+"""Lint Rust Selections That Embed the Offline Report"""
 
 # === Imports === #
 
@@ -17,8 +17,7 @@ from collections.abc import Sequence
 
 # Third Party Imports
 # Local Imports
-from dokime_tools.build import cargo
-from dokime_tools.prepare import generated
+from dokime_tools.build import cargo, report
 
 from . import configuration
 
@@ -36,7 +35,7 @@ from . import configuration
 
 
 def desktop(arguments: Sequence[str]) -> None:
-    generated.prepare()
+    report.generate()
     cargo.clippy(configuration.ROOT, arguments)
 
 

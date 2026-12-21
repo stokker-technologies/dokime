@@ -22,7 +22,6 @@ env:
   MISE_EXPERIMENTAL: '1'
   CARGO_INCREMENTAL: '0'
   CARGO_HOME: ${{ github.workspace }}/.cache/cargo
-  pnpm_config_store_dir: ${{ github.workspace }}/.cache/pnpm
   UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
   GIT_CONFIG_COUNT: '1'
   GIT_CONFIG_KEY_0: core.longpaths
@@ -65,12 +64,6 @@ jobs:
         path: ${{ steps.setup.outputs.mise-path }}
         key: ${{ steps.setup.outputs.mise-cache-primary-key }}
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.pnpm-cache-hit != 'true' &&
-        steps.setup.outputs.pnpm-path != ''
-      with:
-        path: ${{ steps.setup.outputs.pnpm-path }}
-        key: ${{ steps.setup.outputs.pnpm-cache-primary-key }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit != 'true' &&
         steps.setup.outputs.uv-path != ''
       with:
@@ -87,7 +80,7 @@ jobs:
       COMPILER_CACHE_BACKEND: disk
       SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
       COMPILER_CACHE_MODE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/dev' && 'READ_WRITE' || 'READ_ONLY' }}
-      MISE_ENABLE_TOOLS: aqua:bufbuild/buf,aqua:anchore/syft,aqua:koalaman/shellcheck,aqua:nextest-rs/nextest/cargo-nextest,aqua:taiki-e/cargo-llvm-cov,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:bnjbvr/cargo-machete,github:rust-secure-code/cargo-auditable,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,go,go:github.com/rhysd/actionlint/cmd/actionlint,node,pnpm,powershell,protoc,python,rust,sccache,taplo,uv,aqua:EmbarkStudios/cargo-deny,aqua:rustsec/rustsec/cargo-audit,cmake,ninja,dotnet
+      MISE_ENABLE_TOOLS: aqua:bufbuild/buf,aqua:anchore/syft,aqua:koalaman/shellcheck,aqua:nextest-rs/nextest/cargo-nextest,aqua:taiki-e/cargo-llvm-cov,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:bnjbvr/cargo-machete,github:rust-secure-code/cargo-auditable,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,go,go:github.com/rhysd/actionlint/cmd/actionlint,powershell,protoc,python,rust,sccache,taplo,uv,aqua:EmbarkStudios/cargo-deny,aqua:rustsec/rustsec/cargo-audit,cmake,ninja,dotnet
       CI_PROFILE: ${{ inputs.profile }}
       CI_PLATFORM: ${{ matrix.platform }}
       CI_CACHE_PROFILE: check

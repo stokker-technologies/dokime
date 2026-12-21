@@ -32,12 +32,8 @@ import argparse
 
 
 def select(args: argparse.Namespace, languages: list[str], profile: list[str]) -> list[tuple[str, list[str]]]:
-    tasks: list[tuple[str, list[str]]] = []
-    tasks = []
-    for tasks_language in languages:
-        if tasks_language == "typescript":
-            continue
-        tasks.append((f"package:{tasks_language}", profile + (["--target", args.target] if args.target else [])))
+    options = profile + (["--target", args.target] if args.target else [])
+    tasks = [(f"package:{language}", options) for language in languages]
     return tasks
 
 

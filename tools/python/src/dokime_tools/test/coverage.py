@@ -88,7 +88,6 @@ def run(
         environment.pop("TEST_REPORT_DIR", None)
         lane = lanes.record(
             directory,
-            rules,
             key,
             category or "coverage",
             language,

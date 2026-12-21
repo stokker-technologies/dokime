@@ -19,8 +19,7 @@ from time import perf_counter
 # Third Party Imports
 # Local Imports
 import dokime_tools.test.policy
-from dokime_tools.build import cargo, configuration
-from dokime_tools.prepare import generated
+from dokime_tools.build import cargo, configuration, report
 from dokime_tools.test import archive, policy
 
 from ...process import spawn_flags
@@ -45,12 +44,12 @@ def build(profile: str, *, timings: bool = False) -> list[str]:
         raise ValueError("Build Tests: test archives require dev or release")
 
     # Generate the Report Template Before Compiling Its Runtime Consumer.
-    generated.prepare()
+    report.generate()
 
     # Compile Test Targets Through The Shared Archive Owner.
     started = perf_counter()
     print(f"[build:tests] Archive started profile={profile}", flush=True)
-    built = cargo.archive(configuration.ROOT, profile, extra=["--features", "dokime-gui/testing", *(["--timings"] if timings else [])])
+    built = cargo.archive(configuration.ROOT, profile, extra=["--timings"] if timings else [])
     print(f"[build:tests] Archive finished in {perf_counter() - started:.2f}s", flush=True)
 
     metadata = built.with_name("metadata.json")

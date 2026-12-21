@@ -52,8 +52,8 @@ class ImpactTests(unittest.TestCase):
             ["sdk/csharp/src/Dokime/packages.lock.json"],
             ["sdk/cpp/include/dokime/client.hpp"],
             ["sdk/cpp/vcpkg.json"],
-            ["crates/dokime-gui/src/routes/index.tsx"],
-            ["crates/dokime-gui/pnpm-lock.yaml"],
+            ["crates/dokime-desktop/src/lib.rs"],
+            ["crates/dokime-report/src/lib.rs"],
             ["crates/dokime-runtime/src/lib.rs"],
             ["sdk/rust/src/lib.rs"],
             ["sdk/rust/tests/consumer/Cargo.lock"],
@@ -82,23 +82,6 @@ class ImpactTests(unittest.TestCase):
                 reversed_result = impact.plan(impact.classify([*reversed(paths), *paths]), "review")
                 self.assertEqual(result, reversed_result)
 
-    def test_shared_frontend_inputs_select_gui_and_docs_without_other_languages(self) -> None:
-        paths = (
-            "package.json",
-            "pnpm-workspace.yaml",
-            "pnpm-lock.yaml",
-            "biome.json",
-            "tsconfig.json",
-            "tools/config/vite.base.ts",
-        )
-        for path in paths:
-            with self.subTest(path=path):
-                self.assertEqual(impact.classify([path]), frozenset({"gui", "docs"}))
-                result = impact.plan(impact.classify([path]), "review")
-                self.assertTrue(result["build_docs"])
-                pushed = impact.plan(impact.classify([path]), "push")
-                self.assertFalse(pushed["test"])
-
     def test_event_eligibility_and_complete_validation(self) -> None:
         for classes in (impact.classify(["README.md"]), impact.classify(["unknown"])):
             for event in ("full",) if classes == frozenset({"docs"}) else ("release", "nightly", "full"):
@@ -114,6 +97,10 @@ class ImpactTests(unittest.TestCase):
 
     def test_documentation_only_selects_no_product_jobs_for_each_event(self) -> None:
         documentation = (
+            "package.json",
+            "pnpm-lock.yaml",
+            "pnpm-workspace.yaml",
+            "biome.json",
             "README.md",
             "sdk/rust/README.md",
             "sdk/python/README.md",
@@ -154,17 +141,17 @@ class ImpactTests(unittest.TestCase):
                 self.assertEqual(impact._event(name, event), expected)
 
     def test_matrices_keep_platforms_and_each_artifact_producer(self) -> None:
-        for path in ("sdk/python/uv.lock", "sdk/csharp/mise.toml", "sdk/cpp/vcpkg.json", "crates/dokime-gui/package.json", "Cargo.lock"):
+        for path in ("sdk/python/uv.lock", "sdk/csharp/mise.toml", "sdk/cpp/vcpkg.json", "crates/dokime-desktop/Cargo.toml", "Cargo.lock"):
             result = impact.plan(impact.classify([path]), "review")
             rows = result["test_matrix"]["include"]
-            for language in {row["language"] for row in rows} - {"typescript"}:
+            for language in {row["language"] for row in rows}:
                 platforms = {row["platform"] for row in rows if row["language"] == language}
                 self.assertEqual(platforms, {"unix", "windows"})
             for row in rows:
                 for archive in json.loads(row["archives"]):
                     if "build-product-python-" in archive:
                         self.assertTrue(result["build_python"])
-                    if "build-cli-" in archive or "build-clients-" in archive:
+                    if "build-cli-" in archive:
                         self.assertTrue(result["build_product"])
                     if "build-tests-" in archive:
                         self.assertTrue(result["build_tests"])

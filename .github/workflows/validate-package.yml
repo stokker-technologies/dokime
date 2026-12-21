@@ -22,7 +22,6 @@ env:
   MISE_EXPERIMENTAL: '1'
   CARGO_INCREMENTAL: '0'
   CARGO_HOME: ${{ github.workspace }}/.cache/cargo
-  pnpm_config_store_dir: ${{ github.workspace }}/.cache/pnpm
   UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
   GIT_CONFIG_COUNT: '1'
   GIT_CONFIG_KEY_0: core.longpaths
@@ -160,12 +159,6 @@ jobs:
         path: ${{ steps.setup.outputs.mise-path }}
         key: ${{ steps.setup.outputs.mise-cache-primary-key }}
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.pnpm-cache-hit != 'true' &&
-        steps.setup.outputs.pnpm-path != ''
-      with:
-        path: ${{ steps.setup.outputs.pnpm-path }}
-        key: ${{ steps.setup.outputs.pnpm-cache-primary-key }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit != 'true' &&
         steps.setup.outputs.uv-path != ''
       with:
@@ -173,7 +166,7 @@ jobs:
         key: ${{ steps.setup.outputs.uv-cache-primary-key }}
     env:
       CI_TRANSPORT: 'true'
-      MISE_ENABLE_TOOLS: aqua:anchore/syft,aqua:koalaman/shellcheck,aqua:nextest-rs/nextest/cargo-nextest,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,go:github.com/rhysd/actionlint/cmd/actionlint,node,pnpm,powershell,python,rust,uv
+      MISE_ENABLE_TOOLS: aqua:anchore/syft,aqua:koalaman/shellcheck,aqua:nextest-rs/nextest/cargo-nextest,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,go:github.com/rhysd/actionlint/cmd/actionlint,powershell,python,rust,uv
       CI_OUTPUTS: ${{ matrix.outputs }}
       CI_PROFILE: ${{ inputs.profile }}
       CI_PLATFORM: ${{ matrix.platform }}

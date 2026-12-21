@@ -427,9 +427,11 @@ def default_caches(workspace: Path, environment: Mapping[str, str]) -> dict[str,
             ("cargo_downloads", ".cache/cargo/registry/\n.cache/cargo/git/", f"ci-v6-cargo-{platform}-", digest("Cargo.lock")),
             ("mise", "<MISE_DATA_DIR>", f"ci-v6-mise-{platform}-<RUNNER_IMAGE_ID>-<MISE_ROOT_ID>-<WORKSPACE_ROOT_ID>-", tools),
             ("uv", ".cache/uv/", f"ci-v6-uv-{platform}-", tools + "-" + digest("uv.lock")),
-            ("pnpm", ".cache/pnpm/", f"ci-v6-pnpm-{platform}-", tools + "-" + digest("pnpm-lock.yaml")),
         )
     }
+    if "pnpm" in environment.get("MISE_ENABLE_TOOLS", "").split(","):
+        prefix = f"ci-v6-pnpm-{platform}-"
+        caches["pnpm"] = {"path": ".cache/pnpm/", "key": prefix + tools + "-" + digest("pnpm-lock.yaml"), "restore-keys": prefix}
     if environment.get("COMPILER_CACHE_BACKEND") == "disk":
         profile = environment.get("CI_CACHE_PROFILE") or environment.get("PROFILE", "dev")
         # One Snapshot per Dependency Set: a Per-Commit Key Wrote 2 GB per Platform and Profile on Every dev Push and Exhausted the Cache Budget.

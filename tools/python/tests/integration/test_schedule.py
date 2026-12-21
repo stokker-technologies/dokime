@@ -203,8 +203,7 @@ class ScheduleTests(unittest.TestCase):
                 "import pathlib, unittest\n"
                 "class Prepared(unittest.TestCase):\n"
                 "    def test_inputs(self):\n"
-                "        self.assertTrue(pathlib.Path('wheel-ready').is_file())\n"
-                "        self.assertTrue(pathlib.Path('contracts-ready').is_file())\n",
+                "        self.assertTrue(pathlib.Path('wheel-ready').is_file())\n",
                 encoding="utf-8",
             )
             native = directory / "native.py"
@@ -212,7 +211,6 @@ class ScheduleTests(unittest.TestCase):
                 "import os, pathlib, socket, sys\n"
                 "root = pathlib.Path.cwd()\n"
                 "assert (root / 'wheel-ready').is_file()\n"
-                "assert (root / 'contracts-ready').is_file()\n"
                 "assert 'UV_PROJECT_ENVIRONMENT' not in os.environ\n"
                 "if '--archive-directory' in sys.argv:\n"
                 "    shared = pathlib.Path(sys.argv[sys.argv.index('--archive-directory') + 1])\n"
@@ -238,7 +236,6 @@ class ScheduleTests(unittest.TestCase):
                 "    sys.exit(0)\n"
                 "schedule.paths.target = lambda: 'fixture'\n"
                 "schedule.archive.install_wheels = lambda *_: (root / 'wheel-ready').touch()\n"
-                "schedule.generated.restore = lambda *_: (root / 'contracts-ready').touch()\n"
                 "def extract(directory, profile, destination):\n"
                 "    assert not (root / 'extractions').exists()\n"
                 "    (root / 'extractions').write_text('1')\n"
@@ -253,11 +250,7 @@ class ScheduleTests(unittest.TestCase):
             )
             tool = f'"{sys.executable}" "{wrapper}"'
             header = f"[vars]\ntools={json.dumps(tool)}\npython={json.dumps(tool)}\nlane=''\n"
-            prerequisite = (
-                "\n[tasks.prepare]\nrun="
-                + json.dumps(tool + " prerequisite")
-                + "\n[tasks.'prepare:generated']\nrun=''\n[tasks.'prepare:desktop']\ndepends=['prepare']\nrun=''\n"
-            )
+            prerequisite = "\n[tasks.prepare]\nrun=" + json.dumps(tool + " prerequisite")
             config = directory / "mise.toml"
             config.write_text(header + tasks + prerequisite, encoding="utf-8")
             environment = dict(os.environ, UV_PROJECT_ENVIRONMENT="must-not-inherit")
@@ -330,7 +323,6 @@ class ScheduleTests(unittest.TestCase):
                 patch.object(schedule.policy, "lanes", return_value=[("unit", "rust")]),
                 patch.object(schedule.archive, "install_wheels"),
                 patch.object(schedule.archive, "extract"),
-                patch.object(schedule.generated, "restore"),
             ):
                 schedule.prepare(directory, "dev")
                 self.assertEqual(schedule.finish(directory, "dev"), 1)
@@ -346,7 +338,6 @@ class ScheduleTests(unittest.TestCase):
                 patch.object(schedule.policy, "lanes", return_value=[("unit", "rust")]),
                 patch.object(schedule.archive, "install_wheels"),
                 patch.object(schedule.archive, "extract"),
-                patch.object(schedule.generated, "restore"),
                 patch.object(schedule, "command", return_value=[str(directory / "absent-executable")]),
             ):
                 schedule.prepare(directory, "dev")

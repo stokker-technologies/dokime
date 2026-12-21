@@ -6,12 +6,11 @@
 #
 # ***
 
-"Capture the Desktop Journey or Validate Its Published Images."
+"Validate Its Published Images."
 
 # === Imports === #
 
 # Standard Library Imports
-import argparse
 import json
 import re
 import struct
@@ -117,38 +116,3 @@ def check(directory: Path, _: str = "check") -> None:
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise policy.ToolError(f"Capture Screenshots: invalid screenshot set: {error}") from error
     print(f"screenshots: {len(entries)} images checked")
-
-
-def capture(directory: Path, scene: str | None = None) -> None:
-    arguments = ["node", "crates/dokime-gui/e2e/screenshots.ts"]
-    if scene:
-        arguments += ["--scene", scene]
-    policy.execute(directory, arguments)
-    if scene is None:
-        check(directory)
-
-
-def main(arguments: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scene", choices=SCENES)
-    parser.add_argument("--check", action="store_true")
-    options = parser.parse_args(arguments)
-    if options.check and options.scene:
-        parser.error("--check validates the complete set; omit --scene")
-    try:
-        directory = policy.root()
-        if options.check:
-            check(directory)
-        else:
-            capture(directory, options.scene)
-    except policy.ToolError as error:
-        parser.exit(1, f"screenshots: {error}\n")
-    return 0
-
-
-# === Private Functions === #
-
-# === Entry Point === #
-
-if __name__ == "__main__":
-    raise SystemExit(main())

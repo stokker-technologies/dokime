@@ -45,7 +45,7 @@ def build(profile: str) -> list[str]:
     output = paths.output(configuration.ROOT, "build", profile)
     messages = output / "product/compiler.json"
     messages.parent.mkdir(parents=True, exist_ok=True)
-    arguments = ["--locked", "--workspace", "--profile", profile, "--features", "dokime-gui/custom-protocol"]
+    arguments = ["--locked", "--workspace", "--profile", profile]
     command = ["cargo", "build", *arguments, "--message-format=json-render-diagnostics"]
     pending = messages.with_name("compiler.pending.json")
     written = pending.open("w", encoding="utf-8")

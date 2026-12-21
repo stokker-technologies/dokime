@@ -23,10 +23,9 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 from .. import temporary
-from ..prepare import generated
 from ..process import spawn_flags
 from ..test import archive
-from . import paths
+from . import paths, report
 
 # Type Checking Imports
 
@@ -45,9 +44,6 @@ def build(
     directory: Path,
     extra: Sequence[str] = (),
     selection: Sequence[str] = ("--workspace", "--bins", "--benches"),
-    *,
-    require_benchmark: bool = True,
-    environment: dict[str, str] | None = None,
 ) -> Path:
     output = paths.output(directory, "build", "bench")
     messages = output / "bench/compiler.json"
@@ -72,7 +68,6 @@ def build(
         try:
             subprocess.run(
                 command,
-                env=environment,
                 stdin=sys.stdin,
                 stderr=sys.stderr,
                 creationflags=spawn_flags(),
@@ -109,7 +104,7 @@ def build(
                 files.append(event["executable"])
             events.append(json.dumps(event))
 
-        if require_benchmark and not benchmarks:
+        if not benchmarks:
             raise ValueError("Build Bench: no benchmark target was built")
         for kind in ("bin", "bench"):
             paths.replace(directory, staging / kind, output / kind, origin=staging)
@@ -123,53 +118,25 @@ def build(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build Benchmarks and Matching Hosts in the Bench Profile")
-    parser.add_argument("--binary", choices=("protocol", "storage", "plugins", "desktop"))
+    parser.add_argument("--binary", choices=("protocol", "storage", "plugins"))
     parser.add_argument("extra", nargs=argparse.REMAINDER)
     options = parser.parse_args()
     extra = options.extra[1:] if options.extra[:1] == ["--"] else options.extra
     directory = Path.cwd()
     output = paths.output(directory, "build", "bench")
-    if options.binary in ("protocol", "storage", "plugins"):
-        generated.prepare()
+    report.generate()
     if options.binary in ("protocol", "storage"):
         package = "dokime-protocol" if options.binary == "protocol" else "dokime-benches"
         print(build(directory, extra, ("--package", package, "--bench", options.binary)))
         return
-    if options.binary == "plugins":
-        messages = build(
-            directory, extra, ("--package", "dokime-benches", "--package", "dokime", "--bench", "plugins", "--example", "thermal")
-        )
-        stamp = json.loads((output / "fixtures/stamp.json").read_text(encoding="utf-8"))
-        archive.stamp(directory, "bench", [*stamp["files"], _thermal(directory)], stamp["metadata"])
-        print(messages)
-        return
-    subprocess.run(["mise", "run", "build:typescript", "--profile", "dev"], check=True, creationflags=spawn_flags())
     selection = (
-        ("--package", "dokime-gui", "--package", "dokime-runtime", "--package", "dokime")
-        + ("--bin", "dokime-gui", "--bin", "dokime-host", "--bench", "desktop", "--example", "thermal")
+        ("--package", "dokime-benches", "--package", "dokime", "--bench", "plugins", "--example", "thermal")
         if options.binary
         else ("--workspace", "--bins", "--benches", "--example", "thermal")
     )
-    # Build and Embed the Instrumented Surface in the Matching Native Shell.
-    web = output / "web"
-    subprocess.run(
-        ["node", "benches/desktop/build.ts", str(web)],
-        cwd=directory / "crates/dokime-gui",
-        check=True,
-        creationflags=spawn_flags(),
-        stdin=sys.stdin,
-        stdout=sys.stdout,
-        stderr=sys.stderr,
-    )
-    environment = dict(os.environ)
-    config = json.loads(environment.get("TAURI_CONFIG", "{}"))
-    config.setdefault("build", {})["frontendDist"] = Path(os.path.relpath(web, directory / "crates/dokime-gui/src-tauri")).as_posix()
-    environment["TAURI_CONFIG"] = json.dumps(config)
-    messages = build(directory, ["--features", "dokime-gui/custom-protocol", *extra], selection, environment=environment)
-    generated.stage("bench")
+    messages = build(directory, extra, selection)
     stamp = json.loads((output / "fixtures/stamp.json").read_text(encoding="utf-8"))
-    modules = [path.relative_to(directory).as_posix() for path in (output / "generated").rglob("*") if path.is_file()]
-    archive.stamp(directory, "bench", [*stamp["files"], *modules, _thermal(directory)], stamp["metadata"])
+    archive.stamp(directory, "bench", [*stamp["files"], _thermal(directory)], stamp["metadata"])
     print(messages)
 
 

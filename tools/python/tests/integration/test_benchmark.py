@@ -6,7 +6,7 @@
 #
 # ***
 
-"Desktop Benchmark Reporting and Refusal Preservation"
+"Benchmark Reporting and Refusal Preservation"
 
 # === Imports === #
 
@@ -19,7 +19,6 @@ import tempfile
 import unittest
 from itertools import product
 from pathlib import Path
-from typing import Any
 from unittest.mock import patch
 
 # Third Party Imports
@@ -28,8 +27,7 @@ import dokime_tools.build.bench
 import dokime_tools.process
 import dokime_tools.test.scratch
 from dokime_tools.ci import tasks
-from dokime_tools.release import reports
-from dokime_tools.test import benchmark, desktop_bench, lanes, policy, report
+from dokime_tools.test import benchmark, lanes, policy, report
 
 # Type Checking Imports
 
@@ -42,7 +40,7 @@ from dokime_tools.test import benchmark, desktop_bench, lanes, policy, report
 # === Classes === #
 
 
-class DesktopBench(unittest.TestCase):
+class BenchmarkTests(unittest.TestCase):
     def test_storage_build_requires_the_report_before_compilation(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory()
         try:
@@ -63,7 +61,7 @@ class DesktopBench(unittest.TestCase):
             with (
                 patch.object(dokime_tools.build.bench.Path, "cwd", return_value=directory),
                 patch.object(dokime_tools.build.bench.sys, "argv", ["bench", "--binary", "storage", "--", "--timings"]),
-                patch.object(dokime_tools.build.bench.generated, "prepare", side_effect=generate) as prepare,
+                patch.object(dokime_tools.build.bench.report, "generate", side_effect=generate) as prepare,
                 patch.object(dokime_tools.build.bench, "build", side_effect=compile) as build,
             ):
                 dokime_tools.build.bench.main()
@@ -81,7 +79,7 @@ class DesktopBench(unittest.TestCase):
             patch.dict(os.environ, {"COMPILER_CACHE_BACKEND": ""}),
             patch.object(tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as execute,
         ):
-            for binary, tier in (("protocol", "micro"), ("desktop", "system")):
+            for binary, tier in (("protocol", "micro"), ("storage", "system")):
                 self.assertEqual(tasks.main(["bench", "--binary", binary, "--tier", tier, "--once", "--select", "window"]), 7)
                 command = execute.call_args.args[0]
                 self.assertEqual(command[:4], ["mise", "run", f"bench:rust:{tier}", "--"])
@@ -89,58 +87,8 @@ class DesktopBench(unittest.TestCase):
                 self.assertEqual(command[command.index("--select") + 1], "window")
                 self.assertNotIn("--refresh-baseline", command)
             execute.reset_mock()
-            self.assertRaises(SystemExit, tasks.main, ["bench", "--binary", "desktop", "--once", "--refresh-baseline"])
+            self.assertRaises(SystemExit, tasks.main, ["bench", "--binary", "storage", "--once", "--refresh-baseline"])
             execute.assert_not_called()
-
-    def test_desktop_build_embeds_its_surface_without_replacing_shipping_assets(self) -> None:
-        temporary_directory = tempfile.TemporaryDirectory()
-        temporary = temporary_directory.name
-        try:
-            directory = Path(temporary)
-            live = directory / "crates/dokime-gui/dist/index.html"
-            live.parent.mkdir(parents=True)
-            live.write_bytes(b"shipping")
-            output = dokime_tools.build.bench.paths.output(directory, "build", "bench")
-            web = output / "web"
-
-            def bundle(command: list[str], **options: Any) -> subprocess.CompletedProcess[str] | None:
-                if command[:3] == ["mise", "run", "build:typescript"]:
-                    self.assertEqual(command, ["mise", "run", "build:typescript", "--profile", "dev"])
-                    return subprocess.CompletedProcess(command, 0)
-                self.assertEqual(command[:2], ["node", "benches/desktop/build.ts"])
-                self.assertEqual(Path(command[2]), web)
-                web.mkdir(parents=True)
-                (web / "index.html").write_bytes(b"benchmark")
-
-            def compile(root: Path, extra: list[str], selection: tuple[str, ...], **options: Any) -> Path:
-                self.assertTrue((web / "index.html").is_file())
-                config = json.loads(options["environment"]["TAURI_CONFIG"])
-                frontend = Path(config["build"]["frontendDist"])
-                self.assertFalse(frontend.is_absolute())
-                self.assertEqual((directory / "crates/dokime-gui/src-tauri" / frontend).resolve(), web)
-                self.assertEqual(config["bundle"], {"active": False})
-                self.assertIn("desktop", selection)
-                self.assertIn("thermal", selection)
-                (output / "bin").mkdir()
-                (output / "bin" / ("thermal" + (".exe" if os.name == "nt" else ""))).write_bytes(b"fixture")
-                (output / "fixtures").mkdir()
-                (output / "fixtures/stamp.json").write_text('{"files":{},"metadata":{}}')
-                return output / "bench/compiler.json"
-
-            with (
-                patch.object(dokime_tools.build.bench.Path, "cwd", return_value=directory),
-                patch.object(dokime_tools.build.bench.sys, "argv", ["bench", "--binary", "desktop"]),
-                patch.dict(os.environ, {"TAURI_CONFIG": '{"bundle":{"active":false}}'}),
-                patch.object(dokime_tools.build.bench.subprocess, "run", side_effect=bundle),
-                patch.object(dokime_tools.build.bench, "build", side_effect=compile),
-                patch.object(dokime_tools.build.bench.generated, "stage"),
-                patch.object(dokime_tools.build.bench.archive, "stamp"),
-            ):
-                dokime_tools.build.bench.main()
-                self.assertEqual(os.environ["TAURI_CONFIG"], '{"bundle":{"active":false}}')
-            self.assertEqual(live.read_bytes(), b"shipping")
-        finally:
-            temporary_directory.cleanup()
 
     def test_lanes_reclaim_child_scratch_and_keep_failure_reports(self) -> None:
         script = (
@@ -154,12 +102,11 @@ class DesktopBench(unittest.TestCase):
             "('<failure/>' if sys.argv[2] == '1' else '') + '</testcase></testsuite></testsuites>'); "
             "os._exit(int(sys.argv[2]))"
         )
-        rules = policy.load(Path.cwd())
         temporary_directory = tempfile.TemporaryDirectory()
         temporary = temporary_directory.name
         try:
             directory = Path(temporary)
-            cases = [*product(("rust", "python", "typescript"), policy.CATEGORIES), ("rust", "coverage"), ("python", "coverage")]
+            cases = [*product(("rust", "python"), policy.CATEGORIES), ("rust", "coverage"), ("python", "coverage")]
             for language, category in cases:
                 for failed in (False, True):
                     key = f"{category}-{language}"
@@ -168,7 +115,6 @@ class DesktopBench(unittest.TestCase):
                     junit = scratch / "junit.xml"
                     lane = lanes.record(
                         directory,
-                        rules,
                         key,
                         category,
                         language,
@@ -211,7 +157,7 @@ class DesktopBench(unittest.TestCase):
                         self.assertTrue(any(root.glob("dokime-evidence-*")))
                         self.assertTrue(any(root.glob("dokime-output-*")))
                         if failed:
-                            raise ValueError("failed desktop run")
+                            raise ValueError("failed storage run")
                     finally:
                         scratch_root.close()
                 except ValueError:
@@ -237,7 +183,7 @@ class DesktopBench(unittest.TestCase):
         temporary = temporary_directory.name
         try:
             root = Path(temporary)
-            previous = root / "target/benchmarks/benchmarks-system-desktop.json"
+            previous = root / "target/benchmarks/benchmarks-system-storage.json"
             previous.parent.mkdir(parents=True)
             previous.write_text(json.dumps({"benchmarks": [{"name": "previous"}]}))
             with (
@@ -245,77 +191,8 @@ class DesktopBench(unittest.TestCase):
                 patch.object(lanes, "preflight", side_effect=policy.TestError("missing")),
                 self.assertRaises(policy.TestError),
             ):
-                benchmark.run(root, "system", False, [], binary="desktop")
+                benchmark.run(root, "system", False, [], binary="storage")
             self.assertFalse(previous.exists())
-        finally:
-            temporary_directory.cleanup()
-
-    def test_stage_totals_quantiles_and_refusals(self) -> None:
-        temporary_directory = tempfile.TemporaryDirectory()
-        temporary = temporary_directory.name
-        try:
-            root = Path(temporary)
-            home = root / "native"
-            home.mkdir()
-            samples = []
-            for index in range(20):
-                samples.append(
-                    {
-                        "count": 30,
-                        "condition": "warm",
-                        "outcome": "drawn",
-                        "errors": [],
-                        "stages": {"canvas_draw": [index, index + 1]},
-                        "backendStages": {},
-                        "queryMs": [index + 2],
-                        "firstVisibleMs": index + 3,
-                        "allVisibleMs": index + 4,
-                        "durationMs": index + 5,
-                        "cpuSeconds": None,
-                        "peakMemoryBytes": None,
-                        "queueDepth": 0,
-                        "bytes": index * 10,
-                        "frameMisses": 0,
-                    }
-                )
-            samples.append(
-                {
-                    "count": 100,
-                    "condition": "warm",
-                    "outcome": "refused",
-                    "errors": ["limit_exceeded"],
-                    "stages": {},
-                    "backendStages": {},
-                    "queryMs": [],
-                    "durationMs": 1,
-                    "firstVisibleMs": None,
-                    "allVisibleMs": None,
-                    "queueDepth": 0,
-                    "bytes": 0,
-                    "frameMisses": 0,
-                }
-            )
-            samples.append({**samples[0], "condition": "live", "outcome": "partial", "errors": ["plot_unavailable"]})
-            samples.append({**samples[0], "rows": 307200, "durationMs": 99})
-            (home / "observations.json").write_text(json.dumps({"results": samples, "fixture": {"rows": 2_073_600}}))
-            published = desktop_bench.rows(home / "observations.json")
-            rows = {(row["case"], row["metric"]): row for row in published}
-            self.assertEqual(rows["2073600/30/warm", "canvas_draw.p50"]["value"], 20)
-            self.assertEqual(rows["307200/30/warm", "duration.p50"]["value"], 99)
-            self.assertEqual(rows["2073600/30/warm", "canvas_draw.p95"]["value"], 37)
-            self.assertEqual(rows["2073600/30/warm", "queue_depth.p50"]["value"], 0)
-            self.assertEqual(rows["2073600/30/warm", "canvas_draw.p50"]["samples"], 20)
-            self.assertNotIn(("2073600/100/warm", "first_visible.p50"), rows)
-            self.assertEqual(rows["2073600/100/warm", "refusals"]["value"], 1)
-            self.assertEqual(rows["2073600/30/live", "refusals"]["value"], 0)
-            self.assertNotIn(("2073600/30/warm", "cpu.p50"), rows)
-            document = reports.measurements([{"bench": "desktop", **row} for row in published], "system", "a" * 40, 10)
-            nightly = root / "target/nightly-reports/desktop/benchmarks-system-desktop.json"
-            nightly.parent.mkdir(parents=True)
-            nightly.write_text(json.dumps(document))
-            collected, _files = reports.collect(root)
-            painted = next(row for row in collected["benchmarks"] if (row["case"], row["metric"]) == ("2073600/30/warm", "canvas_draw.p50"))
-            self.assertEqual((painted["unit"], painted["value"], painted["threshold_percent"]), ("ms", 20, None))
         finally:
             temporary_directory.cleanup()
 

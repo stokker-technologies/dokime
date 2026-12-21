@@ -7,7 +7,7 @@
 # ***
 
 
-"""Prepare Desktop SDK Fixtures From Matching Product Bytes"""
+"""Bundle the OBC Plugin for Runtime System Tests"""
 
 # === Imports === #
 
@@ -45,32 +45,29 @@ def build(profile: str) -> None:
     output = paths.output(root, "build", profile) / "fixtures/desktop"
     output.mkdir(parents=True, exist_ok=True)
 
-    # Stage the Command-Line Tool the Host Fixtures Staged From the Test Archive.
     cli = paths.output(root, "build", profile) / "fixtures/host" / f"dokime{extension}"
     if not cli.is_file():
         raise ValueError(f"Build Desktop Fixtures: Run build:host-fixtures --profile {profile} --language rust First: {cli}")
-    shutil.copy2(cli, output / cli.name)
 
-    # Bundle the Shared SDK Fixture and the OBC Plugin With the Staged Command-Line Tool.
-    for name, bundle in (("dokime-rust-thermal", "thermal.dokime"), ("plugin-obc", "plugin-obc.dokime")):
-        executable = paths.output(root, "build", profile) / "fixtures/host" / f"{name}{extension}"
-        project = output / "projects" / bundle.removesuffix(".dokime")
-        project.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(executable, project / executable.name)
-        (project / "dokime.toml").write_text(f'[plugin]\n[scripts]\nexecutable = "{name}"\n', encoding="utf-8")
-        (output / bundle).unlink(missing_ok=True)
-        result = subprocess.run(
-            [str(cli), "plugin", "bundle", str(project), "--out", str(output / bundle)],
-            cwd=root,
-            check=False,
-            text=True,
-            creationflags=spawn_flags(),
-            stdin=sys.stdin,
-            stdout=sys.stdout,
-            stderr=subprocess.PIPE,
-        )
-        print(result.stderr, end="", file=sys.stderr, flush=True)
-        result.check_returncode()
+    executable = cli.with_name(f"plugin-obc{extension}")
+    project = output / "projects/plugin-obc"
+    project.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(executable, project / executable.name)
+    (project / "dokime.toml").write_text('[plugin]\n[scripts]\nexecutable = "plugin-obc"\n', encoding="utf-8")
+    bundle = output / "plugin-obc.dokime"
+    bundle.unlink(missing_ok=True)
+    result = subprocess.run(
+        [str(cli), "plugin", "bundle", str(project), "--out", str(bundle)],
+        cwd=root,
+        check=False,
+        text=True,
+        creationflags=spawn_flags(),
+        stdin=sys.stdin,
+        stdout=sys.stdout,
+        stderr=subprocess.PIPE,
+    )
+    print(result.stderr, end="", file=sys.stderr, flush=True)
+    result.check_returncode()
 
     # Extend the Tests Fixture Inventory
     stamp = paths.output(root, "build", profile) / "fixtures/stamp.json"

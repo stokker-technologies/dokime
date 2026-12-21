@@ -21,12 +21,11 @@ Keys, all optional:
     timeout_seconds = 300
     reason = "Streams a full capture"
 
-Limits are story counts per layer, enforced by the source inventory. TypeScript and
-JavaScript workspace packages each have their own scope; other tests share the project scope.
+Limits are story counts per layer, enforced by the source inventory.
 Exceeding one is a curation finding in the
 index, never a failure. Deadlines are hang guards in seconds, read from
-`tools/project.toml`. Native runners terminate hung stories; script lanes also have a
-whole-lane process-tree guard. Completed story durations are measurements, never pass/fail
+`tools/project.toml`. Native runners terminate hung stories.
+Completed story durations are measurements, never pass/fail
 criteria. Rust overrides use nextest filtersets to replace selected story hang guards.
 Acceptance and system lanes receive the whole Product and Tests builds of their profile
 and target, so lanes declare no inputs.
@@ -54,7 +53,7 @@ from typing import Any
 # === Constants === #
 
 CATEGORIES = ("unit", "integration", "acceptance", "system")
-LANGUAGES = ("rust", "python", "typescript", "javascript")
+LANGUAGES = ("rust", "python")
 PROFILES = ("dev", "release")
 LIMITS = {"unit": 512, "integration": 256, "acceptance": 128, "system": 64}
 DEADLINES = {"unit": 30, "integration": 120, "acceptance": 900, "system": 900}

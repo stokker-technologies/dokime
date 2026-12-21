@@ -48,9 +48,9 @@ JOBS = (
 # A Push To dev Also Counts Micro Instructions, Which Becomes The Baseline Pull Requests Gate Against.
 # dev Pushes Run Every Job Whose Caches Reviews Restore, Since Only dev May Write Them.
 DEVELOPMENT = {"check", "build_product", "build_tests", "build_python", "build_docs", "bench_micro"}
-CLASSES = {"docs", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", "gui", "package", "all"}
+CLASSES = {"docs", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", "package", "all"}
 # Matrix Languages CI Runs; Rows of SDKs Outside SDK_LANGUAGES Are Never Selected.
-LANGUAGES = frozenset({"repository", "typescript", *SDK_LANGUAGES})
+LANGUAGES = frozenset({"repository", *SDK_LANGUAGES})
 NATIVE_SDKS = frozenset({"csharp", "cpp"})
 # Consumers Name Every Required Artifact Producer, Including Optional Test Inputs.
 PRODUCERS = {
@@ -75,20 +75,17 @@ def classify(paths: Iterable[str] | None) -> frozenset[str]:
         parts = PurePosixPath(path).parts
         if not path or path.startswith("/") or "\\" in path or any(part in {".", ".."} for part in parts):
             return frozenset({"all"})
-        if path.startswith("assets/organization/") or path in {
-            "package.json",
-            "pnpm-workspace.yaml",
-            "pnpm-lock.yaml",
-            "biome.json",
-            "tsconfig.json",
-            "tools/config/vite.base.ts",
-        }:
-            classes.update({"gui", "docs"})
+        if path.startswith("assets/organization/"):
+            classes.update({"rust", "docs"})
         elif (
             path.startswith(("docs/", "assets/screenshots/", "openspec/", "sites/", "tools/python/src/dokime_tools/docs/"))
             or path.lower().endswith((".md", ".mdx"))
             or path
             in {
+                "package.json",
+                "pnpm-workspace.yaml",
+                "pnpm-lock.yaml",
+                "biome.json",
                 "tools/python/src/dokime_tools/ci/impact.py",
                 "tools/python/tests/integration/test_ci_impact.py",
                 ".github/workflows/validate-build-docs.yml",
@@ -124,8 +121,6 @@ def classify(paths: Iterable[str] | None) -> frozenset[str]:
             classes.add("csharp")
         elif path.startswith("sdk/tests/fixtures/python/"):
             classes.add("python")
-        elif path.startswith(("crates/dokime-gui/", "sdk/typescript/")):
-            classes.add("gui")
         elif path.startswith("sdk/rust/tests/fixtures/"):
             classes.add("fixtures")
         elif path.startswith(("crates/", "plugins/", "sdk/rust/", "sdk/tests/fixtures/rust/")):
@@ -164,9 +159,6 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
     if "python" in classes:
         languages.update({"python", "rust"})
         selected.update({"check", "build_python", "check_generated", "test", "build_docs", "package"})
-    if "gui" in classes:
-        languages.update({"typescript", "rust"})
-        selected.update({"check", "build_product", "build_python", "check_generated", "test", "build_docs", "package"})
     for language in classes & {"csharp", "cpp"}:
         languages.add(language)
         selected.update({"check", "build_python", "check_generated", "build_docs"})
@@ -187,7 +179,7 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
                     selected.add("build_tests")
                 if "build-product-python" in archive:
                     selected.add("build_python")
-                if "build-cli-" in archive or "build-clients-" in archive:
+                if "build-cli-" in archive:
                     selected.add("build_product")
     if event != "release":
         # Only a Release Review Rehearses Publication, So Its Merge Is All That Remains Before Publishing.
