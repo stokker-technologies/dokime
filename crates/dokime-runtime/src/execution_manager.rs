@@ -567,7 +567,10 @@ mod tests {
         assert!(progress.borrow_and_update().sealed);
         assert_eq!(manager.inner.store.cut("execution")?.execution.outcome, Some(outcome));
         manager.shutdown().await?;
-        assert!(progress.changed().await.is_err());
+        // A tracker woken by the seal may publish the sealed state once more before its sender drops.
+        while progress.changed().await.is_ok() {
+            assert!(progress.borrow_and_update().sealed);
+        }
         Ok(())
     }
 
