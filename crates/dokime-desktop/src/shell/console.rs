@@ -196,7 +196,7 @@ impl Console {
     }
 
     fn retry(&mut self, error: tonic::Status, cx: &mut Context<Self>) {
-        if self.error.as_deref() != Some(error.message()) {
+        if error.code() != tonic::Code::DeadlineExceeded && self.error.as_deref() != Some(error.message()) {
             self.error = Some(error.message().into());
             cx.notify();
         }

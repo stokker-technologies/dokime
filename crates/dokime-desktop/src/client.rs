@@ -39,23 +39,15 @@ pub fn follow<T: 'static, R: Send + 'static>(
     mut deliver: impl FnMut(&mut T, Result<R, Status>, &mut Context<T>) + 'static,
 ) -> Task<()> {
     let mut replies = forward(cx.global::<HostRuntime>().0.handle(), move |tx| async move {
-        let mut watch = match open.await {
+        let mut watch = match crate::connection::host::Watch::open(open).await {
             Ok(watch) => watch,
             Err(error) => {
                 let _ = tx.send(Err(error)).await;
                 return;
             }
         };
-        let opened = std::time::Instant::now();
         loop {
-            let reply = watch.next().await.transpose().unwrap_or_else(|| Err(Status::unavailable("Stream ended")));
-            // A watch the host ends at its deadline reads as expired, so watchers reopen it quietly.
-            let reply = match reply {
-                Err(status) if status.code() != tonic::Code::DeadlineExceeded && crate::connection::host::expired(opened) => {
-                    Err(Status::deadline_exceeded(format!("Watch Expired: {}", status.message())))
-                }
-                reply => reply,
-            };
+            let reply = watch.next().await;
             let failed = reply.is_err();
             if tx.send(reply).await.is_err() || failed {
                 break;
