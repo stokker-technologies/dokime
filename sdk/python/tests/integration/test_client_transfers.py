@@ -43,7 +43,8 @@ from dokime_sdk._generated.proto.host.v1.executions_pb2 import ExecutionDetail
 from dokime_sdk._generated.proto.host.v1.files import uploads_pb2
 from dokime_sdk._generated.proto.host.v1.files.uploads_pb2_grpc import UploadsServicer, add_UploadsServicer_to_server
 from dokime_sdk.operations import OperationError
-from dokime_sdk.templates import Context, Document, Observer, Record, Section, Termination, TestTemplate
+from dokime_sdk.templates import Context, Document, Observer, Record, Section, Termination
+from dokime_sdk.templates import TestTemplate as Template
 
 # Type Checking Imports
 
@@ -247,7 +248,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
 
         flag = Record(bool, identifier="flag")
 
-        class CaptureTestTemplate(TestTemplate):
+        class CaptureTestTemplate(Template):
             streams = (CaptureTestTemplateVoltage,)
             records = (flag,)
             report = Document("Report")
@@ -312,8 +313,8 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         assert isinstance(self.requests[0], notes_pb2.NotesCreateRequest)
         self.assertEqual((self.requests[0].owner.owner.execution.execution_id, self.requests[0].request_id), ("execution", "note"))
         self.assertEqual((note.text, note.author, note.cycle, note.execution), ("Operator Note", "plugin", "cycle", "execution"))
-        cleanup = Context(ScopedCarrier(channel), owner, {}, owner._suites[0].templates[0], termination=3)
-        self.assertIs(cleanup.termination, Termination.CANCELLED)
+        cleanup = Context(ScopedCarrier(channel), owner, {}, owner._suites[0].templates[0], termination=Termination.STOPPED)
+        self.assertIs(cleanup.termination, Termination.STOPPED)
 
     async def test_failed_upload_abandons_without_changing_the_request_identity(self) -> None:
         self.fail_append = True

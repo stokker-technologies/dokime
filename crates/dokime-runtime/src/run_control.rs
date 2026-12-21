@@ -43,7 +43,7 @@ struct State {
     phase: String,
     interactive: bool,
     paused: bool,
-    stopping: bool,
+    stop_reason: Option<&'static str>,
     busy: bool,
     next: usize,
     completed: HashSet<usize>,
@@ -56,6 +56,7 @@ struct State {
 pub(crate) struct RunControl {
     state: Mutex<State>,
     changed: Notify,
+    cancellation: CancellationToken,
 }
 
 /* === Enums === */
@@ -68,13 +69,12 @@ impl RunControl {
     /// Attach the Run's Clock, Holding It at Once If the Run Was Paused Before It Started.
     pub(crate) fn attach(&self, time: Arc<ExecutionTime>) -> Result<()> {
         let mut state = lock(&self.state)?;
-        time.pause.set_paused(state.paused && !state.stopping);
+        time.pause.set_paused(state.paused);
         state.time = Some(time);
         Ok(())
     }
     pub(crate) fn is_paused(&self) -> Result<bool> {
-        let state = lock(&self.state)?;
-        Ok(state.paused && !state.stopping)
+        Ok(lock(&self.state)?.paused)
     }
     /// Resolve With the Paused State Once It Differs From `current`.
     pub(crate) async fn pause_changed(&self, current: bool) -> Result<bool> {
@@ -89,8 +89,24 @@ impl RunControl {
             changed.await;
         }
     }
-    pub(crate) fn stop_requested(&self) -> Result<bool> {
-        Ok(lock(&self.state)?.stopping)
+    pub(crate) fn stop_reason(&self) -> Result<Option<&'static str>> {
+        Ok(lock(&self.state)?.stop_reason)
+    }
+    pub(crate) async fn stopped(&self) -> Result<&'static str> {
+        self.cancellation.cancelled().await;
+        Ok(self.stop_reason()?.expect("Stop sets the reason before cancellation"))
+    }
+    pub(crate) fn stop(&self, reason: &'static str) -> Result<()> {
+        let mut state = lock(&self.state)?;
+        state.stop_reason.get_or_insert(reason);
+        state.paused = false;
+        // Cleanup runs on the same clock, even when a paused run stops.
+        if let Some(time) = &state.time {
+            time.pause.set_paused(false);
+        }
+        self.cancellation.cancel();
+        self.changed.notify_waiters();
+        Ok(())
     }
     pub(crate) fn is_running(&self) -> Result<bool> {
         let state = lock(&self.state)?;
@@ -99,23 +115,18 @@ impl RunControl {
     pub(crate) fn interactive() -> Self {
         Self {
             state: Mutex::new(State { interactive: true, ..Default::default() }),
-            changed: Notify::new(),
+            ..Default::default()
         }
     }
-    pub(crate) async fn next(
-        &self, case: &TestCase, cancellation: &CancellationToken,
-    ) -> Result<Option<(usize, Option<ExecutionCommandReceipt>)>> {
+    pub(crate) async fn next(&self, case: &TestCase) -> Result<Option<(usize, Option<ExecutionCommandReceipt>)>> {
         loop {
             let changed = self.changed.notified();
             tokio::pin!(changed);
             changed.as_mut().enable();
             {
                 let mut state = lock(&self.state)?;
-                if cancellation.is_cancelled() {
-                    return Err(Error::Cancelled);
-                }
-                if state.stopping {
-                    return Ok(None);
+                if let Some(reason) = state.stop_reason {
+                    return Err(Error::Stopped(reason));
                 }
                 if !state.paused && (!state.interactive || state.command.is_some()) {
                     let command = state.command.clone();
@@ -148,7 +159,7 @@ impl RunControl {
                     return Ok(Some((index, command)));
                 }
             }
-            tokio::select! { _ = changed => {}, _ = cancellation.cancelled() => return Err(Error::Cancelled) }
+            changed.await;
         }
     }
     pub(crate) fn complete_step(&self, index: usize) -> Result<()> {
@@ -191,7 +202,7 @@ impl ExecutionManager {
         let active = lock(&self.inner.active)?;
         let control = active.get(execution).map(|active| lock(&active.control.state)).transpose()?;
         let paused = control.as_ref().is_some_and(|state| state.paused);
-        let stopping = control.as_ref().is_some_and(|state| state.stopping);
+        let stopping = control.as_ref().is_some_and(|state| state.stop_reason.is_some());
         Ok(dokime_protocol::host::ExecutionControls {
             request_id: control.as_ref().map(|_| execution.into()),
             paused,
@@ -215,7 +226,7 @@ impl ExecutionManager {
         let active = lock(&self.inner.active)?;
         let active = active.get(execution).ok_or_else(|| Error::Invalid("Pause or Resume Execution: Select an Active Run".into()))?;
         let mut state = lock(&active.control.state)?;
-        if state.stopping {
+        if state.stop_reason.is_some() {
             return Err(Error::Invalid("Pause or Resume Execution: Wait for the Stopping Run".into()));
         }
         state.paused = paused;
@@ -226,19 +237,11 @@ impl ExecutionManager {
         self.signal_change();
         Ok(())
     }
-    /// Stop a Run Where It Is: Its Clock Ends, the Current Step Is Cancelled, and Only Its Cleanup Still Runs.
+    /// End the current step and run cleanup.
     pub fn stop_execution(&self, execution: &str) -> Result<()> {
         let active = lock(&self.inner.active)?;
         let active = active.get(execution).ok_or_else(|| Error::Invalid("Stop Execution: Select an Active Run".into()))?;
-        let mut state = lock(&active.control.state)?;
-        state.stopping = true;
-        state.paused = false;
-        // Cleanup Runs on the Same Clock, So a Stopped Run's Clock Moves Again.
-        if let Some(time) = &state.time {
-            time.pause.set_paused(false);
-        }
-        active.cancellation.cancel();
-        active.control.changed.notify_waiters();
+        active.control.stop("Stopped by the Operator")?;
         self.signal_change();
         Ok(())
     }
@@ -272,7 +275,7 @@ impl ExecutionManager {
                 .get(&request.parent)
                 .ok_or_else(|| Error::Invalid("Submit Execution Command: Start an Interactive Run First".into()))?;
             let state = lock(&active.control.state)?;
-            if !state.interactive || state.stopping || state.busy || state.command.is_some() {
+            if !state.interactive || state.stop_reason.is_some() || state.busy || state.command.is_some() {
                 return Err(Error::Invalid("Submit Execution Command: Wait for an Idle Interactive Run".into()));
             }
             let refusal = match (ExecutionCommandAction::try_from(request.action), request.step_id.as_ref()) {
@@ -334,7 +337,7 @@ impl ExecutionManager {
             let active = lock(&self.inner.active)?;
             if let Some(active) = active.get(&receipt.execution_id) {
                 let mut state = lock(&active.control.state)?;
-                if !state.stopping && !active.cancellation.is_cancelled() {
+                if state.stop_reason.is_none() {
                     state.command = Some(receipt.clone());
                     active.control.changed.notify_waiters();
                     true

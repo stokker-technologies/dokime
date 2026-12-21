@@ -91,7 +91,7 @@ async fn run(cli: cli::Cli, command: commands::Command) -> ExitCode {
         }
     };
     if let Some(namespace) = cli.credential_namespace {
-        settings.credential_namespace = namespace;
+        settings.credential_namespace = Some(namespace);
         if let Err(error) = settings.credentials() {
             eprintln!("Read Configuration: {error}");
             return ExitCode::from(2);

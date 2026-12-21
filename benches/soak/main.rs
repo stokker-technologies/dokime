@@ -826,7 +826,8 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
         label: "Soak".into(),
         ..Default::default()
     };
-    let cycle = client.cycles.create(origins, metadata, true, String::new()).await?.cycle.ok_or("Admit Soak: Return the Cycle")?.cycle_id;
+    let cycle =
+        client.cycles.create(origins, metadata, true, String::new(), "").await?.cycle.ok_or("Admit Soak: Return the Cycle")?.cycle_id;
     let executions = client.executions.list(cycle.clone(), Default::default(), Default::default(), Default::default()).await?;
     let execution = executions
         .executions

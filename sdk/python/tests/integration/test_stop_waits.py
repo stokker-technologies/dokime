@@ -20,7 +20,8 @@ from unittest import IsolatedAsyncioTestCase
 
 # Local Imports
 from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Context, Termination, TestTemplate, criterion, step
+from dokime_sdk.templates import Context, Termination, criterion, step
+from dokime_sdk.templates import TestTemplate as Template
 
 # Type Checking Imports
 
@@ -33,7 +34,7 @@ from dokime_sdk.templates import Context, Termination, TestTemplate, criterion, 
 # === Classes === #
 
 
-class WaitTemplate(TestTemplate):
+class WaitTemplate(Template):
     @step("Wait")
     async def wait(self, ctx: Context) -> None:
         owner = cast(WaitPlugin, ctx.plugin)
@@ -88,6 +89,7 @@ class StopWaitStory(IsolatedAsyncioTestCase):
         outcome = await execution.seal()
         # Stop Cancels the Step Where It Waits; Only Cleanup Still Runs.
         self.assertEqual(outcome.termination, Termination.STOPPED)
+        self.assertEqual(outcome.reason, "Stopped by the Operator")
         self.assertFalse(owner.completed)
         self.assertFalse(owner.evaluated)
         self.assertEqual(owner.termination, Termination.STOPPED)

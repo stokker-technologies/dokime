@@ -19,28 +19,23 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
-use std::f64::consts::{E, SQRT_2, TAU};
+use std::f64::consts::E;
 use std::iter;
 
 // Third Party Imports
 use arrow_array::TimestampNanosecondArray;
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StructArray, UInt64Array};
+use harmos_query::Accumulator;
 use harmos_query::transform::{FieldPath, FieldPathExecution};
-use harmos_query::{Accumulator, Number, Totals};
 use prost_types::Timestamp;
 
 // Local Imports
-use crate::plot_windows::summary;
 use crate::scalar::{self, ScalarValue};
-use crate::telemetry::aggregates::{NumericSummary, Ranked};
 use crate::{BatchSelection, expressions};
 use crate::{Error, NumericWindow, Result, Store};
 use dokime_protocol::host::plots::PlotWindow;
 use dokime_protocol::model::Aggregate;
 use dokime_protocol::model::DataExpression;
-use dokime_protocol::model::FftDetrend;
-use dokime_protocol::model::FftWindow;
-use dokime_protocol::model::FrequencyLevelUnit;
 use dokime_protocol::model::GridAxisEntry;
 use dokime_protocol::model::GridChart;
 use dokime_protocol::model::PlotFftOptions;
@@ -56,7 +51,6 @@ use dokime_protocol::host::plots::NullableNumber;
 use dokime_protocol::host::plots::PlotCartesianMode;
 use dokime_protocol::host::plots::PlotColumn;
 use dokime_protocol::host::plots::PlotFrame;
-use dokime_protocol::host::plots::PlotSeriesSummary;
 use dokime_protocol::host::plots::PlotSigmaBin;
 use dokime_protocol::host::plots::PlotSigmaIntervalAnalysis;
 use dokime_protocol::host::plots::PlotSigmaSeries;
@@ -70,8 +64,8 @@ use dokime_protocol::model::data_expression;
 /* === Type Aliases === */
 
 pub type CartesianRead = (PlotFrame, u64, Vec<(String, u64)>);
-/// A cartesian read with each group's y statistics over every sample the window holds, by group.
-pub type SummarizedRead = (CartesianRead, BTreeMap<String, PlotSeriesSummary>);
+/// A cartesian read with each group's geometry over every sample the window holds, by group.
+pub type SummarizedRead = (CartesianRead, BTreeMap<String, PathSummary>);
 type GridReduction = BTreeMap<(String, String), (ScalarValue, ScalarValue, f64, u64)>;
 
 /* === Structs === */
@@ -81,7 +75,7 @@ struct ValueGroup {
     facet: ScalarValue,
     latest: Option<Input>,
     count: u64,
-    accumulator: Option<Accumulator>,
+    accumulators: Vec<Accumulator>,
 }
 
 /// One Heat Strip Playback Instant's Groups by Facet and Cell.
@@ -91,14 +85,39 @@ struct Instant {
     bytes: usize,
 }
 
-/// One cartesian group's statistics and an evenly spaced sample of its rows, gathered in a single read.
+/// Geometry in source row order, before any thinning or interval binning.
+#[derive(Default)]
+pub struct PathSummary {
+    pub count: u64,
+    min: [f64; 2],
+    max: [f64; 2],
+    last: [f64; 2],
+    pub length: f64,
+}
+
+impl PathSummary {
+    fn push(&mut self, x: f64, y: f64) {
+        if self.count == 0 {
+            self.min = [x, y];
+            self.max = [x, y];
+        } else {
+            self.length += (x - self.last[0]).hypot(y - self.last[1]);
+            self.min = [self.min[0].min(x), self.min[1].min(y)];
+            self.max = [self.max[0].max(x), self.max[1].max(y)];
+        }
+        self.last = [x, y];
+        self.count += 1;
+    }
+
+    pub fn ranges(&self) -> [f64; 2] {
+        [self.max[0] - self.min[0], self.max[1] - self.min[1]]
+    }
+}
+
+/// Measure the full path and retain its coordinate extrema for display.
 struct CartesianGroup {
-    count: u64,
-    totals: Totals,
-    ranked: Ranked,
-    /// Every `stride`th row, halved and the stride doubled whenever it holds more than twice the display budget.
+    path: PathSummary,
     rows: Vec<Input>,
-    stride: u64,
 }
 
 pub struct KindWindow<'a> {
@@ -139,13 +158,13 @@ impl Instant {
 }
 
 impl ValueGroup {
-    fn new(row: &Input, aggregate: Option<Aggregate>) -> Result<Self> {
+    fn new(row: &Input, reductions: &[(Aggregate, f64)]) -> Result<Self> {
         Ok(Self {
             cell: row.x.clone(),
             facet: row.g.clone(),
             latest: None,
             count: 0,
-            accumulator: aggregate.map(|kind| expressions::accumulator(kind, 0.0)).transpose()?,
+            accumulators: reductions.iter().map(|&(kind, p)| expressions::accumulator(kind, p)).collect::<Result<_>>()?,
         })
     }
 
@@ -158,7 +177,7 @@ impl ValueGroup {
             return Ok(());
         }
         self.count += 1;
-        if let Some(accumulator) = &mut self.accumulator {
+        for accumulator in &mut self.accumulators {
             accumulator.push(row.position, &row.scalar).map_err(|error| Error::Invalid(error.to_string()))?;
         }
         let replace = self.latest.as_ref().is_none_or(|previous| {
@@ -184,13 +203,12 @@ impl Store {
         if request.limit == 0 {
             return Err(Error::Invalid("Read Cartesian Plot: Select a Positive Display Resolution".into()));
         }
-        let budget = self.storage_settings().query_bytes.get();
         let mut groups = BTreeMap::<String, CartesianGroup>::new();
         let mut count = 0u64;
         self.kind_values(&request, false, |row| {
-            if missing(&row.x) {
+            let Some(x) = scalar::number(&row.x) else {
                 return Ok(());
-            }
+            };
             let full = groups.len() >= request.limit;
             let group = match groups.entry(scalar::text(&row.g)) {
                 Entry::Occupied(entry) => entry.into_mut(),
@@ -198,51 +216,36 @@ impl Store {
                     return Err(Error::Invalid("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
                 }
                 Entry::Vacant(entry) => entry.insert(CartesianGroup {
-                    count: 0,
-                    totals: Totals::default(),
-                    ranked: Ranked::new(budget),
+                    path: PathSummary::default(),
                     rows: Vec::new(),
-                    stride: 1,
                 }),
             };
             count += 1;
-            group.count += 1;
-            group.totals.push(group.count, Number::Float(row.y));
-            group.ranked.push(&ScalarValue::Float(row.y))?;
-            if (group.count - 1).is_multiple_of(group.stride) {
-                group.rows.push(row);
-                if group.rows.len() > 2 * request.limit {
-                    let mut index = 0;
-                    group.rows.retain(|_| {
-                        index += 1;
-                        index % 2 == 1
-                    });
-                    group.stride *= 2;
-                }
+            group.path.push(x, row.y);
+            group.rows.push(row);
+            if group.rows.len() > 2 * request.limit {
+                thin(&mut group.rows, request.limit);
             }
             Ok(())
         })?;
 
-        // Each Group Draws Its Share of the Budget, Evenly Spaced Over the Rows Kept for It.
+        // Share the Display Budget in Proportion to Each Group's Sample Count.
         let mut points = (request.limit as u64).min(count);
         let mut samples = count;
         let mut remaining = groups.len() as u64;
         let mut rows = Vec::new();
         let mut summaries = BTreeMap::new();
         let mut keys = Vec::new();
-        for (key, group) in groups {
+        for (key, mut group) in groups {
             remaining -= 1;
-            let share = (u128::from(points) * u128::from(group.count) / u128::from(samples)) as u64;
-            let limit = share.max(1).min(points - remaining).min(group.count) as usize;
+            let share = (u128::from(points) * u128::from(group.path.count) / u128::from(samples)) as u64;
+            let limit = share.max(1).min(points - remaining).min(group.path.count) as usize;
             points -= limit as u64;
-            samples -= group.count;
-            // Thinning Keeps More Rows Than the Share, So Each Pick Is a Distinct Row.
-            let mut kept = group.rows.into_iter().map(Some).collect::<Vec<_>>();
-            let last = kept.len() - 1;
-            rows.extend((0..limit).filter_map(|pick| kept[if limit <= 1 { 0 } else { pick * last / (limit - 1) }].take()));
-            let median = Some(group.ranked.finish(&[harmos_query::Aggregate::Median])?.remove(0));
-            summaries.insert(key.clone(), summary(&NumericSummary::of(&group.totals)?, &median, false)?);
-            keys.push((key, group.count));
+            samples -= group.path.count;
+            thin(&mut group.rows, limit);
+            rows.extend(group.rows);
+            keys.push((key.clone(), group.path.count));
+            summaries.insert(key, group.path);
         }
         rows.sort_by_key(|row| row.position);
         let mut columns: BTreeMap<String, PlotColumn> = BTreeMap::new();
@@ -261,7 +264,11 @@ impl Store {
                 column.color.push(NullableNumber { value: scalar::number(&c) });
             }
         }
-        keys.retain(|(key, _)| columns.contains_key(key));
+        if columns.is_empty() && request.group.is_none() {
+            columns.insert(String::new(), PlotColumn::default());
+            summaries.insert(String::new(), PathSummary::default());
+            keys.push((String::new(), 0));
+        }
         let frame = PlotFrame {
             mode: Some(PlotCartesianMode::Faceted as i32),
             series: columns.into_values().collect(),
@@ -304,7 +311,7 @@ impl Store {
                 column.x.push(value(group.cell));
                 raw += group.count;
                 let total = match group.latest {
-                    Some(latest) => match group.accumulator {
+                    Some(latest) => match group.accumulators.into_iter().next() {
                         Some(accumulator) => accumulator.finish(&mut || Ok(())).map_err(|error| Error::Invalid(error.to_string()))?,
                         None => latest.scalar,
                     },
@@ -320,75 +327,72 @@ impl Store {
         }
         Ok((frame, count, counts))
     }
-    pub fn category_window(&self, request: KindWindow<'_>, aggregate: Option<Aggregate>, unique: bool) -> Result<CartesianRead> {
-        let grouped = self.grouped_values(&request, aggregate, false)?;
-        let rows = grouped.into_values().map(|group| {
-            let n = group.count;
-            let row = group.latest.ok_or(Error::Data("Read Category Plot: Supply a Numeric Value"))?;
-            let total = match group.accumulator {
-                Some(accumulator) => accumulator.finish(&mut || Ok(())).map_err(|error| Error::Invalid(error.to_string()))?,
-                None => row.scalar,
-            };
-            let y = scalar::number(&total).ok_or(Error::Data("Read Category Total: Select a Numeric Aggregate"))?;
-            Ok::<_, Error>((row.x, y, row.g, n as i64, total))
-        });
-        let mut columns: BTreeMap<String, PlotColumn> = BTreeMap::new();
-        let mut points = 0;
-        let mut count = 0;
-        let mut raw_counts = BTreeMap::<String, u64>::new();
-        for row in rows {
-            let (x, y, group, n, total) = row?;
-            points += 1;
-            count += n as u64;
-            if points > request.limit {
-                return Err(Error::Invalid("Read Category Plot: Narrow the Window or Aggregate Fewer Categories".into()));
-            }
-            if unique && aggregate.is_none() && n > 1 {
-                return Err(Error::Invalid("Read Pie or Pareto Plot: Aggregate Duplicate Category Totals Explicitly".into()));
-            }
-            if unique && (!y.is_finite() || y < 0.0) {
-                return Err(Error::Invalid("Read Pie or Pareto Plot: Supply Finite Nonnegative Category Totals".into()));
-            }
-            let group = text(group);
-            *raw_counts.entry(group.clone()).or_default() += n as u64;
-            let column = columns.entry(group).or_default();
-            column.x.push(value(x));
-            column.y.push(NullableNumber { value: Some(y) });
-            column.totals.push(scalar::wire(&total)?);
-        }
-        let keys = columns.keys().map(|key| (key.clone(), raw_counts.get(key).copied().unwrap_or(0))).collect();
-        Ok((
-            PlotFrame {
-                mode: Some(PlotCartesianMode::Faceted as i32),
-                series: columns.into_values().collect(),
-                point_count: points as u64,
-                ..Default::default()
-            },
-            count,
-            keys,
-        ))
-    }
-    fn grouped_values(
-        &self, request: &KindWindow<'_>, aggregate: Option<Aggregate>, heat_strip: bool,
-    ) -> Result<BTreeMap<(String, String, i64), ValueGroup>> {
+    /// Read each category once for every requested reduction of this field.
+    /// Within each facet the columns are in reduction order. No reduction selects the latest row.
+    pub fn category_window(&self, request: KindWindow<'_>, reductions: &[(Aggregate, f64)], unique: bool) -> Result<CartesianRead> {
         let budget = self.storage_settings().query_bytes.get();
+        let width = reductions.len().max(1);
         let mut bytes = 0usize;
-        let mut groups = BTreeMap::<(String, String, i64), ValueGroup>::new();
-        self.kind_values(request, heat_strip, |row| {
-            if missing(&row.x) || heat_strip && missing(&row.g) {
+        let mut groups = BTreeMap::<(String, String), ValueGroup>::new();
+        self.kind_values(&request, false, |row| {
+            if missing(&row.x) {
                 return Ok(());
             }
-            let key = (serde_json::to_string(&row.g)?, serde_json::to_string(&row.x)?, if heat_strip { row.time } else { 0 });
-            if !groups.contains_key(&key) {
-                bytes = bytes.saturating_add(group_bytes(&key.0, &key.1, heat_strip));
-                if groups.len() >= request.limit || bytes > budget {
-                    return Err(Error::Data("Read Grouped Plot: Narrow the Window or Select Fewer Cells and Facets"));
+            let key = (serde_json::to_string(&row.g)?, serde_json::to_string(&row.x)?);
+            let full = groups.len() >= request.limit;
+            let group = match groups.entry(key) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    let (facet, cell) = entry.key();
+                    bytes = bytes.saturating_add(group_bytes(facet, cell, false).saturating_mul(width));
+                    if full || bytes > budget {
+                        return Err(Error::Data("Read Grouped Plot: Narrow the Window or Select Fewer Cells and Facets"));
+                    }
+                    entry.insert(ValueGroup::new(&row, reductions)?)
                 }
-                groups.insert(key.clone(), ValueGroup::new(&row, aggregate)?);
-            }
-            groups.get_mut(&key).unwrap().absorb(row, aggregate, heat_strip)
+            };
+            group.absorb(row, None, false)
         })?;
-        Ok(groups)
+        let mut columns = BTreeMap::<String, (u64, Vec<PlotColumn>)>::new();
+        let empty = || (0, vec![PlotColumn::default(); width]);
+        let mut frame = PlotFrame {
+            mode: Some(PlotCartesianMode::Faceted as i32),
+            ..Default::default()
+        };
+        let mut count = 0;
+        for group in groups.into_values() {
+            if unique && reductions.is_empty() && group.count > 1 {
+                return Err(Error::Invalid("Read Pie or Pareto Plot: Aggregate Duplicate Category Totals Explicitly".into()));
+            }
+            let row = group.latest.ok_or(Error::Data("Read Category Plot: Supply a Numeric Value"))?;
+            let (n, traces) = columns.entry(text(row.g)).or_insert_with(empty);
+            *n += group.count;
+            count += group.count;
+            let mut accumulators = group.accumulators.into_iter();
+            for column in traces {
+                let total = match accumulators.next() {
+                    Some(a) => a.finish(&mut || Ok(()))?,
+                    None => row.scalar.clone(),
+                };
+                let y = scalar::number(&total).ok_or(Error::Data("Read Category Total: Select a Numeric Aggregate"))?;
+                if unique && (!y.is_finite() || y < 0.0) {
+                    return Err(Error::Invalid("Read Pie or Pareto Plot: Supply Finite Nonnegative Category Totals".into()));
+                }
+                column.x.push(scalar::wire(&row.x)?);
+                column.y.push(NullableNumber { value: Some(y) });
+                column.totals.push(scalar::wire(&total)?);
+                frame.point_count += 1;
+            }
+        }
+        if columns.is_empty() && request.group.is_none() {
+            columns.insert(String::new(), empty());
+        }
+        let mut keys = Vec::new();
+        for (key, (n, traces)) in columns {
+            keys.extend(std::iter::repeat_n((key, n), width));
+            frame.series.extend(traces);
+        }
+        Ok((frame, count, keys))
     }
     /// Heat Strip Groups at Evenly Spaced Playback Instants Within the Display and Memory Budgets.
     ///
@@ -431,7 +435,7 @@ impl Store {
                     }
                     (groups, bytes) = (groups - freed, bytes - freed_bytes);
                     if fresh {
-                        instant.groups.insert(cell.clone(), ValueGroup::new(&row, aggregate)?);
+                        instant.groups.insert(cell.clone(), ValueGroup::new(&row, aggregate.map(|kind| (kind, 0.)).as_slice())?);
                         instant.bytes += extra;
                         (groups, bytes) = (groups + 1, bytes + extra);
                     }
@@ -456,11 +460,14 @@ impl Store {
             .flat_map(|instant| instant.groups.into_iter().map(move |((facet, cell), group)| ((facet, cell, instant.time), group)))
             .collect())
     }
-    pub fn sigma_window(&self, request: KindWindow<'_>, options: PlotIntervalOptions) -> Result<(PlotSigmaIntervalAnalysis, u64)> {
+    pub fn sigma_window(
+        &self, request: KindWindow<'_>, options: PlotIntervalOptions,
+    ) -> Result<(PlotSigmaIntervalAnalysis, BTreeMap<String, PathSummary>)> {
         if !options.bin_width.is_finite() || options.bin_width <= 0.0 || !options.sigma.is_finite() || options.sigma <= 0.0 {
             return Err(Error::Invalid("Query XY Sigma: Supply Positive Finite Bin Width and Sigma".into()));
         }
         let width = options.bin_width;
+        let mut paths = BTreeMap::<String, PathSummary>::new();
         let mut groups = BTreeMap::<(String, i64), (ScalarValue, u64, f64, f64, f64, f64)>::new();
         self.kind_values(&request, false, |row| {
             let Some(x) = scalar::number(&row.x) else {
@@ -471,6 +478,7 @@ impl Store {
             if !groups.contains_key(&key) && groups.len() >= request.limit {
                 return Err(Error::Data("increase sigma bin width or narrow the window"));
             }
+            paths.entry(key.0.clone()).or_default().push(x, row.y);
             let entry = groups.entry(key).or_insert((row.g, 0, 0.0, 0.0, row.y, row.y));
             entry.1 += 1;
             let delta = row.y - entry.2;
@@ -484,7 +492,6 @@ impl Store {
             .into_iter()
             .map(|((_, bin), (g, n, mean, m2, min, max))| Ok::<_, Error>((bin, g, n as i64, mean, m2 / n as f64, min, max)));
         let mut series = BTreeMap::<String, PlotSigmaSeries>::new();
-        let mut count = 0;
         let mut points = 0;
         for row in reduced {
             let (bin, group, n, mean, variance, min, max) = row?;
@@ -512,20 +519,33 @@ impl Store {
                 upper,
             });
             output.raw_points += n as u64;
-            count += n as u64;
         }
-        Ok((PlotSigmaIntervalAnalysis { series: series.into_values().collect() }, count))
+        if series.is_empty() && request.group.is_none() {
+            series.insert(
+                String::new(),
+                PlotSigmaSeries {
+                    key: request.window.field.into(),
+                    ..Default::default()
+                },
+            );
+            paths.insert(String::new(), PathSummary::default());
+        }
+        Ok((PlotSigmaIntervalAnalysis { series: series.into_values().collect() }, paths))
     }
     pub fn contour_scaled_window(
         &self, request: KindWindow<'_>, x_view: Option<&PlotWindow>, y_view: Option<&PlotWindow>, reduction: Reduction, x_log: bool,
         y_log: bool,
-    ) -> Result<(ContourGrid, u64)> {
+    ) -> Result<(ContourGrid, u64, Vec<f64>)> {
+        let mut count = 0;
         let mut bounds = (None::<f64>, None::<f64>, None::<f64>, None::<f64>);
         self.kind_values(&request, false, |row| {
             if let (Some(x), Some(_)) = (scalar::number(&row.x), scalar::number(&row.z))
                 && (!x_log || x > 0.0)
                 && (!y_log || row.y > 0.0)
             {
+                if x_view.is_none_or(|v| (v.from..=v.to).contains(&x)) && y_view.is_none_or(|v| (v.from..=v.to).contains(&row.y)) {
+                    count += 1;
+                }
                 bounds.0 = Some(bounds.0.map_or(x, |v| v.min(x)));
                 bounds.1 = Some(bounds.1.map_or(x, |v| v.max(x)));
                 bounds.2 = Some(bounds.2.map_or(row.y, |v| v.min(row.y)));
@@ -534,7 +554,7 @@ impl Store {
             Ok(())
         })?;
         let (Some(x_min), Some(x_max), Some(y_min), Some(y_max)) = bounds else {
-            return Ok((ContourGrid::default(), 0));
+            return Ok(Default::default());
         };
         let (x_min, mut x_max) = x_view.map_or((x_min, x_max), |view| (view.from, view.to));
         let (y_min, mut y_max) = y_view.map_or((y_min, y_max), |view| (view.from, view.to));
@@ -555,8 +575,11 @@ impl Store {
         {
             return Err(Error::Invalid("Query Contour: Select Finite Increasing Bounds and Positive Logarithmic Axes".into()));
         }
-        let columns = request.window.bins.get().min(request.limit).max(1);
-        let rows = (request.limit / columns).max(1);
+        // The data chooses the analysis grid. A small panel may draw a coarser grid
+        // from the same rows, without another pass over the window.
+        let side = crate::default_bins(count);
+        let columns = request.window.bins.get().min(side);
+        let rows = (request.limit / request.window.bins.get()).min(side).max(1);
         let x_start = if x_log { x_min.ln() } else { x_min };
         let x_end = if x_log { x_max.ln() } else { x_max };
         let y_start = if y_log { y_min.ln() } else { y_min };
@@ -582,7 +605,7 @@ impl Store {
             valid: vec![false; rows * columns],
         };
         let mut counts = vec![0_u64; rows * columns];
-        let mut count = 0;
+        let mut full = (columns != side || rows != side).then(|| vec![(0u64, 0.); side * side]);
         self.kind_values(&request, false, |input| {
             let (Some(x), Some(z)) = (scalar::number(&input.x), scalar::number(&input.z)) else {
                 return Ok(());
@@ -596,21 +619,30 @@ impl Store {
             let column = (((x - x_start) / width) as usize).min(columns - 1);
             let row = (((y - y_start) / height) as usize).min(rows - 1);
             let index = row * columns + column;
-            counts[index] += 1;
-            count += 1;
-            grid.values[index] = if !grid.valid[index] {
-                z
-            } else {
-                match reduction {
-                    Reduction::Min => grid.values[index].min(z),
-                    Reduction::Max => grid.values[index].max(z),
-                    _ => grid.values[index] + (z - grid.values[index]) / counts[index] as f64,
-                }
+            let update = |n: &mut u64, v: &mut f64| {
+                *n += 1;
+                *v = match reduction {
+                    _ if *n == 1 => z,
+                    Reduction::Min => v.min(z),
+                    Reduction::Max => v.max(z),
+                    _ => *v + (z - *v) / *n as f64,
+                };
             };
+            update(&mut counts[index], &mut grid.values[index]);
             grid.valid[index] = true;
+            if let Some(full) = &mut full {
+                let column = (((x - x_start) / ((x_end - x_start) / side as f64)) as usize).min(side - 1);
+                let row = (((y - y_start) / ((y_end - y_start) / side as f64)) as usize).min(side - 1);
+                let (n, v) = &mut full[row * side + column];
+                update(n, v);
+            }
             Ok(())
         })?;
-        Ok((grid, count))
+        let cells = match full {
+            Some(full) => full.into_iter().filter_map(|(n, v)| (n > 0).then_some(v)).collect(),
+            None => grid.values.iter().zip(counts).filter_map(|(&v, n)| (n > 0).then_some(v)).collect(),
+        };
+        Ok((grid, count, cells))
     }
 
     #[tracing::instrument(level = "debug", name = "plot.grid", skip_all)]
@@ -789,7 +821,7 @@ impl Store {
             examined,
         ))
     }
-    pub fn spectrum_window(&self, request: KindWindow<'_>, options: &PlotFftOptions) -> Result<(PlotColumn, u64)> {
+    pub fn spectrum_window(&self, request: KindWindow<'_>, options: &PlotFftOptions) -> Result<(PlotColumn, u64, crate::Spectrum)> {
         let window = &request.window;
         let maximum = options.input_samples.map_or(request.limit, |count| count as usize);
         if maximum < 2 || maximum > request.limit {
@@ -799,20 +831,16 @@ impl Store {
         }
         // Retain the Latest Source-Time Samples, Including Late Arrivals at a Fixed Cut.
         let mut latest = BinaryHeap::new();
-        let mut keep = |position, time, value: f64| {
-            latest.push(Reverse((time, position, value.to_bits())));
-            if latest.len() > maximum {
-                latest.pop();
-            }
-        };
         if self.has_projection(*window)? {
             self.numeric_values(*window, |position, time, value| {
-                keep(position, time, value);
+                latest.push(Reverse((time, position, value.to_bits())));
+                if latest.len() > maximum {
+                    latest.pop();
+                }
                 Ok(())
             })?;
         } else {
             // Batch Ranges Permit an Early Stop Without Decoding the Old History.
-            let mut latest = BinaryHeap::new();
             self.ordered_batches(
                 BatchSelection {
                     execution: window.execution,
@@ -842,87 +870,10 @@ impl Store {
                     Ok(if latest.len() == maximum { latest.peek().map_or(i64::MIN, |Reverse((time, _, _))| *time) } else { i64::MIN })
                 },
             )?;
-            return self.spectrum_rows(
-                window,
-                options,
-                latest.into_sorted_vec().into_iter().rev().map(|Reverse((time, _, value))| (time, f64::from_bits(value))).collect(),
-            );
         }
-        self.spectrum_rows(
-            window,
-            options,
-            latest.into_sorted_vec().into_iter().rev().map(|Reverse((time, _, value))| (time, f64::from_bits(value))).collect(),
-        )
-    }
-    fn spectrum_rows(&self, window: &NumericWindow<'_>, options: &PlotFftOptions, rows: Vec<(i64, f64)>) -> Result<(PlotColumn, u64)> {
-        if rows.len() < 2 {
-            return Ok((PlotColumn::default(), rows.len() as u64));
-        }
-        let sample_rate = options.sample_rate_hz.unwrap_or(1e9 / (rows[1].0 - rows[0].0) as f64);
-        if !sample_rate.is_finite() || sample_rate <= 0.0 {
-            return Err(Error::Invalid("Read Frequency Plot: Supply a Positive Sample Rate and Distinct Sample Times".into()));
-        }
-        let count = rows.len();
-        let mean =
-            if options.detrend == FftDetrend::None as i32 { 0.0 } else { rows.iter().map(|(_, value)| value).sum::<f64>() / count as f64 };
-        let weighted = rows
-            .iter()
-            .enumerate()
-            .map(|(index, (_, value))| {
-                let weight = if options.window == FftWindow::Rectangular as i32 {
-                    1.0
-                } else {
-                    0.5 * (1.0 - (TAU * index as f64 / (count - 1) as f64).cos())
-                };
-                ((*value - mean) * weight, weight)
-            })
-            .collect::<Vec<_>>();
-        let gain = weighted.iter().map(|(_, weight)| weight).sum::<f64>();
-        if gain <= 0.0 {
-            return Err(Error::Invalid("Read Frequency Plot: Select a Rectangular Window or Include More Samples".into()));
-        }
-        let mut column = PlotColumn::default();
-        for frequency in 0..=count / 2 {
-            if frequency == 0 && !options.include_dc {
-                continue;
-            }
-            let hz = frequency as f64 * sample_rate / count as f64;
-            if options.min_frequency_hz.is_some_and(|min| hz < min) || options.max_frequency_hz.is_some_and(|max| hz > max) {
-                continue;
-            }
-            let (mut real, mut imag) = (0.0, 0.0);
-            for (index, (value, _)) in weighted.iter().enumerate() {
-                let angle = TAU * frequency as f64 * index as f64 / count as f64;
-                real += value * angle.cos();
-                imag -= value * angle.sin();
-            }
-            let scale = if frequency == 0 || frequency == count / 2 && count.is_multiple_of(2) { 1.0 } else { 2.0 };
-            let amplitude = real.hypot(imag) * scale / gain;
-            let level = match FrequencyLevelUnit::try_from(options.level_unit).unwrap_or(FrequencyLevelUnit::Linear) {
-                FrequencyLevelUnit::Db => 20.0 * amplitude.max(f64::MIN_POSITIVE).log10(),
-                FrequencyLevelUnit::Dbu => 20.0 * (amplitude / SQRT_2 / 0.775).max(f64::MIN_POSITIVE).log10(),
-                FrequencyLevelUnit::Dbm => 10.0 * (amplitude * amplitude / 100.0 / 0.001).max(f64::MIN_POSITIVE).log10(),
-                _ => amplitude,
-            };
-            column.x.push(value(ScalarValue::Float(hz)));
-            column.y.push(NullableNumber { value: Some(level) });
-        }
-        if column.y.len() > window.bins.get() {
-            let width = column.y.len().div_ceil(window.bins.get());
-            let mut reduced = PlotColumn::default();
-            for (index, chunk) in column.y.chunks(width).enumerate() {
-                let peak = chunk
-                    .iter()
-                    .enumerate()
-                    .max_by(|(_, left), (_, right)| left.value.unwrap_or_default().total_cmp(&right.value.unwrap_or_default()))
-                    .unwrap()
-                    .0;
-                reduced.x.push(column.x[index * width + peak].clone());
-                reduced.y.push(chunk[peak]);
-            }
-            column = reduced;
-        }
-        Ok((column, count as u64))
+        let rows =
+            latest.into_sorted_vec().into_iter().rev().map(|Reverse((time, _, value))| (time, f64::from_bits(value))).collect::<Vec<_>>();
+        crate::spectrum::transform(&rows, options, window.bins.get())
     }
 }
 
@@ -971,6 +922,60 @@ struct Input {
     c: ScalarValue,
     g: ScalarValue,
 }
+
+/// Keep both axes' extrema in each span of source positions. A path may
+/// double back in x, so never reorder samples by either coordinate.
+fn thin(rows: &mut Vec<Input>, limit: usize) {
+    if rows.len() <= limit {
+        return;
+    }
+    rows.sort_by_key(|row| row.position);
+    let mut keep = vec![false; rows.len()];
+    let first = rows[0].position;
+    let span = rows.last().unwrap().position - first;
+    let width = (u128::from(span) / (limit / 4).max(1) as u128 + 1).next_power_of_two();
+    let bucket = |row: &Input| u128::from(row.position - first) / width;
+    let mut start = 0;
+    for group in rows.chunk_by(|a, b| bucket(a) == bucket(b)) {
+        let (mut left, mut right, mut low, mut high) = (0, 0, 0, 0);
+        for (i, row) in group.iter().enumerate().skip(1) {
+            if compare_cells(&row.x, &group[left].x).is_lt() {
+                left = i
+            }
+            if compare_cells(&row.x, &group[right].x).is_ge() {
+                right = i
+            }
+            if row.y < group[low].y {
+                low = i
+            }
+            if row.y > group[high].y {
+                high = i
+            }
+        }
+        for i in [low, high, left, right].into_iter().take(limit) {
+            keep[start + i] = true;
+        }
+        start += group.len();
+    }
+    // Coincident extrema leave room for more distinct samples.
+    let marked = keep.iter().filter(|&&v| v).count();
+    let extra = limit - marked;
+    let available = rows.len() - marked;
+    let mut fraction = 0;
+    let mut keep = keep.into_iter();
+    rows.retain(|_| {
+        if keep.next().unwrap() {
+            return true;
+        }
+        fraction += extra;
+        if fraction < available {
+            return false;
+        }
+        fraction -= available;
+        true
+    });
+}
+
 impl Store {
     /// The Earliest of the Latest `frames` Source Instants With a Grid Cell, Read From the Newest Chunks Back; None When
     /// Frames Come From a Field or a Projection, or Fewer Instants Exist, So Every Row Can Matter.

@@ -213,6 +213,8 @@ message SelectionValues {
 
 // CaseStatus choices.
 enum CaseStatus {
+  reserved 9;
+
   CASE_STATUS_UNSPECIFIED = 0;
   CASE_STATUS_SKIPPED = 1;
   CASE_STATUS_INVALIDATED = 2;
@@ -222,7 +224,6 @@ enum CaseStatus {
   CASE_STATUS_PASSED = 6;
   CASE_STATUS_FAILED = 7;
   CASE_STATUS_BLOCKED = 8;
-  CASE_STATUS_CANCELLED = 9;
   CASE_STATUS_INTERRUPTED = 10;
   CASE_STATUS_NOT_RUN = 11;
   CASE_STATUS_STOPPED = 12;

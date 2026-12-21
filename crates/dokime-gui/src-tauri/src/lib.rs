@@ -17,7 +17,6 @@ pub mod bindings;
 pub mod connection;
 mod error;
 pub mod native_session;
-pub mod paths;
 pub mod rpc;
 pub mod settings;
 #[cfg(any(test, feature = "testing"))]
@@ -30,6 +29,7 @@ pub mod testing;
 /* === Re-Exports === */
 
 pub use app::run;
+pub use dokime_runtime::paths;
 pub use error::Error;
 
 /* === Imports === */

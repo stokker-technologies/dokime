@@ -949,11 +949,6 @@ fn descriptor(&self) -> prost_reflect::MessageDescriptor {
 crate::descriptor_pool().get_message_by_name("dokime.host.v1.plots.PlotHistogramSeries").expect("generated protocol descriptor")
 }
 }
-impl prost_reflect::ReflectMessage for crate::dokime::host::v1::plots::PlotHistogramStatistics {
-fn descriptor(&self) -> prost_reflect::MessageDescriptor {
-crate::descriptor_pool().get_message_by_name("dokime.host.v1.plots.PlotHistogramStatistics").expect("generated protocol descriptor")
-}
-}
 impl prost_reflect::ReflectMessage for crate::dokime::host::v1::plots::PlotMarker {
 fn descriptor(&self) -> prost_reflect::MessageDescriptor {
 crate::descriptor_pool().get_message_by_name("dokime.host.v1.plots.PlotMarker").expect("generated protocol descriptor")
@@ -974,9 +969,24 @@ fn descriptor(&self) -> prost_reflect::MessageDescriptor {
 crate::descriptor_pool().get_message_by_name("dokime.host.v1.plots.PlotSeries").expect("generated protocol descriptor")
 }
 }
-impl prost_reflect::ReflectMessage for crate::dokime::host::v1::plots::PlotSeriesSummary {
+impl prost_reflect::ReflectMessage for crate::dokime::host::v1::plots::PlotStatistics {
 fn descriptor(&self) -> prost_reflect::MessageDescriptor {
-crate::descriptor_pool().get_message_by_name("dokime.host.v1.plots.PlotSeriesSummary").expect("generated protocol descriptor")
+crate::descriptor_pool().get_message_by_name("dokime.host.v1.plots.PlotStatistics").expect("generated protocol descriptor")
+}
+}
+impl prost_reflect::ReflectMessage for crate::dokime::host::v1::plots::PlotStatisticColumn {
+fn descriptor(&self) -> prost_reflect::MessageDescriptor {
+crate::descriptor_pool().get_message_by_name("dokime.host.v1.plots.PlotStatisticColumn").expect("generated protocol descriptor")
+}
+}
+impl prost_reflect::ReflectMessage for crate::dokime::host::v1::plots::PlotStatisticRow {
+fn descriptor(&self) -> prost_reflect::MessageDescriptor {
+crate::descriptor_pool().get_message_by_name("dokime.host.v1.plots.PlotStatisticRow").expect("generated protocol descriptor")
+}
+}
+impl prost_reflect::ReflectMessage for crate::dokime::host::v1::plots::PlotStatisticCell {
+fn descriptor(&self) -> prost_reflect::MessageDescriptor {
+crate::descriptor_pool().get_message_by_name("dokime.host.v1.plots.PlotStatisticCell").expect("generated protocol descriptor")
 }
 }
 impl prost_reflect::ReflectMessage for crate::dokime::host::v1::plots::PlotSigmaBin {
@@ -2457,11 +2467,6 @@ crate::descriptor_pool().get_message_by_name("dokime.host.v1.SyncSettings").expe
 impl prost_reflect::ReflectMessage for crate::dokime::host::v1::TelemetryPreferences {
 fn descriptor(&self) -> prost_reflect::MessageDescriptor {
 crate::descriptor_pool().get_message_by_name("dokime.host.v1.TelemetryPreferences").expect("generated protocol descriptor")
-}
-}
-impl prost_reflect::ReflectMessage for crate::dokime::host::v1::WorkstationSettings {
-fn descriptor(&self) -> prost_reflect::MessageDescriptor {
-crate::descriptor_pool().get_message_by_name("dokime.host.v1.WorkstationSettings").expect("generated protocol descriptor")
 }
 }
 impl prost_reflect::ReflectMessage for crate::dokime::host::v1::StatusGetResponse {

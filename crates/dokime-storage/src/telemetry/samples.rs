@@ -161,6 +161,7 @@ impl Store {
             };
             // Telemetry Never Replays Across Restarts, So It Stores No Mutation Receipts.
             let through = storage.append_sample_batch(None, Some(&scope), &batch).await?;
+            self.remember_admission(execution, &through)?;
             self.admitted(execution, stream, through.sequence, count as u64)?;
         }
         Ok(())

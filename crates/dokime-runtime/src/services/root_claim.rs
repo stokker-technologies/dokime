@@ -52,15 +52,24 @@ enum Owner {
 
 /* === Public Functions === */
 
+pub fn credential_namespace(root: &Path, configured: &CredentialNamespace) -> Result<CredentialNamespace> {
+    configured.resolve(root, crate::paths::ApplicationPaths::installed_data, cfg!(debug_assertions)).map_err(Error::Invalid)
+}
+
 /// Claims the backend identity for this folder at open, refusing a copied folder that holds credential records.
 ///
 /// A folder copy carries `backend-id` and the credential catalogs, but not the native owner entry, so the
 /// original folder stays the only one that may read, rotate or remove those accounts. A moved root reclaims.
-pub(crate) fn claim(root: &Path, identity: &str, settings: &Settings, namespace: &CredentialNamespace) -> Result<()> {
+pub(crate) fn claim(root: &Path, identity: &str, settings: &Settings, namespace: &CredentialNamespace, require_claim: bool) -> Result<()> {
     match owner(root, identity, namespace)? {
         Owner::This => Ok(()),
         Owner::Copied(original) if holds_credentials(settings)? => Err(copied("Open Evidence Root", root, &original)),
         Owner::Copied(_) => Ok(()),
+        Owner::Unclaimed if require_claim => Err(Error::Invalid(format!(
+            "Open {}: No local credential for this existing root. Set DOKIME_CREDENTIAL_NAMESPACE to the original namespace \
+             (DOKIME_CREDENTIAL_NAMESPACE=dokime for the default store) or choose a fresh folder.",
+            root.display()
+        ))),
         Owner::Unclaimed => entry(identity, namespace)?.set_password(&canonical(root)?).map_err(unavailable),
     }
 }

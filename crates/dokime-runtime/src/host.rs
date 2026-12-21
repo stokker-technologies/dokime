@@ -64,10 +64,10 @@ use dokime_protocol::host::evidence::{NotesGetRequest, NotesGetResponse, annotat
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
 use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
 use dokime_protocol::host::plugins::{PagesActRequest, PagesActResponse, PagesGetRequest, PagesGetResponse};
-use dokime_protocol::host::{ApplicationSettings, SettingsGetRequest, SettingsSetRequest, SyncSettings, WorkstationSettings};
 use dokime_protocol::host::{CycleWritable, CyclesCreateRequest, CyclesGetRequest, CyclesGetResponse, CyclesSealRequest, CyclesSetRequest};
 use dokime_protocol::host::{ExecutionControls, ExecutionMode, ExecutionsImportRequest, PromptsCreateRequest, PromptsCreateResponse};
 use dokime_protocol::host::{ExecutionWritable, ExecutionsGetRequest, ExecutionsGetResponse, ExecutionsSetRequest};
+use dokime_protocol::host::{SettingsGetRequest, SettingsSetRequest, SyncSettings};
 use dokime_protocol::model::{Origin, Suites, Value};
 use dokime_storage::{self, ExecutionSnapshot, OutcomeCounts, StorageSettings, Store};
 
@@ -121,15 +121,6 @@ impl Host {
     pub async fn open(root: &Path, settings: HostSettings, operations: ClientSettings) -> Result<Self> {
         // Every Host Entry Point Owns Its Descendants Before Any Plugin Starts.
         process::own_descendants()?;
-        if let Some(folder) = settings.credentials.folder() {
-            let message = format!("Credentials in {} are not protected by the operating system", folder.display());
-            if tracing::enabled!(tracing::Level::WARN) {
-                tracing::warn!("{message}");
-            } else {
-                // Some hosts install their logging subscriber only after startup.
-                eprintln!("Warning: {message}");
-            }
-        }
         let started = std::time::Instant::now();
         let mut host = Self::open_store(root, settings)?;
         let stored = started.elapsed();
@@ -145,7 +136,7 @@ impl Host {
         );
         Ok(host)
     }
-    fn open_store(root: &Path, settings: HostSettings) -> Result<Self> {
+    fn open_store(root: &Path, mut settings: HostSettings) -> Result<Self> {
         if settings.installation.as_ref().is_some_and(|directory| !directory.is_absolute()) {
             return Err(Error::Invalid("Configure Installation Plugins: Supply an Absolute Installation Folder".into()));
         }
@@ -165,8 +156,22 @@ impl Host {
         }
         let root_lease: RootLease = Arc::new(Mutex::new(Some(lease)));
         earlier::adopt(root)?;
+        let credentials = services::credential_namespace(root, &settings.credentials)?;
+        // Only a fresh identity may create a claim in an automatically selected folder.
+        let require_claim = credentials != settings.credentials && root.join(dokime_storage::IDENTITY).try_exists().map_err(root_error)?;
+        settings.credentials = credentials;
+        if let Some(folder) = settings.credentials.folder() {
+            let message = format!("Credentials in {} are not protected by the operating system", folder.display());
+            if tracing::enabled!(tracing::Level::WARN) {
+                tracing::warn!("{message}");
+            } else {
+                // Some hosts install their logging subscriber only after startup.
+                eprintln!("Warning: {message}");
+            }
+        }
         let store = Store::open_with(root, settings.storage)?;
         content::validate_store(&store)?;
+        services::root_claim::claim(root, store.identity(), store.host_settings(), &settings.credentials, require_claim)?;
         let changed = watch::channel(0).0;
         let plugins = Arc::new(Mutex::new(HashMap::new()));
         let prompts = Arc::new(PromptManager::new(store.clone(), settings.clock.clone(), changed.clone()));
@@ -389,17 +394,18 @@ impl Host {
         self.executions.materialize(plugin, template, parameters).await
     }
     /// Create a Cycle of `origins` Through Cycles.Create, Then Launch All Its Executions Together.
-    pub async fn start_cycle(&self, origins: Vec<Origin>) -> Result<Cycle> {
+    pub async fn start_cycle(&self, origins: Vec<Origin>, operator: &str) -> Result<Cycle> {
         let context = self.context("Start Cycle")?;
         let request = CyclesCreateRequest {
             origins,
+            operator: operator.into(),
             request_id: Uuid::now_v7().to_string(),
             ..Default::default()
         };
         let created = cycles::create::handle(&context, request).await?;
         let cycle = created.cycle.ok_or_else(|| Error::Invalid("Start Cycle: Return the Created Cycle".into()))?;
         let executions = self.store().cycle_executions(&cycle.cycle_id)?;
-        self.executions.start_execution_mode(&executions, ExecutionMode::Automatic).await
+        self.executions.start_execution_mode(&executions, ExecutionMode::Automatic, operator).await
     }
     pub fn capabilities(&self, execution: &str) -> Result<ExecutionCapabilities> {
         self.executions.capabilities(execution)
@@ -413,11 +419,11 @@ impl Host {
     pub fn stop_execution(&self, execution: &str) -> Result<()> {
         self.executions.stop_execution(execution)
     }
-    pub async fn start_execution_mode(&self, execution: &str, mode: ExecutionMode) -> Result<Cycle> {
-        self.executions.start_execution_mode(&[execution.into()], mode).await
+    pub async fn start_execution_mode(&self, execution: &str, mode: ExecutionMode, operator: &str) -> Result<Cycle> {
+        self.executions.start_execution_mode(&[execution.into()], mode, operator).await
     }
-    pub async fn start_execution(&self, execution: &str) -> Result<Cycle> {
-        self.start_execution_mode(execution, ExecutionMode::Automatic).await
+    pub async fn start_execution(&self, execution: &str, operator: &str) -> Result<Cycle> {
+        self.start_execution_mode(execution, ExecutionMode::Automatic, operator).await
     }
     pub async fn submit_execution_command(&self, request: CommandsCreateRequest) -> Result<ExecutionCommandReceipt> {
         self.executions.submit_execution_command(request).await
@@ -449,17 +455,10 @@ impl Host {
     }
     /// Sync Through the Shared Store `sync.plugin` Offers, or Stop Syncing When It Is Empty.
     pub async fn configure_sync(&self, sync: SyncSettings) -> Result<()> {
-        self.edit_settings("Configure Sync", |value| value.sync = Some(sync)).await
-    }
-    /// Name the Operator and Machine Recorded on the Executions This Host Runs.
-    pub async fn configure_workstation(&self, workstation: WorkstationSettings) -> Result<()> {
-        self.edit_settings("Name the Workstation", |value| value.workstation = Some(workstation)).await
-    }
-    async fn edit_settings(&self, action: &str, edit: impl FnOnce(&mut ApplicationSettings)) -> Result<()> {
-        let context = self.context(action)?;
+        let context = self.context("Configure Sync")?;
         let current = settings::get::handle(&context, SettingsGetRequest { at: None }).await?;
-        let mut value = current.value.ok_or_else(|| Error::Invalid(format!("{action}: Restore the Saved Settings")))?;
-        edit(&mut value);
+        let mut value = current.value.ok_or_else(|| Error::Invalid("Configure Sync: Restore the Saved Settings".into()))?;
+        value.sync = Some(sync);
         let request = SettingsSetRequest {
             value: Some(value),
             expected_revision: current.revision,

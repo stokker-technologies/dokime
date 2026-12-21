@@ -87,28 +87,7 @@ impl Settings {
                     ),
                 ]
             }
-            Section::Identity => {
-                // Stamped on every execution this backend records.
-                let workstation = value.workstation.clone().unwrap_or_default();
-                [
-                    ("Operator", "Who runs the tests.", workstation.operator),
-                    ("Machine", "The station the tests run on.", workstation.machine),
-                ]
-                .into_iter()
-                .map(|(label, help, text)| {
-                    let control = self.inline(label, text, "", move |this, value, cx| {
-                        this.mutate(
-                            |v| {
-                                let workstation = v.workstation.get_or_insert_default();
-                                if label == "Operator" { workstation.operator = value } else { workstation.machine = value }
-                            },
-                            cx,
-                        )
-                    });
-                    row(label, help, None, control)
-                })
-                .collect()
-            }
+            Section::Identity => vec![row("Operator", "Who runs the tests.", None, |_| "Signed-in host user")],
             _ => {
                 use gpui_kit::component::{Sizable, button::Button, menu::DropdownMenu};
                 let current = value.sync.as_ref().map_or("", |v| v.plugin.as_str());

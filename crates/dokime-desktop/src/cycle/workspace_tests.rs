@@ -451,6 +451,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
                 metadata,
                 false,
                 "",
+                "",
                 api::CyclesCreateOptions {
                     context: context.clone(),
                     ..Default::default()

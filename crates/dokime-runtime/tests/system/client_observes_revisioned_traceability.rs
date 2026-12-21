@@ -96,6 +96,7 @@ fn client_observes_revisioned_traceability() -> Result<(), Box<dyn Error>> {
                     },
                     true,
                     String::new(),
+                    "",
                     CyclesCreateOptions {
                         request_id: Some(uuid::Uuid::now_v7().to_string()),
                         ..Default::default()

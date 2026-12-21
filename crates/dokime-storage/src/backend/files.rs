@@ -35,6 +35,15 @@ use super::*;
 
 /* === Implementations === */
 
+impl crate::Store {
+    /// Validate the Complete Publication Even After Deletion Has Reclaimed Its Bytes.
+    pub fn file_deleted(&self, file: &harmos_protocol::model::FileReference) -> crate::Result<bool> {
+        let file = FileReference::try_from(file.clone()).map_err(|cause| crate::Error::Invalid(cause.to_string()))?;
+        let connection = self.reader()?;
+        Ok(deleted(&connection, &file, None)?)
+    }
+}
+
 /* === Public Functions === */
 
 pub(super) fn create(state: &State, metadata: &FileMetadata) -> Result<StagedFile> {
@@ -189,28 +198,8 @@ pub(super) fn read(state: &State, snapshot: &BackendSnapshot, file: &FileReferen
     if image.scope.as_ref().is_some_and(|scope| file.metadata.scope.as_ref().is_none_or(|owner| owner.as_str() != scope)) {
         return Err(invalid("Read File: Select Content in the Retained Scope"));
     }
-    let generation = image.generation;
-    let deleted: bool = state
-        .connection
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM deleted_files WHERE id=?1 AND generation<=?2)",
-            params![file.metadata.id.as_str(), integer(generation)?],
-            |row| row.get(0),
-        )
-        .map_err(db)?;
-    if deleted {
+    if deleted(&state.connection, file, Some(image.generation))? {
         return Err(conflict("Read File: The File Was Deleted; Select Existing Content"));
-    }
-    let published: bool = state
-        .connection
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=4 AND position=?1 AND data=?2)",
-            params![integer(file.position.sequence)?, encode(file)?],
-            |row| row.get(0),
-        )
-        .map_err(db)?;
-    if !published {
-        return Err(conflict("file reference is not published"));
     }
     let finished: Vec<u8> = state
         .connection
@@ -470,6 +459,19 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
 }
 
 /* === Private Functions === */
+
+fn deleted(connection: &Connection, file: &FileReference, generation: Option<u64>) -> Result<bool> {
+    connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM deleted_files d WHERE d.id=r.item AND (?3 IS NULL OR d.generation<=?3))
+             FROM storage_rows r WHERE r.kind=4 AND r.position=?1 AND r.data=?2",
+            params![integer(file.position.sequence)?, encode(file)?, generation.map(integer).transpose()?],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db)?
+        .ok_or_else(|| conflict("file reference is not published"))
+}
 
 /* === Tests === */
 

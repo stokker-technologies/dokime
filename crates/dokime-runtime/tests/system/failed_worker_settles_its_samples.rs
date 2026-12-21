@@ -106,6 +106,7 @@ async fn run(client: &Client, cycle: &str, case: &str, execution: &str, mode: Ex
                 execution_id: execution.into(),
                 case_id: case.into(),
             }],
+            "",
             ExecutionsCreateOptions {
                 request_id: Some(uuid::Uuid::now_v7().to_string()),
                 ..Default::default()
@@ -117,6 +118,7 @@ async fn run(client: &Client, cycle: &str, case: &str, execution: &str, mode: Ex
         .start_with(
             execution,
             mode,
+            "",
             ExecutionsStartOptions {
                 request_id: Some(uuid::Uuid::now_v7().to_string()),
                 ..Default::default()
@@ -193,6 +195,7 @@ fn failed_worker_settles_its_samples() -> Result<(), Box<dyn Error>> {
                     },
                     Default::default(),
                     String::new(),
+                    "",
                     CyclesCreateOptions {
                         request_id: Some(uuid::Uuid::now_v7().to_string()),
                         ..Default::default()

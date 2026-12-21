@@ -135,10 +135,11 @@ declarations. Binding qualifies both identifiers in the expression. Reference
 lines and bands use the existing `plot.reference_line(...)` and
 `plot.reference_band(...)` builders and are placed explicitly in sections.
 
-Stop ends the execution where it is: the current step is cancelled, criteria do not
-evaluate, cleanup still runs and the execution seals with `Termination.STOPPED`,
-retaining the streams and records written so far. A step that runs until the
-operator stops it simply loops; Stop cancels it:
+Stopping a run or closing Dokime ends the current step and skips any remaining
+steps and criteria. Cleanup still runs and the execution seals with
+`Termination.STOPPED`, retaining the streams and records written so far.
+The outcome reason is "Stopped by the Operator" or "Stopped: Dokime Closed".
+A step can loop until the operator stops it.
 
 ```python
 while True:

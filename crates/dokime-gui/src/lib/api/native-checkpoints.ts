@@ -386,13 +386,12 @@ export function executionStatusLabel(
   state: ExecutionStatus | undefined,
   outcome?: Wire<ExecutionOutcome>,
   started = false,
-): "pending" | "running" | "passed" | "failed" | "blocked" | "cancelled" | "interrupted" | "completed" | "skipped" | "not_run" {
+): "pending" | "running" | "passed" | "failed" | "blocked" | "stopped" | "interrupted" | "completed" | "skipped" | "not_run" {
   if (state === ExecutionState.OPEN) return started ? "running" : "pending";
   const attribution = outcome?.attribution;
   if ((attribution?.case === "evaluated" || attribution?.case === "declared") && attribution.value.status === ResultStatus.BLOCKED)
     return "blocked";
   const status = projectExecutionStatus(state, outcome);
-  if (status === "stopped") return "cancelled";
   if (status === "planned" || status === "finalizing") return "pending";
   if (status === "invalidated") return "skipped";
   if (status === "created" || status === "disconnected") return "pending";
@@ -400,7 +399,7 @@ export function executionStatusLabel(
   return status;
 }
 
-function mapResultStatus(status: ResultStatus | undefined): "pending" | "passed" | "failed" | "blocked" | "cancelled" {
+function mapResultStatus(status: ResultStatus | undefined): "pending" | "passed" | "failed" | "blocked" {
   switch (status) {
     case ResultStatus.PASSED:
       return "passed";
@@ -408,8 +407,6 @@ function mapResultStatus(status: ResultStatus | undefined): "pending" | "passed"
       return "failed";
     case ResultStatus.BLOCKED:
       return "blocked";
-    case ResultStatus.CANCELLED:
-      return "cancelled";
     default:
       return "pending";
   }

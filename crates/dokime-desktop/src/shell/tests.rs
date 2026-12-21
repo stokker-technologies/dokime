@@ -68,7 +68,7 @@ fn palette(cx: &mut TestAppContext) {
         context: crate::library::context(&host).unwrap(),
         ..Default::default()
     };
-    let cycle = runtime.block_on(host.client().cycles.create_with(vec![], metadata, false, "", options)).unwrap().cycle.unwrap();
+    let cycle = runtime.block_on(host.client().cycles.create_with(vec![], metadata, false, "", "", options)).unwrap().cycle.unwrap();
     let (handle, shell) = open(cx, |w, cx| Shell::new(session.clone(), transport, paths, Default::default(), w, cx));
     cx.simulate_window_resize(handle.into(), size(px(800.), px(1280.)));
     act(handle, cx, |w, cx| {

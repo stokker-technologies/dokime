@@ -212,6 +212,7 @@ fn client_answers_operator_prompts() -> Result<(), Box<dyn Error>> {
                     },
                     Default::default(),
                     String::new(),
+                    "",
                     CyclesCreateOptions {
                         request_id: Some("repeat-cycle".into()),
                         ..Default::default()
@@ -230,6 +231,7 @@ fn client_answers_operator_prompts() -> Result<(), Box<dyn Error>> {
                 .start_with(
                     repeated.clone(),
                     ExecutionMode::try_from(ExecutionMode::Interactive as i32)?,
+                    "",
                     ExecutionsStartOptions {
                         request_id: Some("interactive".into()),
                         ..Default::default()

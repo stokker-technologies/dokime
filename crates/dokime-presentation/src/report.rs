@@ -446,15 +446,16 @@ pub fn trace(executions: &[ReportExecution]) -> Vec<TraceGroup> {
         .collect()
 }
 
-pub struct Chart {
+pub struct Chart<'a> {
+    pub context: Option<&'a dokime_protocol::model::Value>,
     pub plot: dokime_plots::Plot,
-    pub statistics: Vec<Vec<String>>,
+    pub statistics: dokime_plots::legend::Statistics,
 }
 
 pub fn chart<'a>(
-    notes: impl Iterator<Item = &'a evidence::OperatorNote>, e: Option<&ReportExecution>, definition: &DocumentPlotDefinition,
+    notes: impl Iterator<Item = &'a evidence::OperatorNote>, e: Option<&'a ReportExecution>, definition: &DocumentPlotDefinition,
     id: Option<&str>, theme: &dokime_plots::Theme,
-) -> Result<Chart, String> {
+) -> Result<Chart<'a>, String> {
     use crate::plots;
     let descriptor = plots::descriptor(definition).ok_or("Plot Unavailable · Data was not saved with the report.")?;
     let key = definition.request.as_ref().and_then(|r| r.plot_id.as_deref()).or(id).ok_or("Missing Plot Binding")?;
@@ -499,8 +500,12 @@ pub fn chart<'a>(
         }
     }
     plots::add_markers(&mut plot, &markers);
-    let statistics = plots::statistics(&descriptor, data).into_iter().map(|s| std::iter::once(s.label).chain(s.cells).collect()).collect();
-    Ok(Chart { plot, statistics })
+    let statistics = plots::statistics(&descriptor, data);
+    Ok(Chart {
+        plot,
+        statistics,
+        context: data.context.as_ref(),
+    })
 }
 
 fn play_samples(plot: &mut dokime_plots::Plot, frame: &plots::PlotFrame) {
@@ -626,6 +631,13 @@ mod tests {
     #[test]
     fn subject_selects_navigation_and_records_without_case_tags() {
         let mut c = fixture();
+        let run = c.executions[0].detail.as_mut().unwrap().execution.as_mut().unwrap();
+        run.outcome = Some(ExecutionOutcome {
+            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome {
+                termination: dokime_protocol::model::Termination::Stopped as i32,
+                reason: "Stopped: Dokime Closed".into(),
+            })),
+        });
         c.appearance.get_or_insert_default().appearance = Some(AppearanceSnapshot {
             app_name: "Example Lab".into(),
             logos: vec![AppearanceLogo {
@@ -647,6 +659,8 @@ mod tests {
         });
         let r = Report::open(&c).unwrap();
         assert_eq!(r.selected, 1);
+        assert_eq!(r.subjects[1].status, "Stopped");
+        assert_eq!(r.subjects[1].progress(&r), "Stopped: Dokime Closed");
         assert_eq!(r.brand, "Example Lab");
         assert!(r.logo(false).unwrap().starts_with("data:image/"));
         let rows = r.records(r.subjects[1]);
@@ -707,11 +721,19 @@ mod tests {
                 key: "reading".into(),
                 ..Default::default()
             }],
-            summaries: vec![PlotSeriesSummary {
-                series_id: "reading".into(),
-                min: Some(Value { kind: Some(Kind::UnsignedInteger(exact)) }),
-                ..Default::default()
-            }],
+            statistics: Some(PlotStatistics {
+                columns: vec![PlotStatisticColumn {
+                    id: "min".into(),
+                    name: "Min".into(),
+                    unit: "V".into(),
+                }],
+                rows: vec![PlotStatisticRow {
+                    cells: vec![PlotStatisticCell {
+                        value: Some(Value { kind: Some(Kind::UnsignedInteger(exact)) }),
+                        unit: Some("mV".into()),
+                    }],
+                }],
+            }),
             frame: Some(PlotFrame {
                 mode: Some(PlotCartesianMode::Faceted as i32),
                 series: vec![PlotColumn {
@@ -761,8 +783,10 @@ mod tests {
                 ..Default::default()
             }];
             let chart = chart(std::iter::empty(), Some(&execution), &def, None, &theme).unwrap();
-            assert_eq!(chart.statistics[0][2], exact.to_string());
-            assert_eq!(format::compact_decimal(&chart.statistics[0][2]), "1.15292e+18");
+            assert_eq!(chart.statistics, crate::plots::statistics(&crate::plots::descriptor(&def).unwrap(), &data));
+            assert_eq!(chart.statistics.rows[0].cells[0].unit, "mV");
+            assert_eq!(chart.statistics.rows[0].cells[0].text, exact.to_string());
+            assert_eq!(format::compact_decimal(&chart.statistics.rows[0].cells[0].text), "1.15292e+18");
             match chart.plot {
                 Plot::Bar(b) => assert_eq!(b.categories, ["Category"]),
                 Plot::Pie(p) => assert_eq!(p.slices[0].label, "Category"),

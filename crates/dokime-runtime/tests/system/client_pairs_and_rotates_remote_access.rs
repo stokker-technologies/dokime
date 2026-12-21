@@ -145,7 +145,7 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                 Client::from_channel(channel.clone(), super::support::client_settings())?
                     .cycles
                     .clone()
-                    .create(Default::default(), Default::default(), Default::default(), String::new())
+                    .create(Default::default(), Default::default(), Default::default(), String::new(), "")
                     .await
                     .unwrap_err()
                     .code(),
@@ -169,6 +169,7 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                     ((request.clone()).metadata).unwrap_or_default(),
                     (request.clone()).continue_automatically,
                     (request.clone()).source_cycle,
+                    request.operator.clone(),
                     CyclesCreateOptions {
                         request_id: Some((request.clone()).request_id),
                         context: context_request,

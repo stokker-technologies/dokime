@@ -115,137 +115,131 @@ namespace Dokime.Clients.PlotsResources;
             "cxgBIAMoCzIpLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RIaXN0b2dyYW1T",
             "ZXJpZXNSBnNlcmllcyJUChBQbG90SGlzdG9ncmFtQmluEhQKBWxvd2VyGAEg",
             "ASgBUgVsb3dlchIUCgV1cHBlchgCIAEoAVIFdXBwZXISFAoFY291bnQYAyAB",
-            "KARSBWNvdW50IsgBChNQbG90SGlzdG9ncmFtU2VyaWVzEhAKA2tleRgBIAEo",
-            "CVIDa2V5EjoKBGJpbnMYAiADKAsyJi5kb2tpbWUuaG9zdC52MS5wbG90cy5Q",
-            "bG90SGlzdG9ncmFtQmluUgRiaW5zEhQKBWNvdW50GAMgASgEUgVjb3VudBJN",
-            "CgpzdGF0aXN0aWNzGAQgASgLMi0uZG9raW1lLmhvc3QudjEucGxvdHMuUGxv",
-            "dEhpc3RvZ3JhbVN0YXRpc3RpY3NSCnN0YXRpc3RpY3Mi7QEKF1Bsb3RIaXN0",
-            "b2dyYW1TdGF0aXN0aWNzEioKBG1lYW4YASABKAsyFi5kb2tpbWUubW9kZWwu",
-            "djEuVmFsdWVSBG1lYW4SLgoGbWVkaWFuGAIgASgLMhYuZG9raW1lLm1vZGVs",
-            "LnYxLlZhbHVlUgZtZWRpYW4SEAoDc3RkGAMgASgBUgNzdGQSEAoDcm1zGAQg",
-            "ASgBUgNybXMSKAoDbWluGAUgASgLMhYuZG9raW1lLm1vZGVsLnYxLlZhbHVl",
-            "UgNtaW4SKAoDbWF4GAYgASgLMhYuZG9raW1lLm1vZGVsLnYxLlZhbHVlUgNt",
-            "YXgifwoKUGxvdE1hcmtlchIkCgF4GAEgASgLMhYuZG9raW1lLm1vZGVsLnYx",
-            "LlZhbHVlUgF4EhQKBWxhYmVsGAIgASgJUgVsYWJlbBIfCgtyZWNvcmRfdHlw",
-            "ZRgDIAEoCVIKcmVjb3JkVHlwZRIUCgVjb2xvchgEIAEoCVIFY29sb3IirwcK",
-            "C1Bsb3RQYXlsb2FkEhYKBnN0cmVhbRgBIAEoCVIGc3RyZWFtEhMKBXhfa2V5",
-            "GAIgASgJUgR4S2V5EiAKCXNlcmllc19ieRgDIAEoCUgAUghzZXJpZXNCeYgB",
-            "ARIwCgdjb250ZXh0GAQgASgLMhYuZG9raW1lLm1vZGVsLnYxLlZhbHVlUgdj",
-            "b250ZXh0EjgKBnNlcmllcxgFIAMoCzIgLmRva2ltZS5ob3N0LnYxLnBsb3Rz",
-            "LlBsb3RTZXJpZXNSBnNlcmllcxI1CgVmcmFtZRgGIAEoCzIfLmRva2ltZS5o",
-            "b3N0LnYxLnBsb3RzLlBsb3RGcmFtZVIFZnJhbWUSOgoHbWFya2VycxgHIAMo",
-            "CzIgLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RNYXJrZXJSB21hcmtlcnMS",
-            "HQoKbWF4X3BvaW50cxgIIAEoBFIJbWF4UG9pbnRzEh4KCHdpbmRvd19zGAkg",
-            "ASgBSAFSB3dpbmRvd1OIAQESIQoMZ2VuZXJhdGVkX2F0GAogASgJUgtnZW5l",
-            "cmF0ZWRBdBI2Cgh4X2Zvcm1hdBgLIAEoCzIbLmRva2ltZS5ob3N0LnYxLlZh",
-            "bHVlRm9ybWF0Ugd4Rm9ybWF0EikKDnJ1bl9zdGFydGVkX2F0GAwgASgJSAJS",
-            "DHJ1blN0YXJ0ZWRBdIgBARItChBjeWNsZV9zdGFydGVkX2F0GA0gASgJSANS",
-            "DmN5Y2xlU3RhcnRlZEF0iAEBEj4KCGFuYWx5c2lzGA4gASgLMiIuZG9raW1l",
-            "Lmhvc3QudjEucGxvdHMuUGxvdEFuYWx5c2lzUghhbmFseXNpcxJFCglzdW1t",
-            "YXJpZXMYECADKAsyJy5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90U2VyaWVz",
-            "U3VtbWFyeVIJc3VtbWFyaWVzEikKDmJ1Y2tldF93aWR0aF9zGBEgASgBSARS",
-            "DGJ1Y2tldFdpZHRoU4gBARJFCg1idWNrZXRfd2luZG93GBIgASgLMiAuZG9r",
-            "aW1lLmhvc3QudjEucGxvdHMuUGxvdFdpbmRvd1IMYnVja2V0V2luZG93EikK",
-            "EHJlcGxhY2VkX2J1Y2tldHMYEyADKAFSD3JlcGxhY2VkQnVja2V0c0IMCgpf",
-            "c2VyaWVzX2J5QgsKCV93aW5kb3dfc0IRCg9fcnVuX3N0YXJ0ZWRfYXRCEwoR",
-            "X2N5Y2xlX3N0YXJ0ZWRfYXRCEQoPX2J1Y2tldF93aWR0aF9zSgQIDxAQIsIC",
-            "ChZQbG90UGF5bG9hZERpYWdub3N0aWNzEiMKDWV4YW1pbmVkX3Jvd3MYByAB",
-            "KARSDGV4YW1pbmVkUm93cxIpChByZXNvbHV0aW9uX25hbm9zGAggASgEUg9y",
-            "ZXNvbHV0aW9uTmFub3MSIQoMc2VyaWVzX2NvdW50GAEgASgEUgtzZXJpZXND",
-            "b3VudBIfCgtwb2ludF9jb3VudBgCIAEoBFIKcG9pbnRDb3VudBImCg9yYXdf",
-            "cG9pbnRfY291bnQYAyABKARSDXJhd1BvaW50Q291bnQSIAoLZG93bnNhbXBs",
-            "ZWQYBCABKAhSC2Rvd25zYW1wbGVkEh0KCm1heF9wb2ludHMYBSABKARSCW1h",
-            "eFBvaW50cxIeCgh3aW5kb3dfcxgGIAEoAUgAUgd3aW5kb3dTiAEBQgsKCV93",
-            "aW5kb3dfcyLMAQoKUGxvdFNlcmllcxIQCgNrZXkYASABKAlSA2tleRIUCgVs",
-            "YWJlbBgCIAEoCVIFbGFiZWwSFwoEdW5pdBgDIAEoCUgAUgR1bml0iAEBEh0K",
-            "CnJhd19wb2ludHMYBCABKARSCXJhd1BvaW50cxIgCgtkb3duc2FtcGxlZBgF",
-            "IAEoCFILZG93bnNhbXBsZWQSMwoGZm9ybWF0GAYgASgLMhsuZG9raW1lLmhv",
-            "c3QudjEuVmFsdWVGb3JtYXRSBmZvcm1hdEIHCgVfdW5pdCLuAgoRUGxvdFNl",
-            "cmllc1N1bW1hcnkSGwoJc2VyaWVzX2lkGAEgASgJUghzZXJpZXNJZBIUCgVj",
-            "b3VudBgCIAEoBFIFY291bnQSKAoDbWluGAMgASgLMhYuZG9raW1lLm1vZGVs",
-            "LnYxLlZhbHVlUgNtaW4SKAoDbWF4GAQgASgLMhYuZG9raW1lLm1vZGVsLnYx",
-            "LlZhbHVlUgNtYXgSKgoEbWVhbhgFIAEoCzIWLmRva2ltZS5tb2RlbC52MS5W",
-            "YWx1ZVIEbWVhbhIuCgZtZWRpYW4YBiABKAsyFi5kb2tpbWUubW9kZWwudjEu",
-            "VmFsdWVSBm1lZGlhbhIVCgNzdGQYByABKAFIAFIDc3RkiAEBEhUKA3JtcxgI",
-            "IAEoAUgBUgNybXOIAQESOAoGd2luZG93GAkgASgLMiAuZG9raW1lLmhvc3Qu",
-            "djEucGxvdHMuUGxvdFdpbmRvd1IGd2luZG93QgYKBF9zdGRCBgoEX3JtcyJy",
-            "CgxQbG90U2lnbWFCaW4SDAoBeBgBIAEoAVIBeBIUCgVjb3VudBgCIAEoBFIF",
-            "Y291bnQSEgoEbWVhbhgDIAEoAVIEbWVhbhIUCgVsb3dlchgEIAEoAVIFbG93",
-            "ZXISFAoFdXBwZXIYBSABKAFSBXVwcGVyIloKGVBsb3RTaWdtYUludGVydmFs",
-            "QW5hbHlzaXMSPQoGc2VyaWVzGAEgAygLMiUuZG9raW1lLmhvc3QudjEucGxv",
-            "dHMuUGxvdFNpZ21hU2VyaWVzUgZzZXJpZXMiegoPUGxvdFNpZ21hU2VyaWVz",
-            "EhAKA2tleRgBIAEoCVIDa2V5EjYKBGJpbnMYAiADKAsyIi5kb2tpbWUuaG9z",
-            "dC52MS5wbG90cy5QbG90U2lnbWFCaW5SBGJpbnMSHQoKcmF3X3BvaW50cxgD",
-            "IAEoBFIJcmF3UG9pbnRzIowBChBQbG90U3RyZWFtVXBkYXRlEjgKBGtpbmQY",
-            "ASABKA4yJC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90U3RyZWFtS2luZFIE",
-            "a2luZBI+CghlbnZlbG9wZRgCIAEoCzIiLmRva2ltZS5ob3N0LnYxLnBsb3Rz",
-            "LlBsb3RFbnZlbG9wZVIIZW52ZWxvcGUikRIKC1Bsb3RSZXF1ZXN0EkYKC2Fy",
-            "cmFuZ2VtZW50GAEgASgOMh8uZG9raW1lLm1vZGVsLnYxLkJhckFycmFuZ2Vt",
-            "ZW50SABSC2FycmFuZ2VtZW50iAEBEhYKBnBhcmV0bxgCIAEoCFIGcGFyZXRv",
-            "EhcKBGhvbGUYAyABKAFIAVIEaG9sZYgBARJBCgt4eV9pbnRlcnZhbBgEIAEo",
-            "DjIbLmRva2ltZS5tb2RlbC52MS5YeUludGVydmFsSAJSCnh5SW50ZXJ2YWyI",
-            "AQESLgoEZ3JpZBgFIAEoCzIaLmRva2ltZS5tb2RlbC52MS5HcmlkQ2hhcnRS",
-            "BGdyaWQSPQoJcmVkdWN0aW9uGAYgASgOMhouZG9raW1lLm1vZGVsLnYxLlJl",
-            "ZHVjdGlvbkgDUglyZWR1Y3Rpb26IAQESNgoGcmVuZGVyGAcgASgOMh4uZG9r",
-            "aW1lLm1vZGVsLnYxLkNvbnRvdXJSZW5kZXJSBnJlbmRlchI/Cgp5X3ZpZXdw",
-            "b3J0GAggASgLMiAuZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdFdpbmRvd1IJ",
-            "eVZpZXdwb3J0EiYKDHBhbmVsX2hlaWdodBgJIAEoDUgEUgtwYW5lbEhlaWdo",
-            "dIgBARIcCgdwbG90X2lkGAogASgJSAVSBnBsb3RJZIgBARI2CglwbG90X3R5",
-            "cGUYCyABKA4yGS5kb2tpbWUubW9kZWwudjEuUGxvdEtpbmRSCHBsb3RUeXBl",
-            "EjAKBXN0eWxlGAwgASgOMhouZG9raW1lLm1vZGVsLnYxLkxpbmVTdHlsZVIF",
-            "c3R5bGUSMwoHeF9zY2FsZRgNIAEoDjIaLmRva2ltZS5tb2RlbC52MS5BeGlz",
-            "U2NhbGVSBnhTY2FsZRIzCgd5X3NjYWxlGA4gASgOMhouZG9raW1lLm1vZGVs",
-            "LnYxLkF4aXNTY2FsZVIGeVNjYWxlEhYKBnN0cmVhbRgPIAEoCVIGc3RyZWFt",
-            "EhUKBnlfa2V5cxgQIAMoCVIFeUtleXMSLgoTbWFya2VyX3JlY29yZF90eXBl",
-            "cxgRIAMoCVIRbWFya2VyUmVjb3JkVHlwZXMSNQoHZmlsdGVycxgSIAMoCzIb",
-            "LmRva2ltZS5tb2RlbC52MS5QbG90RmlsdGVyUgdmaWx0ZXJzEhgKBXhfa2V5",
-            "GBMgASgJSAZSBHhLZXmIAQESIAoJc2VyaWVzX2J5GBQgASgJSAdSCHNlcmll",
-            "c0J5iAEBEkIKDHhfZXhwcmVzc2lvbhgVIAEoCzIfLmRva2ltZS5tb2RlbC52",
-            "MS5EYXRhRXhwcmVzc2lvblILeEV4cHJlc3Npb24SRAoNeV9leHByZXNzaW9u",
-            "cxgWIAMoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIMeUV4",
-            "cHJlc3Npb25zElEKFHNlcmllc19ieV9leHByZXNzaW9uGBcgASgLMh8uZG9r",
-            "aW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUhJzZXJpZXNCeUV4cHJlc3Np",
-            "b24SHgoIel9zdHJlYW0YGCABKAlICFIHelN0cmVhbYgBARIcCgd6X2ZpZWxk",
-            "GBkgASgJSAlSBnpGaWVsZIgBARIXCgR1bml0GBogASgJSApSBHVuaXSIAQES",
-            "IgoKbWF4X3BvaW50cxgbIAEoBEgLUgltYXhQb2ludHOIAQESHgoId2luZG93",
-            "X3MYHCABKAFIDFIHd2luZG93U4gBARI0CgVzY29wZRgdIAEoCzIeLmRva2lt",
-            "ZS5tb2RlbC52MS5FdmlkZW5jZVNjb3BlUgVzY29wZRI5Cgl0ZWNobmlxdWUY",
-            "HiABKA4yGy5kb2tpbWUubW9kZWwudjEuRG93bnNhbXBsZVIJdGVjaG5pcXVl",
-            "EkIKDHpfZXhwcmVzc2lvbhgfIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRh",
-            "RXhwcmVzc2lvblILekV4cHJlc3Npb24SMQoDZmZ0GCAgASgLMh8uZG9raW1l",
-            "Lm1vZGVsLnYxLlBsb3RGZnRPcHRpb25zUgNmZnQSQAoIaW50ZXJ2YWwYISAB",
-            "KAsyJC5kb2tpbWUubW9kZWwudjEuUGxvdEludGVydmFsT3B0aW9uc1IIaW50",
-            "ZXJ2YWwSQwoJaGlzdG9ncmFtGCIgASgLMiUuZG9raW1lLm1vZGVsLnYxLlBs",
-            "b3RIaXN0b2dyYW1PcHRpb25zUgloaXN0b2dyYW0SRwoOc3VtbWFyeV93aW5k",
-            "b3cYJCABKAsyIC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90V2luZG93Ug1z",
-            "dW1tYXJ5V2luZG93EjwKCHZpZXdwb3J0GCUgASgLMiAuZG9raW1lLmhvc3Qu",
-            "djEucGxvdHMuUGxvdFdpbmRvd1IIdmlld3BvcnQSJAoLcGFuZWxfd2lkdGgY",
-            "JiABKA1IDVIKcGFuZWxXaWR0aIgBARItCgJhdBgnIAEoCzIYLmhhcm1vcy5t",
-            "b2RlbC52MS5SZWFkQ3V0SA5SAmF0iAEBEkgKD2NlbGxfZXhwcmVzc2lvbhgo",
-            "IAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIOY2VsbEV4",
-            "cHJlc3Npb24SSgoQZmFjZXRfZXhwcmVzc2lvbhgpIAEoCzIfLmRva2ltZS5t",
-            "b2RlbC52MS5EYXRhRXhwcmVzc2lvblIPZmFjZXRFeHByZXNzaW9uEkwKEWNv",
-            "bG9yX2V4cHJlc3Npb25zGCsgAygLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFF",
-            "eHByZXNzaW9uUhBjb2xvckV4cHJlc3Npb25zQg4KDF9hcnJhbmdlbWVudEIH",
-            "CgVfaG9sZUIOCgxfeHlfaW50ZXJ2YWxCDAoKX3JlZHVjdGlvbkIPCg1fcGFu",
-            "ZWxfaGVpZ2h0QgoKCF9wbG90X2lkQggKBl94X2tleUIMCgpfc2VyaWVzX2J5",
-            "QgsKCV96X3N0cmVhbUIKCghfel9maWVsZEIHCgVfdW5pdEINCgtfbWF4X3Bv",
-            "aW50c0ILCglfd2luZG93X3NCDgoMX3BhbmVsX3dpZHRoQgUKA19hdEoECCMQ",
-            "JEoECCoQKyIwCgpQbG90V2luZG93EhIKBGZyb20YASABKAFSBGZyb20SDgoC",
-            "dG8YAiABKAFSAnRvKnoKEVBsb3RDYXJ0ZXNpYW5Nb2RlEiMKH1BMT1RfQ0FS",
-            "VEVTSUFOX01PREVfVU5TUEVDSUZJRUQQABIfChtQTE9UX0NBUlRFU0lBTl9N",
-            "T0RFX0FMSUdORUQQARIfChtQTE9UX0NBUlRFU0lBTl9NT0RFX0ZBQ0VURUQQ",
-            "AirIAQoOUGxvdFN0cmVhbUtpbmQSIAocUExPVF9TVFJFQU1fS0lORF9VTlNQ",
-            "RUNJRklFRBAAEh0KGVBMT1RfU1RSRUFNX0tJTkRfU05BUFNIT1QQARIcChhQ",
-            "TE9UX1NUUkVBTV9LSU5EX1JFUExBQ0UQAhIaChZQTE9UX1NUUkVBTV9LSU5E",
-            "X0RFTFRBEAMSHwobUExPVF9TVFJFQU1fS0lORF9TVEFUSVNUSUNTEAQSGgoW",
-            "UExPVF9TVFJFQU1fS0lORF9FUlJPUhAFMt4BCglTbmFwc2hvdHMSZQoETGlz",
-            "dBIqLmRva2ltZS5ob3N0LnYxLnBsb3RzLlNuYXBzaG90c0xpc3RSZXF1ZXN0",
-            "GisuZG9raW1lLmhvc3QudjEucGxvdHMuU25hcHNob3RzTGlzdFJlc3BvbnNl",
-            "IgTI8xgBEmoKBVdhdGNoEisuZG9raW1lLmhvc3QudjEucGxvdHMuU25hcHNo",
-            "b3RzV2F0Y2hSZXF1ZXN0GiwuZG9raW1lLmhvc3QudjEucGxvdHMuU25hcHNo",
-            "b3RzV2F0Y2hSZXNwb25zZSIEyPMYATABQiCqAh1Eb2tpbWUuQ2xpZW50cy5Q",
-            "bG90c1Jlc291cmNlc2IGcHJvdG8z"));
+            "KARSBWNvdW50InkKE1Bsb3RIaXN0b2dyYW1TZXJpZXMSEAoDa2V5GAEgASgJ",
+            "UgNrZXkSOgoEYmlucxgCIAMoCzImLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBs",
+            "b3RIaXN0b2dyYW1CaW5SBGJpbnMSFAoFY291bnQYAyABKARSBWNvdW50In8K",
+            "ClBsb3RNYXJrZXISJAoBeBgBIAEoCzIWLmRva2ltZS5tb2RlbC52MS5WYWx1",
+            "ZVIBeBIUCgVsYWJlbBgCIAEoCVIFbGFiZWwSHwoLcmVjb3JkX3R5cGUYAyAB",
+            "KAlSCnJlY29yZFR5cGUSFAoFY29sb3IYBCABKAlSBWNvbG9yIq4HCgtQbG90",
+            "UGF5bG9hZBIWCgZzdHJlYW0YASABKAlSBnN0cmVhbRITCgV4X2tleRgCIAEo",
+            "CVIEeEtleRIgCglzZXJpZXNfYnkYAyABKAlIAFIIc2VyaWVzQnmIAQESMAoH",
+            "Y29udGV4dBgEIAEoCzIWLmRva2ltZS5tb2RlbC52MS5WYWx1ZVIHY29udGV4",
+            "dBI4CgZzZXJpZXMYBSADKAsyIC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90",
+            "U2VyaWVzUgZzZXJpZXMSNQoFZnJhbWUYBiABKAsyHy5kb2tpbWUuaG9zdC52",
+            "MS5wbG90cy5QbG90RnJhbWVSBWZyYW1lEjoKB21hcmtlcnMYByADKAsyIC5k",
+            "b2tpbWUuaG9zdC52MS5wbG90cy5QbG90TWFya2VyUgdtYXJrZXJzEh0KCm1h",
+            "eF9wb2ludHMYCCABKARSCW1heFBvaW50cxIeCgh3aW5kb3dfcxgJIAEoAUgB",
+            "Ugd3aW5kb3dTiAEBEiEKDGdlbmVyYXRlZF9hdBgKIAEoCVILZ2VuZXJhdGVk",
+            "QXQSNgoIeF9mb3JtYXQYCyABKAsyGy5kb2tpbWUuaG9zdC52MS5WYWx1ZUZv",
+            "cm1hdFIHeEZvcm1hdBIpCg5ydW5fc3RhcnRlZF9hdBgMIAEoCUgCUgxydW5T",
+            "dGFydGVkQXSIAQESLQoQY3ljbGVfc3RhcnRlZF9hdBgNIAEoCUgDUg5jeWNs",
+            "ZVN0YXJ0ZWRBdIgBARI+CghhbmFseXNpcxgOIAEoCzIiLmRva2ltZS5ob3N0",
+            "LnYxLnBsb3RzLlBsb3RBbmFseXNpc1IIYW5hbHlzaXMSRAoKc3RhdGlzdGlj",
+            "cxgQIAEoCzIkLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RTdGF0aXN0aWNz",
+            "UgpzdGF0aXN0aWNzEikKDmJ1Y2tldF93aWR0aF9zGBEgASgBSARSDGJ1Y2tl",
+            "dFdpZHRoU4gBARJFCg1idWNrZXRfd2luZG93GBIgASgLMiAuZG9raW1lLmhv",
+            "c3QudjEucGxvdHMuUGxvdFdpbmRvd1IMYnVja2V0V2luZG93EikKEHJlcGxh",
+            "Y2VkX2J1Y2tldHMYEyADKAFSD3JlcGxhY2VkQnVja2V0c0IMCgpfc2VyaWVz",
+            "X2J5QgsKCV93aW5kb3dfc0IRCg9fcnVuX3N0YXJ0ZWRfYXRCEwoRX2N5Y2xl",
+            "X3N0YXJ0ZWRfYXRCEQoPX2J1Y2tldF93aWR0aF9zSgQIDxAQIsICChZQbG90",
+            "UGF5bG9hZERpYWdub3N0aWNzEiMKDWV4YW1pbmVkX3Jvd3MYByABKARSDGV4",
+            "YW1pbmVkUm93cxIpChByZXNvbHV0aW9uX25hbm9zGAggASgEUg9yZXNvbHV0",
+            "aW9uTmFub3MSIQoMc2VyaWVzX2NvdW50GAEgASgEUgtzZXJpZXNDb3VudBIf",
+            "Cgtwb2ludF9jb3VudBgCIAEoBFIKcG9pbnRDb3VudBImCg9yYXdfcG9pbnRf",
+            "Y291bnQYAyABKARSDXJhd1BvaW50Q291bnQSIAoLZG93bnNhbXBsZWQYBCAB",
+            "KAhSC2Rvd25zYW1wbGVkEh0KCm1heF9wb2ludHMYBSABKARSCW1heFBvaW50",
+            "cxIeCgh3aW5kb3dfcxgGIAEoAUgAUgd3aW5kb3dTiAEBQgsKCV93aW5kb3df",
+            "cyLMAQoKUGxvdFNlcmllcxIQCgNrZXkYASABKAlSA2tleRIUCgVsYWJlbBgC",
+            "IAEoCVIFbGFiZWwSFwoEdW5pdBgDIAEoCUgAUgR1bml0iAEBEh0KCnJhd19w",
+            "b2ludHMYBCABKARSCXJhd1BvaW50cxIgCgtkb3duc2FtcGxlZBgFIAEoCFIL",
+            "ZG93bnNhbXBsZWQSMwoGZm9ybWF0GAYgASgLMhsuZG9raW1lLmhvc3QudjEu",
+            "VmFsdWVGb3JtYXRSBmZvcm1hdEIHCgVfdW5pdCKRAQoOUGxvdFN0YXRpc3Rp",
+            "Y3MSQwoHY29sdW1ucxgBIAMoCzIpLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBs",
+            "b3RTdGF0aXN0aWNDb2x1bW5SB2NvbHVtbnMSOgoEcm93cxgCIAMoCzImLmRv",
+            "a2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RTdGF0aXN0aWNSb3dSBHJvd3MiTQoT",
+            "UGxvdFN0YXRpc3RpY0NvbHVtbhIOCgJpZBgBIAEoCVICaWQSEgoEbmFtZRgC",
+            "IAEoCVIEbmFtZRISCgR1bml0GAMgASgJUgR1bml0IlEKEFBsb3RTdGF0aXN0",
+            "aWNSb3cSPQoFY2VsbHMYASADKAsyJy5kb2tpbWUuaG9zdC52MS5wbG90cy5Q",
+            "bG90U3RhdGlzdGljQ2VsbFIFY2VsbHMiYwoRUGxvdFN0YXRpc3RpY0NlbGwS",
+            "LAoFdmFsdWUYASABKAsyFi5kb2tpbWUubW9kZWwudjEuVmFsdWVSBXZhbHVl",
+            "EhcKBHVuaXQYAiABKAlIAFIEdW5pdIgBAUIHCgVfdW5pdCJyCgxQbG90U2ln",
+            "bWFCaW4SDAoBeBgBIAEoAVIBeBIUCgVjb3VudBgCIAEoBFIFY291bnQSEgoE",
+            "bWVhbhgDIAEoAVIEbWVhbhIUCgVsb3dlchgEIAEoAVIFbG93ZXISFAoFdXBw",
+            "ZXIYBSABKAFSBXVwcGVyIloKGVBsb3RTaWdtYUludGVydmFsQW5hbHlzaXMS",
+            "PQoGc2VyaWVzGAEgAygLMiUuZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdFNp",
+            "Z21hU2VyaWVzUgZzZXJpZXMiegoPUGxvdFNpZ21hU2VyaWVzEhAKA2tleRgB",
+            "IAEoCVIDa2V5EjYKBGJpbnMYAiADKAsyIi5kb2tpbWUuaG9zdC52MS5wbG90",
+            "cy5QbG90U2lnbWFCaW5SBGJpbnMSHQoKcmF3X3BvaW50cxgDIAEoBFIJcmF3",
+            "UG9pbnRzIowBChBQbG90U3RyZWFtVXBkYXRlEjgKBGtpbmQYASABKA4yJC5k",
+            "b2tpbWUuaG9zdC52MS5wbG90cy5QbG90U3RyZWFtS2luZFIEa2luZBI+Cghl",
+            "bnZlbG9wZRgCIAEoCzIiLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RFbnZl",
+            "bG9wZVIIZW52ZWxvcGUikRIKC1Bsb3RSZXF1ZXN0EkYKC2FycmFuZ2VtZW50",
+            "GAEgASgOMh8uZG9raW1lLm1vZGVsLnYxLkJhckFycmFuZ2VtZW50SABSC2Fy",
+            "cmFuZ2VtZW50iAEBEhYKBnBhcmV0bxgCIAEoCFIGcGFyZXRvEhcKBGhvbGUY",
+            "AyABKAFIAVIEaG9sZYgBARJBCgt4eV9pbnRlcnZhbBgEIAEoDjIbLmRva2lt",
+            "ZS5tb2RlbC52MS5YeUludGVydmFsSAJSCnh5SW50ZXJ2YWyIAQESLgoEZ3Jp",
+            "ZBgFIAEoCzIaLmRva2ltZS5tb2RlbC52MS5HcmlkQ2hhcnRSBGdyaWQSPQoJ",
+            "cmVkdWN0aW9uGAYgASgOMhouZG9raW1lLm1vZGVsLnYxLlJlZHVjdGlvbkgD",
+            "UglyZWR1Y3Rpb26IAQESNgoGcmVuZGVyGAcgASgOMh4uZG9raW1lLm1vZGVs",
+            "LnYxLkNvbnRvdXJSZW5kZXJSBnJlbmRlchI/Cgp5X3ZpZXdwb3J0GAggASgL",
+            "MiAuZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdFdpbmRvd1IJeVZpZXdwb3J0",
+            "EiYKDHBhbmVsX2hlaWdodBgJIAEoDUgEUgtwYW5lbEhlaWdodIgBARIcCgdw",
+            "bG90X2lkGAogASgJSAVSBnBsb3RJZIgBARI2CglwbG90X3R5cGUYCyABKA4y",
+            "GS5kb2tpbWUubW9kZWwudjEuUGxvdEtpbmRSCHBsb3RUeXBlEjAKBXN0eWxl",
+            "GAwgASgOMhouZG9raW1lLm1vZGVsLnYxLkxpbmVTdHlsZVIFc3R5bGUSMwoH",
+            "eF9zY2FsZRgNIAEoDjIaLmRva2ltZS5tb2RlbC52MS5BeGlzU2NhbGVSBnhT",
+            "Y2FsZRIzCgd5X3NjYWxlGA4gASgOMhouZG9raW1lLm1vZGVsLnYxLkF4aXNT",
+            "Y2FsZVIGeVNjYWxlEhYKBnN0cmVhbRgPIAEoCVIGc3RyZWFtEhUKBnlfa2V5",
+            "cxgQIAMoCVIFeUtleXMSLgoTbWFya2VyX3JlY29yZF90eXBlcxgRIAMoCVIR",
+            "bWFya2VyUmVjb3JkVHlwZXMSNQoHZmlsdGVycxgSIAMoCzIbLmRva2ltZS5t",
+            "b2RlbC52MS5QbG90RmlsdGVyUgdmaWx0ZXJzEhgKBXhfa2V5GBMgASgJSAZS",
+            "BHhLZXmIAQESIAoJc2VyaWVzX2J5GBQgASgJSAdSCHNlcmllc0J5iAEBEkIK",
+            "DHhfZXhwcmVzc2lvbhgVIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhw",
+            "cmVzc2lvblILeEV4cHJlc3Npb24SRAoNeV9leHByZXNzaW9ucxgWIAMoCzIf",
+            "LmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIMeUV4cHJlc3Npb25z",
+            "ElEKFHNlcmllc19ieV9leHByZXNzaW9uGBcgASgLMh8uZG9raW1lLm1vZGVs",
+            "LnYxLkRhdGFFeHByZXNzaW9uUhJzZXJpZXNCeUV4cHJlc3Npb24SHgoIel9z",
+            "dHJlYW0YGCABKAlICFIHelN0cmVhbYgBARIcCgd6X2ZpZWxkGBkgASgJSAlS",
+            "BnpGaWVsZIgBARIXCgR1bml0GBogASgJSApSBHVuaXSIAQESIgoKbWF4X3Bv",
+            "aW50cxgbIAEoBEgLUgltYXhQb2ludHOIAQESHgoId2luZG93X3MYHCABKAFI",
+            "DFIHd2luZG93U4gBARI0CgVzY29wZRgdIAEoCzIeLmRva2ltZS5tb2RlbC52",
+            "MS5FdmlkZW5jZVNjb3BlUgVzY29wZRI5Cgl0ZWNobmlxdWUYHiABKA4yGy5k",
+            "b2tpbWUubW9kZWwudjEuRG93bnNhbXBsZVIJdGVjaG5pcXVlEkIKDHpfZXhw",
+            "cmVzc2lvbhgfIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lv",
+            "blILekV4cHJlc3Npb24SMQoDZmZ0GCAgASgLMh8uZG9raW1lLm1vZGVsLnYx",
+            "LlBsb3RGZnRPcHRpb25zUgNmZnQSQAoIaW50ZXJ2YWwYISABKAsyJC5kb2tp",
+            "bWUubW9kZWwudjEuUGxvdEludGVydmFsT3B0aW9uc1IIaW50ZXJ2YWwSQwoJ",
+            "aGlzdG9ncmFtGCIgASgLMiUuZG9raW1lLm1vZGVsLnYxLlBsb3RIaXN0b2dy",
+            "YW1PcHRpb25zUgloaXN0b2dyYW0SRwoOc3VtbWFyeV93aW5kb3cYJCABKAsy",
+            "IC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90V2luZG93Ug1zdW1tYXJ5V2lu",
+            "ZG93EjwKCHZpZXdwb3J0GCUgASgLMiAuZG9raW1lLmhvc3QudjEucGxvdHMu",
+            "UGxvdFdpbmRvd1IIdmlld3BvcnQSJAoLcGFuZWxfd2lkdGgYJiABKA1IDVIK",
+            "cGFuZWxXaWR0aIgBARItCgJhdBgnIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5S",
+            "ZWFkQ3V0SA5SAmF0iAEBEkgKD2NlbGxfZXhwcmVzc2lvbhgoIAEoCzIfLmRv",
+            "a2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIOY2VsbEV4cHJlc3Npb24S",
+            "SgoQZmFjZXRfZXhwcmVzc2lvbhgpIAEoCzIfLmRva2ltZS5tb2RlbC52MS5E",
+            "YXRhRXhwcmVzc2lvblIPZmFjZXRFeHByZXNzaW9uEkwKEWNvbG9yX2V4cHJl",
+            "c3Npb25zGCsgAygLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9u",
+            "UhBjb2xvckV4cHJlc3Npb25zQg4KDF9hcnJhbmdlbWVudEIHCgVfaG9sZUIO",
+            "CgxfeHlfaW50ZXJ2YWxCDAoKX3JlZHVjdGlvbkIPCg1fcGFuZWxfaGVpZ2h0",
+            "QgoKCF9wbG90X2lkQggKBl94X2tleUIMCgpfc2VyaWVzX2J5QgsKCV96X3N0",
+            "cmVhbUIKCghfel9maWVsZEIHCgVfdW5pdEINCgtfbWF4X3BvaW50c0ILCglf",
+            "d2luZG93X3NCDgoMX3BhbmVsX3dpZHRoQgUKA19hdEoECCMQJEoECCoQKyIw",
+            "CgpQbG90V2luZG93EhIKBGZyb20YASABKAFSBGZyb20SDgoCdG8YAiABKAFS",
+            "AnRvKnoKEVBsb3RDYXJ0ZXNpYW5Nb2RlEiMKH1BMT1RfQ0FSVEVTSUFOX01P",
+            "REVfVU5TUEVDSUZJRUQQABIfChtQTE9UX0NBUlRFU0lBTl9NT0RFX0FMSUdO",
+            "RUQQARIfChtQTE9UX0NBUlRFU0lBTl9NT0RFX0ZBQ0VURUQQAirIAQoOUGxv",
+            "dFN0cmVhbUtpbmQSIAocUExPVF9TVFJFQU1fS0lORF9VTlNQRUNJRklFRBAA",
+            "Eh0KGVBMT1RfU1RSRUFNX0tJTkRfU05BUFNIT1QQARIcChhQTE9UX1NUUkVB",
+            "TV9LSU5EX1JFUExBQ0UQAhIaChZQTE9UX1NUUkVBTV9LSU5EX0RFTFRBEAMS",
+            "HwobUExPVF9TVFJFQU1fS0lORF9TVEFUSVNUSUNTEAQSGgoWUExPVF9TVFJF",
+            "QU1fS0lORF9FUlJPUhAFMt4BCglTbmFwc2hvdHMSZQoETGlzdBIqLmRva2lt",
+            "ZS5ob3N0LnYxLnBsb3RzLlNuYXBzaG90c0xpc3RSZXF1ZXN0GisuZG9raW1l",
+            "Lmhvc3QudjEucGxvdHMuU25hcHNob3RzTGlzdFJlc3BvbnNlIgTI8xgBEmoK",
+            "BVdhdGNoEisuZG9raW1lLmhvc3QudjEucGxvdHMuU25hcHNob3RzV2F0Y2hS",
+            "ZXF1ZXN0GiwuZG9raW1lLmhvc3QudjEucGxvdHMuU25hcHNob3RzV2F0Y2hS",
+            "ZXNwb25zZSIEyPMYATABQiCqAh1Eb2tpbWUuQ2xpZW50cy5QbG90c1Jlc291",
+            "cmNlc2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.Clients.RecordSchemasReflection.Descriptor, global::Dokime.EvidenceReflection.Descriptor, global::Dokime.ExpressionsReflection.Descriptor, global::Dokime.PlotsReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.FailureReflection.Descriptor, global::Harmos.PageReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Clients.PlotsResources.PlotCartesianMode), typeof(global::Dokime.Clients.PlotsResources.PlotStreamKind), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -269,13 +263,15 @@ namespace Dokime.Clients.PlotsResources;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotFrame), global::Dokime.Clients.PlotsResources.PlotFrame.Parser, new[]{ "Mode", "Time", "Series", "XDomain", "YDomain", "PointCount", "Signature" }, new[]{ "Mode" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotHistogramAnalysis), global::Dokime.Clients.PlotsResources.PlotHistogramAnalysis.Parser, new[]{ "Series" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotHistogramBin), global::Dokime.Clients.PlotsResources.PlotHistogramBin.Parser, new[]{ "Lower", "Upper", "Count" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotHistogramSeries), global::Dokime.Clients.PlotsResources.PlotHistogramSeries.Parser, new[]{ "Key", "Bins", "Count", "Statistics" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotHistogramStatistics), global::Dokime.Clients.PlotsResources.PlotHistogramStatistics.Parser, new[]{ "Mean", "Median", "Std", "Rms", "Min", "Max" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotHistogramSeries), global::Dokime.Clients.PlotsResources.PlotHistogramSeries.Parser, new[]{ "Key", "Bins", "Count" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotMarker), global::Dokime.Clients.PlotsResources.PlotMarker.Parser, new[]{ "X", "Label", "RecordType", "Color" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotPayload), global::Dokime.Clients.PlotsResources.PlotPayload.Parser, new[]{ "Stream", "XKey", "SeriesBy", "Context", "Series", "Frame", "Markers", "MaxPoints", "WindowS", "GeneratedAt", "XFormat", "RunStartedAt", "CycleStartedAt", "Analysis", "Summaries", "BucketWidthS", "BucketWindow", "ReplacedBuckets" }, new[]{ "SeriesBy", "WindowS", "RunStartedAt", "CycleStartedAt", "BucketWidthS" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotPayload), global::Dokime.Clients.PlotsResources.PlotPayload.Parser, new[]{ "Stream", "XKey", "SeriesBy", "Context", "Series", "Frame", "Markers", "MaxPoints", "WindowS", "GeneratedAt", "XFormat", "RunStartedAt", "CycleStartedAt", "Analysis", "Statistics", "BucketWidthS", "BucketWindow", "ReplacedBuckets" }, new[]{ "SeriesBy", "WindowS", "RunStartedAt", "CycleStartedAt", "BucketWidthS" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotPayloadDiagnostics), global::Dokime.Clients.PlotsResources.PlotPayloadDiagnostics.Parser, new[]{ "ExaminedRows", "ResolutionNanos", "SeriesCount", "PointCount", "RawPointCount", "Downsampled", "MaxPoints", "WindowS" }, new[]{ "WindowS" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSeries), global::Dokime.Clients.PlotsResources.PlotSeries.Parser, new[]{ "Key", "Label", "Unit", "RawPoints", "Downsampled", "Format" }, new[]{ "Unit" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSeriesSummary), global::Dokime.Clients.PlotsResources.PlotSeriesSummary.Parser, new[]{ "SeriesId", "Count", "Min", "Max", "Mean", "Median", "Std", "Rms", "Window" }, new[]{ "Std", "Rms" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotStatistics), global::Dokime.Clients.PlotsResources.PlotStatistics.Parser, new[]{ "Columns", "Rows" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotStatisticColumn), global::Dokime.Clients.PlotsResources.PlotStatisticColumn.Parser, new[]{ "Id", "Name", "Unit" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotStatisticRow), global::Dokime.Clients.PlotsResources.PlotStatisticRow.Parser, new[]{ "Cells" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotStatisticCell), global::Dokime.Clients.PlotsResources.PlotStatisticCell.Parser, new[]{ "Value", "Unit" }, new[]{ "Unit" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSigmaBin), global::Dokime.Clients.PlotsResources.PlotSigmaBin.Parser, new[]{ "X", "Count", "Mean", "Lower", "Upper" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSigmaIntervalAnalysis), global::Dokime.Clients.PlotsResources.PlotSigmaIntervalAnalysis.Parser, new[]{ "Series" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSigmaSeries), global::Dokime.Clients.PlotsResources.PlotSigmaSeries.Parser, new[]{ "Key", "Bins", "RawPoints" }, null, null, null, null),
@@ -6501,7 +6497,6 @@ namespace Dokime.Clients.PlotsResources;
       key_ = other.key_;
       bins_ = other.bins_.Clone();
       count_ = other.count_;
-      statistics_ = other.statistics_ != null ? other.statistics_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -6546,18 +6541,6 @@ namespace Dokime.Clients.PlotsResources;
       }
     }
 
-    /// <summary>Field number for the "statistics" field.</summary>
-    public const int StatisticsFieldNumber = 4;
-    private global::Dokime.Clients.PlotsResources.PlotHistogramStatistics statistics_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Clients.PlotsResources.PlotHistogramStatistics Statistics {
-      get { return statistics_; }
-      set {
-        statistics_ = value;
-      }
-    }
-
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -6576,7 +6559,6 @@ namespace Dokime.Clients.PlotsResources;
       if (Key != other.Key) return false;
       if(!bins_.Equals(other.bins_)) return false;
       if (Count != other.Count) return false;
-      if (!object.Equals(Statistics, other.Statistics)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -6587,7 +6569,6 @@ namespace Dokime.Clients.PlotsResources;
       if (Key.Length != 0) hash ^= Key.GetHashCode();
       hash ^= bins_.GetHashCode();
       if (Count != 0UL) hash ^= Count.GetHashCode();
-      if (statistics_ != null) hash ^= Statistics.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -6615,10 +6596,6 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(24);
         output.WriteUInt64(Count);
       }
-      if (statistics_ != null) {
-        output.WriteRawTag(34);
-        output.WriteMessage(Statistics);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -6638,10 +6615,6 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(24);
         output.WriteUInt64(Count);
       }
-      if (statistics_ != null) {
-        output.WriteRawTag(34);
-        output.WriteMessage(Statistics);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -6658,9 +6631,6 @@ namespace Dokime.Clients.PlotsResources;
       size += bins_.CalculateSize(_repeated_bins_codec);
       if (Count != 0UL) {
         size += 1 + pb::CodedOutputStream.ComputeUInt64Size(Count);
-      }
-      if (statistics_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Statistics);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -6680,12 +6650,6 @@ namespace Dokime.Clients.PlotsResources;
       bins_.Add(other.bins_);
       if (other.Count != 0UL) {
         Count = other.Count;
-      }
-      if (other.statistics_ != null) {
-        if (statistics_ == null) {
-          Statistics = new global::Dokime.Clients.PlotsResources.PlotHistogramStatistics();
-        }
-        Statistics.MergeFrom(other.Statistics);
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -6716,13 +6680,6 @@ namespace Dokime.Clients.PlotsResources;
           }
           case 24: {
             Count = input.ReadUInt64();
-            break;
-          }
-          case 34: {
-            if (statistics_ == null) {
-              Statistics = new global::Dokime.Clients.PlotsResources.PlotHistogramStatistics();
-            }
-            input.ReadMessage(Statistics);
             break;
           }
         }
@@ -6756,432 +6713,6 @@ namespace Dokime.Clients.PlotsResources;
             Count = input.ReadUInt64();
             break;
           }
-          case 34: {
-            if (statistics_ == null) {
-              Statistics = new global::Dokime.Clients.PlotsResources.PlotHistogramStatistics();
-            }
-            input.ReadMessage(Statistics);
-            break;
-          }
-        }
-      }
-    }
-    #endif
-
-  }
-
-  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  internal sealed partial class PlotHistogramStatistics : pb::IMessage<PlotHistogramStatistics>
-  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      , pb::IBufferMessage
-  #endif
-  {
-    private static readonly pb::MessageParser<PlotHistogramStatistics> _parser = new pb::MessageParser<PlotHistogramStatistics>(() => new PlotHistogramStatistics());
-    private pb::UnknownFieldSet _unknownFields;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pb::MessageParser<PlotHistogramStatistics> Parser { get { return _parser; } }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[21]; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    pbr::MessageDescriptor pb::IMessage.Descriptor {
-      get { return Descriptor; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PlotHistogramStatistics() {
-      OnConstruction();
-    }
-
-    partial void OnConstruction();
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PlotHistogramStatistics(PlotHistogramStatistics other) : this() {
-      mean_ = other.mean_ != null ? other.mean_.Clone() : null;
-      median_ = other.median_ != null ? other.median_.Clone() : null;
-      std_ = other.std_;
-      rms_ = other.rms_;
-      min_ = other.min_ != null ? other.min_.Clone() : null;
-      max_ = other.max_ != null ? other.max_.Clone() : null;
-      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PlotHistogramStatistics Clone() {
-      return new PlotHistogramStatistics(this);
-    }
-
-    /// <summary>Field number for the "mean" field.</summary>
-    public const int MeanFieldNumber = 1;
-    private global::Dokime.Value mean_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Value Mean {
-      get { return mean_; }
-      set {
-        mean_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "median" field.</summary>
-    public const int MedianFieldNumber = 2;
-    private global::Dokime.Value median_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Value Median {
-      get { return median_; }
-      set {
-        median_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "std" field.</summary>
-    public const int StdFieldNumber = 3;
-    private double std_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public double Std {
-      get { return std_; }
-      set {
-        std_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "rms" field.</summary>
-    public const int RmsFieldNumber = 4;
-    private double rms_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public double Rms {
-      get { return rms_; }
-      set {
-        rms_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "min" field.</summary>
-    public const int MinFieldNumber = 5;
-    private global::Dokime.Value min_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Value Min {
-      get { return min_; }
-      set {
-        min_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "max" field.</summary>
-    public const int MaxFieldNumber = 6;
-    private global::Dokime.Value max_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Value Max {
-      get { return max_; }
-      set {
-        max_ = value;
-      }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override bool Equals(object other) {
-      return Equals(other as PlotHistogramStatistics);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(PlotHistogramStatistics other) {
-      if (ReferenceEquals(other, null)) {
-        return false;
-      }
-      if (ReferenceEquals(other, this)) {
-        return true;
-      }
-      if (!object.Equals(Mean, other.Mean)) return false;
-      if (!object.Equals(Median, other.Median)) return false;
-      if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(Std, other.Std)) return false;
-      if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(Rms, other.Rms)) return false;
-      if (!object.Equals(Min, other.Min)) return false;
-      if (!object.Equals(Max, other.Max)) return false;
-      return Equals(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override int GetHashCode() {
-      int hash = 1;
-      if (mean_ != null) hash ^= Mean.GetHashCode();
-      if (median_ != null) hash ^= Median.GetHashCode();
-      if (Std != 0D) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(Std);
-      if (Rms != 0D) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(Rms);
-      if (min_ != null) hash ^= Min.GetHashCode();
-      if (max_ != null) hash ^= Max.GetHashCode();
-      if (_unknownFields != null) {
-        hash ^= _unknownFields.GetHashCode();
-      }
-      return hash;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override string ToString() {
-      return pb::JsonFormatter.ToDiagnosticString(this);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void WriteTo(pb::CodedOutputStream output) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      output.WriteRawMessage(this);
-    #else
-      if (mean_ != null) {
-        output.WriteRawTag(10);
-        output.WriteMessage(Mean);
-      }
-      if (median_ != null) {
-        output.WriteRawTag(18);
-        output.WriteMessage(Median);
-      }
-      if (Std != 0D) {
-        output.WriteRawTag(25);
-        output.WriteDouble(Std);
-      }
-      if (Rms != 0D) {
-        output.WriteRawTag(33);
-        output.WriteDouble(Rms);
-      }
-      if (min_ != null) {
-        output.WriteRawTag(42);
-        output.WriteMessage(Min);
-      }
-      if (max_ != null) {
-        output.WriteRawTag(50);
-        output.WriteMessage(Max);
-      }
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(output);
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (mean_ != null) {
-        output.WriteRawTag(10);
-        output.WriteMessage(Mean);
-      }
-      if (median_ != null) {
-        output.WriteRawTag(18);
-        output.WriteMessage(Median);
-      }
-      if (Std != 0D) {
-        output.WriteRawTag(25);
-        output.WriteDouble(Std);
-      }
-      if (Rms != 0D) {
-        output.WriteRawTag(33);
-        output.WriteDouble(Rms);
-      }
-      if (min_ != null) {
-        output.WriteRawTag(42);
-        output.WriteMessage(Min);
-      }
-      if (max_ != null) {
-        output.WriteRawTag(50);
-        output.WriteMessage(Max);
-      }
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(ref output);
-      }
-    }
-    #endif
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public int CalculateSize() {
-      int size = 0;
-      if (mean_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Mean);
-      }
-      if (median_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Median);
-      }
-      if (Std != 0D) {
-        size += 1 + 8;
-      }
-      if (Rms != 0D) {
-        size += 1 + 8;
-      }
-      if (min_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Min);
-      }
-      if (max_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Max);
-      }
-      if (_unknownFields != null) {
-        size += _unknownFields.CalculateSize();
-      }
-      return size;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(PlotHistogramStatistics other) {
-      if (other == null) {
-        return;
-      }
-      if (other.mean_ != null) {
-        if (mean_ == null) {
-          Mean = new global::Dokime.Value();
-        }
-        Mean.MergeFrom(other.Mean);
-      }
-      if (other.median_ != null) {
-        if (median_ == null) {
-          Median = new global::Dokime.Value();
-        }
-        Median.MergeFrom(other.Median);
-      }
-      if (other.Std != 0D) {
-        Std = other.Std;
-      }
-      if (other.Rms != 0D) {
-        Rms = other.Rms;
-      }
-      if (other.min_ != null) {
-        if (min_ == null) {
-          Min = new global::Dokime.Value();
-        }
-        Min.MergeFrom(other.Min);
-      }
-      if (other.max_ != null) {
-        if (max_ == null) {
-          Max = new global::Dokime.Value();
-        }
-        Max.MergeFrom(other.Max);
-      }
-      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(pb::CodedInputStream input) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      input.ReadRawMessage(this);
-    #else
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
-            break;
-          case 10: {
-            if (mean_ == null) {
-              Mean = new global::Dokime.Value();
-            }
-            input.ReadMessage(Mean);
-            break;
-          }
-          case 18: {
-            if (median_ == null) {
-              Median = new global::Dokime.Value();
-            }
-            input.ReadMessage(Median);
-            break;
-          }
-          case 25: {
-            Std = input.ReadDouble();
-            break;
-          }
-          case 33: {
-            Rms = input.ReadDouble();
-            break;
-          }
-          case 42: {
-            if (min_ == null) {
-              Min = new global::Dokime.Value();
-            }
-            input.ReadMessage(Min);
-            break;
-          }
-          case 50: {
-            if (max_ == null) {
-              Max = new global::Dokime.Value();
-            }
-            input.ReadMessage(Max);
-            break;
-          }
-        }
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
-            break;
-          case 10: {
-            if (mean_ == null) {
-              Mean = new global::Dokime.Value();
-            }
-            input.ReadMessage(Mean);
-            break;
-          }
-          case 18: {
-            if (median_ == null) {
-              Median = new global::Dokime.Value();
-            }
-            input.ReadMessage(Median);
-            break;
-          }
-          case 25: {
-            Std = input.ReadDouble();
-            break;
-          }
-          case 33: {
-            Rms = input.ReadDouble();
-            break;
-          }
-          case 42: {
-            if (min_ == null) {
-              Min = new global::Dokime.Value();
-            }
-            input.ReadMessage(Min);
-            break;
-          }
-          case 50: {
-            if (max_ == null) {
-              Max = new global::Dokime.Value();
-            }
-            input.ReadMessage(Max);
-            break;
-          }
         }
       }
     }
@@ -7204,7 +6735,7 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[22]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[21]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -7523,7 +7054,7 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[23]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[22]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -7558,7 +7089,7 @@ namespace Dokime.Clients.PlotsResources;
       runStartedAt_ = other.runStartedAt_;
       cycleStartedAt_ = other.cycleStartedAt_;
       analysis_ = other.analysis_ != null ? other.analysis_.Clone() : null;
-      summaries_ = other.summaries_.Clone();
+      statistics_ = other.statistics_ != null ? other.statistics_.Clone() : null;
       bucketWidthS_ = other.bucketWidthS_;
       bucketWindow_ = other.bucketWindow_ != null ? other.bucketWindow_.Clone() : null;
       replacedBuckets_ = other.replacedBuckets_.Clone();
@@ -7794,15 +7325,16 @@ namespace Dokime.Clients.PlotsResources;
       }
     }
 
-    /// <summary>Field number for the "summaries" field.</summary>
-    public const int SummariesFieldNumber = 16;
-    private static readonly pb::FieldCodec<global::Dokime.Clients.PlotsResources.PlotSeriesSummary> _repeated_summaries_codec
-        = pb::FieldCodec.ForMessage(130, global::Dokime.Clients.PlotsResources.PlotSeriesSummary.Parser);
-    private readonly pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotSeriesSummary> summaries_ = new pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotSeriesSummary>();
+    /// <summary>Field number for the "statistics" field.</summary>
+    public const int StatisticsFieldNumber = 16;
+    private global::Dokime.Clients.PlotsResources.PlotStatistics statistics_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotSeriesSummary> Summaries {
-      get { return summaries_; }
+    public global::Dokime.Clients.PlotsResources.PlotStatistics Statistics {
+      get { return statistics_; }
+      set {
+        statistics_ = value;
+      }
     }
 
     /// <summary>Field number for the "bucket_width_s" field.</summary>
@@ -7884,7 +7416,7 @@ namespace Dokime.Clients.PlotsResources;
       if (RunStartedAt != other.RunStartedAt) return false;
       if (CycleStartedAt != other.CycleStartedAt) return false;
       if (!object.Equals(Analysis, other.Analysis)) return false;
-      if(!summaries_.Equals(other.summaries_)) return false;
+      if (!object.Equals(Statistics, other.Statistics)) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(BucketWidthS, other.BucketWidthS)) return false;
       if (!object.Equals(BucketWindow, other.BucketWindow)) return false;
       if(!replacedBuckets_.Equals(other.replacedBuckets_)) return false;
@@ -7909,7 +7441,7 @@ namespace Dokime.Clients.PlotsResources;
       if (HasRunStartedAt) hash ^= RunStartedAt.GetHashCode();
       if (HasCycleStartedAt) hash ^= CycleStartedAt.GetHashCode();
       if (analysis_ != null) hash ^= Analysis.GetHashCode();
-      hash ^= summaries_.GetHashCode();
+      if (statistics_ != null) hash ^= Statistics.GetHashCode();
       if (HasBucketWidthS) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(BucketWidthS);
       if (bucketWindow_ != null) hash ^= BucketWindow.GetHashCode();
       hash ^= replacedBuckets_.GetHashCode();
@@ -7981,7 +7513,10 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(114);
         output.WriteMessage(Analysis);
       }
-      summaries_.WriteTo(output, _repeated_summaries_codec);
+      if (statistics_ != null) {
+        output.WriteRawTag(130, 1);
+        output.WriteMessage(Statistics);
+      }
       if (HasBucketWidthS) {
         output.WriteRawTag(137, 1);
         output.WriteDouble(BucketWidthS);
@@ -8051,7 +7586,10 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(114);
         output.WriteMessage(Analysis);
       }
-      summaries_.WriteTo(ref output, _repeated_summaries_codec);
+      if (statistics_ != null) {
+        output.WriteRawTag(130, 1);
+        output.WriteMessage(Statistics);
+      }
       if (HasBucketWidthS) {
         output.WriteRawTag(137, 1);
         output.WriteDouble(BucketWidthS);
@@ -8109,7 +7647,9 @@ namespace Dokime.Clients.PlotsResources;
       if (analysis_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Analysis);
       }
-      size += summaries_.CalculateSize(_repeated_summaries_codec);
+      if (statistics_ != null) {
+        size += 2 + pb::CodedOutputStream.ComputeMessageSize(Statistics);
+      }
       if (HasBucketWidthS) {
         size += 2 + 8;
       }
@@ -8179,7 +7719,12 @@ namespace Dokime.Clients.PlotsResources;
         }
         Analysis.MergeFrom(other.Analysis);
       }
-      summaries_.Add(other.summaries_);
+      if (other.statistics_ != null) {
+        if (statistics_ == null) {
+          Statistics = new global::Dokime.Clients.PlotsResources.PlotStatistics();
+        }
+        Statistics.MergeFrom(other.Statistics);
+      }
       if (other.HasBucketWidthS) {
         BucketWidthS = other.BucketWidthS;
       }
@@ -8278,7 +7823,10 @@ namespace Dokime.Clients.PlotsResources;
             break;
           }
           case 130: {
-            summaries_.AddEntriesFrom(input, _repeated_summaries_codec);
+            if (statistics_ == null) {
+              Statistics = new global::Dokime.Clients.PlotsResources.PlotStatistics();
+            }
+            input.ReadMessage(Statistics);
             break;
           }
           case 137: {
@@ -8385,7 +7933,10 @@ namespace Dokime.Clients.PlotsResources;
             break;
           }
           case 130: {
-            summaries_.AddEntriesFrom(ref input, _repeated_summaries_codec);
+            if (statistics_ == null) {
+              Statistics = new global::Dokime.Clients.PlotsResources.PlotStatistics();
+            }
+            input.ReadMessage(Statistics);
             break;
           }
           case 137: {
@@ -8427,7 +7978,7 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[24]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[23]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -8900,7 +8451,7 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[25]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[24]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -9292,22 +8843,21 @@ namespace Dokime.Clients.PlotsResources;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  internal sealed partial class PlotSeriesSummary : pb::IMessage<PlotSeriesSummary>
+  internal sealed partial class PlotStatistics : pb::IMessage<PlotStatistics>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
   {
-    private static readonly pb::MessageParser<PlotSeriesSummary> _parser = new pb::MessageParser<PlotSeriesSummary>(() => new PlotSeriesSummary());
+    private static readonly pb::MessageParser<PlotStatistics> _parser = new pb::MessageParser<PlotStatistics>(() => new PlotStatistics());
     private pb::UnknownFieldSet _unknownFields;
-    private int _hasBits0;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pb::MessageParser<PlotSeriesSummary> Parser { get { return _parser; } }
+    public static pb::MessageParser<PlotStatistics> Parser { get { return _parser; } }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[26]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[25]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -9318,7 +8868,7 @@ namespace Dokime.Clients.PlotsResources;
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PlotSeriesSummary() {
+    public PlotStatistics() {
       OnConstruction();
     }
 
@@ -9326,188 +8876,57 @@ namespace Dokime.Clients.PlotsResources;
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PlotSeriesSummary(PlotSeriesSummary other) : this() {
-      _hasBits0 = other._hasBits0;
-      seriesId_ = other.seriesId_;
-      count_ = other.count_;
-      min_ = other.min_ != null ? other.min_.Clone() : null;
-      max_ = other.max_ != null ? other.max_.Clone() : null;
-      mean_ = other.mean_ != null ? other.mean_.Clone() : null;
-      median_ = other.median_ != null ? other.median_.Clone() : null;
-      std_ = other.std_;
-      rms_ = other.rms_;
-      window_ = other.window_ != null ? other.window_.Clone() : null;
+    public PlotStatistics(PlotStatistics other) : this() {
+      columns_ = other.columns_.Clone();
+      rows_ = other.rows_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public PlotSeriesSummary Clone() {
-      return new PlotSeriesSummary(this);
+    public PlotStatistics Clone() {
+      return new PlotStatistics(this);
     }
 
-    /// <summary>Field number for the "series_id" field.</summary>
-    public const int SeriesIdFieldNumber = 1;
-    private string seriesId_ = "";
+    /// <summary>Field number for the "columns" field.</summary>
+    public const int ColumnsFieldNumber = 1;
+    private static readonly pb::FieldCodec<global::Dokime.Clients.PlotsResources.PlotStatisticColumn> _repeated_columns_codec
+        = pb::FieldCodec.ForMessage(10, global::Dokime.Clients.PlotsResources.PlotStatisticColumn.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotStatisticColumn> columns_ = new pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotStatisticColumn>();
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string SeriesId {
-      get { return seriesId_; }
-      set {
-        seriesId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
+    public pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotStatisticColumn> Columns {
+      get { return columns_; }
     }
 
-    /// <summary>Field number for the "count" field.</summary>
-    public const int CountFieldNumber = 2;
-    private ulong count_;
+    /// <summary>Field number for the "rows" field.</summary>
+    public const int RowsFieldNumber = 2;
+    private static readonly pb::FieldCodec<global::Dokime.Clients.PlotsResources.PlotStatisticRow> _repeated_rows_codec
+        = pb::FieldCodec.ForMessage(18, global::Dokime.Clients.PlotsResources.PlotStatisticRow.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotStatisticRow> rows_ = new pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotStatisticRow>();
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public ulong Count {
-      get { return count_; }
-      set {
-        count_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "min" field.</summary>
-    public const int MinFieldNumber = 3;
-    private global::Dokime.Value min_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Value Min {
-      get { return min_; }
-      set {
-        min_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "max" field.</summary>
-    public const int MaxFieldNumber = 4;
-    private global::Dokime.Value max_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Value Max {
-      get { return max_; }
-      set {
-        max_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "mean" field.</summary>
-    public const int MeanFieldNumber = 5;
-    private global::Dokime.Value mean_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Value Mean {
-      get { return mean_; }
-      set {
-        mean_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "median" field.</summary>
-    public const int MedianFieldNumber = 6;
-    private global::Dokime.Value median_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Value Median {
-      get { return median_; }
-      set {
-        median_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "std" field.</summary>
-    public const int StdFieldNumber = 7;
-    private readonly static double StdDefaultValue = 0D;
-
-    private double std_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public double Std {
-      get { if ((_hasBits0 & 1) != 0) { return std_; } else { return StdDefaultValue; } }
-      set {
-        _hasBits0 |= 1;
-        std_ = value;
-      }
-    }
-    /// <summary>Gets whether the "std" field is set</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool HasStd {
-      get { return (_hasBits0 & 1) != 0; }
-    }
-    /// <summary>Clears the value of the "std" field</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void ClearStd() {
-      _hasBits0 &= ~1;
-    }
-
-    /// <summary>Field number for the "rms" field.</summary>
-    public const int RmsFieldNumber = 8;
-    private readonly static double RmsDefaultValue = 0D;
-
-    private double rms_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public double Rms {
-      get { if ((_hasBits0 & 2) != 0) { return rms_; } else { return RmsDefaultValue; } }
-      set {
-        _hasBits0 |= 2;
-        rms_ = value;
-      }
-    }
-    /// <summary>Gets whether the "rms" field is set</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool HasRms {
-      get { return (_hasBits0 & 2) != 0; }
-    }
-    /// <summary>Clears the value of the "rms" field</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void ClearRms() {
-      _hasBits0 &= ~2;
-    }
-
-    /// <summary>Field number for the "window" field.</summary>
-    public const int WindowFieldNumber = 9;
-    private global::Dokime.Clients.PlotsResources.PlotWindow window_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Clients.PlotsResources.PlotWindow Window {
-      get { return window_; }
-      set {
-        window_ = value;
-      }
+    public pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotStatisticRow> Rows {
+      get { return rows_; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
-      return Equals(other as PlotSeriesSummary);
+      return Equals(other as PlotStatistics);
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(PlotSeriesSummary other) {
+    public bool Equals(PlotStatistics other) {
       if (ReferenceEquals(other, null)) {
         return false;
       }
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if (SeriesId != other.SeriesId) return false;
-      if (Count != other.Count) return false;
-      if (!object.Equals(Min, other.Min)) return false;
-      if (!object.Equals(Max, other.Max)) return false;
-      if (!object.Equals(Mean, other.Mean)) return false;
-      if (!object.Equals(Median, other.Median)) return false;
-      if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(Std, other.Std)) return false;
-      if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(Rms, other.Rms)) return false;
-      if (!object.Equals(Window, other.Window)) return false;
+      if(!columns_.Equals(other.columns_)) return false;
+      if(!rows_.Equals(other.rows_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -9515,15 +8934,8 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (SeriesId.Length != 0) hash ^= SeriesId.GetHashCode();
-      if (Count != 0UL) hash ^= Count.GetHashCode();
-      if (min_ != null) hash ^= Min.GetHashCode();
-      if (max_ != null) hash ^= Max.GetHashCode();
-      if (mean_ != null) hash ^= Mean.GetHashCode();
-      if (median_ != null) hash ^= Median.GetHashCode();
-      if (HasStd) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(Std);
-      if (HasRms) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(Rms);
-      if (window_ != null) hash ^= Window.GetHashCode();
+      hash ^= columns_.GetHashCode();
+      hash ^= rows_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -9542,42 +8954,8 @@ namespace Dokime.Clients.PlotsResources;
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      if (SeriesId.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(SeriesId);
-      }
-      if (Count != 0UL) {
-        output.WriteRawTag(16);
-        output.WriteUInt64(Count);
-      }
-      if (min_ != null) {
-        output.WriteRawTag(26);
-        output.WriteMessage(Min);
-      }
-      if (max_ != null) {
-        output.WriteRawTag(34);
-        output.WriteMessage(Max);
-      }
-      if (mean_ != null) {
-        output.WriteRawTag(42);
-        output.WriteMessage(Mean);
-      }
-      if (median_ != null) {
-        output.WriteRawTag(50);
-        output.WriteMessage(Median);
-      }
-      if (HasStd) {
-        output.WriteRawTag(57);
-        output.WriteDouble(Std);
-      }
-      if (HasRms) {
-        output.WriteRawTag(65);
-        output.WriteDouble(Rms);
-      }
-      if (window_ != null) {
-        output.WriteRawTag(74);
-        output.WriteMessage(Window);
-      }
+      columns_.WriteTo(output, _repeated_columns_codec);
+      rows_.WriteTo(output, _repeated_rows_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -9588,42 +8966,8 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (SeriesId.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(SeriesId);
-      }
-      if (Count != 0UL) {
-        output.WriteRawTag(16);
-        output.WriteUInt64(Count);
-      }
-      if (min_ != null) {
-        output.WriteRawTag(26);
-        output.WriteMessage(Min);
-      }
-      if (max_ != null) {
-        output.WriteRawTag(34);
-        output.WriteMessage(Max);
-      }
-      if (mean_ != null) {
-        output.WriteRawTag(42);
-        output.WriteMessage(Mean);
-      }
-      if (median_ != null) {
-        output.WriteRawTag(50);
-        output.WriteMessage(Median);
-      }
-      if (HasStd) {
-        output.WriteRawTag(57);
-        output.WriteDouble(Std);
-      }
-      if (HasRms) {
-        output.WriteRawTag(65);
-        output.WriteDouble(Rms);
-      }
-      if (window_ != null) {
-        output.WriteRawTag(74);
-        output.WriteMessage(Window);
-      }
+      columns_.WriteTo(ref output, _repeated_columns_codec);
+      rows_.WriteTo(ref output, _repeated_rows_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -9634,33 +8978,8 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (SeriesId.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(SeriesId);
-      }
-      if (Count != 0UL) {
-        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(Count);
-      }
-      if (min_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Min);
-      }
-      if (max_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Max);
-      }
-      if (mean_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Mean);
-      }
-      if (median_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Median);
-      }
-      if (HasStd) {
-        size += 1 + 8;
-      }
-      if (HasRms) {
-        size += 1 + 8;
-      }
-      if (window_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Window);
-      }
+      size += columns_.CalculateSize(_repeated_columns_codec);
+      size += rows_.CalculateSize(_repeated_rows_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -9669,52 +8988,12 @@ namespace Dokime.Clients.PlotsResources;
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(PlotSeriesSummary other) {
+    public void MergeFrom(PlotStatistics other) {
       if (other == null) {
         return;
       }
-      if (other.SeriesId.Length != 0) {
-        SeriesId = other.SeriesId;
-      }
-      if (other.Count != 0UL) {
-        Count = other.Count;
-      }
-      if (other.min_ != null) {
-        if (min_ == null) {
-          Min = new global::Dokime.Value();
-        }
-        Min.MergeFrom(other.Min);
-      }
-      if (other.max_ != null) {
-        if (max_ == null) {
-          Max = new global::Dokime.Value();
-        }
-        Max.MergeFrom(other.Max);
-      }
-      if (other.mean_ != null) {
-        if (mean_ == null) {
-          Mean = new global::Dokime.Value();
-        }
-        Mean.MergeFrom(other.Mean);
-      }
-      if (other.median_ != null) {
-        if (median_ == null) {
-          Median = new global::Dokime.Value();
-        }
-        Median.MergeFrom(other.Median);
-      }
-      if (other.HasStd) {
-        Std = other.Std;
-      }
-      if (other.HasRms) {
-        Rms = other.Rms;
-      }
-      if (other.window_ != null) {
-        if (window_ == null) {
-          Window = new global::Dokime.Clients.PlotsResources.PlotWindow();
-        }
-        Window.MergeFrom(other.Window);
-      }
+      columns_.Add(other.columns_);
+      rows_.Add(other.rows_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -9735,54 +9014,11 @@ namespace Dokime.Clients.PlotsResources;
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
           case 10: {
-            SeriesId = input.ReadString();
+            columns_.AddEntriesFrom(input, _repeated_columns_codec);
             break;
           }
-          case 16: {
-            Count = input.ReadUInt64();
-            break;
-          }
-          case 26: {
-            if (min_ == null) {
-              Min = new global::Dokime.Value();
-            }
-            input.ReadMessage(Min);
-            break;
-          }
-          case 34: {
-            if (max_ == null) {
-              Max = new global::Dokime.Value();
-            }
-            input.ReadMessage(Max);
-            break;
-          }
-          case 42: {
-            if (mean_ == null) {
-              Mean = new global::Dokime.Value();
-            }
-            input.ReadMessage(Mean);
-            break;
-          }
-          case 50: {
-            if (median_ == null) {
-              Median = new global::Dokime.Value();
-            }
-            input.ReadMessage(Median);
-            break;
-          }
-          case 57: {
-            Std = input.ReadDouble();
-            break;
-          }
-          case 65: {
-            Rms = input.ReadDouble();
-            break;
-          }
-          case 74: {
-            if (window_ == null) {
-              Window = new global::Dokime.Clients.PlotsResources.PlotWindow();
-            }
-            input.ReadMessage(Window);
+          case 18: {
+            rows_.AddEntriesFrom(input, _repeated_rows_codec);
             break;
           }
         }
@@ -9805,54 +9041,728 @@ namespace Dokime.Clients.PlotsResources;
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
           case 10: {
-            SeriesId = input.ReadString();
+            columns_.AddEntriesFrom(ref input, _repeated_columns_codec);
             break;
           }
-          case 16: {
-            Count = input.ReadUInt64();
+          case 18: {
+            rows_.AddEntriesFrom(ref input, _repeated_rows_codec);
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  internal sealed partial class PlotStatisticColumn : pb::IMessage<PlotStatisticColumn>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<PlotStatisticColumn> _parser = new pb::MessageParser<PlotStatisticColumn>(() => new PlotStatisticColumn());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<PlotStatisticColumn> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[26]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public PlotStatisticColumn() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public PlotStatisticColumn(PlotStatisticColumn other) : this() {
+      id_ = other.id_;
+      name_ = other.name_;
+      unit_ = other.unit_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public PlotStatisticColumn Clone() {
+      return new PlotStatisticColumn(this);
+    }
+
+    /// <summary>Field number for the "id" field.</summary>
+    public const int IdFieldNumber = 1;
+    private string id_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Id {
+      get { return id_; }
+      set {
+        id_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "name" field.</summary>
+    public const int NameFieldNumber = 2;
+    private string name_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Name {
+      get { return name_; }
+      set {
+        name_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "unit" field.</summary>
+    public const int UnitFieldNumber = 3;
+    private string unit_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Unit {
+      get { return unit_; }
+      set {
+        unit_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as PlotStatisticColumn);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(PlotStatisticColumn other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Id != other.Id) return false;
+      if (Name != other.Name) return false;
+      if (Unit != other.Unit) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Id.Length != 0) hash ^= Id.GetHashCode();
+      if (Name.Length != 0) hash ^= Name.GetHashCode();
+      if (Unit.Length != 0) hash ^= Unit.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Id.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(Id);
+      }
+      if (Name.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(Name);
+      }
+      if (Unit.Length != 0) {
+        output.WriteRawTag(26);
+        output.WriteString(Unit);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Id.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(Id);
+      }
+      if (Name.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(Name);
+      }
+      if (Unit.Length != 0) {
+        output.WriteRawTag(26);
+        output.WriteString(Unit);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Id.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Id);
+      }
+      if (Name.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Name);
+      }
+      if (Unit.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Unit);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(PlotStatisticColumn other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Id.Length != 0) {
+        Id = other.Id;
+      }
+      if (other.Name.Length != 0) {
+        Name = other.Name;
+      }
+      if (other.Unit.Length != 0) {
+        Unit = other.Unit;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            Id = input.ReadString();
+            break;
+          }
+          case 18: {
+            Name = input.ReadString();
             break;
           }
           case 26: {
-            if (min_ == null) {
-              Min = new global::Dokime.Value();
+            Unit = input.ReadString();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            Id = input.ReadString();
+            break;
+          }
+          case 18: {
+            Name = input.ReadString();
+            break;
+          }
+          case 26: {
+            Unit = input.ReadString();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  internal sealed partial class PlotStatisticRow : pb::IMessage<PlotStatisticRow>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<PlotStatisticRow> _parser = new pb::MessageParser<PlotStatisticRow>(() => new PlotStatisticRow());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<PlotStatisticRow> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[27]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public PlotStatisticRow() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public PlotStatisticRow(PlotStatisticRow other) : this() {
+      cells_ = other.cells_.Clone();
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public PlotStatisticRow Clone() {
+      return new PlotStatisticRow(this);
+    }
+
+    /// <summary>Field number for the "cells" field.</summary>
+    public const int CellsFieldNumber = 1;
+    private static readonly pb::FieldCodec<global::Dokime.Clients.PlotsResources.PlotStatisticCell> _repeated_cells_codec
+        = pb::FieldCodec.ForMessage(10, global::Dokime.Clients.PlotsResources.PlotStatisticCell.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotStatisticCell> cells_ = new pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotStatisticCell>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Dokime.Clients.PlotsResources.PlotStatisticCell> Cells {
+      get { return cells_; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as PlotStatisticRow);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(PlotStatisticRow other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if(!cells_.Equals(other.cells_)) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      hash ^= cells_.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      cells_.WriteTo(output, _repeated_cells_codec);
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      cells_.WriteTo(ref output, _repeated_cells_codec);
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      size += cells_.CalculateSize(_repeated_cells_codec);
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(PlotStatisticRow other) {
+      if (other == null) {
+        return;
+      }
+      cells_.Add(other.cells_);
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            cells_.AddEntriesFrom(input, _repeated_cells_codec);
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            cells_.AddEntriesFrom(ref input, _repeated_cells_codec);
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  internal sealed partial class PlotStatisticCell : pb::IMessage<PlotStatisticCell>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<PlotStatisticCell> _parser = new pb::MessageParser<PlotStatisticCell>(() => new PlotStatisticCell());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<PlotStatisticCell> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[28]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public PlotStatisticCell() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public PlotStatisticCell(PlotStatisticCell other) : this() {
+      value_ = other.value_ != null ? other.value_.Clone() : null;
+      unit_ = other.unit_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public PlotStatisticCell Clone() {
+      return new PlotStatisticCell(this);
+    }
+
+    /// <summary>Field number for the "value" field.</summary>
+    public const int ValueFieldNumber = 1;
+    private global::Dokime.Value value_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.Value Value {
+      get { return value_; }
+      set {
+        value_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "unit" field.</summary>
+    public const int UnitFieldNumber = 2;
+    private readonly static string UnitDefaultValue = "";
+
+    private string unit_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Unit {
+      get { return unit_ ?? UnitDefaultValue; }
+      set {
+        unit_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+    /// <summary>Gets whether the "unit" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasUnit {
+      get { return unit_ != null; }
+    }
+    /// <summary>Clears the value of the "unit" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearUnit() {
+      unit_ = null;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as PlotStatisticCell);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(PlotStatisticCell other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (!object.Equals(Value, other.Value)) return false;
+      if (Unit != other.Unit) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (value_ != null) hash ^= Value.GetHashCode();
+      if (HasUnit) hash ^= Unit.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (value_ != null) {
+        output.WriteRawTag(10);
+        output.WriteMessage(Value);
+      }
+      if (HasUnit) {
+        output.WriteRawTag(18);
+        output.WriteString(Unit);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (value_ != null) {
+        output.WriteRawTag(10);
+        output.WriteMessage(Value);
+      }
+      if (HasUnit) {
+        output.WriteRawTag(18);
+        output.WriteString(Unit);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (value_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Value);
+      }
+      if (HasUnit) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Unit);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(PlotStatisticCell other) {
+      if (other == null) {
+        return;
+      }
+      if (other.value_ != null) {
+        if (value_ == null) {
+          Value = new global::Dokime.Value();
+        }
+        Value.MergeFrom(other.Value);
+      }
+      if (other.HasUnit) {
+        Unit = other.Unit;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            if (value_ == null) {
+              Value = new global::Dokime.Value();
             }
-            input.ReadMessage(Min);
+            input.ReadMessage(Value);
             break;
           }
-          case 34: {
-            if (max_ == null) {
-              Max = new global::Dokime.Value();
+          case 18: {
+            Unit = input.ReadString();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            if (value_ == null) {
+              Value = new global::Dokime.Value();
             }
-            input.ReadMessage(Max);
+            input.ReadMessage(Value);
             break;
           }
-          case 42: {
-            if (mean_ == null) {
-              Mean = new global::Dokime.Value();
-            }
-            input.ReadMessage(Mean);
-            break;
-          }
-          case 50: {
-            if (median_ == null) {
-              Median = new global::Dokime.Value();
-            }
-            input.ReadMessage(Median);
-            break;
-          }
-          case 57: {
-            Std = input.ReadDouble();
-            break;
-          }
-          case 65: {
-            Rms = input.ReadDouble();
-            break;
-          }
-          case 74: {
-            if (window_ == null) {
-              Window = new global::Dokime.Clients.PlotsResources.PlotWindow();
-            }
-            input.ReadMessage(Window);
+          case 18: {
+            Unit = input.ReadString();
             break;
           }
         }
@@ -9877,7 +9787,7 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[27]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[29]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -10223,7 +10133,7 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[28]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[30]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -10410,7 +10320,7 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[29]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[31]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -10671,7 +10581,7 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[30]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[32]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -10916,7 +10826,7 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[31]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[33]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -12870,7 +12780,7 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[32]; }
+      get { return global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor.MessageTypes[34]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

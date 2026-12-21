@@ -233,7 +233,10 @@ impl Drop for Release {
 /* === Public Functions === */
 
 /// Launch Unstarted Executions of One Cycle Together; Each Is Checked Before Any Starts.
-pub(crate) async fn start_existing_mode(host: ExecutionManager, executions: &[String], mode: ExecutionMode) -> Result<Cycle> {
+pub(crate) async fn start_existing_mode(
+    host: ExecutionManager, executions: &[String], mode: ExecutionMode, operator: &str,
+) -> Result<Cycle> {
+    let operator = dokime_operations::host::executions::create::operator(operator)?;
     let context = host.context("Start Execution")?;
     let mut cycle: Option<String> = None;
     let mut prepared = Vec::with_capacity(executions.len());
@@ -269,22 +272,26 @@ pub(crate) async fn start_existing_mode(host: ExecutionManager, executions: &[St
     }
     let cycle = cycle.ok_or_else(|| Error::Invalid("Start Executions: Select at Least One Execution".into()))?;
     host.register_cycle(&cycle).await?;
+    // Admission serializes starts. Keep the active map available to readers during storage writes.
+    for execution in executions {
+        let cut = host.inner.store.cut(execution)?;
+        if !can_start(&cut, host.is_active(execution)?) {
+            return Err(Error::Invalid(
+                "Start Execution: Reload Controls and Select Unstarted Open PluginRun Evidence Without an Active Run".into(),
+            ));
+        }
+        if cut.execution.operator != operator {
+            host.inner.store.record_operator(execution, &operator)?;
+        }
+    }
     {
         let mut active = lock(&host.inner.active)?;
-        for execution in executions {
-            if !can_start(&host.inner.store.cut(execution)?, active.contains_key(execution)) {
-                return Err(Error::Invalid(
-                    "Start Execution: Reload Controls and Select Unstarted Open PluginRun Evidence Without an Active Run".into(),
-                ));
-            }
-        }
         for (execution, origin, _) in &prepared {
             let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else { unreachable!() };
             active.insert(
                 execution.clone(),
                 Active {
                     plugin: run.plugin.clone(),
-                    cancellation: CancellationToken::new(),
                     control: Arc::new(if mode == ExecutionMode::Interactive { RunControl::interactive() } else { RunControl::default() }),
                 },
             );
@@ -407,107 +414,48 @@ fn launch(
     let (send, result) = oneshot::channel();
     let store = host.inner.store.clone();
     let owner = host.clone();
-    let observed = executions.clone();
     owner.spawn(async move {
-        let result = async {
-            let mut workers = JoinSet::new();
-            for (index, (execution, origin, entry)) in prepared.into_iter().enumerate() {
-                let host = host.clone();
-                workers.spawn(async move {
-                    let result = drive(host.clone(), execution.clone(), origin, entry).await;
-                    if result.is_err() {
-                        host.settled(&execution).await?;
-                        let cut = host.inner.store.cut(&execution)?;
-                        if cut.state == ExecutionState::Open {
-                            host.settle_content(&execution).await;
-                            host.inner.store.close_streams(&execution)?;
-                            host.inner
-                                .store
-                                .close(
-                                    &execution,
-                                    Termination::Interrupted,
-                                    ExecutionOutcome {
-                                        attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
-                                            termination: Termination::Interrupted as i32,
-                                            reason: "Execution Infrastructure Failed; Inspect the Host Diagnostic".into(),
-                                        })),
-                                    },
-                                )
-                                .await?;
-                            host.inner.store.seal(&execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
-                        }
-                    }
-                    host.finish_progress(&execution, result.as_ref().err().map(ToString::to_string))?;
-                    Ok::<_, Error>((index, result))
-                });
-            }
-            let mut settled = Vec::new();
-            let mut failure = None;
-            while let Some(result) = workers.join_next().await {
-                match result {
-                    Ok(Ok((index, result))) => match result {
-                        Ok(result) => settled.push((index, result)),
-                        Err(error) => {
-                            failure.get_or_insert(error);
-                        }
-                    },
-                    Ok(Err(error)) => {
-                        failure.get_or_insert(error);
-                    }
-                    Err(error) => {
-                        failure.get_or_insert(Error::Join(error));
-                    }
+        let mut workers = Vec::new();
+        for (execution, origin, entry) in prepared {
+            let host = host.clone();
+            // Join Each Driver Separately So Even a Panic Settles Its Evidence Before Any Sibling Has to Finish.
+            let driver = tokio::spawn(drive(host.clone(), execution.clone(), origin, entry));
+            workers.push(tokio::spawn(async move {
+                let result = driver.await.map_err(Error::Join).flatten();
+                let settled = if result.is_err() { settle_admitted(&host, &execution).await } else { Ok(()) };
+                let failure = settled.as_ref().err().or(result.as_ref().err()).map(ToString::to_string);
+                host.finish_progress(&execution, failure)?;
+                if let Err(error) = settled {
+                    tracing::error!(%execution, %error, "Settle Execution");
+                    return Err(error);
                 }
-            }
-            if let Some(error) = failure {
-                return Err(error);
-            }
-            settled.sort_by_key(|(index, _)| *index);
+                if let Some(context) = host.inner.context.get().and_then(Weak::upgrade)
+                    && !context.host.shutting_down()
+                    && let Err(error) = reports::create::freeze(&context, &execution).await
+                {
+                    tracing::warn!(%execution, %error, "Freeze Report: Download Creates It on Demand");
+                }
+                result
+            }));
+        }
+        // Each Worker Has Its Own Finalization Task. Collect Their Results in Admission Order.
+        let mut settled = Vec::new();
+        for worker in workers {
+            settled.push(worker.await);
+        }
+        let result = (|| {
             let mut executions = Vec::new();
             let mut outcomes = Vec::new();
             let mut states = Vec::new();
-            for (_, (execution, execution_states)) in settled {
+            for result in settled {
+                let (execution, execution_states) = result??;
                 outcomes.extend(host.inner.store.cut(&execution)?.execution.outcome);
                 executions.push(execution);
                 states.extend(execution_states);
             }
             let counts = OutcomeCounts::from_outcomes(outcomes.iter());
             Ok(Completed { executions, states, counts })
-        }
-        .await;
-        // Settle Every Admitted Execution Even If a Worker Failed to Join; the Cycle's Executions Settle Together.
-        let mut result = result;
-        let mut settling = JoinSet::new();
-        for execution in observed.clone() {
-            let host = host.clone();
-            settling.spawn(async move {
-                let settled = settle_admitted(&host, &execution).await;
-                let finished = host.finish_progress(&execution, settled.as_ref().err().map(ToString::to_string));
-                settled.and(finished)
-            });
-        }
-        while let Some(settled) = settling.join_next().await {
-            if let Err(error) = settled.map_err(Error::Join).and_then(|settled| settled) {
-                result = Err(error);
-            }
-        }
-        // Every Termination Freezes Its Reports, All at Once; an Evidence Archive Copies Files Only When an Export Asks for It.
-        if let Some(context) = host.inner.context.get().and_then(Weak::upgrade)
-            && !context.host.shutting_down()
-        {
-            let mut freezing = JoinSet::new();
-            for execution in
-                observed.iter().filter(|execution| host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Sealed))
-            {
-                let (context, execution) = (context.clone(), execution.clone());
-                freezing.spawn(async move {
-                    if let Err(error) = reports::create::freeze(&context, &execution).await {
-                        tracing::warn!(%execution, %error, "Freeze Report: Download Creates It on Demand");
-                    }
-                });
-            }
-            while freezing.join_next().await.is_some() {}
-        }
+        })();
         let _ = send.send(result);
     })?;
     Ok(Cycle { identifier, executions, store, result })
@@ -525,7 +473,7 @@ async fn follow_pauses(control: &RunControl, demand: &tokio::sync::Mutex<Demand>
         if paused {
             demand.close(bindings).await?;
             demand.held = true;
-        } else if demand.held && !control.stop_requested()? {
+        } else if demand.held && control.stop_reason()?.is_none() {
             demand.held = false;
             demand.open(bindings).await?;
         }
@@ -536,15 +484,13 @@ async fn follow_pauses(control: &RunControl, demand: &tokio::sync::Mutex<Demand>
 async fn settle_admitted(host: &ExecutionManager, execution: &str) -> Result<()> {
     // A Failed Worker's Binding Drains Before Its Streams Close.
     host.settled(execution).await?;
-    if host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Open) {
-        host.settle_content(execution).await;
-    }
-    let context = host.inner.context.get().and_then(Weak::upgrade);
-    let _finality = match context.as_ref() {
-        Some(context) => Some(context.administration.lock().await),
-        None => None,
-    };
     if host.inner.store.cut(execution)?.state == ExecutionState::Open {
+        host.settle_content(execution).await;
+        let context = host.context("Settle Execution")?;
+        let _finality = context.administration.lock().await;
+        if host.inner.store.cut(execution)?.state == ExecutionState::Sealed {
+            return Ok(());
+        }
         host.inner.store.close_streams(execution)?;
         host.inner
             .store
@@ -561,7 +507,7 @@ async fn settle_admitted(host: &ExecutionManager, execution: &str) -> Result<()>
             .await?;
     }
     if host.inner.store.cut(execution)?.state == ExecutionState::Closed {
-        host.inner.store.seal(execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
+        host.inner.store.seal(execution, clock::date(host.now_ns()).into())?;
     }
     Ok(())
 }
@@ -575,7 +521,6 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             execution: execution.clone(),
         })),
     };
-    let cancellation = lock(&host.inner.active)?.get(&execution).unwrap().cancellation.clone();
     let control = lock(&host.inner.active)?.get(&execution).unwrap().control.clone();
     tracing::info!(execution = %execution, "Queued Execution");
     states.push(RunState::Queued);
@@ -654,20 +599,20 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     }
     // Close Every Binding on Every Exit Before Removing the Sample Scope.
     let binding = &active.bindings[0].0;
-    let prepared: Result<(Resources, Termination, Vec<bool>, Result<()>)> = async {
+    let prepared: Result<(Resources, Termination, Vec<bool>, Option<String>)> = async {
         let mut dispatch = Dispatch {
             time: time.clone(),
             sample_failures: host.inner.sample_failures.clone(),
             binding,
             resources,
-            cancellation: cancellation.clone(),
+            control: &control,
             controller: controller.map(Arc::new),
         };
         states.push(RunState::Initializing);
         host.set_run_phase(&execution, "initializing")?;
         tokio::select! {
             biased;
-            _ = dispatch.cancellation.cancelled() => {},
+            stopped = control.stopped() => { stopped?; },
             _ = dokime_operations::host::evidence::traceability::defaults::write(&dispatch.resources) => {},
         }
         let mut inputs_ready = false;
@@ -677,8 +622,8 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         // Stop Cancels the Run Where It Is; Pause Holds Its Clock and Its Sample Demand Until Resume.
         let result: Result<()> = {
             let run = async {
-                if dispatch.cancellation.is_cancelled() {
-                    return Err(Error::Cancelled);
+                if let Some(reason) = control.stop_reason()? {
+                    return Err(Error::Stopped(reason));
                 }
                 dokime_operations::host::evidence::traceability::defaults::inputs(&dispatch.resources, template, case)
                     .await
@@ -709,7 +654,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 }
                 states.push(RunState::Stepping);
                 host.set_run_phase(&execution, "stepping")?;
-                while let Some((index, mut command)) = control.next(case, &dispatch.cancellation).await? {
+                while let Some((index, mut command)) = control.next(case).await? {
                     let step = &case.steps[index];
                     host.signal_change();
                     let identifier = step
@@ -742,13 +687,20 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                             },
                         )
                         .await;
+                    let phase = match &result {
+                        Ok(_) => ExecutionCommandPhase::Completed,
+                        Err(Error::Stopped(reason)) => {
+                            dispatch.resources.evidence("step:stopped", reason.as_bytes().to_vec(), None).await?;
+                            ExecutionCommandPhase::Interrupted
+                        }
+                        Err(error) => {
+                            dispatch.resources.failure("step", error).await?;
+                            ExecutionCommandPhase::Failed
+                        }
+                    };
                     dispatch.resources.evidence("step:end", Vec::new(), None).await?;
-                    if let Err(error) = &result {
-                        dispatch.resources.failure("step", error).await?;
-                    }
                     if let Some(mut command) = command {
-                        command.phase =
-                            if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Failed } as i32;
+                        command.phase = phase as i32;
                         command.detail = result.as_ref().err().map(ToString::to_string);
                         let now = host.now_ns();
                         command.updated_at = Some(Timestamp {
@@ -797,7 +749,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                             dispatch.resources.evidence(&mark, response.encode_to_vec(), None).await?;
                         }
                         // A Stopped Evaluation Reached No Result; Only an Error Is Its Own.
-                        Err(Error::Cancelled) => {}
+                        Err(Error::Stopped(_)) => {}
                         Err(error) => {
                             dispatch.resources.failure(&mark, error).await?;
                         }
@@ -819,28 +771,27 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             command.phase = if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Interrupted } as i32;
             dokime_operations::host::executions::commands::save(&dispatch.resources.context, &command).await?;
         }
-        // A Stopped Run Ends Where It Was; Its Cancelled Work Is the Stop, Not a Failure.
-        let result = match result {
-            Err(Error::Cancelled) if control.stop_requested()? => Ok(()),
-            result => result,
+        let failure = result.err().filter(|error| !matches!(error, Error::Stopped(_)));
+        let mut termination = match &failure {
+            Some(Error::Plugin(_) | Error::Inputs(_)) => Termination::Failed,
+            Some(_) => Termination::Interrupted,
+            None if control.stop_reason()?.is_some() => Termination::Stopped,
+            None => Termination::Completed,
         };
-        let mut termination = match &result {
-            Ok(()) if control.stop_requested()? => Termination::Stopped,
-            Ok(()) => Termination::Completed,
-            Err(Error::Cancelled) => Termination::Cancelled,
-            Err(Error::Plugin(_) | Error::Inputs(_)) => Termination::Failed,
-            Err(_) => Termination::Interrupted,
-        };
+        let mut reason = failure.as_ref().map(ToString::to_string);
         states.push(RunState::CleaningUp);
         host.set_run_phase(&execution, "cleaning_up")?;
-        dispatch.cancellation = CancellationToken::new();
         dispatch.resources.step.clear();
         // A Run That Stopped Early Still Ends Its Demand Before Cleanup Ends the Unit.
         if let Err(error) = demand.into_inner().close(&active.bindings).await {
             termination = Termination::Interrupted;
+            reason.get_or_insert_with(|| error.to_string());
             dispatch.resources.failure("streams", &error).await?;
         }
+        // Cleanup must run even after the run token fires.
+        let cleanup_control = RunControl::default();
         if inputs_ready && let Some(operation) = &template.cleanup {
+            dispatch.control = &cleanup_control;
             let cleanup = dispatch
                 .invoke::<_, ExecutionsCleanupResponse>(
                     operation,
@@ -854,13 +805,14 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 .await;
             if let Err(error) = cleanup {
                 termination = Termination::Interrupted;
+                reason.get_or_insert_with(|| error.to_string());
                 dispatch.resources.failure("cleanup", &error).await?;
             }
         }
-        if let Err(error) = &result {
-            dispatch.resources.failure("execution", error).await?;
+        if let Some(error) = failure {
+            dispatch.resources.failure("execution", &error).await?;
         }
-        Ok((dispatch.resources, termination, evaluated, result))
+        Ok((dispatch.resources, termination, evaluated, reason))
     }
     .await;
     let closed = active.close().await;
@@ -869,7 +821,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     while observer_notes.join_next().await.is_some() {}
     host.settle_content(&execution).await;
     // Keep the Run's Failure First and Attach a Failed Close.
-    let (resources, mut termination, evaluated, result) = match prepared {
+    let (resources, mut termination, evaluated, mut reason) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             return Err(match closed {
@@ -882,27 +834,29 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         }
     };
     // A Stream Failure Found After the Last Invocation Still Names Its Stream and Action in the Outcome.
-    let mut interruption = None;
     if let Err(error) = closed {
         termination = Termination::Interrupted;
         resources.failure("streams", &error).await?;
-        interruption = Some(error.to_string());
+        reason.get_or_insert_with(|| error.to_string());
     }
     let failed = lock(&host.inner.sample_failures)?.remove(&execution);
     if let Some(source) = failed {
         termination = Termination::Interrupted;
         resources.failure("streams", &source).await?;
-        interruption.get_or_insert(source);
+        reason.get_or_insert(source);
     }
-    let _finality = resources.context.administration.lock().await;
+    let finality = resources.context.administration.lock().await;
     host.inner.store.close_streams(&execution)?;
-    if termination == Termination::Completed && control.stop_requested()? {
+    if matches!(termination, Termination::Completed | Termination::Stopped)
+        && let Some(stop) = control.stop_reason()?
+    {
         termination = Termination::Stopped;
+        reason = Some(stop.into());
     }
     let attribution = if termination == Termination::Failed {
         Attribution::Evaluated(EvaluatedOutcome {
             status: ResultStatus::Failed as i32,
-            reason: result.as_ref().err().map_or_else(String::new, ToString::to_string),
+            reason: reason.unwrap_or_default(),
         })
     } else if termination == Termination::Completed && !evaluated.is_empty() {
         Attribution::Evaluated(EvaluatedOutcome {
@@ -912,12 +866,11 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     } else {
         Attribution::NotEvaluated(UnevaluatedOutcome {
             termination: termination as i32,
-            reason: result.as_ref().err().map(ToString::to_string).or(interruption).unwrap_or_else(|| {
-                if termination == Termination::Stopped { "Execution Stopped by the Operator" } else { "No Evaluated Criteria" }.into()
-            }),
+            reason: reason.unwrap_or_else(|| "No Evaluated Criteria".into()),
         })
     };
     host.inner.store.close(&execution, termination, ExecutionOutcome { attribution: Some(attribution) }).await?;
+    drop(finality);
     host.inner.store.seal(&execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
     states.push(RunState::Sealed);
     tracing::info!(execution = %execution, ?termination, "Sealed Execution");

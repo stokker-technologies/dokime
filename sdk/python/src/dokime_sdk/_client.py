@@ -143,6 +143,7 @@ _SCALAR_MESSAGES = frozenset(
 class Client:
     _transport: dokime_sdk._generated.client.Client
     _endpoint: str
+    _operator: str
     _reconnect_timeout: float
     plugins: "Plugins"
     cases: "Cases"
@@ -159,10 +160,11 @@ class Client:
         raise TypeError("Connect a Client with await connect()")
 
     @classmethod
-    def _bind(cls, transport: dokime_sdk._generated.client.Client, endpoint: str, reconnect_timeout: float) -> "Client":
+    def _bind(cls, transport: dokime_sdk._generated.client.Client, endpoint: str, reconnect_timeout: float, operator: str = "") -> "Client":
         self = object.__new__(cls)
         self._transport = transport
         self._endpoint = endpoint
+        self._operator = operator
         self._reconnect_timeout = reconnect_timeout
         self.plugins = Plugins(self)
         self.cases = Cases(self)
@@ -180,7 +182,9 @@ class Client:
     async def cycle(self, *, label: str, request_id: str | None = None) -> "Cycle":
         identity = _identity(request_id)
         reply = await call(
-            "cycles.create", self._transport.cycles.create([], Metadata(label=label), False, "", request_id=identity), identity
+            "cycles.create",
+            self._transport.cycles.create([], Metadata(label=label), False, "", self._operator, request_id=identity),
+            identity,
         )
         return Cycle._bind(self, reply.cycle)
 
@@ -718,6 +722,7 @@ class Cycle:
                         case_id=case.identifier, execution_id=str(uuid5(NAMESPACE_URL, f"dokime/execution/{self.identifier}/{identity}"))
                     )
                 ],
+                self._client._operator,
                 request_id=identity,
             ),
             identity,
@@ -839,7 +844,9 @@ class Execution:
         identity = _identity(request_id)
         reply = await call(
             "executions.start",
-            self._client._transport.executions.start(self.identifier, EXECUTION_MODE_AUTOMATIC, request_id=identity),
+            self._client._transport.executions.start(
+                self.identifier, EXECUTION_MODE_AUTOMATIC, self._client._operator, request_id=identity
+            ),
             identity,
         )
         self._observe(reply.execution, identity)

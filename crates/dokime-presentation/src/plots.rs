@@ -608,21 +608,15 @@ pub fn project(
                 .series
                 .iter()
                 .map(|s| {
-                    let bins = if let Some(stats) = &s.statistics
-                        && let Some(v) = stats.min.as_ref().and_then(numeric)
-                        && Some(v) == stats.max.as_ref().and_then(numeric)
-                    {
-                        vec![p::Bin { lower: v, upper: v, count: s.count }]
-                    } else {
-                        s.bins
-                            .iter()
-                            .map(|b| p::Bin {
-                                lower: b.lower,
-                                upper: b.upper,
-                                count: b.count,
-                            })
-                            .collect()
-                    };
+                    let bins = s
+                        .bins
+                        .iter()
+                        .map(|b| p::Bin {
+                            lower: b.lower,
+                            upper: b.upper,
+                            count: b.count,
+                        })
+                        .collect();
                     p::HistogramSeries { label: label(&s.key), bins }
                 })
                 .collect();
@@ -732,82 +726,37 @@ pub fn project(
         Unspecified => return Err("Unknown plot kind".into()),
     })
 }
-pub struct Statistics {
-    pub label: String,
-    pub cells: [String; 7],
-}
-/// One row per plotted series. Histograms and box plots summarise their source values, which
-/// their own analysis carries, so their rows read from it rather than from the drawn bins.
-pub fn statistics(plot: &Plot, data: &PlotPayload) -> Vec<Statistics> {
-    let summaries: HashMap<_, _> = data.summaries.iter().map(|s| (s.series_id.as_str(), s)).collect();
-    let number = |n: Option<f64>| {
-        n.filter(|v| v.is_finite()).map_or_else(|| "–".into(), |v| format!("{v:.d$}", d = if v.abs() >= 100. { 0 } else { 2 }))
-    };
-    let stat = |v: &Option<Value>| match v {
-        Some(v) => match v.kind {
-            Some(value::Kind::Number(n)) => number(Some(n)),
-            _ => value(v, None),
-        },
-        None => "–".into(),
-    };
-    let mut analysed: HashMap<&str, [String; 7]> = HashMap::new();
-    match data.analysis.as_ref().and_then(|a| a.result.as_ref()).and_then(|r| r.kind.as_ref()) {
-        Some(Analysis::Histogram(h)) => {
-            for s in &h.series {
-                let t = s.statistics.clone().unwrap_or_default();
-                analysed.insert(
-                    &s.key,
-                    [
-                        s.count.to_string(),
-                        stat(&t.min),
-                        stat(&t.max),
-                        stat(&t.mean),
-                        stat(&t.median),
-                        // With no samples the spread is undefined, not zero.
-                        number((s.count > 0).then_some(t.std)),
-                        number((s.count > 0).then_some(t.rms)),
-                    ],
-                );
-            }
-        }
-        Some(Analysis::BoxPlot(b)) => {
-            for s in &b.series {
-                analysed
-                    .insert(&s.key, [s.count.to_string(), stat(&s.min), stat(&s.max), "–".into(), stat(&s.median), "–".into(), "–".into()]);
-            }
-        }
-        _ => {}
-    }
-    let cells = |key: &str| {
-        summaries.get(key).map_or_else(
-            || analysed.get(key).cloned().unwrap_or_else(|| std::array::from_fn(|_| "–".into())),
-            |v| {
-                let some = v.count > 0;
-                [
-                    v.count.to_string(),
-                    stat(&v.min),
-                    stat(&v.max),
-                    stat(&v.mean),
-                    stat(&v.median),
-                    number(v.std.filter(|_| some)),
-                    number(v.rms.filter(|_| some)),
-                ]
-            },
-        )
-    };
-    if data.series.is_empty() {
-        let mut keys: Vec<_> = analysed.keys().copied().collect();
-        keys.sort_unstable();
-        return keys.into_iter().map(|k| Statistics { label: k.to_owned(), cells: cells(k) }).collect();
-    }
-    data.series
+/// Format the host's cells once for both readers, preserving exact numbers and text.
+pub fn statistics(plot: &Plot, data: &PlotPayload) -> p::legend::Statistics {
+    let Some(table) = &data.statistics else { return Default::default() };
+    let columns = table.columns.iter().map(|c| c.name.clone()).collect();
+    let rows = data
+        .series
         .iter()
-        .map(|s| Statistics {
-            label: name(plot, s),
-            cells: cells(&s.key),
+        .zip(&table.rows)
+        .map(|(s, row)| {
+            let cells = table
+                .columns
+                .iter()
+                .zip(&row.cells)
+                .map(|(column, cell)| {
+                    let Some(v) = &cell.value else { return p::legend::Value { text: "–".into(), unit: String::new() } };
+                    p::legend::Value {
+                        text: value(v, None),
+                        unit: cell.unit.as_ref().unwrap_or(&column.unit).clone(),
+                    }
+                })
+                .collect();
+            p::legend::Trace {
+                label: name(plot, s),
+                unit: s.unit.clone().unwrap_or_default(),
+                cells,
+            }
         })
-        .collect()
+        .collect();
+    p::legend::Statistics { columns, rows }
 }
+
 pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest, String> {
     for expression in plot.x.iter().chain(&plot.series_by).chain(plot.traces.iter().flat_map(|t| t.y.iter().chain(&t.z).chain(&t.color))) {
         expression.validate()?

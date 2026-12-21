@@ -65,6 +65,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
         .create_with(
             request.parent,
             request.executions,
+            request.operator,
             ExecutionsCreateOptions {
                 context: settings.context()?,
                 request_id: (!request.request_id.is_empty()).then_some(request.request_id),

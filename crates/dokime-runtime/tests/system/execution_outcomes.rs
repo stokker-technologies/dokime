@@ -70,7 +70,7 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
             let entry = host.add_remote("execution", plugin.endpoint()).await?;
             let stale = host.materialize(&entry, "execution.execution.capture", super::support::parameters(8.0, 0, true)).await?;
             let unevaluated = host.materialize(&entry, "execution.execution.capture", super::support::parameters(9.0, 0, false)).await?;
-            let cycle = host.start_cycle(vec![stale.clone(), unevaluated]).await?;
+            let cycle = host.start_cycle(vec![stale.clone(), unevaluated], "").await?;
             let cycle_identifier = cycle.identifier.clone();
             for execution in &cycle.executions {
                 let prompt = host.next_prompt(execution).await?;
@@ -156,7 +156,7 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
             )
             .await?;
             let entry = host.add_remote("execution", revised.endpoint()).await?;
-            let cycle = host.start_cycle(vec![stale.clone()]).await?;
+            let cycle = host.start_cycle(vec![stale.clone()], "").await?;
             let prompt = host.next_prompt(&cycle.executions[0]).await?;
             super::support::answer(&host, &cycle.executions[0], prompt)?;
             let result = cycle.wait().await?;
@@ -175,7 +175,7 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
             let mut invalid = stale;
             let Some(origin::Kind::PluginRun(run)) = invalid.kind.as_mut() else { unreachable!() };
             run.test_case.as_mut().unwrap().parameters = super::support::parameters(8.0, u32::MAX, true);
-            assert!(host.start_cycle(vec![invalid]).await.is_err());
+            assert!(host.start_cycle(vec![invalid], "").await.is_err());
             assert_eq!(host.executions()?, before);
             host.shutdown().await?;
 

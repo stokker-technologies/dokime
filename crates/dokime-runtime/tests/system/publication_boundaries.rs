@@ -65,7 +65,7 @@ fn publication_boundaries() -> Result<(), Box<dyn Error>> {
                     )]),
                 )
                 .await?;
-            let cycle = host.start_cycle(vec![origin]).await?.wait().await?;
+            let cycle = host.start_cycle(vec![origin], "").await?.wait().await?;
             let samples = &cycle.executions[0].samples;
             retained.push(samples.len() as u64);
             for (index, sample) in samples.iter().enumerate() {

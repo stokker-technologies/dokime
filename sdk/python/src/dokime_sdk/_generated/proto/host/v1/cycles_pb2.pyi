@@ -51,7 +51,6 @@ class ResultStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     RESULT_STATUS_PASSED: _ClassVar[ResultStatus]
     RESULT_STATUS_FAILED: _ClassVar[ResultStatus]
     RESULT_STATUS_BLOCKED: _ClassVar[ResultStatus]
-    RESULT_STATUS_CANCELLED: _ClassVar[ResultStatus]
 CYCLE_ORDER_KEY_UNSPECIFIED: CycleOrderKey
 CYCLE_ORDER_KEY_UPDATED_AT: CycleOrderKey
 CYCLE_ORDER_KEY_CREATED_AT: CycleOrderKey
@@ -71,7 +70,6 @@ RESULT_STATUS_PENDING: ResultStatus
 RESULT_STATUS_PASSED: ResultStatus
 RESULT_STATUS_FAILED: ResultStatus
 RESULT_STATUS_BLOCKED: ResultStatus
-RESULT_STATUS_CANCELLED: ResultStatus
 
 @final
 class CyclesGetRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -181,12 +179,14 @@ class CyclesCreateRequest(_message.Message, metaclass=GeneratedProtocolMessageTy
     CONTINUE_AUTOMATICALLY_FIELD_NUMBER: _ClassVar[int]
     SOURCE_CYCLE_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
+    OPERATOR_FIELD_NUMBER: _ClassVar[int]
     origins: _containers.RepeatedCompositeFieldContainer[_execution_pb2.Origin]
     metadata: _metadata_pb2.Metadata
     continue_automatically: bool
     source_cycle: str
     request_id: str
-    def __init__(self, origins: _Optional[_Iterable[_Union[_execution_pb2.Origin, _Mapping]]] = ..., metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., continue_automatically: _Optional[bool] = ..., source_cycle: _Optional[str] = ..., request_id: _Optional[str] = ...) -> None: ...
+    operator: str
+    def __init__(self, origins: _Optional[_Iterable[_Union[_execution_pb2.Origin, _Mapping]]] = ..., metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., continue_automatically: _Optional[bool] = ..., source_cycle: _Optional[str] = ..., request_id: _Optional[str] = ..., operator: _Optional[str] = ...) -> None: ...
 
 @final
 class CyclesCreateResponse(_message.Message, metaclass=GeneratedProtocolMessageType):

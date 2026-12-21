@@ -75,7 +75,7 @@ struct Watch {
 struct Frame {
     plot: Option<Plot>,
     label: Option<String>,
-    stats: Vec<[String; 8]>,
+    stats: dokime_plots::legend::Statistics,
     behind: u64,
 }
 
@@ -116,7 +116,7 @@ async fn stream(host: host::Session, definition: DocumentPlotDefinition, theme: 
             let mut frame = Frame {
                 plot: None,
                 label: live.label(now, false),
-                stats: vec![],
+                stats: Default::default(),
                 behind: update.behind_ms,
             };
             if let Some(envelope) = live.envelope()
@@ -131,13 +131,7 @@ async fn stream(host: host::Session, definition: DocumentPlotDefinition, theme: 
                             Err(e) => frame.label = Some(e),
                         }
                     }
-                    frame.stats = plots::statistics(&descriptor, payload)
-                        .into_iter()
-                        .map(|s| {
-                            let [a, b, c, d, e, f, g] = s.cells;
-                            [s.label, a, b, c, d, e, f, g]
-                        })
-                        .collect();
+                    frame.stats = plots::statistics(&descriptor, payload);
                 }
             }
 
@@ -174,6 +168,7 @@ impl Card {
             self.label = frame.label;
             cx.notify();
         }
+        let frame_updated = frame.plot.is_some();
         let stats = std::mem::take(&mut frame.stats);
         if let Some(plot) = &mut frame.plot {
             self.annotate(plot, markers, true);
@@ -210,11 +205,11 @@ impl Card {
             self.view = Some(view);
             cx.notify();
         }
-        if !stats.is_empty()
+        if (frame_updated || !stats.rows.is_empty())
             && let Some(table) = &self.stats
         {
             table.update(cx, |table, cx| {
-                table.rows = stats;
+                table.data = stats;
                 cx.notify();
             });
         }
@@ -841,13 +836,13 @@ struct Edit {
 /// shows or hides the trace; a double click shows it alone.
 struct Statistics {
     view: Entity<PlotView>,
-    rows: Vec<[String; 8]>,
+    data: dokime_plots::legend::Statistics,
 }
 
 impl Statistics {
     fn new(view: Entity<PlotView>, cx: &mut Context<Self>) -> Self {
         cx.observe(&view, |_, _, cx| cx.notify()).detach();
-        Self { view, rows: vec![] }
+        Self { view, data: Default::default() }
     }
 }
 
@@ -857,23 +852,22 @@ impl Render for Statistics {
         let view = self.view.read(cx);
         let hidden = view.viewport().hidden;
         let Some(readout) = view.readout().cloned() else { return div().into_any_element() };
-        if readout.entries.is_empty() {
+        let table = dokime_plots::legend::table(view.plot(), &readout, &self.data);
+        if table.rows.is_empty() {
             return div().into_any_element();
         }
-        let stats: Vec<Vec<String>> = self.rows.iter().map(|row| row.to_vec()).collect();
-        let table = dokime_plots::legend::table(view.plot(), &readout, &stats);
+        let mut width = 10.;
         let columns = std::iter::once("Trace")
-            .chain(table.columns.iter().copied())
-            .map(|label| Column {
-                label: label.into(),
-                width: match label {
-                    "Trace" => Width::Rest,
-                    "X" => Width::Rems(8.),
-                    _ => Width::Rems(6.),
-                },
+            .chain(table.columns.iter().map(String::as_str))
+            .map(|label| {
+                let size = (label.len() as f32 * 0.55 + 1.5).max(6.);
+                width += size;
+                Column {
+                    label: label.to_owned().into(),
+                    width: if label == "Trace" { Width::Rest } else { Width::Rems(size) },
+                }
             })
             .collect();
-        let width = 16. + 6. * table.columns.len() as f32;
         let muted = cx.theme().muted_foreground;
         let rows = table
             .rows

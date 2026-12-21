@@ -34,6 +34,7 @@ mod outcome;
 pub mod persisted;
 mod plot_kinds;
 mod plot_selection;
+pub mod plot_statistics;
 mod plot_windows;
 mod query;
 mod records;
@@ -42,6 +43,7 @@ mod scalar;
 mod seal;
 mod serial;
 pub mod settings;
+mod spectrum;
 mod store;
 mod stream_windows;
 mod telemetry;
@@ -57,12 +59,13 @@ pub use execution::{CycleRow, Evidence, Execution, ExecutionSnapshot, ExecutionS
 pub use frozen::{FrozenCatalog, frozen_schemas};
 pub use import::{Imported, ImportedArtifact};
 pub use outcome::OutcomeCounts;
-pub use plot_kinds::{CartesianRead, KindWindow, SummarizedRead};
+pub use plot_kinds::{CartesianRead, KindWindow, PathSummary, SummarizedRead};
 pub use plot_selection::{PlotGroup, PlotSelection};
-pub use plot_windows::default_bins;
+pub use plot_windows::{HistogramRead, TimeSummary, default_bins};
 pub use query::{ExecutionCut, StatisticsRead};
 pub use resource_values::ResourceValue;
-pub use store::{DATABASE, EVIDENCE, HOST_ENTRIES, IDENTITY, LEASE, LOGS, PLUGINS, ReadCancellation, Store, Tally};
+pub use spectrum::Spectrum;
+pub use store::{CREDENTIALS, DATABASE, EVIDENCE, HOST_ENTRIES, IDENTITY, LEASE, LOGS, PLUGINS, ReadCancellation, Store, Tally};
 pub use stream_windows::{NumericBin, NumericWindow, SampleWindow};
 pub use telemetry::{
     BatchSelection,

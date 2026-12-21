@@ -172,6 +172,11 @@ async fn backup_and_reset_restarts_the_owned_host() {
     let owner = owner(root.path());
     let started = owner.select(BackendSelection::OwnedLocal).await.unwrap();
     fs::write(store.join("operator-evidence"), b"archived").unwrap();
+    let credentials = store.join("credentials");
+    if cfg!(debug_assertions) {
+        fs::create_dir_all(&credentials).unwrap();
+        fs::write(credentials.join("key"), b"private").unwrap();
+    }
     let archive = root.path().join("backup.zip");
     let reset = owner.backup_and_reset_local_storage(storage, archive.clone()).await.unwrap();
     assert_eq!(reset.ownership, BackendOwnership::OwnedLocal);
@@ -182,6 +187,10 @@ async fn backup_and_reset_restarts_the_owned_host() {
     let mut evidence = String::new();
     std::io::Read::read_to_string(&mut zip.by_name("operator-evidence").unwrap(), &mut evidence).unwrap();
     assert_eq!(evidence, "archived");
+    if cfg!(debug_assertions) {
+        assert_eq!(fs::read(credentials.join("key")).unwrap(), b"private");
+        assert!(zip.by_name("credentials/key").is_err());
+    }
     let client = owner.local_client().await.unwrap();
     check_status(&client).await;
     owner.shutdown().await.unwrap();

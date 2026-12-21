@@ -68,7 +68,8 @@ fn client_observes_runtime_state() -> Result<(), Box<dyn Error>> {
             let root = super::support::tempdir()?;
             let settings = super::support::settings();
             let mut plugin = PluginProcess::start(&super::support::thermal_fixture()?, true, &settings.placement).await?;
-            let process = HostProcess::start(root.path()).await?;
+            let process =
+                HostProcess::start_with_clock(root.path(), &[("USERNAME", "Host User".into()), ("USER", "Host User".into())], true).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel.clone(), super::support::client_settings())?;
             let observation = Client::from_channel(channel.clone(), super::support::client_settings())?.backend.overview.clone();
@@ -114,9 +115,10 @@ fn client_observes_runtime_state() -> Result<(), Box<dyn Error>> {
             let cycle = super::support::admit(&client, cases).await?;
             let identifier = cycle[0].clone();
             // Admission Started the Run, Queued or Running; Starting It Again Returns That Run, in Its Mode Only.
-            let started = client.executions.start(identifier.clone(), ExecutionMode::Automatic).await?;
+            let started = client.executions.start(identifier.clone(), ExecutionMode::Automatic, "Retry").await?;
+            assert_eq!(started.execution.as_ref().unwrap().summary.as_ref().unwrap().operator, "Host User");
             assert!(started.execution.is_some_and(|execution| execution.controls.is_some_and(|controls| controls.request_id.is_some())));
-            assert!(client.executions.start(identifier.clone(), ExecutionMode::Interactive).await.is_err());
+            assert!(client.executions.start(identifier.clone(), ExecutionMode::Interactive, "").await.is_err());
             let mut progress = Client::from_channel(channel.clone(), super::support::client_settings())?
                 .executions
                 .progress

@@ -54,7 +54,7 @@ fn window_overflow_names_its_stream() -> Result<(), Box<dyn Error>> {
         let host = Host::open(root.path(), support::settings(), support::service_settings()).await?;
         let entry = host.add_managed("boundary", &support::boundary_fixture()?, &[]).await?;
         let origin = host.materialize(&entry, "execution.execution.overflow", HashMap::new()).await?;
-        let cycle = host.start_cycle(vec![origin]).await?.wait().await?;
+        let cycle = host.start_cycle(vec![origin], "").await?.wait().await?;
         let execution = &cycle.executions[0];
 
         // The Execution Is Interrupted, and Its Stream Failure Names the Overflowing Stream.

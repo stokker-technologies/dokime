@@ -184,10 +184,9 @@ impl Store {
                 }
             }
             let input = records::input(execution, &evidence, Some((request, &fingerprint)), resource)?;
-            let through = self.storage()?.append_records(vec![input]).await?;
-            self.saved(&through).await?;
+            let through = self.save_records(execution, vec![input]).await?;
             self.committed([evidence.kind.as_str()]);
-            through.sequence
+            through
         };
         drop(_serial);
         let receipt = self.receipt(request_id, execution, position);

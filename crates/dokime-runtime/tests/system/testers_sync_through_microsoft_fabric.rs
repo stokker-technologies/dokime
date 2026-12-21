@@ -28,7 +28,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 // Local Imports
-use dokime_protocol::host::{CycleWritable, ExecutionWritable, SyncSettings, WorkstationSettings};
+use dokime_protocol::host::{CycleWritable, ExecutionWritable, SyncSettings};
 use dokime_runtime::{Host, PluginProcess};
 use dokime_storage::ExecutionState;
 use plugin_fabric_standin::Lake;
@@ -209,14 +209,9 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
             // The Bench Seals an Execution, and Turning Sync On Brings It to the Desk Through OneLake
 
             step("The Bench Seals an Execution, and Turning Sync On Brings It to the Desk Through OneLake");
-            let names = WorkstationSettings {
-                operator: "Ada Lovelace".into(),
-                machine: "Bench 3".into(),
-            };
-            bench.configure_workstation(names.clone()).await?;
             let runner = bench.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let origin_value = bench.materialize(&runner, "execution.execution.capture", super::support::parameters(21.0, 0, true)).await?;
-            let cycle = bench.start_cycle(vec![origin_value]).await?;
+            let cycle = bench.start_cycle(vec![origin_value], "Ada Lovelace").await?;
             let cycle_id = cycle.identifier.clone();
             let execution = cycle.executions[0].clone();
             let prompt = bench.next_prompt(&execution).await?;
@@ -236,7 +231,11 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
             assert_eq!(copy.execution.outcome, sealed.execution.outcome);
             assert_eq!(copy.execution.provenance.expect("synced executions record where they ran").seal, sealed.seal);
             let summary = desk.execution_detail(&execution).await?.execution.and_then(|detail| detail.summary).unwrap_or_default();
-            assert_eq!((summary.operator, summary.machine), (names.operator, names.machine), "every tester sees who ran it and where");
+            assert_eq!(
+                (summary.operator, summary.machine),
+                ("Ada Lovelace".into(), sealed.execution.machine.clone()),
+                "every tester sees who ran it and where"
+            );
 
             // The Lakehouse Holds the Bench's Archive and Ledger, and No Half-Written File
 
@@ -269,7 +268,7 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                     assert!(String::from_utf8_lossy(metadata).contains("keyColumns"), "{table} declares its keys");
                 }
                 let executions = landed("executions").unwrap_or_default();
-                for value in [execution.as_str(), "Ada Lovelace", "Bench 3"] {
+                for value in [execution.as_str(), "Ada Lovelace", &sealed.execution.machine] {
                     assert!(executions.windows(value.len()).any(|window| window == value.as_bytes()), "the executions row holds {value}");
                 }
                 // Each Record Type Lands as Its Own Table, Each Field a Column Beside the Step It Was Recorded In

@@ -75,7 +75,6 @@ function snapshot(): PreferencesSnapshot {
       client: { connect_timeout_ms: 1234, request_timeout_ms: 5678 },
       telemetry: { interval_ms: 42 },
       sync: { plugin: "", interval_ms: 60000 },
-      workstation: { operator: "", machine: "" },
     },
   };
 }
