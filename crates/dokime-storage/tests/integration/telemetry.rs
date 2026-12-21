@@ -210,8 +210,8 @@ async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction(
         assert_eq!(groups, vec![(String::new(), 41)]);
         // The Statistics Cover Every Sample, However Few Points Are Drawn.
         let summary = &summaries[""];
-        assert_eq!((summary.count, summary.std.is_some()), (41, true));
-        assert_eq!(summary.median.as_ref().and_then(|median| median.kind.clone()), Some(value::Kind::Number(20.0)));
+        assert_eq!((summary.count, summary.ranges()), (41, [40.0, 40.0]));
+        assert!((summary.length - 40.0 * 2.0_f64.sqrt()).abs() < 1e-12);
         assert_eq!(frame.point_count, limit.min(41) as u64);
         assert_eq!(frame.series[0].y.len(), limit.min(41));
         if limit >= 41 {
@@ -846,7 +846,7 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     assert_eq!(incremental, once);
 
     // An Open Execution's Full-History Median Waits for the Seal; Ranking Its Rows Gives the Exact Median
-    assert_eq!((once.1.median.as_ref(), once.2.statistics.as_ref().unwrap().median.as_ref()), (None, None));
+    assert_eq!(once.1.median, None);
     let (sealed_root, sealed) = open().await?;
     sealed.append_samples("execution", &rows).await?;
     sealed.flush().await?;
@@ -855,17 +855,13 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     sealed.seal("execution", Default::default())?;
     let (reader, _cancellation) = sealed.read_session()?;
     let median = reader.series_summary(&window)?.median;
-    assert_eq!(reader.histogram_window(window, 24)?.statistics.unwrap().median, median);
     assert_eq!(reader.numeric_statistics(&window)?.median, median);
 
     // A Sealed Sub-Range Ranks Its Own Values; the Field's Full-Range Median Never Stands In
     let recent = NumericWindow { start_ns: 1_000_000_000, ..window };
     let own = reader.series_summary(&recent)?.median;
     assert!(own.is_some() && own != median);
-    assert_eq!(
-        (reader.histogram_window(recent, 24)?.statistics.unwrap().median, reader.numeric_statistics(&recent)?.median),
-        (own.clone(), own)
-    );
+    assert_eq!(reader.numeric_statistics(&recent)?.median, own);
     sealed.retain_ranks("execution")?;
     drop((reader, sealed));
     let (directory, attached) = sealed_root;
@@ -881,7 +877,7 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     // Missing, NaN and Infinite Values Are Missing Measurements Everywhere
     let finite = rows.iter().filter(|row| Reading::decode(row.row.as_slice()).unwrap().value.is_some_and(f64::is_finite)).count();
     assert_eq!(incremental.1.count, finite as u64);
-    assert_eq!(incremental.2.bins.iter().map(|bin| bin.count).sum::<u64>(), finite as u64);
+    assert_eq!(incremental.2.series.bins.iter().map(|bin| bin.count).sum::<u64>(), finite as u64);
     Ok(())
 }
 
@@ -1135,10 +1131,9 @@ async fn live_histograms_at_filtered_records_fold_new_records_into_what_one_read
             ..numeric_at(cut.frontier)
         };
         let (live, full) = (store.live_histogram_window(window, 12)?.unwrap(), store.histogram_window(window, 12)?);
-        let (statistics, whole) = (live.statistics.clone().unwrap(), full.statistics.clone().unwrap());
-        assert_eq!((&live.bins, live.count, &statistics.min, &statistics.max), (&full.bins, full.count, &whole.min, &whole.max));
-        assert!((statistics.std - whole.std).abs() < 1e-9 && statistics.mean == whole.mean && statistics.median.is_none());
-        assert_eq!(live.count, (0..step * 20).filter(|index| index % 3 != 0).count() as u64);
+        assert_eq!((&live.series, &live.mean, &live.mode), (&full.series, &full.mean, &full.mode));
+        assert!((live.std.unwrap() - full.std.unwrap()).abs() < 1e-9);
+        assert_eq!(live.series.count, (0..step * 20).filter(|index| index % 3 != 0).count() as u64);
 
         // A Cut Behind the Series Reads Its Rows Instead.
         assert!(store.live_histogram_window(NumericWindow { through: 1, ..window }, 12)?.is_none());
@@ -1289,7 +1284,8 @@ async fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
     // A Window Within the Query Budget and One Beyond It Both Equal the Library.
     for query_bytes in [storage_defaults().query_bytes.get(), 256 * 1024] {
         let (_root, store) = open(query_bytes).await?;
-        let summary = store.box_window(window, 8)?;
+        let (summary, outliers) = store.box_window(window, 8)?;
+        assert_eq!(outliers, finite.iter().filter(|&&v| v < summary.lower_whisker || v > summary.upper_whisker).count() as u64);
         let actual = (
             (summary.count, summary.min),
             (summary.q1, summary.median, summary.q3),
@@ -1696,8 +1692,8 @@ async fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()
         },
         2,
     )?;
-    assert_eq!(histogram.count, 4);
-    let bins = histogram.bins.iter().map(|bin| (bin.lower, bin.upper, bin.count)).collect::<Vec<_>>();
+    assert_eq!(histogram.series.count, 4);
+    let bins = histogram.series.bins.iter().map(|bin| (bin.lower, bin.upper, bin.count)).collect::<Vec<_>>();
     assert_eq!(bins, vec![(2.0, 4.0, 2), (4.0, 6.0, 2)]);
     Ok(())
 }

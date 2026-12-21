@@ -25,14 +25,12 @@ use std::iter;
 // Third Party Imports
 use arrow_array::TimestampNanosecondArray;
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StructArray, UInt64Array};
+use harmos_query::Accumulator;
 use harmos_query::transform::{FieldPath, FieldPathExecution};
-use harmos_query::{Accumulator, Number, Totals};
 use prost_types::Timestamp;
 
 // Local Imports
-use crate::plot_windows::summary;
 use crate::scalar::{self, ScalarValue};
-use crate::telemetry::aggregates::{NumericSummary, Ranked};
 use crate::{BatchSelection, expressions};
 use crate::{Error, NumericWindow, Result, Store};
 use dokime_protocol::host::plots::PlotWindow;
@@ -53,7 +51,6 @@ use dokime_protocol::host::plots::NullableNumber;
 use dokime_protocol::host::plots::PlotCartesianMode;
 use dokime_protocol::host::plots::PlotColumn;
 use dokime_protocol::host::plots::PlotFrame;
-use dokime_protocol::host::plots::PlotSeriesSummary;
 use dokime_protocol::host::plots::PlotSigmaBin;
 use dokime_protocol::host::plots::PlotSigmaIntervalAnalysis;
 use dokime_protocol::host::plots::PlotSigmaSeries;
@@ -67,8 +64,8 @@ use dokime_protocol::model::data_expression;
 /* === Type Aliases === */
 
 pub type CartesianRead = (PlotFrame, u64, Vec<(String, u64)>);
-/// A cartesian read with each group's y statistics over every sample the window holds, by group.
-pub type SummarizedRead = (CartesianRead, BTreeMap<String, PlotSeriesSummary>);
+/// A cartesian read with each group's geometry over every sample the window holds, by group.
+pub type SummarizedRead = (CartesianRead, BTreeMap<String, PathSummary>);
 type GridReduction = BTreeMap<(String, String), (ScalarValue, ScalarValue, f64, u64)>;
 
 /* === Structs === */
@@ -88,11 +85,38 @@ struct Instant {
     bytes: usize,
 }
 
+/// Geometry in source row order, before any thinning or interval binning.
+#[derive(Default)]
+pub struct PathSummary {
+    pub count: u64,
+    min: [f64; 2],
+    max: [f64; 2],
+    last: [f64; 2],
+    pub length: f64,
+}
+
+impl PathSummary {
+    fn push(&mut self, x: f64, y: f64) {
+        if self.count == 0 {
+            self.min = [x, y];
+            self.max = [x, y];
+        } else {
+            self.length += (x - self.last[0]).hypot(y - self.last[1]);
+            self.min = [self.min[0].min(x), self.min[1].min(y)];
+            self.max = [self.max[0].max(x), self.max[1].max(y)];
+        }
+        self.last = [x, y];
+        self.count += 1;
+    }
+
+    pub fn ranges(&self) -> [f64; 2] {
+        [self.max[0] - self.min[0], self.max[1] - self.min[1]]
+    }
+}
+
 /// One cartesian group's statistics and an evenly spaced sample of its rows, gathered in a single read.
 struct CartesianGroup {
-    count: u64,
-    totals: Totals,
-    ranked: Ranked,
+    path: PathSummary,
     /// Every `stride`th row, halved and the stride doubled whenever it holds more than twice the display budget.
     rows: Vec<Input>,
     stride: u64,
@@ -181,13 +205,12 @@ impl Store {
         if request.limit == 0 {
             return Err(Error::Invalid("Read Cartesian Plot: Select a Positive Display Resolution".into()));
         }
-        let budget = self.storage_settings().query_bytes.get();
         let mut groups = BTreeMap::<String, CartesianGroup>::new();
         let mut count = 0u64;
         self.kind_values(&request, false, |row| {
-            if missing(&row.x) {
+            let Some(x) = scalar::number(&row.x) else {
                 return Ok(());
-            }
+            };
             let full = groups.len() >= request.limit;
             let group = match groups.entry(scalar::text(&row.g)) {
                 Entry::Occupied(entry) => entry.into_mut(),
@@ -195,18 +218,14 @@ impl Store {
                     return Err(Error::Invalid("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
                 }
                 Entry::Vacant(entry) => entry.insert(CartesianGroup {
-                    count: 0,
-                    totals: Totals::default(),
-                    ranked: Ranked::new(budget),
+                    path: PathSummary::default(),
                     rows: Vec::new(),
                     stride: 1,
                 }),
             };
             count += 1;
-            group.count += 1;
-            group.totals.push(group.count, Number::Float(row.y));
-            group.ranked.push(&ScalarValue::Float(row.y))?;
-            if (group.count - 1).is_multiple_of(group.stride) {
+            group.path.push(x, row.y);
+            if (group.path.count - 1).is_multiple_of(group.stride) {
                 group.rows.push(row);
                 if group.rows.len() > 2 * request.limit {
                     let mut index = 0;
@@ -229,17 +248,16 @@ impl Store {
         let mut keys = Vec::new();
         for (key, group) in groups {
             remaining -= 1;
-            let share = (u128::from(points) * u128::from(group.count) / u128::from(samples)) as u64;
-            let limit = share.max(1).min(points - remaining).min(group.count) as usize;
+            let share = (u128::from(points) * u128::from(group.path.count) / u128::from(samples)) as u64;
+            let limit = share.max(1).min(points - remaining).min(group.path.count) as usize;
             points -= limit as u64;
-            samples -= group.count;
+            samples -= group.path.count;
             // Thinning Keeps More Rows Than the Share, So Each Pick Is a Distinct Row.
             let mut kept = group.rows.into_iter().map(Some).collect::<Vec<_>>();
             let last = kept.len() - 1;
             rows.extend((0..limit).filter_map(|pick| kept[if limit <= 1 { 0 } else { pick * last / (limit - 1) }].take()));
-            let median = Some(group.ranked.finish(&[harmos_query::Aggregate::Median])?.remove(0));
-            summaries.insert(key.clone(), summary(&NumericSummary::of(&group.totals)?, &median, false)?);
-            keys.push((key, group.count));
+            keys.push((key.clone(), group.path.count));
+            summaries.insert(key, group.path);
         }
         rows.sort_by_key(|row| row.position);
         let mut columns: BTreeMap<String, PlotColumn> = BTreeMap::new();
@@ -258,7 +276,11 @@ impl Store {
                 column.color.push(NullableNumber { value: scalar::number(&c) });
             }
         }
-        keys.retain(|(key, _)| columns.contains_key(key));
+        if columns.is_empty() && request.group.is_none() {
+            columns.insert(String::new(), PlotColumn::default());
+            summaries.insert(String::new(), PathSummary::default());
+            keys.push((String::new(), 0));
+        }
         let frame = PlotFrame {
             mode: Some(PlotCartesianMode::Faceted as i32),
             series: columns.into_values().collect(),
@@ -352,6 +374,9 @@ impl Store {
             column.x.push(value(x));
             column.y.push(NullableNumber { value: Some(y) });
             column.totals.push(scalar::wire(&total)?);
+        }
+        if columns.is_empty() && request.group.is_none() {
+            columns.insert(String::new(), PlotColumn::default());
         }
         let keys = columns.keys().map(|key| (key.clone(), raw_counts.get(key).copied().unwrap_or(0))).collect();
         Ok((
@@ -453,11 +478,14 @@ impl Store {
             .flat_map(|instant| instant.groups.into_iter().map(move |((facet, cell), group)| ((facet, cell, instant.time), group)))
             .collect())
     }
-    pub fn sigma_window(&self, request: KindWindow<'_>, options: PlotIntervalOptions) -> Result<(PlotSigmaIntervalAnalysis, u64)> {
+    pub fn sigma_window(
+        &self, request: KindWindow<'_>, options: PlotIntervalOptions,
+    ) -> Result<(PlotSigmaIntervalAnalysis, BTreeMap<String, PathSummary>)> {
         if !options.bin_width.is_finite() || options.bin_width <= 0.0 || !options.sigma.is_finite() || options.sigma <= 0.0 {
             return Err(Error::Invalid("Query XY Sigma: Supply Positive Finite Bin Width and Sigma".into()));
         }
         let width = options.bin_width;
+        let mut paths = BTreeMap::<String, PathSummary>::new();
         let mut groups = BTreeMap::<(String, i64), (ScalarValue, u64, f64, f64, f64, f64)>::new();
         self.kind_values(&request, false, |row| {
             let Some(x) = scalar::number(&row.x) else {
@@ -468,6 +496,7 @@ impl Store {
             if !groups.contains_key(&key) && groups.len() >= request.limit {
                 return Err(Error::Data("increase sigma bin width or narrow the window"));
             }
+            paths.entry(key.0.clone()).or_default().push(x, row.y);
             let entry = groups.entry(key).or_insert((row.g, 0, 0.0, 0.0, row.y, row.y));
             entry.1 += 1;
             let delta = row.y - entry.2;
@@ -481,7 +510,6 @@ impl Store {
             .into_iter()
             .map(|((_, bin), (g, n, mean, m2, min, max))| Ok::<_, Error>((bin, g, n as i64, mean, m2 / n as f64, min, max)));
         let mut series = BTreeMap::<String, PlotSigmaSeries>::new();
-        let mut count = 0;
         let mut points = 0;
         for row in reduced {
             let (bin, group, n, mean, variance, min, max) = row?;
@@ -509,20 +537,33 @@ impl Store {
                 upper,
             });
             output.raw_points += n as u64;
-            count += n as u64;
         }
-        Ok((PlotSigmaIntervalAnalysis { series: series.into_values().collect() }, count))
+        if series.is_empty() && request.group.is_none() {
+            series.insert(
+                String::new(),
+                PlotSigmaSeries {
+                    key: request.window.field.into(),
+                    ..Default::default()
+                },
+            );
+            paths.insert(String::new(), PathSummary::default());
+        }
+        Ok((PlotSigmaIntervalAnalysis { series: series.into_values().collect() }, paths))
     }
     pub fn contour_scaled_window(
         &self, request: KindWindow<'_>, x_view: Option<&PlotWindow>, y_view: Option<&PlotWindow>, reduction: Reduction, x_log: bool,
         y_log: bool,
-    ) -> Result<(ContourGrid, u64)> {
+    ) -> Result<(ContourGrid, u64, Vec<f64>)> {
+        let mut count = 0;
         let mut bounds = (None::<f64>, None::<f64>, None::<f64>, None::<f64>);
         self.kind_values(&request, false, |row| {
             if let (Some(x), Some(_)) = (scalar::number(&row.x), scalar::number(&row.z))
                 && (!x_log || x > 0.0)
                 && (!y_log || row.y > 0.0)
             {
+                if x_view.is_none_or(|v| (v.from..=v.to).contains(&x)) && y_view.is_none_or(|v| (v.from..=v.to).contains(&row.y)) {
+                    count += 1;
+                }
                 bounds.0 = Some(bounds.0.map_or(x, |v| v.min(x)));
                 bounds.1 = Some(bounds.1.map_or(x, |v| v.max(x)));
                 bounds.2 = Some(bounds.2.map_or(row.y, |v| v.min(row.y)));
@@ -531,7 +572,7 @@ impl Store {
             Ok(())
         })?;
         let (Some(x_min), Some(x_max), Some(y_min), Some(y_max)) = bounds else {
-            return Ok((ContourGrid::default(), 0));
+            return Ok(Default::default());
         };
         let (x_min, mut x_max) = x_view.map_or((x_min, x_max), |view| (view.from, view.to));
         let (y_min, mut y_max) = y_view.map_or((y_min, y_max), |view| (view.from, view.to));
@@ -552,8 +593,11 @@ impl Store {
         {
             return Err(Error::Invalid("Query Contour: Select Finite Increasing Bounds and Positive Logarithmic Axes".into()));
         }
-        let columns = request.window.bins.get().min(request.limit).max(1);
-        let rows = (request.limit / columns).max(1);
+        // The data chooses the analysis grid. A small panel may draw a coarser grid
+        // from the same rows, without another pass over the window.
+        let side = crate::default_bins(count);
+        let columns = request.window.bins.get().min(side);
+        let rows = (request.limit / request.window.bins.get()).min(side).max(1);
         let x_start = if x_log { x_min.ln() } else { x_min };
         let x_end = if x_log { x_max.ln() } else { x_max };
         let y_start = if y_log { y_min.ln() } else { y_min };
@@ -579,7 +623,7 @@ impl Store {
             valid: vec![false; rows * columns],
         };
         let mut counts = vec![0_u64; rows * columns];
-        let mut count = 0;
+        let mut full = (columns != side || rows != side).then(|| vec![(0u64, 0.); side * side]);
         self.kind_values(&request, false, |input| {
             let (Some(x), Some(z)) = (scalar::number(&input.x), scalar::number(&input.z)) else {
                 return Ok(());
@@ -593,21 +637,30 @@ impl Store {
             let column = (((x - x_start) / width) as usize).min(columns - 1);
             let row = (((y - y_start) / height) as usize).min(rows - 1);
             let index = row * columns + column;
-            counts[index] += 1;
-            count += 1;
-            grid.values[index] = if !grid.valid[index] {
-                z
-            } else {
-                match reduction {
-                    Reduction::Min => grid.values[index].min(z),
-                    Reduction::Max => grid.values[index].max(z),
-                    _ => grid.values[index] + (z - grid.values[index]) / counts[index] as f64,
-                }
+            let update = |n: &mut u64, v: &mut f64| {
+                *n += 1;
+                *v = match reduction {
+                    _ if *n == 1 => z,
+                    Reduction::Min => v.min(z),
+                    Reduction::Max => v.max(z),
+                    _ => *v + (z - *v) / *n as f64,
+                };
             };
+            update(&mut counts[index], &mut grid.values[index]);
             grid.valid[index] = true;
+            if let Some(full) = &mut full {
+                let column = (((x - x_start) / ((x_end - x_start) / side as f64)) as usize).min(side - 1);
+                let row = (((y - y_start) / ((y_end - y_start) / side as f64)) as usize).min(side - 1);
+                let (n, v) = &mut full[row * side + column];
+                update(n, v);
+            }
             Ok(())
         })?;
-        Ok((grid, count))
+        let cells = match full {
+            Some(full) => full.into_iter().filter_map(|(n, v)| (n > 0).then_some(v)).collect(),
+            None => grid.values.iter().zip(counts).filter_map(|(&v, n)| (n > 0).then_some(v)).collect(),
+        };
+        Ok((grid, count, cells))
     }
 
     #[tracing::instrument(level = "debug", name = "plot.grid", skip_all)]

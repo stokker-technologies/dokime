@@ -30,7 +30,8 @@ use crate::stream_windows::{self, WindowBins};
 use crate::telemetry::aggregates::NumericSummary;
 use crate::telemetry::previews::{self, Bucket};
 use crate::{Error, NumericWindow, Result, Store};
-use dokime_protocol::host::plots::{PlotColumn, PlotHistogramSeries, PlotSeriesSummary};
+use crate::{HistogramRead, TimeSummary};
+use dokime_protocol::host::plots::PlotColumn;
 use dokime_protocol::model::Downsample;
 
 /* === Constants === */
@@ -210,7 +211,7 @@ impl Store {
     /// Cut Behind the Series, Which Read Their Rows Instead. An Open Execution's Median Waits for the Seal.
     pub fn live_time_series_window(
         &self, window: NumericWindow<'_>, technique: Downsample, limit: usize,
-    ) -> Result<Option<(PlotColumn, PlotSeriesSummary, u64)>> {
+    ) -> Result<Option<(PlotColumn, TimeSummary, u64)>> {
         if window.after != 0 || matches!(technique, Downsample::Raw | Downsample::Lttb) || self.has_projection(window)? {
             return Ok(None);
         }
@@ -281,10 +282,10 @@ impl Store {
         Ok(Some((plot_windows::binned(&bins.finish(), boolean), plot_windows::summary(&moments, &None, boolean)?, count)))
     }
 
-    /// A Live Histogram of a Projected Field Over Every Row, Such as Values at Filtered Records, From Its Fold. Equal
-    /// to a Full Read but for the Median, Which Waits for the Seal. None for a Window Narrower Than the Field, a Step,
+    /// A Live Histogram of a Projected Field Over Every Row, Such as Values at Filtered Records, From Its Fold.
+    /// None for a Window Narrower Than the Field, a Step,
     /// a Field a Fold Cannot Follow or a Cut Behind Its Series.
-    pub fn live_histogram_window(&self, window: NumericWindow<'_>, bins: usize) -> Result<Option<PlotHistogramSeries>> {
+    pub fn live_histogram_window(&self, window: NumericWindow<'_>, bins: usize) -> Result<Option<HistogramRead>> {
         let whole = NumericWindow {
             start_ns: i64::MIN,
             end_ns: i64::MAX,
@@ -295,7 +296,7 @@ impl Store {
         else {
             return Ok(None);
         };
-        Ok(Some(plot_windows::histogram(&NumericSummary::of(&folded.totals)?, &None, Some(&folded.histogram), bins)?))
+        Ok(Some(plot_windows::histogram(&NumericSummary::of(&folded.totals)?, Some(&folded.histogram), bins)?))
     }
 
     /// A Projected Field's Rows Through `window.through`, Folded From the Rows Saved Since Its Series Last Read; Rows
