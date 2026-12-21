@@ -254,6 +254,56 @@ impl Shell {
         window.set_window_title(&format!("{running}{} — {app}", self.header.title));
     }
 
+    /// The breadcrumb beside the arrows: the section, then the open item, each earlier step a link.
+    fn trail(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let (muted, hover) = (theme.muted_foreground, theme.foreground);
+        let current = &self.history.current;
+        let name = match current {
+            Route::Library | Route::Test(_) => "Library",
+            Route::Cycles | Route::Cycle { .. } => "Cycles",
+            Route::Comparison { .. } => "Comparison",
+            Route::Notifications => "Notifications",
+            Route::Settings(_) | Route::Plugin { .. } => "Settings",
+        };
+        let mut steps: Vec<(SharedString, Option<Route>)> = vec![(name.into(), None)];
+        if let Route::Cycle { cycle, case, execution, .. } = current {
+            steps[0].1 = Some(Route::Cycles);
+            let item = (case.is_some() || execution.is_some()).then(|| Route::Cycle {
+                cycle: cycle.clone(),
+                case: None,
+                execution: None,
+                focus: false,
+            });
+            steps.push((self.header.title.clone(), item));
+        }
+        let last = steps.len() - 1;
+        let crumbs = steps.into_iter().enumerate().flat_map(|(position, (title, route))| {
+            let separator = (position > 0).then(|| div().flex_shrink_0().child("/").into_any_element());
+            let step = div().id(("trail", position)).min_w_0().truncate().child(title);
+            let step = match route.filter(|_| position < last) {
+                Some(route) => step
+                    .cursor_pointer()
+                    .hover(move |s| s.text_color(hover))
+                    .on_click(cx.listener(move |this, _, window, cx| this.visit(route.clone(), window, cx)))
+                    .into_any_element(),
+                None => step.into_any_element(),
+            };
+            separator.into_iter().chain(std::iter::once(step))
+        });
+        h_flex()
+            .id("trail")
+            .min_w_0()
+            .pl_1()
+            .gap_1p5()
+            .overflow_hidden()
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(muted)
+            .children(crumbs.collect::<Vec<_>>())
+            .into_any_element()
+    }
+
     fn running(&self, cx: &App) -> u64 {
         self.live_cycles(cx).map(|cycle| cycle.running_count.max(1)).sum()
     }
@@ -321,24 +371,27 @@ impl Render for Shell {
         let narrow = w.viewport_size().width < px(1000.);
         let connected = self.session.read(cx).client.is_some();
         let height = control_height(cx);
+        let trail = if connected { Some(self.trail(cx)) } else { None };
         let theme = cx.theme();
         // Like Kastalia and Zed: navigation at the left, one search field in the middle that names
         // its shortcut, window-wide views at the right.
         // Like Zed: the menus lead, then history; the sidebar carries its own toggle.
         let mut left = h_flex().flex_1().min_w_0().gap_1().child(div().min_w_0().max_w(rems(17.)).h(height).child(self.menu.clone()));
         if connected {
-            for (name, icon, forward) in [("Back", IconName::ChevronLeft, false), ("Forward", IconName::ChevronRight, true)] {
+            // Like Kastalia: plain arrows, then the muted trail of where the page sits.
+            for (name, icon, forward) in [("Back", "icons/arrow-left.svg", false), ("Forward", "icons/arrow-right.svg", true)] {
                 left = left.child(
                     Button::new(name)
                         .ghost()
                         .small()
                         .size(height)
-                        .icon(icon)
+                        .icon(Icon::empty().path(icon))
                         .tooltip(shortcut_tooltip(name, if forward { "GoForward" } else { "GoBack" }, cx))
                         .disabled(!self.history.can_travel(forward))
                         .on_click(cx.listener(move |this, _, window, cx| this.travel(forward, window, cx))),
                 );
             }
+            left = left.children(trail);
         }
         let keys = shortcut_keys("Search", cx);
         let search = h_flex()

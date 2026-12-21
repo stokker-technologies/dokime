@@ -56,8 +56,11 @@ impl Settings {
         let control = self.inline("Operator", current, "", move |this, text, cx| {
             let operator = (!text.is_empty()).then(|| text.chars().take(80).collect::<String>());
             let store = crate::settings::Store::new(file.clone());
-            this.notice =
-                store.update(|settings| Ok(settings.operator = operator)).err().map(|e| format!("Could not save the operator: {e}"));
+            let saved = store.update(|settings| {
+                settings.operator = operator;
+                Ok(())
+            });
+            this.notice = saved.err().map(|e| format!("Could not save the operator: {e}"));
             cx.notify();
         });
         vec![row("Operator", "Who runs the tests from this computer. Leave empty to use the signed-in user.", None, control)]
