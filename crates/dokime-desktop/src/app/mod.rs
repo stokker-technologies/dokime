@@ -37,9 +37,6 @@ pub fn run() {
             std::fs::TryLockError::Error(error) => panic!("Lock desktop: {error}"),
         }
     }
-    if crate::updates::finish(&paths, true) {
-        return;
-    }
     let log = paths.logs().join("desktop.log");
     let file = File::options().create(true).append(true).open(&log).expect("open desktop log");
     let (status, handle) = reload::Layer::new(None::<StatusLayer>);
@@ -49,6 +46,9 @@ pub fn run() {
         .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(file))
         .init();
+    if crate::updates::finish(&paths, true) {
+        return;
+    }
     let backend = StorageRoot::resolve(paths.root.clone(), 1_048_576).map(|storage| Backend {
         root: storage.path().to_owned(),
         log: Some(log),
