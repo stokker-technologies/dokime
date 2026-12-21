@@ -192,33 +192,36 @@ where
             }
         }
     };
-    let response = tokio::select! {
-        _ = stopped => {
-            invocation.request_cancel();
-            let _ = invocation.await;
-            return Ok(T::default());
-        }
-        _ = execution.cancellation.cancelled() => {
-            invocation.request_cancel();
-            let _ = invocation.await;
-            return Err(ServingError::Catalog);
-        }
-        result = &mut forward => {
-            if let Err(source) = result {
+    native::watch(context.settings.watch_timeout, async {
+        let response = tokio::select! {
+            _ = stopped => {
                 invocation.request_cancel();
                 let _ = invocation.await;
-                return Err(source);
+                return Ok(T::default());
             }
-            invocation.await
+            _ = execution.cancellation.cancelled() => {
+                invocation.request_cancel();
+                let _ = invocation.await;
+                return Err(ServingError::Catalog);
+            }
+            result = &mut forward => {
+                if let Err(source) = result {
+                    invocation.request_cancel();
+                    let _ = invocation.await;
+                    return Err(source);
+                }
+                invocation.await
+            }
+            result = &mut invocation => {
+                // Drain the Native Operation's Last Frames Before Returning Its Final Status.
+                forward.await?;
+                result
+            }
         }
-        result = &mut invocation => {
-            // Drain the Native Operation's Last Frames Before Returning Its Final Status.
-            forward.await?;
-            result
-        }
-    }
-    .map_err(|source| ServingError::Native(Arc::new(source)))?;
-    response.try_unwrap().map(&project).map_err(|_| ServingError::Catalog)
+        .map_err(|source| ServingError::Native(Arc::new(source)))?;
+        response.try_unwrap().map(&project).map_err(|_| ServingError::Catalog)
+    })
+    .await
 }
 
 /* === Tests === */

@@ -19,7 +19,6 @@
 use std::time::Instant;
 
 // Third Party Imports
-use base64::{Engine, engine::general_purpose::STANDARD};
 use harmos_protocol::model::{FileMetadata, FileReference, History, Position, ReadCut};
 use harmos_runtime::Identifier;
 use prost::Message;
@@ -36,8 +35,8 @@ use dokime_protocol::host::CyclesGetRequest;
 use dokime_protocol::host::ReportsCreateRequest;
 use dokime_protocol::host::ReportsCreateResponse;
 use dokime_protocol::host::report_subject::Kind;
-use dokime_storage::ExecutionState;
 use dokime_storage::persisted::Scope;
+use dokime_storage::{ExecutionCut, ExecutionState};
 
 /* === Constants === */
 
@@ -68,10 +67,7 @@ pub async fn handle(context: &Context, request: ReportsCreateRequest) -> Result<
         let receipt = crate::host::views::receipt(context, &request.request_id)?;
         let mut response = match request.subject.and_then(|subject| subject.kind) {
             Some(Kind::Execution(execution)) => {
-                let cut = context.host.store().cut(&execution)?;
-                if cut.state != ExecutionState::Sealed {
-                    return Err(Error::Precondition(format!("Create Report: Wait until Execution {execution} Is Sealed")));
-                }
+                let cut = sealed(context, &execution).await?;
                 ReportsCreateResponse {
                     resolved_at: Some(sealed_cut(context, &execution, cut.frontier)),
                     ..freeze(context, &execution).await?
@@ -111,10 +107,7 @@ pub(crate) async fn cycle(context: &Context, cycle: &str) -> Result<ReportsCreat
     let mut freezing = tokio::task::JoinSet::new();
     let mut digest = Sha256::new();
     for execution in store.cycle_executions(cycle)? {
-        let cut = store.cut(&execution)?;
-        if cut.state != ExecutionState::Sealed {
-            return Err(Error::Precondition(format!("Create Report: Wait until Execution {execution} Is Sealed")));
-        }
+        let cut = sealed(context, &execution).await?;
         digest.update(execution.as_bytes());
         digest.update(&cut.seal);
         let owned = context.clone();
@@ -157,6 +150,22 @@ pub(crate) async fn cycle(context: &Context, cycle: &str) -> Result<ReportsCreat
 
 /* === Private Functions === */
 
+/// Close Publishes the Outcome Before the Seal. Join Only That Execution's Finalization Within the Call's Deadline.
+async fn sealed(context: &Context, execution: &str) -> Result<ExecutionCut> {
+    let store = context.host.store();
+    let cut = store.cut(execution)?;
+    match cut.state {
+        ExecutionState::Sealed => return Ok(cut),
+        ExecutionState::Open => return Err(Error::Precondition("Create Report: Wait Until the Execution Is Sealed".into())),
+        ExecutionState::Closed => {}
+    }
+    let failed = || Error::Precondition("Create Report: Check the Execution's Seal in the Host Diagnostics".into());
+    let mut progress = context.host.progress(execution).map_err(|_| failed())?;
+    progress.wait_for(|state| state.sealed).await.map_err(|_| failed())?;
+    let cut = store.cut(execution)?;
+    (cut.state == ExecutionState::Sealed).then_some(cut).ok_or_else(failed)
+}
+
 async fn materialize(context: &Context, execution: &str) -> Result<ReportsCreateResponse> {
     let _admitted = context.reports.admit(execution).await;
     if let Some(frozen) = frozen(context, execution).await? {
@@ -185,7 +194,7 @@ async fn publish(context: &Context, subject: Kind) -> Result<(ReportsCreateRespo
         .windows(marker.len())
         .position(|window| window == marker)
         .ok_or_else(|| Error::Invalid("Create Report: Rebuild the Template with `mise run generate`".into()))?;
-    let data = STANDARD.encode(capture.encode_to_vec());
+    let data = capture::encode(&capture)?;
     let html = [&template[..insertion], data.as_bytes(), &template[insertion + marker.len()..]].concat();
     let digest = Sha256::digest(&html).to_vec();
     tracing::debug!(phase = "template", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");

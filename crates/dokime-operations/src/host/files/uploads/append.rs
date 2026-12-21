@@ -45,6 +45,11 @@ pub const ID: &str = "dokime.host.v1.files.Uploads/Append";
 /* === Public Functions === */
 
 pub async fn handle(context: &Context, request: UploadsAppendRequest) -> Result<UploadsAppendResponse> {
+    transfer::require_open_upload(context, request.upload.as_ref())?;
+    derived(context, request).await
+}
+
+pub(crate) async fn derived(context: &Context, request: UploadsAppendRequest) -> Result<UploadsAppendResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
         super::authorize(context, request.upload.as_ref())?;
         let (maximum, mutation) = transfer::admission(context, ID, &request.request_id).await?;

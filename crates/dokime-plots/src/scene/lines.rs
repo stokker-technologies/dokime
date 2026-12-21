@@ -17,7 +17,11 @@ struct Reduction {
 
 pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     let mut projected = plot.clone();
-    let axes = &plot.axes;
+    if projected.x_kind == AxisKind::Elapsed && projected.axes.time_origin.is_none() {
+        projected.axes.x_label = "Elapsed Time".into();
+        projected.axes.x_unit = "s".into();
+    }
+    let axes = &projected.axes;
     if axes.log_x {
         projected.x_kind = AxisKind::Log;
     }
@@ -36,33 +40,24 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         }
     }
     let plot = &projected;
-    let bottom = if plot.x_label.is_empty() && axes.x_unit.is_empty() { ROW + 4. } else { ROW * 2. + 4. };
+    let bottom = if axes.x_label.is_empty() && axes.x_unit.is_empty() && axes.time_origin.is_none() { ROW + 4. } else { ROW * 2. + 4. };
     let Frame { viewport, size, theme, hover, lag, .. } = frame;
     let mut scene = Scene::default();
     let x_extent = plot.y.iter().map(|trace| ends(&trace.x)).fold(None, union);
     viewport.track_x(x_extent);
 
-    // The gutters depend on the tick labels, which depend on the y ranges, which depend on what
-    // the area shows; an estimated gutter breaks the cycle, and the columns tolerate the estimate.
     let has_right = plot.y.iter().any(|trace| trace.axis == TraceAxis::Right);
     let estimate = area(size, 60.0, 48.0, if has_right { 48.0 } else { 0.0 }, bottom);
-    let columns = estimate.w.max(1.0) as usize;
     let visible = viewport.x;
-    let reductions: Vec<Reduction> = plot
-        .y
-        .par_iter()
-        .map(|trace| Reduction {
-            line: decimate::reduce(&trace.x, &trace.y, visible, columns),
-            band: trace.band.as_ref().map(|band| {
-                (decimate::reduce(&trace.x, &band.low, visible, columns), decimate::reduce(&trace.x, &band.high, visible, columns))
-            }),
-        })
-        .collect();
     let mut seen = Extent::default();
-    for (trace, reduction) in plot.y.iter().zip(&reductions) {
-        let mut range = reduction.line.y_range();
-        if let Some((low, high)) = &reduction.band {
-            range = union(range, union(low.y_range(), high.y_range()));
+    for trace in &plot.y {
+        let indices = decimate::visible_indices(&trace.x, visible);
+        let mut bounds = |values: &Column| {
+            if indices.len() == values.len() { frame.cache.extent(values) } else { extent(values.get(indices.clone()).unwrap_or_default()) }
+        };
+        let mut range = bounds(&trace.y);
+        if let Some(band) = &trace.band {
+            range = union(range, union(bounds(&band.low), bounds(&band.high)));
         }
         match trace.axis {
             TraceAxis::Left => seen.y = union(seen.y, range),
@@ -72,9 +67,9 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     viewport.track_y(seen);
 
     // Hovered values fill the legend, so the cursor's x is needed before the header.
-    let left_ticks = ticks::ticks(viewport.y, (estimate.h / 40.0).max(2.0) as usize, kind(axes.log_y));
+    let left_ticks = ticks::ticks(viewport.y, (estimate.h / 40.0).max(2.0) as usize, vertical_kind(axes));
     let right_ticks =
-        if has_right { ticks::ticks(viewport.right, (estimate.h / 40.0).max(2.0) as usize, kind(axes.log_y)) } else { Vec::new() };
+        if has_right { ticks::ticks(viewport.right, (estimate.h / 40.0).max(2.0) as usize, vertical_kind(axes)) } else { Vec::new() };
     let left = gutter(&left_ticks) + 6.0;
     let right = if has_right { gutter(&right_ticks) + 6.0 } else { 0.0 };
     let provisional = area(size, estimate.y, left, right, bottom);
@@ -89,7 +84,10 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
             .data_x(point[0])
         });
     let hovered: Vec<Option<(f64, f64)>> = plot.y.iter().map(|trace| hover_x.and_then(|x| nearest(trace, x))).collect();
-    let span = viewport.y.span().max(viewport.right.span());
+    let reading = |trace: &Trace, y: f64| {
+        let (axis, ticks) = if trace.axis == TraceAxis::Right { (viewport.right, &right_ticks) } else { (viewport.y, &left_ticks) };
+        ticks::precision(y, axis.span(), vertical_kind(axes), ticks)
+    };
     let entries = plot
         .y
         .iter()
@@ -98,28 +96,41 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         .map(|(index, (trace, point))| Entry {
             label: trace.label.clone(),
             color: trace_color(trace, index, theme),
-            value: point.map(|(_, y)| ticks::readout(y, span, kind(axes.log_y))),
+            value: point.map(|(_, y)| reading(trace, y)),
         })
         .collect();
-    let top = header_height(
+    let (top, footer) = layout(
         &Header {
             title: plot.title.clone(),
             entries,
-            left_label: unit(&plot.y_label, &plot.axes.y_unit),
+            left_label: unit(&plot.axes.y_label, &plot.axes.y_unit),
             right_label: unit(&plot.right_label, &axes.right_unit),
         },
-        size[0],
+        size,
+        left,
         theme,
         &mut scene,
         viewport,
     );
     let mut over = std::mem::take(&mut scene.over);
-    let area = area(size, top, left, right, bottom);
+    let area = area(size, top + marker_height(axes), left, right, bottom + footer);
     let mapping = Mapping { area, x: viewport.x, y: viewport.y };
     let right_mapping = Mapping { y: viewport.right, ..mapping };
-    let x_ticks = ticks::ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, plot.x_kind);
+    let x_ticks = ticks::x_ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, plot.x_kind, plot.axes.time_origin);
 
     let under = vec![grid_lines(&mapping, &x_ticks, &left_ticks, theme)];
+    let columns = (area.w * frame.scale).ceil() as usize;
+    let stroke = if matches!(plot.style, LineStyle::Line | LineStyle::LinePoints) { f64::from(LINE_WIDTH * frame.scale) } else { 0. };
+    let reductions: Vec<Reduction> = plot
+        .y
+        .par_iter()
+        .map(|trace| Reduction {
+            line: decimate::reduce_columns(&trace.x, &trace.y, visible, columns, stroke),
+            band: trace.band.as_ref().map(|band| {
+                (decimate::reduce(&trace.x, &band.low, visible, columns), decimate::reduce(&trace.x, &band.high, visible, columns))
+            }),
+        })
+        .collect();
     let mut data = Vec::new();
     for (index, (trace, reduction)) in plot.y.iter().zip(&reductions).enumerate() {
         if viewport.hidden.contains(index) {
@@ -130,19 +141,15 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         if let Some((low, high)) = &reduction.band {
             data.extend(band(low, high, mapping, color.with_alpha(0.18)));
         }
-        data.extend(series(&reduction.line, mapping, color, plot.style));
+        data.extend(series(&reduction.line, mapping, color, plot.style, area.w / columns as f32));
     }
 
     tick_labels(&left_ticks, |value| [area.x - 6.0, mapping.sy(value)], Align::End, Align::Center, theme, &mut over);
     tick_labels(&right_ticks, |value| [area.right() + 6.0, right_mapping.sy(value)], Align::Start, Align::Center, theme, &mut over);
-    tick_labels(&x_ticks, |value| [mapping.sx(value), area.bottom() + 4.0], Align::Center, Align::Start, theme, &mut over);
+    x_labels(&x_ticks, &mapping, theme, &mut over);
+    crosshair(area, hover, theme, &mut over);
     if let Some(x) = hover_x {
         let pixel = mapping.sx(x);
-        over.push(Primitive::Line {
-            points: vec![[pixel, area.y], [pixel, area.bottom()]],
-            color: theme.crosshair,
-            width: 1.0,
-        });
         for (index, (trace, point)) in plot.y.iter().zip(&hovered).enumerate() {
             let Some((x, y)) = *point else { continue };
             if viewport.hidden.contains(index) {
@@ -155,20 +162,35 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
                 color: trace_color(trace, index, theme),
             });
         }
-        let label = ticks::readout(x, viewport.x.span(), plot.x_kind);
-        let width = text_width(&label, FONT) + 10.0;
+        let label = ticks::cursor(x, viewport.x.span(), plot.x_kind, plot.axes.time_origin, &x_ticks, frame.cache.local_time);
+        scene.readout.x = Some(label.clone());
+        // The chip reads with units: seconds on an elapsed axis, the trace's axis unit for y.
+        let with = |text: String, unit: &str| if unit.is_empty() { text } else { format!("{text} {unit}") };
+        let x_unit = match (plot.axes.time_origin, plot.x_kind) {
+            (Some(_), _) => "",
+            (None, AxisKind::Elapsed) => "s",
+            _ => plot.axes.x_unit.as_str(),
+        };
+        let label = with(label, x_unit);
+        let label = if let [Some((_, y))] = hovered.as_slice() {
+            let y_unit = if plot.y[0].axis == TraceAxis::Right { &plot.axes.right_unit } else { &plot.axes.y_unit };
+            format!("{label} · {}", with(reading(&plot.y[0], *y), y_unit))
+        } else {
+            label
+        };
+        let width = text_width(&label, FONT) + 14.0;
         let rect = Rect {
-            x: pixel - width / 2.0,
-            y: area.bottom() + 2.0,
+            x: (pixel - width / 2.0).min(size[0] - width).max(0.),
+            y: area.bottom() - ROW - 3.,
             w: width,
             h: ROW,
         };
         over.push(Primitive::Rect { rect, color: theme.foreground });
-        over.push(text([pixel, rect.y + 2.0], &label, FONT, theme.background, Align::Center, Align::Start));
+        over.push(text([rect.x + width / 2., rect.y + 2.0], &label, FONT, theme.background, Align::Center, Align::Start));
     }
     over.push(text(
         [area.x + area.w / 2., area.bottom() + ROW + 4.],
-        &unit(&plot.x_label, &axes.x_unit),
+        &x_title(&plot.axes.x_label, &plot.axes),
         FONT,
         theme.muted,
         Align::Center,
@@ -179,7 +201,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     scene.under = under;
     scene.data = data;
     scene.over = over;
-    guides(&mut scene, mapping, &plot.axes);
+    guides(&mut scene, mapping, &plot.axes, hover, theme);
     scene
 }
 
@@ -195,7 +217,10 @@ fn nearest(trace: &Trace, x: f64) -> Option<(f64, f64)> {
 }
 
 /// A reduced trace as lines where it is sparse and filled column spans where it is dense.
-fn series(reduced: &Reduced, mapping: &Mapping, color: Color, style: LineStyle) -> Vec<Primitive> {
+fn series(reduced: &Reduced, mapping: &Mapping, color: Color, style: LineStyle, width: f32) -> Vec<Primitive> {
+    if style == LineStyle::Bars {
+        return bars(reduced, mapping, color, width);
+    }
     match reduced {
         Reduced::Points(points) => {
             let points: Vec<_> = points.iter().map(|[x, y]| if y.is_finite() { mapping.point(*x, *y) } else { [f32::NAN; 2] }).collect();
@@ -209,28 +234,63 @@ fn series(reduced: &Reduced, mapping: &Mapping, color: Color, style: LineStyle) 
             }
             data
         }
-        Reduced::Envelope(columns) if style != LineStyle::Line => {
+        Reduced::Envelope(columns) if matches!(style, LineStyle::Points | LineStyle::Step) => {
             let points = columns.iter().flat_map(|[x, low, high]| [[*x, *low], [*x, *high]]).collect();
-            series(&Reduced::Points(points), mapping, color, style)
+            series(&Reduced::Points(points), mapping, color, style, width)
         }
         Reduced::Envelope(columns) => {
             // Adjacent columns overlap where the data is continuous, so the spans read as a line.
             let runs = columns.split(|column| column[1].is_nan());
             runs.filter(|run| !run.is_empty())
                 .map(|run| {
-                    let spans: Vec<(f32, f32, f32)> = run
-                        .iter()
-                        .map(|[x, low, high]| {
-                            let (x, top, bottom) = (mapping.sx(*x), mapping.sy(*high), mapping.sy(*low));
-                            let grow = ((LINE_WIDTH - (bottom - top)) / 2.0).max(0.0);
-                            (x, top - grow, bottom + grow)
-                        })
-                        .collect();
-                    polygon(&spans, color)
+                    let mut points = Vec::with_capacity(run.len() * 4);
+                    let mut span = |&[x, low, high]: &[f64; 3], upper: bool| {
+                        let (top, bottom) = (mapping.sy(high), mapping.sy(low));
+                        let grow = ((LINE_WIDTH - (bottom - top)) * 0.5).max(0.);
+                        let (half, y) = if upper { (width / 2., top - grow) } else { (-width / 2., bottom + grow) };
+                        points.extend([[mapping.sx(x) - half, y], [mapping.sx(x) + half, y]]);
+                    };
+                    for column in run {
+                        span(column, true);
+                    }
+                    for column in run.iter().rev() {
+                        span(column, false);
+                    }
+                    Primitive::Fill { points, color }
                 })
                 .collect()
         }
     }
+}
+
+/// Bars from zero (or the axis floor) to each value; neighbours a column apart share no gap,
+/// wider spacing leaves a fifth of it between bars.
+fn bars(reduced: &Reduced, mapping: &Mapping, color: Color, column: f32) -> Vec<Primitive> {
+    let area = mapping.area;
+    let base = mapping.sy(0.).clamp(area.y, area.bottom());
+    let tops: Vec<(f64, f64)> = match reduced {
+        Reduced::Points(points) => points.iter().map(|[x, y]| (*x, *y)).collect(),
+        Reduced::Envelope(columns) => {
+            columns.iter().map(|[x, low, high]| (*x, if high.abs() >= low.abs() { *high } else { *low })).collect()
+        }
+    };
+    let tops: Vec<_> = tops.into_iter().filter(|(x, y)| x.is_finite() && y.is_finite()).collect();
+    let spacing = tops.windows(2).map(|w| mapping.sx(w[1].0) - mapping.sx(w[0].0)).fold(f32::INFINITY, f32::min);
+    let width = if spacing.is_finite() { (spacing * 0.8).max(column).max(1.) } else { column.max(3.) };
+    tops.into_iter()
+        .map(|(x, y)| {
+            let (x, top) = (mapping.sx(x), mapping.sy(y));
+            Primitive::Rect {
+                rect: Rect {
+                    x: x - width / 2.,
+                    y: top.min(base),
+                    w: width,
+                    h: (base - top).abs().max(1.),
+                },
+                color,
+            }
+        })
+        .collect()
 }
 
 /// The spread between a band's low and high reductions, as filled polygons.

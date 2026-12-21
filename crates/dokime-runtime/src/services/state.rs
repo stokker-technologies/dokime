@@ -106,8 +106,8 @@ impl host::Host for State {
     fn spawn_work(&self, work: Pin<Box<dyn Future<Output = ()> + Send>>) -> Result<()> {
         self.host.executions.spawn(work).map_err(convert)
     }
-    async fn start_existing(&self, execution: &str, mode: ExecutionMode) -> Result<StartedCycle> {
-        let cycle = self.host.start_execution_mode(execution, mode).await.map_err(convert)?;
+    async fn start_existing(&self, execution: &str, mode: ExecutionMode, operator: &str) -> Result<StartedCycle> {
+        let cycle = self.host.start_execution_mode(execution, mode, operator).await.map_err(convert)?;
         Ok(StartedCycle {
             identifier: cycle.identifier,
             executions: cycle.executions,
@@ -182,6 +182,9 @@ impl host::Host for State {
     }
     async fn record_plugin(&self, edit: host::PluginEdit) -> Result<()> {
         self.host.record_plugin(edit).map_err(convert)
+    }
+    fn require_plugin_install(&self) -> Result<()> {
+        self.host.policy.require_plugin_install()
     }
     async fn install_bundle(&self, staged: std::path::PathBuf, name: &str, enabled: bool) -> Result<PluginEntry> {
         self.host.install_bundle(&staged, name, enabled).await.map_err(convert)

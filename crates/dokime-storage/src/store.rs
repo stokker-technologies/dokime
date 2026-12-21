@@ -35,7 +35,7 @@ use std::{
 use harmos_protocol::model::History;
 use harmos_protocol::model::Position;
 use harmos_protocol::model::Receipt;
-use harmos_storage::{StorageCursor, StorageManager};
+use harmos_storage::{RecordInput, StorageCursor, StorageManager};
 use prost::Message;
 use prost_types::Timestamp;
 use rusqlite::TransactionBehavior;
@@ -68,10 +68,21 @@ pub const IDENTITY: &str = "backend-id";
 pub const PLUGINS: &str = "plugins";
 /// The Folder of the Host's Own Logs.
 pub const LOGS: &str = "logs";
+/// File-backed credentials live outside the evidence reset and its archive.
+pub const CREDENTIALS: &str = "credentials";
 /// The File Whose Lock Makes One Host the Root's Owner.
 pub const LEASE: &str = "local.lock";
 /// Everything a Root Holds Beside Its Evidence; Anything Else Is Another Program's Folder.
-pub const HOST_ENTRIES: [&str; 6] = [IDENTITY, crate::settings::FILE, PLUGINS, LOGS, LEASE, EVIDENCE];
+pub const HOST_ENTRIES: &[&str] = &[
+    IDENTITY,
+    crate::settings::FILE,
+    PLUGINS,
+    LOGS,
+    LEASE,
+    EVIDENCE,
+    #[cfg(debug_assertions)]
+    CREDENTIALS,
+];
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
 pub(crate) const FORMAT_VERSION: i32 = 10;
@@ -117,6 +128,8 @@ pub struct Store {
     pub(crate) targets: Arc<Mutex<telemetry::samples::Targets>>,
     /// Samples Admitted but Not Yet Saved, in Position Order.
     pub(crate) admitted: Arc<Mutex<Vec<telemetry::samples::Admitted>>>,
+    /// Last Admission per Open Execution, Including Facts Whose Caller Stopped Waiting for Durability.
+    through: Arc<Mutex<HashMap<String, StorageCursor>>>,
     /// The Last Saved Position Each Source of an Execution Published in This Process, Until the Execution Closes.
     pub(crate) published: Arc<Mutex<BTreeMap<String, BTreeMap<String, u64>>>>,
     /// Names This Process's Sample Appends, So a Mutation Never Repeats Another Process's.
@@ -369,6 +382,7 @@ impl Store {
             spill,
             targets: Arc::default(),
             admitted: Arc::default(),
+            through: Arc::default(),
             published: Arc::default(),
             identity: identity.into(),
             cancelled: None,
@@ -435,6 +449,7 @@ impl Store {
             spill: self.spill.clone(),
             targets: self.targets.clone(),
             admitted: self.admitted.clone(),
+            through: self.through.clone(),
             published: self.published.clone(),
             identity: self.identity.clone(),
             cancelled: Some(cancelled.clone()),
@@ -472,6 +487,22 @@ impl Store {
             )?;
         }
         transaction.commit()?;
+        Ok(())
+    }
+    /// Record Who Started an Open Execution When It Differs From Who Created It.
+    pub fn record_operator(&self, execution: &str, operator: &str) -> Result<()> {
+        let connection = self.lock()?;
+        require_open(&connection, execution)?;
+        let payload: Vec<u8> = connection.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
+        let mut value = Execution::decode(payload.as_slice())?;
+        if !matches!(value.origin.as_ref().and_then(|origin| origin.kind.as_ref()), Some(origin::Kind::PluginRun(_)))
+            || self.readable_position(&connection, execution)? != 0
+        {
+            return Err(Error::Invalid("Name the Operator: Select an Unstarted Plugin Execution".into()));
+        }
+        value.operator = operator.into();
+        connection.execute("UPDATE executions SET payload=?2 WHERE id=?1", params![execution, value.encode_to_vec()])?;
+        self.evidence_changed();
         Ok(())
     }
     pub fn cycle_is_sealed(&self, cycle: &str) -> Result<bool> {
@@ -600,8 +631,16 @@ impl Store {
     pub fn storage(&self) -> Result<&StorageManager> {
         self.storage.get().ok_or_else(|| Error::Invalid("Write Evidence: Start the Host's Storage First".into()))
     }
-    /// Wait Until Storage Saved Everything Admitted Through `through`, Flushing It if the Next Paced Flush Is Not Soon.
-    pub(crate) async fn saved(&self, through: &StorageCursor) -> Result<()> {
+    pub(crate) fn remember_admission(&self, execution: &str, through: &StorageCursor) -> Result<()> {
+        let mut admissions = wait_lock(&self.through)?;
+        if let Some(last) = admissions.get_mut(execution) {
+            last.sequence = last.sequence.max(through.sequence);
+        } else {
+            admissions.insert(execution.into(), through.clone());
+        }
+        Ok(())
+    }
+    async fn saved(&self, through: &StorageCursor) -> Result<()> {
         // An Awaited Write Saves at Once; Concurrent Writers Share the Flush That Covers Them, and Unawaited Samples Keep
         // the Configured Flush Interval.
         let storage = self.storage()?;
@@ -614,6 +653,12 @@ impl Store {
     pub async fn flush(&self) -> Result<u64> {
         Ok(self.storage()?.flush().await?.sequence)
     }
+    pub(crate) async fn save_records(&self, execution: &str, inputs: Vec<RecordInput>) -> Result<u64> {
+        let through = self.storage()?.append_records(inputs).await?;
+        self.remember_admission(execution, &through)?;
+        self.saved(&through).await?;
+        Ok(through.sequence)
+    }
     /// Admit Facts to an Open Execution and Return Each One's Position Once Saved.
     pub async fn append_all(&self, execution: &str, evidence: &[Evidence]) -> Result<Vec<u64>> {
         if evidence.is_empty() {
@@ -621,11 +666,10 @@ impl Store {
         }
         require_open(&*self.reader()?, execution)?;
         let inputs = evidence.iter().map(|evidence| records::input(execution, evidence, None, "")).collect::<Result<Vec<_>>>()?;
-        let through = self.storage()?.append_records(inputs).await?;
-        self.saved(&through).await?;
+        let through = self.save_records(execution, inputs).await?;
         self.committed(evidence.iter().map(|evidence| evidence.kind.as_str()));
-        let first = through.sequence + 1 - evidence.len() as u64;
-        Ok((first..=through.sequence).collect())
+        let first = through + 1 - evidence.len() as u64;
+        Ok((first..=through).collect())
     }
     pub async fn append(&self, execution: &str, evidence: Evidence) -> Result<u64> {
         Ok(self.append_all(execution, slice::from_ref(&evidence)).await?[0])
@@ -652,10 +696,9 @@ impl Store {
         } else {
             require_open(&*self.reader()?, execution)?;
             let input = records::input(execution, &evidence, Some((request, &fingerprint)), "")?;
-            let through = self.storage()?.append_records(vec![input]).await?;
-            self.saved(&through).await?;
+            let through = self.save_records(execution, vec![input]).await?;
             self.committed([evidence.kind.as_str()]);
-            through.sequence
+            through
         };
         Ok((position, self.receipt(request_id, execution, position)))
     }
@@ -684,9 +727,12 @@ impl Store {
         });
         self.evidence_changed();
     }
-    /// Close an Execution Through Every Fact Admitted Before the Call, Which Storage Saves First.
+    /// Save This Execution's Final Facts and Samples Without Flushing a Sibling's Later Admissions.
     pub async fn close(&self, execution: &str, termination: Termination, outcome: ExecutionOutcome) -> Result<()> {
-        self.flush().await?;
+        let through = wait_lock(&self.through)?.get(execution).cloned();
+        if let Some(through) = through {
+            self.saved(&through).await?;
+        }
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
         require_open(&transaction, execution)?;
@@ -712,6 +758,7 @@ impl Store {
             params![execution, value.encode_to_vec(), through as i64],
         )?;
         transaction.commit()?;
+        wait_lock(&self.through)?.remove(execution);
         self.published
             .lock()
             .map_err(|_| Error::Invalid("Close Execution: Restart After the Published Positions Failed".into()))?

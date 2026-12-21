@@ -165,6 +165,7 @@ Client connect(ConnectionSettings settings) {
       const auto channel = CreateCustomChannel(match[2].str() + ":" + match[3].str(), credentials, arguments);
       const auto deadline = system_clock::now() + duration_cast<system_clock::duration>(settings.connect_timeout);
       auto state = make_shared<detail::ClientState>(channel);
+      state->operator_name = settings.operator_name;
       state->access_key = settings.access_key.value_or("");
       if (settings.expected_backend_id) {
         client::StatusGetOptions options;

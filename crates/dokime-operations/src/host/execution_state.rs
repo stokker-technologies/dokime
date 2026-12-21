@@ -393,7 +393,6 @@ fn case_summary(context: &Context, case: PlannedCase, rows: &[&CycleRow]) -> Res
                 Some(Attribution::Evaluated(outcome)) if outcome.status == ResultStatus::Passed as i32 => CaseStatus::Passed,
                 Some(Attribution::Evaluated(_)) => CaseStatus::Failed,
                 Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32 => CaseStatus::NotRun,
-                Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Cancelled as i32 => CaseStatus::Cancelled,
                 Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Stopped as i32 => CaseStatus::Stopped,
                 _ => CaseStatus::Interrupted,
             }

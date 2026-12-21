@@ -135,7 +135,7 @@ impl<'a> Production<'a> {
         if !self.pending.is_empty() {
             self.send().await?;
         }
-        let published = publish::handle(
+        let published = publish::derived(
             self.context,
             UploadsPublishRequest {
                 upload: Some(self.upload.clone()),
@@ -152,7 +152,7 @@ impl<'a> Production<'a> {
         let data = std::mem::replace(&mut self.pending, Vec::with_capacity(self.chunk_bytes));
         self.hash.update(&data);
         let length = data.len() as u64;
-        append::handle(
+        append::derived(
             self.context,
             UploadsAppendRequest {
                 upload: Some(self.upload.clone()),
@@ -367,6 +367,17 @@ pub(crate) fn staged(upload: &Upload) -> Result<StagedFile> {
     let id = Identifier::new(upload.id.clone()).map_err(|cause| Error::Invalid(format!("Access Upload: {cause}")))?;
     Ok(StagedFile { history, id })
 }
+/// A Writer Can Outlive Its Execution. Resolve Its Owner From Storage on Every Client Write.
+pub(super) fn require_open_upload(context: &Context, upload: Option<&Upload>) -> Result<()> {
+    if let Some(upload) = upload
+        && let Some(scope) = context.host.store().file_scope(&upload.id)?
+        && let Some(execution) = scope.strip_prefix("execution/")
+    {
+        crate::host::evidence::require_open_execution(context, execution)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn session(upload: Option<Upload>) -> Result<FileSession> {
     let upload = upload.ok_or_else(|| Error::Invalid("Access Upload: Supply Its Writer".into()))?;
     let file = staged(&upload)?;

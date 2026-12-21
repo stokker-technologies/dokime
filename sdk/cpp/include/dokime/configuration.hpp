@@ -32,6 +32,7 @@ struct ConnectionSettings {
   std::optional<std::string> certificate_pem;
   std::optional<std::string> access_key;
   std::optional<std::string> expected_backend_id;
+  std::string operator_name;
 };
 namespace detail::configuration {
 std::map<std::string, std::string> parse(const std::string &content, const std::filesystem::path &path);

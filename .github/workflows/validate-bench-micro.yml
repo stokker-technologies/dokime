@@ -48,6 +48,6 @@ jobs:
         retention-days: 7
         include-hidden-files: true
     env:
-      MISE_ENABLE_TOOLS: aqua:bufbuild/buf,cargo:gungraun-runner,node,pnpm,protoc,python,rust,uv
+      MISE_ENABLE_TOOLS: aqua:bufbuild/buf,cargo:gungraun-runner,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,node,pnpm,protoc,python,rust,uv
       CI_BENCH: 'true'
       CI_BENCH_LAYER: micro

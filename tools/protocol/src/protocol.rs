@@ -81,11 +81,12 @@ pub fn generate(root: &Path, output: &Path) -> Result<(), Box<dyn Error>> {
     config.extern_path(".harmos.host.v1", "::harmos_protocol::host");
     config.extern_path(".harmos.plugin.v1", "::harmos_protocol::plugin");
     config.file_descriptor_set_path(output.join("descriptors.bin"));
-    tonic_prost_build::configure().build_client(true).build_server(true).out_dir(output).compile_with_config(
-        config,
-        &inputs,
-        &[proto.clone(), includes.clone()],
-    )?;
+    let transport = r#"#[cfg(feature = "transport")]"#;
+    tonic_prost_build::configure()
+        .client_mod_attribute(".", transport)
+        .server_mod_attribute(".", transport)
+        .out_dir(output)
+        .compile_with_config(config, &inputs, &[proto.clone(), includes.clone()])?;
     let descriptors = fs::read(output.join("descriptors.bin"))?;
     let pool = prost_reflect::DescriptorPool::decode(descriptors.as_slice())?;
     let packages =

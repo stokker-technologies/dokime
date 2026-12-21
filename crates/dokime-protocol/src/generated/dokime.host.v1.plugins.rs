@@ -28,6 +28,7 @@ pub struct PagesActResponse {
     pub reply: ::core::option::Option<super::super::super::model::v1::PluginActionReply>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod pages_client {
     #![allow(
         unused_variables,
@@ -170,6 +171,7 @@ pub mod pages_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod pages_server {
     #![allow(
         unused_variables,
@@ -427,6 +429,7 @@ pub struct SecretRequirement {
     pub available: bool,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod secrets_client {
     #![allow(
         unused_variables,
@@ -545,6 +548,7 @@ pub mod secrets_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod secrets_server {
     #![allow(
         unused_variables,
@@ -728,6 +732,7 @@ pub mod secrets_server {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod settings_client {
     #![allow(
         unused_variables,
@@ -874,6 +879,7 @@ pub mod settings_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod settings_server {
     #![allow(
         unused_variables,

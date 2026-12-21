@@ -24,9 +24,10 @@ pub type Column = Arc<[f64]>;
 pub enum AxisKind {
     #[default]
     Value,
+    Count,
     /// Tick positions and viewport ranges use base-ten exponents.
     Log,
-    /// Seconds counted from the start of the run, labelled as a clock.
+    /// Seconds counted from the start of the run.
     Elapsed,
 }
 
@@ -76,10 +77,8 @@ pub struct Trace {
 pub struct TimeSeries {
     pub axes: Axes,
     pub style: LineStyle,
-    pub x_label: String,
     pub title: String,
     pub x_kind: AxisKind,
-    pub y_label: String,
     pub right_label: String,
     pub y: Vec<Trace>,
 }
@@ -99,12 +98,14 @@ pub enum XyStyle {
 /// One value against another.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Xy {
+    /// Identifies an append-only stream. Change it whenever any existing point or colour value changes.
+    pub append_id: Option<u64>,
     pub axes: Axes,
+    /// Ascending source seconds shared across traces. Empty uses sample positions.
+    pub times: Column,
     /// Exclusive sample position in playback order.
     pub shown_until: Option<usize>,
     pub title: String,
-    pub x_label: String,
-    pub y_label: String,
     pub style: XyStyle,
     pub y: Vec<Trace>,
 }
@@ -138,6 +139,8 @@ pub enum LineStyle {
     Points,
     LinePoints,
     Step,
+    /// A bar from zero to each value: a spectrum's bins.
+    Bars,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -170,8 +173,18 @@ pub struct Marker {
     pub color: Color,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TimeAxis {
+    pub zero: f64,
+    pub epoch_offset: f64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Axes {
+    pub time_origin: Option<TimeAxis>,
+    pub count_y: bool,
+    pub x_label: String,
+    pub y_label: String,
     pub log_x: bool,
     pub log_y: bool,
     pub x_unit: String,
@@ -186,7 +199,6 @@ pub struct Axes {
 pub struct FrequencySeries {
     pub title: String,
     pub axes: Axes,
-    pub y_label: String,
     pub style: LineStyle,
     pub y: Vec<Trace>,
 }
@@ -196,8 +208,6 @@ pub struct FrequencySeries {
 pub struct XyInterval {
     pub title: String,
     pub axes: Axes,
-    pub x_label: String,
-    pub y_label: String,
     pub y: Vec<Trace>,
 }
 
@@ -216,6 +226,7 @@ pub struct HistogramSeries {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Histogram {
+    pub labels: Vec<Vec<String>>,
     pub title: String,
     pub axes: Axes,
     pub x_label: String,
@@ -286,9 +297,27 @@ pub struct Highlight {
     pub label: String,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum GridLabel {
+    Text(String),
+    Local(i64),
+}
+
+impl Default for GridLabel {
+    fn default() -> Self {
+        Self::Text(String::new())
+    }
+}
+
+impl From<&str> for GridLabel {
+    fn from(label: &str) -> Self {
+        Self::Text(label.into())
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GridFrame {
-    pub label: String,
+    pub label: GridLabel,
     /// Row-major cell values with NaN for missing cells.
     pub values: Column,
     pub highlights: Vec<Highlight>,
@@ -322,6 +351,23 @@ pub enum Plot {
 }
 
 impl Plot {
+    /// Only time series with the same clock share a cursor.
+    pub fn time_axis(&self) -> Option<TimeAxis> {
+        match self {
+            Self::TimeSeries(plot) => Some(plot.axes.time_origin.unwrap_or(TimeAxis { zero: 0., epoch_offset: 0. })),
+            Self::Xy(plot) => plot.axes.time_origin,
+            Self::Contour(plot) => plot.axes.time_origin,
+            _ => None,
+        }
+    }
+
+    pub fn navigable(&self) -> bool {
+        matches!(
+            self,
+            Self::TimeSeries(_) | Self::FrequencySeries(_) | Self::XyInterval(_) | Self::Xy(_) | Self::Contour(_) | Self::Histogram(_)
+        )
+    }
+
     pub fn title(&self) -> &str {
         match self {
             Plot::TimeSeries(plot) => &plot.title,
@@ -335,6 +381,22 @@ impl Plot {
             Plot::HeatStrip(p) => &p.title,
             Plot::GridChart(p) => &p.title,
             Plot::Contour(plot) => &plot.title,
+        }
+    }
+
+    pub fn title_mut(&mut self) -> &mut String {
+        match self {
+            Plot::TimeSeries(plot) => &mut plot.title,
+            Plot::Xy(plot) => &mut plot.title,
+            Plot::FrequencySeries(p) => &mut p.title,
+            Plot::XyInterval(p) => &mut p.title,
+            Plot::Histogram(p) => &mut p.title,
+            Plot::Bar(p) => &mut p.title,
+            Plot::BoxPlot(p) => &mut p.title,
+            Plot::Pie(p) => &mut p.title,
+            Plot::HeatStrip(p) => &mut p.title,
+            Plot::GridChart(p) => &mut p.title,
+            Plot::Contour(plot) => &mut plot.title,
         }
     }
 

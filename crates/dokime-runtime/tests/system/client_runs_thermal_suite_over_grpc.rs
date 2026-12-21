@@ -121,6 +121,7 @@ impl HostProcess {
     pub(super) async fn start_with_clock(root: &Path, environment: &[(&str, OsString)], controlled: bool) -> Result<Self, Box<dyn Error>> {
         let mut command = Command::from(process::command(super::support::host_fixture()?));
         command
+            .env_remove("DOKIME_CREDENTIAL_NAMESPACE")
             .envs(environment.iter().cloned())
             .args(["--credential-namespace", super::support::under(root).as_str(), "--endpoint", "127.0.0.1:0", "--storage"])
             .arg(root);

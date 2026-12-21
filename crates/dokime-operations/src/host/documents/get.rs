@@ -802,7 +802,7 @@ mod tests {
                             message_type: vec![DescriptorProto {
                                 name: Some("Row".into()),
                                 field: vec![FieldDescriptorProto {
-                                    name: Some("value".into()),
+                                    name: Some("ac_voltage_rms_v".into()),
                                     number: Some(1),
                                     label: Some(Label::Optional as i32),
                                     r#type: Some(Type::Uint64 as i32),
@@ -862,7 +862,7 @@ mod tests {
         let expression = DataExpression {
             kind: Some(data_expression::Kind::Stream(FieldReference {
                 identifier: "readings".into(),
-                field: "value".into(),
+                field: "ac_voltage_rms_v".into(),
             })),
             ..Default::default()
         };
@@ -1193,7 +1193,7 @@ mod tests {
                 label: "Again".into(),
                 kind: Some(data_expression::Kind::Stream(FieldReference {
                     identifier: "readings".into(),
-                    field: "value".into(),
+                    field: "ac_voltage_rms_v".into(),
                 })),
             }),
             axis: TraceAxis::Right as i32,
@@ -1217,7 +1217,7 @@ mod tests {
         assert_eq!(plot.traces, vec![trace.clone(), trace.clone()]);
         trace.axis = TraceAxis::Unspecified as i32;
         trace.y.as_mut().unwrap().label.clear();
-        assert_eq!(plot.trace_choices, vec![trace.y.clone().unwrap()]);
+        assert_eq!(plot.trace_choices, vec![trace.y.clone().unwrap().label("AC Voltage RMS")]);
         assert_eq!(plot.document_traces, vec![trace]);
     }
 
@@ -1228,7 +1228,7 @@ mod tests {
             label: String::new(),
             kind: Some(data_expression::Kind::Stream(FieldReference {
                 identifier: "readings".into(),
-                field: "value".into(),
+                field: "ac_voltage_rms_v".into(),
             })),
         };
         let scaled = Trace {
@@ -1257,6 +1257,6 @@ mod tests {
             })
             .expect("plot binding");
         // A Scaled Trace Still Lets the Viewer Add the Other Columns of Its Stream.
-        assert_eq!(plot.trace_choices, vec![column]);
+        assert_eq!(plot.trace_choices, vec![column.label("AC Voltage RMS")]);
     }
 }

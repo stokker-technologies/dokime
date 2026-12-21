@@ -35,6 +35,9 @@ pub(crate) struct Args {
     #[arg(long, help = "Reuse This Identity When Retrying the Same Mutation")]
     request_id: Option<String>,
 
+    #[arg(long, default_value = "", help = "Operator Name Recorded on the Execution")]
+    operator: String,
+
     #[arg(help = "Execution Identifier")]
     execution: String,
 
@@ -56,7 +59,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
         context: settings.context()?,
         request_id: Some(settings.request_id(args.request_id)?),
     };
-    let value = client.executions.start_with(args.execution, ExecutionMode::Automatic, options).await?;
+    let value = client.executions.start_with(args.execution, ExecutionMode::Automatic, args.operator, options).await?;
     crate::output::print(&value, args.json)
 }
 

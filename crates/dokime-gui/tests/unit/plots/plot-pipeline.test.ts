@@ -237,15 +237,20 @@ test("The Native Watch Decodes Snapshot Statistics", () => {
           payload: {
             stream: "signal",
             xKey: "timestamp",
-            summaries: [
-              {
-                seriesId: "value",
-                count: 2n,
-                min: { kind: { case: "number" as const, value: 1.25 } },
-                max: { kind: { case: "number" as const, value: 4.5 } },
-                mean: { kind: { case: "number" as const, value: 2.875 } },
-              },
-            ],
+            series: [{ key: "value" }],
+            statistics: {
+              columns: ["count", "min", "max", "mean"].map((id) => ({ id })),
+              rows: [
+                {
+                  cells: [
+                    { value: { kind: { case: "unsignedInteger", value: 2n } } },
+                    { value: { kind: { case: "number", value: 1.25 } } },
+                    { value: { kind: { case: "number", value: 4.5 } } },
+                    { value: { kind: { case: "number", value: 2.875 } } },
+                  ],
+                },
+              ],
+            },
           },
         },
       },

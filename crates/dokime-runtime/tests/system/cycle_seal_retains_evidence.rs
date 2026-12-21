@@ -79,18 +79,34 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             let cases = support::materialize(&client, "thermal.thermal", "thermal.thermal.cycle", HashMap::new()).await?;
             let origin = cases[0].origin.clone().unwrap();
-            let cycle = client.cycles.create(vec![origin.clone(), origin], Metadata { label: "Final Evidence".into(), ..Default::default() }, false, "").await?.cycle.unwrap();
+            let cycle = client.cycles.create(vec![origin.clone(), origin], Metadata { label: "Final Evidence".into(), ..Default::default() }, false, "", "").await?.cycle.unwrap();
             let name = cycle.cycle_id.clone();
             let executions = client.executions.list(name.clone(), Default::default(), Default::default(), Default::default()).await?.executions;
             let running = executions[0].summary.as_ref().unwrap().execution_id.clone();
             let unstarted = executions[1].summary.as_ref().unwrap().execution_id.clone();
 
             // Accept a Note and an Attached File While the Execution Runs.
-            client.executions.start(running.clone(), ExecutionMode::Automatic).await?;
+            client.executions.start(running.clone(), ExecutionMode::Automatic, "").await?;
             let mut progress = client.executions.progress.watch(running.clone()).await?;
             while let Some(frame) = progress.next().await? { if frame.phase == "prompt" { break; } }
             let execution_owner = AnnotationOwner { owner: Some(AnnotationOwnerOwner { kind: Some(annotation_owner_owner::Kind::Execution(ExecutionNoteOwner { cycle_id: name.clone(), execution_id: running.clone() })) }) };
             let before = client.evidence.notes.create(execution_owner.clone(), NoteWritable { message: "captured-before-seal".into() }).await?.note.unwrap();
+            let suite = client.suites.get("thermal.thermal").await?.value.unwrap();
+            let document = &suite.templates[0].documents[0];
+            let plot = document.sections.iter().flat_map(|section| &section.cards).find_map(|card| match card.body.as_ref()? {
+                dokime_protocol::model::card::Body::Plot(plot) => Some(plot),
+                _ => None,
+            }).unwrap();
+            let plot_scope = dokime_protocol::host::DocumentScope { cycle_id: name.clone(), execution_id: running.clone() };
+            let document_id = &document.metadata.as_ref().unwrap().identifier;
+            let plot_id = &plot.metadata.as_ref().unwrap().identifier;
+            let plots = &client.plots.settings;
+            let current = plots.get(plot_scope.clone(), document_id, plot_id).await?;
+            let mut settings = current.value.unwrap();
+            settings.display_points = Some(100);
+            settings.traces = plot.traces.clone();
+            assert!(!settings.traces.is_empty());
+            let saved = plots.set(plot_scope.clone(), document_id, plot_id, settings.clone(), current.revision).await?;
             let bytes = b"execution-source";
             let file = support::native_file(&client, "source", &running, bytes).await?;
             let scope = ArtifactScope { cycle_id: Some(name.clone()), execution_id: Some(running.clone()), ..Default::default() };
@@ -107,7 +123,14 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
 
             // Refuse Execution Changes but Accept Cycle Evidence Until Cycle Seal.
             let refusal = client.evidence.notes.create(execution_owner, NoteWritable { message: "after".into() }).await.unwrap_err();
-            assert!(refusal.message().contains(&running));
+            support::assert_execution_sealed("evidence.notes.create", refusal);
+            // Even Resetting the Traces Is a Write. The Saved Settings Remain Readable.
+            settings.traces.clear();
+            let refusal = plots.set(plot_scope.clone(), document_id, plot_id, settings, saved.revision.clone()).await.unwrap_err();
+            support::assert_execution_sealed("plots.settings.set", refusal);
+            let retained = plots.get(plot_scope, document_id, plot_id).await?;
+            assert_eq!(retained.revision, saved.revision);
+            assert_eq!(retained.value, saved.value);
             assert!(support::native_file(&client, "late", &running, b"later").await.is_err());
             assert!(client.content.artifacts.create_with(file, "late.bin", "application/octet-stream", ContentArtifactsCreateOptions { scope: Some(scope), ..Default::default() }).await.is_err());
             let cycle_owner = AnnotationOwner { owner: Some(AnnotationOwnerOwner { kind: Some(annotation_owner_owner::Kind::CycleId(name.clone())) }) };
@@ -130,7 +153,7 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             assert_eq!(not_run.summary.as_ref().unwrap().state, ExecutionState::Sealed as i32);
             assert!(!not_run.controls.unwrap().can_start);
             assert!(matches!(not_run.outcome.unwrap().attribution, Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32));
-            let refusal = client.executions.start(unstarted, ExecutionMode::Automatic).await.unwrap_err();
+            let refusal = client.executions.start(unstarted, ExecutionMode::Automatic, "").await.unwrap_err();
             assert!(refusal.message().contains(&name));
             assert!(client.evidence.notes.create(cycle_owner, NoteWritable { message: "late".into() }).await.is_err());
             assert!(client.content.artifacts.create_with(file, "late-cycle.bin", "application/octet-stream", ContentArtifactsCreateOptions { scope: Some(scope), ..Default::default() }).await.is_err());
@@ -215,7 +238,7 @@ fn cycle_seal_writes_no_temporary_files() -> Result<(), Box<dyn Error>> {
             }, PluginValue { enabled: true }).await?;
             support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             let cases = support::materialize(&client, "thermal.thermal", "thermal.thermal.cycle", HashMap::new()).await?;
-            let cycle = client.cycles.create(vec![cases[0].origin.clone().unwrap()], Metadata { label: "Report Failure".into(), ..Default::default() }, false, "").await?.cycle.unwrap();
+            let cycle = client.cycles.create(vec![cases[0].origin.clone().unwrap()], Metadata { label: "Report Failure".into(), ..Default::default() }, false, "", "").await?.cycle.unwrap();
             let name = cycle.cycle_id;
 
             // Obstruct Temporary Files: the Report Renders in Memory and the Archive Streams Into Storage, So Neither Needs One.

@@ -19,13 +19,13 @@ pub(crate) mod composition;
 #[cfg(test)]
 mod file_captures;
 #[cfg(test)]
-mod growing_artifacts;
+pub(crate) mod growing_artifacts;
 mod local_access;
 #[cfg(test)]
 mod plot_views;
 #[cfg(test)]
 mod record_fanout;
-mod root_claim;
+pub(crate) mod root_claim;
 #[cfg(test)]
 mod sample_follow;
 mod state;
@@ -37,7 +37,7 @@ mod upload_owners;
 
 /* === Re-Exports === */
 
-pub use root_claim::detach_credentials;
+pub use root_claim::{credential_namespace, detach_credentials};
 
 pub use clock::WallClock;
 pub use dokime_operations::host::ClientSettings;
@@ -75,7 +75,6 @@ use tokio_util::sync::CancellationToken;
 
 // Local Imports
 use crate::host::RootLease;
-use crate::policy::Policy;
 use crate::{Error, Host, HostSettings, Result};
 use composition::Application;
 use dokime_operations::host;
@@ -238,6 +237,7 @@ pub fn remove_credentials(root: &Path, namespace: &CredentialNamespace) -> Resul
     if !root.join(crate::layout::IDENTITY).is_file() {
         return Ok(());
     }
+    let namespace = &credential_namespace(root, namespace)?;
     let lease = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("local.lock"))?;
     match lease.try_lock() {
         Ok(()) => {}
@@ -301,11 +301,7 @@ async fn open(
     let weak_host = Arc::downgrade(&context.host);
     let plugin_context = Arc::downgrade(&context);
     runtime.grpc().register_middleware(assembly.client_watches.clone())?;
-    let policy = Policy::read().unwrap_or_else(|error| {
-        // An Unreadable Policy Fails Closed: the Host Starts, With Everything Policy Can Turn Off Turned Off.
-        tracing::error!(%error, "Organization policy is unreadable; applying the locked policy");
-        Policy::locked()
-    });
+    let policy = &host.policy;
     if let Some(gate) = policy.gate() {
         runtime.grpc().register_middleware(gate)?;
     }
@@ -380,7 +376,6 @@ pub(crate) struct Assembly {
 }
 
 pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings) -> Result<Assembly> {
-    root_claim::claim(root, host.store.identity(), host.store.host_settings(), &host.settings.credentials)?;
     crate::host::earlier::adopt_credential_slots(host.store.host_settings(), &host.settings.credentials, host.store.identity())?;
     let backend_id = host.store.identity().to_owned();
     let identity = HostIdentity {
@@ -395,7 +390,6 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
             seconds: host.now_ns().div_euclid(1_000_000_000),
             nanos: host.now_ns().rem_euclid(1_000_000_000) as i32,
         }),
-        // Executions Record the Computer's Name as Where They Ran Unless Settings Name the Machine.
         display_name: sysinfo::System::host_name().ok().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "This Computer".into()),
     };
     let binding = Arc::new(Binding::default());

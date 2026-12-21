@@ -30,7 +30,8 @@ use crate::stream_windows::{self, WindowBins};
 use crate::telemetry::aggregates::NumericSummary;
 use crate::telemetry::previews::{self, Bucket};
 use crate::{Error, NumericWindow, Result, Store};
-use dokime_protocol::host::plots::{PlotColumn, PlotHistogramSeries, PlotSeriesSummary};
+use crate::{HistogramRead, TimeSummary};
+use dokime_protocol::host::plots::PlotColumn;
 use dokime_protocol::model::Downsample;
 
 /* === Constants === */
@@ -62,6 +63,7 @@ pub(crate) struct LiveSeries {
 struct Series {
     through: Option<u64>,
     bounds: Option<(i64, i64)>,
+    totals: Totals,
     grids: Vec<Grid>,
     reads: u64,
     folded: Option<Folded>,
@@ -81,8 +83,8 @@ struct Folded {
 struct Grid {
     width: i64,
     floor: i64,
-    /// The Source Time the Grid's Last Window Spanned.
-    span: i64,
+    /// Inclusive. An Inactive Grid Stops Growing Even If Other Views Keep Advancing the Series.
+    ceiling: i64,
     totals: bool,
     cells: BTreeMap<i64, Cell>,
     read: u64,
@@ -133,7 +135,7 @@ impl Folded {
 
 impl Grid {
     fn push(&mut self, position: u64, time_ns: i64, value: Number) {
-        if time_ns < self.floor {
+        if time_ns < self.floor || time_ns > self.ceiling {
             return;
         }
         let bucket = Bucket::new(Point { time_ns, position, value: value.float() });
@@ -155,12 +157,11 @@ impl Grid {
         }
     }
 
-    /// This Grid Merged Into Cells `width` Wide, From Its First Whole Wider Cell On.
+    /// Merge Every Cell, Including the First Partial One. The Coverage Bounds Stay Exact.
     fn coarsen(&self, width: i64, read: u64) -> Self {
         let ratio = width / self.width;
-        let floor = self.floor.div_euclid(width) * width + if self.floor.rem_euclid(width) == 0 { 0 } else { width };
         let mut cells = BTreeMap::<i64, Cell>::new();
-        for (ordinal, cell) in self.cells.range(floor / self.width..) {
+        for (ordinal, cell) in &self.cells {
             match cells.entry(ordinal.div_euclid(ratio)) {
                 Entry::Occupied(mut merged) => {
                     let merged = merged.get_mut();
@@ -172,8 +173,8 @@ impl Grid {
         }
         Self {
             width,
-            floor,
-            span: self.span,
+            floor: self.floor,
+            ceiling: self.ceiling,
             totals: self.totals,
             cells,
             read,
@@ -210,7 +211,7 @@ impl Store {
     /// Cut Behind the Series, Which Read Their Rows Instead. An Open Execution's Median Waits for the Seal.
     pub fn live_time_series_window(
         &self, window: NumericWindow<'_>, technique: Downsample, limit: usize,
-    ) -> Result<Option<(PlotColumn, PlotSeriesSummary, u64)>> {
+    ) -> Result<Option<(PlotColumn, TimeSummary, u64)>> {
         if window.after != 0 || matches!(technique, Downsample::Raw | Downsample::Lttb) || self.has_projection(window)? {
             return Ok(None);
         }
@@ -225,19 +226,23 @@ impl Store {
         };
         let mut bins = WindowBins::new(&window)?;
         let width = previews::cell(bins.width());
-        // A Window Holding Every Value Takes Its Moments From the Field's Envelope; Any Other Totals Its Cells.
+        // A Window Holding Every Value Uses the Running Totals. Other Windows Total Their Cells.
         let whole = window.start_ns <= first && window.end_ns >= last;
+        if whole && (boolean || series.totals.count() <= limit as u64) {
+            return Ok(None);
+        }
         let grid = self.grid(&mut series, window, width, !whole)?;
 
         // Cells Wholly Inside the Window Come From the Grid; the Cells the Window Cuts Are Gathered From Their Rows.
         let start = i128::from(window.start_ns);
         let (cell, end) = (i128::from(width), i128::from(window.end_ns));
-        let low = (start + cell - 1).div_euclid(cell);
+        // No Earlier Row Can Belong to the Leading Cell When the Window Starts at the Field's First Value.
+        let low = if first >= window.start_ns { start.div_euclid(cell) } else { (start + cell - 1).div_euclid(cell) };
         let high = if last <= window.end_ns { i128::from(i64::MAX) } else { (end + 1).div_euclid(cell) - 1 };
         let mut cut = Grid {
             width,
             floor: window.start_ns,
-            span: 0,
+            ceiling: window.end_ns,
             totals: !whole,
             cells: BTreeMap::new(),
             read: 0,
@@ -269,19 +274,7 @@ impl Store {
             bins.merge(&cell.bucket);
             totals.merge(&cell.totals);
         }
-        let moments = if whole {
-            let field = NumericWindow {
-                start_ns: i64::MIN,
-                end_ns: i64::MAX,
-                ..window
-            };
-            match self.envelope(field)? {
-                Some(envelope) => NumericSummary::of(envelope.totals())?,
-                None => return Ok(None),
-            }
-        } else {
-            NumericSummary::of(&totals)?
-        };
+        let moments = NumericSummary::of(if whole { &series.totals } else { &totals })?;
         let count = moments.count;
         if count <= limit as u64 {
             return Ok(None);
@@ -289,10 +282,10 @@ impl Store {
         Ok(Some((plot_windows::binned(&bins.finish(), boolean), plot_windows::summary(&moments, &None, boolean)?, count)))
     }
 
-    /// A Live Histogram of a Projected Field Over Every Row, Such as Values at Filtered Records, From Its Fold. Equal
-    /// to a Full Read but for the Median, Which Waits for the Seal. None for a Window Narrower Than the Field, a Step,
+    /// A Live Histogram of a Projected Field Over Every Row, Such as Values at Filtered Records, From Its Fold.
+    /// None for a Window Narrower Than the Field, a Step,
     /// a Field a Fold Cannot Follow or a Cut Behind Its Series.
-    pub fn live_histogram_window(&self, window: NumericWindow<'_>, bins: usize) -> Result<Option<PlotHistogramSeries>> {
+    pub fn live_histogram_window(&self, window: NumericWindow<'_>, bins: usize) -> Result<Option<HistogramRead>> {
         let whole = NumericWindow {
             start_ns: i64::MIN,
             end_ns: i64::MAX,
@@ -303,7 +296,7 @@ impl Store {
         else {
             return Ok(None);
         };
-        Ok(Some(plot_windows::histogram(&NumericSummary::of(&folded.totals)?, &None, Some(&folded.histogram), bins)?))
+        Ok(Some(plot_windows::histogram(&NumericSummary::of(&folded.totals)?, Some(&folded.histogram), bins)?))
     }
 
     /// A Projected Field's Rows Through `window.through`, Folded From the Rows Saved Since Its Series Last Read; Rows
@@ -357,41 +350,44 @@ impl Store {
         Ok(live.shared((execution.into(), stream.into(), field.into())))
     }
 
-    /// Fold a Series' Rows Saved Through `through` Into Its Grids; False When It Already Folded Later Rows. Rows
-    /// Spanning More Source Time Than a Grid's Window, as After a Pause in Reads, Drop That Grid So It Is Gathered Anew.
+    /// Seed From the Saved Envelope Once. Each Subsequent Pass Extends Bounds, Totals and All Grids Together
+    /// in Storage Position Order, Including New Rows Whose Source Times Precede Earlier Appends.
     fn advance(&self, series: &mut Series, execution: &str, stream: &str, field: &str, through: u64) -> Result<bool> {
         let folded = series.through.unwrap_or_default();
         if series.through.is_some() && through <= folded {
             return Ok(through == folded);
         }
-        let bounds = self.numeric_bounds(execution, stream, field, through)?;
-        let gap = bounds.zip(series.bounds).map_or(0, |((_, last), (_, before))| last.saturating_sub(before));
-        series.grids.retain(|grid| gap <= grid.span);
-        if !series.grids.is_empty() {
-            let window = NumericWindow {
-                execution,
-                stream,
-                field,
-                after: folded,
-                through,
-                start_ns: i64::MIN,
-                end_ns: i64::MAX,
-                bins: NonZeroUsize::MIN,
-            };
-            let grids = &mut series.grids;
+        let window = NumericWindow {
+            execution,
+            stream,
+            field,
+            after: folded,
+            through,
+            start_ns: i64::MIN,
+            end_ns: i64::MAX,
+            bins: NonZeroUsize::MIN,
+        };
+        if series.through.is_none()
+            && let Some(envelope) = self.envelope(window)?
+        {
+            series.bounds = previews::bounds(&envelope);
+            series.totals = envelope.totals().clone();
+        } else {
             let read = self.numeric_batches(window, |batch, column| {
                 stream_windows::visit_numbers(batch, column, |position, time, value| {
-                    grids.iter_mut().for_each(|grid| grid.push(position, time, value));
+                    series.bounds = Some(series.bounds.map_or((time, time), |(first, last)| (first.min(time), last.max(time))));
+                    series.totals.push(position, value);
+                    series.grids.iter_mut().for_each(|grid| grid.push(position, time, value));
                     Ok(())
                 })
             });
-            // A Read Failing Partway Leaves Rows Pushed Twice Over, So Its Grids Are Gathered Anew.
+            // A Cancelled Page May Have Folded Only a Prefix. Never Reuse It on Reconnect.
             if let Err(error) = read {
-                series.grids.clear();
+                *series = Series::default();
                 return Err(error);
             }
         }
-        (series.bounds, series.through) = (bounds, Some(through));
+        series.through = Some(through);
         Ok(true)
     }
 
@@ -401,14 +397,16 @@ impl Store {
         series.reads += 1;
         let read = series.reads;
         let floor = window.start_ns.div_euclid(width) * width;
-        let usable = |grid: &Grid| grid.floor <= floor && (grid.totals || !totals);
+        let span = window.end_ns.saturating_sub(window.start_ns);
+        let ceiling = window.end_ns.saturating_add(span);
+        let usable = |grid: &Grid| grid.floor <= window.start_ns && grid.ceiling >= window.end_ns && (grid.totals || !totals);
         let index = match series.grids.iter().position(|grid| grid.width == width && usable(grid)) {
             Some(index) => index,
             None => {
                 let finer = series.grids.iter().filter(|grid| grid.width < width && usable(grid)).max_by_key(|grid| grid.width);
                 let grid = match finer {
                     Some(finer) => finer.coarsen(width, read),
-                    None => self.gather(series, window, width, floor, totals, read)?,
+                    None => self.gather(series, window, width, floor, totals, ceiling)?,
                 };
                 if series.grids.len() >= GRIDS
                     && let Some(oldest) = series.grids.iter().enumerate().min_by_key(|(_, grid)| grid.read).map(|(index, _)| index)
@@ -420,9 +418,13 @@ impl Store {
             }
         };
         let grid = &mut series.grids[index];
-        (grid.read, grid.span) = (read, window.end_ns.saturating_sub(window.start_ns));
+        grid.read = read;
+        // Extend Coverage Only When No Saved Value Could Have Been Skipped Above the Old Ceiling.
+        if series.bounds.is_some_and(|(_, last)| last <= grid.ceiling) {
+            grid.ceiling = ceiling.max(grid.ceiling);
+        }
         // A Sliding Window Keeps Twice Its Span of Cells, So Its Grid Stays as Small as the Window.
-        let keep = window.start_ns.saturating_sub(window.end_ns.saturating_sub(window.start_ns)).div_euclid(width) * width;
+        let keep = window.start_ns.saturating_sub(span).div_euclid(width) * width;
         if keep > grid.floor {
             grid.cells = grid.cells.split_off(&keep.div_euclid(width));
             grid.floor = keep;
@@ -430,21 +432,21 @@ impl Store {
         Ok(index)
     }
 
-    fn gather(&self, series: &Series, window: NumericWindow<'_>, width: i64, floor: i64, totals: bool, read: u64) -> Result<Grid> {
+    fn gather(&self, series: &Series, window: NumericWindow<'_>, width: i64, floor: i64, totals: bool, ceiling: i64) -> Result<Grid> {
         let mut grid = Grid {
             width,
             floor,
-            span: 0,
+            ceiling,
             totals,
             cells: BTreeMap::new(),
-            read,
+            read: series.reads,
         };
         let Some((_, last)) = series.bounds else { return Ok(grid) };
         let rows = NumericWindow {
             after: 0,
             through: series.through.unwrap_or_default(),
             start_ns: floor,
-            end_ns: last.max(floor),
+            end_ns: last.min(ceiling).max(floor),
             ..window
         };
         if totals {

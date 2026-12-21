@@ -45,7 +45,7 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
     }
     let plot = &projected;
     let x_kind = kind(plot.axes.log_x);
-    let y_kind = kind(plot.axes.log_y);
+    let y_kind = vertical_kind(&plot.axes);
 
     let Frame {
         viewport,
@@ -58,18 +58,36 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
         ..
     } = frame;
     let mut scene = Scene::default();
-    let extents: Vec<(Option<Range>, Option<Range>)> =
-        plot.y.iter().map(|trace| (cache.extent(&trace.x), cache.extent(&trace.y))).collect();
-    let x_extent = extents.iter().map(|(x, _)| *x).fold(None, union);
-    let y_extent = extents.iter().map(|(_, y)| *y).fold(None, union);
-    viewport.fit(x_extent.map(|range| range.padded(0.03)), y_extent.map(|range| range.padded(0.05)));
+    let x_extent = plot.y.iter().filter_map(|t| cache.extent(&t.x)).reduce(Range::union);
+    let y_extent = plot.y.iter().filter_map(|t| cache.extent(&t.y)).reduce(Range::union);
+    // Fit to visible points while keeping the full extent for raster reuse across pans.
+    let visible_y = if viewport.mode == crate::Mode::HeldX {
+        let x = viewport.x;
+        plot.y
+            .iter()
+            .filter_map(|t| {
+                let key = hash((t.x.as_ptr(), t.y.as_ptr(), x.min.to_bits(), x.max.to_bits()));
+                cache.cached_extent(key, || {
+                    t.x.par_chunks(1 << 16)
+                        .zip(t.y.par_chunks(1 << 16))
+                        .filter_map(|(xs, ys)| Range::of(xs.iter().zip(ys).filter_map(|(&v, &y)| (v >= x.min && v <= x.max).then_some(y))))
+                        .reduce_with(Range::union)
+                })
+            })
+            .reduce(Range::union)
+    } else {
+        y_extent
+    };
+    viewport.fit(x_extent.map(|range| range.padded(0.03)), visible_y.map(|range| range.padded(0.05)));
+    let color_range =
+        plot.y.iter().filter_map(|t| t.color_by.as_ref()).map(|by| cache.extent(&by.values)).fold(None, union).unwrap_or(Range::UNIT);
     let colorings: Vec<Option<Coloring>> = plot
         .y
         .iter()
         .map(|trace| {
             trace.color_by.as_ref().map(|by| Coloring {
                 values: &by.values,
-                range: cache.extent(&by.values).unwrap_or(Range::UNIT),
+                range: color_range,
                 table: by.scale.table(256),
             })
         })
@@ -87,28 +105,29 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
         })
         .collect();
     let right_label = bar.map(|(by, _)| by.label.clone()).unwrap_or_default();
-    let top = header_height(
+    let estimate = area(size, 60., 48., 0., ROW * 2. + 4.);
+    let y_ticks = ticks::ticks(viewport.y, (estimate.h / 40.).max(2.) as usize, y_kind);
+    let (top, footer) = layout(
         &Header {
             title: plot.title.clone(),
             entries,
-            left_label: unit(&plot.y_label, &plot.axes.y_unit),
+            left_label: unit(&plot.axes.y_label, &plot.axes.y_unit),
             right_label,
         },
-        size[0],
+        size,
+        gutter(&y_ticks) + 6.,
         theme,
         &mut scene,
         viewport,
     );
     let mut over = std::mem::take(&mut scene.over);
-    let estimate = area(size, top, 48.0, 0.0, ROW * 2.0 + 4.0);
-    let y_ticks = ticks::ticks(viewport.y, (estimate.h / 40.0).max(2.0) as usize, y_kind);
     let bar_gutter = bar.map_or(0.0, |(_, range)| {
         let bar_ticks = ticks::ticks(range, (estimate.h / 40.0).max(2.0) as usize, AxisKind::Value);
         PAD + COLOR_BAR + 4.0 + gutter(&bar_ticks)
     });
-    let area = area(size, top, gutter(&y_ticks) + 6.0, bar_gutter, ROW * 2.0 + 4.0);
+    let area = area(size, top + marker_height(&plot.axes), gutter(&y_ticks) + 6.0, bar_gutter, ROW * 2.0 + 4.0 + footer);
     let mapping = Mapping { area, x: viewport.x, y: viewport.y };
-    let x_ticks = ticks::ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, x_kind);
+    let x_ticks = ticks::x_ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, x_kind, plot.axes.time_origin);
     let under = vec![grid_lines(&mapping, &x_ticks, &y_ticks, theme)];
 
     let columns: Vec<_> = plot
@@ -119,8 +138,23 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
             (t.x.as_ptr(), t.y.as_ptr(), trace_color(t, i, theme).to_rgba8(), t.color_by.as_ref().map(|b| (b.values.as_ptr(), b.scale)))
         })
         .collect();
-    let key = hash((columns, plot.style as u8, plot.shown_until, scale.to_bits()));
-
+    let key = hash((&columns, plot.style as u8, scale.to_bits()));
+    // Only the top trace can grow without repainting the traces above it.
+    let stream = match (&plot.y[..], plot.style, plot.append_id) {
+        ([trace], XyStyle::Trajectory, Some(id)) if trace.color_by.as_ref().is_none_or(|by| by.values.len() >= trace.x.len()) => {
+            Some(hash((
+                id,
+                plot.axes.log_x,
+                plot.axes.log_y,
+                columns[0].2,
+                bar.map(|(by, range)| (by.scale, range_bits(range))),
+                scale.to_bits(),
+            )))
+        }
+        _ => None,
+    };
+    let limit = plot.shown_until.unwrap_or(usize::MAX);
+    let count = plot.y.iter().map(|t| t.x.len().min(t.y.len()).min(limit)).max().unwrap_or(0);
     // Keep the whole data extent when it fits, otherwise overscan the zoomed window.
     let cover = |view: Range, extent: Option<Range>| {
         extent.filter(|r| r.span() > 0. && r.span() <= view.span()).map(|r| r.padded(0.01)).unwrap_or_else(|| view.padded(0.15))
@@ -139,11 +173,23 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
         },
         ..bounds
     };
-    let cloud = cache
+    let mut cloud = cache
         .cloud
         .take()
-        .filter(|c| c.key == key && c.covers(device, mapping))
-        .unwrap_or_else(|| Cloud::draw(key, plot, &colorings, device, scale, theme));
+        .filter(|c| {
+            let same = c.key == key;
+            let grows = plot.style == XyStyle::Trajectory
+                && plot.y.len() == 1
+                && c.count < count
+                && (same || stream.is_some() && stream == c.stream);
+            ((same && c.count == count) || grows) && c.covers(device, mapping)
+        })
+        .unwrap_or_else(|| Cloud::new(device, key, stream));
+    if cloud.count < count {
+        cloud.draw(plot, &colorings, scale, theme);
+        cloud.count = count;
+        cloud.key = key;
+    }
     let rect = Rect {
         x: mapping.sx(cloud.x.min),
         y: mapping.sy(cloud.y.max),
@@ -152,10 +198,11 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
     };
     let data = vec![Primitive::Image { rect, raster: cloud.image.clone() }];
     tick_labels(&y_ticks, |value| [area.x - 6.0, mapping.sy(value)], Align::End, Align::Center, theme, &mut over);
-    tick_labels(&x_ticks, |value| [mapping.sx(value), area.bottom() + 4.0], Align::Center, Align::Start, theme, &mut over);
+    x_labels(&x_ticks, &mapping, theme, &mut over);
+    crosshair(area, hover, theme, &mut over);
     over.push(text(
         [area.x + area.w / 2.0, area.bottom() + ROW + 4.0],
-        &unit(&plot.x_label, &plot.axes.x_unit),
+        &x_title(&plot.axes.x_label, &plot.axes),
         FONT,
         theme.muted,
         Align::Center,
@@ -175,10 +222,15 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
                 radius: 4.0,
                 color: trace_color(trace, trace_index, theme),
             });
+            scene.readout.x = Some(ticks::cursor(x, viewport.x.span(), x_kind, plot.axes.time_origin, &x_ticks, cache.local_time));
             let mut lines = vec![
                 trace.label.clone(),
-                format!("{} {}", plot.x_label, ticks::readout(x, viewport.x.span(), x_kind)),
-                format!("{} {}", plot.y_label, ticks::readout(y, viewport.y.span(), y_kind)),
+                format!(
+                    "{} {}",
+                    plot.axes.x_label,
+                    ticks::cursor(x, viewport.x.span(), x_kind, plot.axes.time_origin, &x_ticks, cache.local_time)
+                ),
+                format!("{} {}", plot.axes.y_label, ticks::precision(y, viewport.y.span(), y_kind, &y_ticks)),
             ];
             if let (Some(by), Some(coloring)) = (&trace.color_by, &colorings[trace_index]) {
                 lines.push(format!(
@@ -196,13 +248,15 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
     scene.under = under;
     scene.data = data;
     scene.over = over;
-    guides(&mut scene, mapping, &plot.axes);
+    guides(&mut scene, mapping, &plot.axes, hover, theme);
     scene
 }
 
 #[derive(Debug)]
 pub(super) struct Cloud {
     key: u64,
+    stream: Option<u64>,
+    count: usize,
     x: Range,
     y: Range,
     image: Arc<Raster>,
@@ -218,14 +272,27 @@ impl Cloud {
         fits(self.x, device.x, view.x, self.image.width, device.area.w) && fits(self.y, device.y, view.y, self.image.height, device.area.h)
     }
 
-    fn draw(key: u64, plot: &Xy, colors: &[Option<Coloring>], m: Mapping, scale: f32, theme: &Theme) -> Self {
-        let x = m.x;
-        let y = m.y;
+    fn new(m: Mapping, key: u64, stream: Option<u64>) -> Self {
         let width = m.area.w.ceil().max(1.) as u32;
         let height = m.area.h.ceil().max(1.) as u32;
+        Self {
+            key,
+            stream,
+            count: 0,
+            x: m.x,
+            y: m.y,
+            image: Arc::new(Raster {
+                width,
+                height,
+                rgba: vec![0; width as usize * height as usize * 4],
+            }),
+            hits: vec![0; width.div_ceil(2) as usize * height.div_ceil(2) as usize],
+        }
+    }
 
+    fn draw(&mut self, plot: &Xy, colors: &[Option<Coloring>], scale: f32, theme: &Theme) {
+        let (x, y, width, height) = (self.x, self.y, self.image.width, self.image.height);
         let points = plot.style == XyStyle::Points;
-        let mut hits = vec![0; width.div_ceil(2) as usize * height.div_ceil(2) as usize];
         const CHUNK: usize = 1 << 14;
         let chunks: Vec<_> = plot
             .y
@@ -233,7 +300,7 @@ impl Cloud {
             .enumerate()
             .flat_map(|(i, t)| {
                 let n = t.x.len().min(t.y.len()).min(plot.shown_until.unwrap_or(usize::MAX));
-                (0..n).step_by(CHUNK).map(move |start| (i, t, start, (start + CHUNK).min(n)))
+                (self.count..n).step_by(CHUNK).map(move |start| (i, t, start, (start + CHUNK).min(n)))
             })
             .collect();
         let batches: Vec<_> = chunks
@@ -287,31 +354,24 @@ impl Cloud {
                 (i, samples, dots, segments)
             })
             .collect();
-        let (_, image) = rayon::join(
+        rayon::join(
             || {
                 for (i, samples, _, _) in &batches {
                     for &(cell, j) in samples {
-                        hits[cell as usize] = ((*i as u64) << 32) | (j as u64 + 1);
+                        self.hits[cell as usize] = ((*i as u64) << 32) | (j as u64 + 1);
                     }
                 }
             },
             || {
                 if points {
                     let dots: Vec<_> = batches.iter().flat_map(|b| b.2.iter().copied()).collect();
-                    raster::dots(&dots, DOT_RADIUS * scale, width, height)
+                    self.image = Arc::new(raster::dots(&dots, DOT_RADIUS * scale, width, height));
                 } else {
-                    let mut image = Raster {
-                        width,
-                        height,
-                        rgba: vec![0; width as usize * height as usize * 4],
-                    };
                     let chunks: Vec<_> = batches.iter().map(|b| &b.3).collect();
-                    image.strokes(&chunks, scale);
-                    image
+                    Arc::make_mut(&mut self.image).strokes(&chunks, scale);
                 }
             },
         );
-        Self { key, x, y, image: Arc::new(image), hits }
     }
 
     fn hit(&self, p: [f32; 2], rect: Rect) -> Option<(f32, usize, usize)> {

@@ -74,27 +74,33 @@ pub struct Theme {
 }
 
 impl Theme {
+    pub fn reference(&self, index: usize) -> Color {
+        let colors =
+            if self.background.r < 0.5 { [0x8ba2b2, 0xe5d5c3, 0x987f7f, 0xdacbde] } else { [0x415166, 0x9c8378, 0x435f52, 0x8f889f] };
+        Color::hex(colors[index % 4])
+    }
+
     pub fn dark() -> Theme {
         Theme {
-            background: Color::hex(0x15181c),
-            foreground: Color::hex(0xe6e8eb),
-            muted: Color::hex(0x8b929a),
-            grid: Color::hex(0xffffff).with_alpha(0.07),
-            crosshair: Color::hex(0xffffff).with_alpha(0.35),
-            warning: Color::hex(0xf0b429),
-            palette: PALETTE.to_vec(),
+            background: Color::hex(0x1b1b1b),
+            foreground: Color::hex(0xddd9c8),
+            muted: Color::hex(0xddd9c8).with_alpha(0.7),
+            grid: Color::hex(0xddd9c8).with_alpha(0.07),
+            crosshair: Color::hex(0xddd9c8).with_alpha(0.35),
+            warning: Color::hex(0xd0aa63),
+            palette: [0xd67069, 0xeeaf6e, 0xa2933b, 0x88cf8a, 0x37a69a, 0x85bcf5, 0x987aca, 0xeca0c4].map(Color::hex).to_vec(),
         }
     }
 
     pub fn light() -> Theme {
         Theme {
-            background: Color::hex(0xffffff),
-            foreground: Color::hex(0x1b1f24),
-            muted: Color::hex(0x66707a),
-            grid: Color::hex(0x000000).with_alpha(0.07),
-            crosshair: Color::hex(0x000000).with_alpha(0.35),
-            warning: Color::hex(0xb7791f),
-            palette: PALETTE.to_vec(),
+            background: Color::hex(0xf6f3e9),
+            foreground: Color::hex(0x161616),
+            muted: Color::hex(0x161616).with_alpha(0.7),
+            grid: Color::hex(0x161616).with_alpha(0.07),
+            crosshair: Color::hex(0x161616).with_alpha(0.35),
+            warning: Color::hex(0x7a5a28),
+            palette: [0xb54a46, 0xde9046, 0x847514, 0x67b36a, 0x008574, 0x619dda, 0x6f4fa1, 0xd887ae].map(Color::hex).to_vec(),
         }
     }
 
@@ -106,17 +112,6 @@ impl Theme {
         self.palette[index % self.palette.len()]
     }
 }
-
-const PALETTE: [Color; 8] = [
-    Color::hex(0x4e9af1),
-    Color::hex(0xf28e2b),
-    Color::hex(0x59a14f),
-    Color::hex(0xe15759),
-    Color::hex(0xb07aa1),
-    Color::hex(0x76b7b2),
-    Color::hex(0xedc948),
-    Color::hex(0xff9da7),
-];
 
 /// A sequential colour scale for colour-by values and contour fills.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

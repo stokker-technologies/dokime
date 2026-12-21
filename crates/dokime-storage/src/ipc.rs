@@ -370,8 +370,7 @@ pub(crate) fn read_span(
 /* === Private Functions === */
 
 /// Read One Batch; Adjacent Batches Share the Reader's Buffered Reads.
-#[cfg(test)]
-fn read_buffer(file: &mut BufReader<File>, index: &BatchIndex) -> Result<Buffer> {
+pub(crate) fn read_buffer(file: &mut BufReader<File>, index: &BatchIndex) -> Result<Buffer> {
     let position = file.stream_position()?;
     file.seek_relative(index.offset as i64 - position as i64)?;
     let length = usize::try_from(index.end()? - index.offset).map_err(|_| Error::Corrupt("IPC block exceeds address space"))?;

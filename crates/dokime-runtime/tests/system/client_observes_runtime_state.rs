@@ -18,6 +18,7 @@
 // Standard Library Imports
 use std::collections::HashMap;
 use std::error::Error;
+use std::time::Duration;
 
 // Third Party Imports
 use harmos_protocol::host::plugin_placement;
@@ -61,6 +62,41 @@ use harmos_protocol::host::PluginValue;
 /* === Tests === */
 
 #[test]
+fn watches_end_cleanly_at_their_deadline_without_logging_a_failure() -> Result<(), Box<dyn Error>> {
+    use super::support;
+    use dokime_runtime::services;
+
+    dokime_test_support::credentials::run_paused(Box::pin(async {
+        let root = support::tempdir()?;
+        let timeout = Duration::from_secs(5);
+        let settings = services::ClientSettings {
+            watch_timeout: timeout,
+            ..support::service_settings()
+        };
+        let server = services::serve("127.0.0.1:0".parse()?, root.path(), support::settings(), settings).await?;
+        let channel = Endpoint::from_shared(format!("http://{}", server.endpoint()))?.connect().await?;
+        let client = Client::from_channel(channel, support::client_settings())?;
+        let log = tempfile::tempfile()?;
+        let subscriber = tracing_subscriber::fmt().with_max_level(tracing::Level::WARN).with_writer(log.try_clone()?).finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        // Observe Both a Host Watch and a Forwarded Harmos Watch Through Their Final gRPC Status.
+        let mut overview = client.backend.overview.watch().await?;
+        let mut plugins = client.plugins.watch().await?;
+        assert!(overview.next().await?.unwrap().opening);
+        assert!(plugins.next().await?.is_some());
+        tokio::time::pause();
+        tokio::time::advance(timeout).await;
+        tokio::time::resume();
+        assert!(overview.next().await?.is_none());
+        assert!(plugins.next().await?.is_none());
+        assert_eq!(log.metadata()?.len(), 0);
+        server.close().await?;
+        Ok(())
+    }))
+}
+
+#[test]
 fn client_observes_runtime_state() -> Result<(), Box<dyn Error>> {
     super::support::run(Box::pin(async {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
@@ -68,7 +104,8 @@ fn client_observes_runtime_state() -> Result<(), Box<dyn Error>> {
             let root = super::support::tempdir()?;
             let settings = super::support::settings();
             let mut plugin = PluginProcess::start(&super::support::thermal_fixture()?, true, &settings.placement).await?;
-            let process = HostProcess::start(root.path()).await?;
+            let process =
+                HostProcess::start_with_clock(root.path(), &[("USERNAME", "Host User".into()), ("USER", "Host User".into())], true).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel.clone(), super::support::client_settings())?;
             let observation = Client::from_channel(channel.clone(), super::support::client_settings())?.backend.overview.clone();
@@ -114,9 +151,10 @@ fn client_observes_runtime_state() -> Result<(), Box<dyn Error>> {
             let cycle = super::support::admit(&client, cases).await?;
             let identifier = cycle[0].clone();
             // Admission Started the Run, Queued or Running; Starting It Again Returns That Run, in Its Mode Only.
-            let started = client.executions.start(identifier.clone(), ExecutionMode::Automatic).await?;
+            let started = client.executions.start(identifier.clone(), ExecutionMode::Automatic, "Retry").await?;
+            assert_eq!(started.execution.as_ref().unwrap().summary.as_ref().unwrap().operator, "Host User");
             assert!(started.execution.is_some_and(|execution| execution.controls.is_some_and(|controls| controls.request_id.is_some())));
-            assert!(client.executions.start(identifier.clone(), ExecutionMode::Interactive).await.is_err());
+            assert!(client.executions.start(identifier.clone(), ExecutionMode::Interactive, "").await.is_err());
             let mut progress = Client::from_channel(channel.clone(), super::support::client_settings())?
                 .executions
                 .progress

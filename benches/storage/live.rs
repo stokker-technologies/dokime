@@ -175,6 +175,110 @@ impl Live {
 
 /* === Public Functions === */
 
+/// Grow Four Real Stream Files on the Workspace Drive. Time the Watch's Snapshot Work Separately
+/// From Admission and Pacing. Separate Streams Keep One Measurement From Warming Another's Series.
+pub(super) fn large_refresh(executor: &Runtime) {
+    use super::{Declarations, Downsample, Row, Sample, definition, timestamp, wait};
+
+    let root = tempfile::tempdir_in(env::current_dir().unwrap()).unwrap();
+    let (store, attached) = wait(Store::open_attached(root.path())).unwrap();
+    let mut execution = definition();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice()).unwrap();
+    let streams = ["history", "sliding", "lttb", "background"].map(String::from);
+    catalog.streams = streams
+        .iter()
+        .map(|id| super::StreamDeclaration {
+            id: id.clone(),
+            ..catalog.streams[0].clone()
+        })
+        .collect();
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution).unwrap();
+    store.open_streams("execution", &streams).unwrap();
+    let mut rows = 0;
+    let mut append = |count| {
+        let mut batch = (rows..rows + count)
+            .map(|index| {
+                let source_ns = BASE_NS + index as i64 * 1_000_000;
+                Sample {
+                    sequence: index as u64,
+                    source_ns,
+                    receipt_ns: source_ns,
+                    row: Row {
+                        value: (index as f64).sin(),
+                        timestamp: timestamp(source_ns),
+                    }
+                    .encode_to_vec(),
+                    ..Default::default()
+                }
+            })
+            .collect::<Vec<_>>();
+        for stream in &streams {
+            for sample in &mut batch {
+                sample.stream.clone_from(stream);
+            }
+            wait(store.append_samples("execution", &batch)).unwrap();
+        }
+        wait(store.flush()).unwrap();
+        rows += count;
+        rows
+    };
+    let sizes = || {
+        std::fs::read_dir(root.path().join(dokime_storage::EVIDENCE).join("telemetry"))
+            .unwrap()
+            .map(|file| file.unwrap().metadata().unwrap().len())
+            .collect::<Vec<_>>()
+    };
+    let budget = publication::settings().placement.message_bytes.get();
+    for target in [34_750_000, 139_000_000] {
+        let mut count = append(16_384);
+        while sizes().iter().any(|size| *size < target) {
+            count = append(16_384);
+        }
+        assert_eq!(sizes().len(), streams.len());
+        println!("Arrow bytes={:?} rows/stream={count}", sizes());
+        for (stream, technique, window_s) in
+            [("history", Downsample::MinMax, None), ("sliding", Downsample::Auto, Some(WINDOW_S)), ("lttb", Downsample::Lttb, None)]
+        {
+            let request = PlotRequest {
+                scope: Some(EvidenceScope {
+                    execution_id: Some("execution".into()),
+                    ..Default::default()
+                }),
+                stream: stream.into(),
+                y_keys: vec!["value".into()],
+                plot_type: dokime_protocol::model::PlotKind::TimeSeries as i32,
+                technique: technique as i32,
+                max_points: Some(POINTS),
+                window_s,
+                ..Default::default()
+            };
+            let mut times = Vec::new();
+            let mut decoded = Vec::new();
+            for iteration in 0..=9 {
+                let count = append(250);
+                let before = wait(attached.work()).unwrap();
+                let start = Instant::now();
+                let page = executor.block_on(list::snapshots(&store, vec![request.clone()], 1000, 0, "epoch", Some(budget))).unwrap();
+                let ms = start.elapsed().as_secs_f64() * 1000.0;
+                let work = wait(attached.work()).unwrap();
+                let expected = window_s.map_or(count, |seconds| (seconds * 1000.0) as usize + 1);
+                assert_eq!(page[0].payload.as_ref().unwrap().series[0].raw_points, expected as u64);
+                if iteration > 0 {
+                    times.push(ms);
+                    decoded.push(work.source_rows - before.source_rows);
+                }
+            }
+            times.sort_by(f64::total_cmp);
+            decoded.sort_unstable();
+            println!("{stream} median_ms={:.3} slowest_ms={:.3} median_rows={} max_rows={}", times[4], times[8], decoded[4], decoded[8]);
+        }
+    }
+    drop(store);
+    wait(attached.close()).unwrap();
+    root.close().unwrap();
+}
+
 /// The Refresh Stage Table Runs Alone, Selected by Its Name.
 pub(super) fn selected() -> bool {
     env::args().any(|argument| argument == "refresh")

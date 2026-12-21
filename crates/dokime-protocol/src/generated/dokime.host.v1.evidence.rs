@@ -173,6 +173,7 @@ pub struct PlannedCaseNoteOwner {
     pub case_id: ::prost::alloc::string::String,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod notes_client {
     #![allow(
         unused_variables,
@@ -387,6 +388,7 @@ pub mod notes_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod notes_server {
     #![allow(
         unused_variables,
@@ -832,6 +834,7 @@ pub struct HealthItem {
     pub observed_at: ::core::option::Option<::prost_types::Timestamp>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod health_events_client {
     #![allow(
         unused_variables,
@@ -976,6 +979,7 @@ pub mod health_events_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod health_events_server {
     #![allow(
         unused_variables,
@@ -1239,6 +1243,7 @@ pub struct LogsAppendResponse {
     pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod logs_client {
     #![allow(
         unused_variables,
@@ -1357,6 +1362,7 @@ pub mod logs_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod logs_server {
     #![allow(
         unused_variables,
@@ -1704,6 +1710,7 @@ pub struct CapturedRecordSelection {
     pub severities: ::prost::alloc::vec::Vec<i32>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod records_client {
     #![allow(
         unused_variables,
@@ -1870,6 +1877,7 @@ pub mod records_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod records_server {
     #![allow(
         unused_variables,
@@ -2259,6 +2267,7 @@ pub struct TelemetrySample {
     pub metadata: ::core::option::Option<super::super::super::model::v1::MapValue>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod samples_client {
     #![allow(
         unused_variables,
@@ -2401,6 +2410,7 @@ pub mod samples_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod samples_server {
     #![allow(
         unused_variables,
@@ -2730,6 +2740,7 @@ pub struct TraceabilitySnapshot {
     pub metadata: ::core::option::Option<super::super::super::model::v1::Metadata>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod traceability_client {
     #![allow(
         unused_variables,
@@ -2898,6 +2909,7 @@ pub mod traceability_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod traceability_server {
     #![allow(
         unused_variables,

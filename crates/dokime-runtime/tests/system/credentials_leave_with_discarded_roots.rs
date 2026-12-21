@@ -66,6 +66,37 @@ fn access_key(store: &Store, namespace: &dokime_runtime::CredentialNamespace) ->
 
 /* === Tests === */
 
+#[cfg(debug_assertions)]
+#[test]
+fn development_root_keeps_its_keys_and_refuses_to_replace_missing_ones() -> Result<(), Box<dyn Error>> {
+    super::support::run(Box::pin(async {
+        let root = super::support::tempdir()?;
+        let data = root.path().join("data");
+        let start = || {
+            let mut settings = super::support::settings();
+            settings.credentials = Default::default();
+            dokime_runtime::services::serve_private(&data, settings, super::support::service_settings())
+        };
+        start().await?.close().await?;
+        let namespace = super::support::under(&data);
+        let store = Store::open(&data)?;
+        let (vault, name) = access_key(&store, &namespace);
+        drop(store);
+        let key = vault.get(&name)?;
+        assert!(!key.is_empty());
+        start().await?.close().await?;
+        assert!(vault.get(&name)?.as_str() == key.as_str());
+
+        // Model a root whose credentials live elsewhere using only disposable files.
+        let folder = data.join("credentials");
+        fs::rename(&folder, root.path().join("original"))?;
+        let error = start().await.err().ok_or("Started without the original credentials")?;
+        assert!(error.to_string().contains("DOKIME_CREDENTIAL_NAMESPACE"));
+        assert!(!folder.exists());
+        Ok(())
+    }))
+}
+
 #[test]
 fn concurrent_hosts_remove_credentials_across_processes() {
     let barrier = Arc::new(Barrier::new(2));

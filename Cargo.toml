@@ -12,9 +12,11 @@
 members = [
   "benches",
   "crates/dokime-gui/src-tauri",
+  "crates/dokime-report",
   "crates/dokime-cli",
   "crates/dokime-desktop",
   "crates/dokime-plots",
+  "crates/dokime-presentation",
   "crates/dokime-client-internal",
   "crates/dokime-test-support",
   "crates/dokime-protocol",
@@ -34,6 +36,7 @@ default-members = [
   "crates/dokime-cli",
   "crates/dokime-desktop",
   "crates/dokime-plots",
+  "crates/dokime-presentation",
   "crates/dokime-runtime",
   "crates/dokime-storage",
   "crates/dokime-operations",
@@ -64,6 +67,7 @@ dokime-client-internal = { path = "crates/dokime-client-internal" }
 dokime-operations = { version = "0.1.26", path = "crates/dokime-operations" }
 dokime-plots = { path = "crates/dokime-plots" }
 dokime-packaging = { path = "crates/dokime-packaging" }
+dokime-presentation = { path = "crates/dokime-presentation" }
 dokime-protocol = { version = "0.1.26", path = "crates/dokime-protocol" }
 dokime-runtime = { path = "crates/dokime-runtime" }
 dokime-storage = { version = "0.1.26", path = "crates/dokime-storage" }
@@ -244,6 +248,14 @@ opt-level = 3
 
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
+
+[profile.saved-report]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
 
 # Micro Benches Gate on Exact Instruction Counts. With Several Codegen Units, Code Added Anywhere in a
 # Crate Reshuffles Inlining Across Units and Moves Unrelated Counts by Up to 16x; One Unit Keeps Them Put.

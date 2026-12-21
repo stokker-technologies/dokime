@@ -120,7 +120,7 @@ struct DeviceLog;
 
 impl Sampling for Telemetry {
     type Row = SoakReading;
-    const LABEL: Option<&'static str> = Some("Telemetry");
+    const LABEL: Option<&'static str> = Some("Simulated Signal");
     const INTERVAL: Duration = Duration::from_millis(1);
 }
 
@@ -228,7 +228,10 @@ pub fn suite() -> Suite {
 
 /// Live Plots Shaped Like a Tracking Document: Raw Series, Whole-Run Distributions and Distance at Each Connection Event.
 pub fn document() -> Document {
-    let distance = || FieldReference::new(DISTANCE).field("meters");
+    let distance = || dokime::DataExpression {
+        label: "Distance".into(),
+        ..FieldReference::new(DISTANCE).field("meters")
+    };
     let at = |event: &str, label: &str, description: &str| {
         let sampled = distance().at(CONNECTION);
         let connection = DocumentFilter {
@@ -250,7 +253,7 @@ pub fn document() -> Document {
     };
     // One Stream per Plot, as Plots Joining Streams Re-Read the Joined Stream's History on Every Refresh.
     let telemetry = TimeSeries {
-        label: "Telemetry".into(),
+        label: "Simulated Signal".into(),
         id: "soak.telemetry".into(),
         description: "First external telemetry channel's raw value over time.".into(),
         y: vec![Trace::from(FieldReference::new(channels().swap_remove(0)).field("value"))],
@@ -287,7 +290,7 @@ pub fn document() -> Document {
     let live = Section {
         id: "soak.live".into(),
         cards: vec![telemetry.into(), distance_series.into()],
-        ..Section::new("Telemetry")
+        ..Section::new("Live Signals")
     };
     let distribution = Section {
         id: "soak.distribution".into(),

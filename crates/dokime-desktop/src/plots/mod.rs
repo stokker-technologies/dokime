@@ -11,39 +11,92 @@
 //! Lines and fills go through GPUI's path tessellation, text through its shaper, and rasters
 //! upload once as textures and stay cached while the frame reuses them.
 
+mod playback;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    App, Bounds, Context, Corners, DispatchPhase, Entity, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, PathBuilder, Pixels, Point, Render, RenderImage, Rgba, ScrollEvent, SharedString, Styled, TextAlign, TextRun, Window,
-    canvas, div, fill, point, px, size,
+    App, AppContext, Bounds, Context, Corners, CursorStyle, DispatchPhase, Entity, EventEmitter, Hitbox, HitboxBehavior, Hsla, IntoElement,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathBuilder, Pixels, Point, Render, RenderImage, Rgba,
+    ScrollEvent, SharedString, Styled, TextAlign, TextRun, Window, canvas, div, fill, point, px, size,
 };
 
 use dokime_plots::color::{Color, Theme};
 use dokime_plots::model::Plot;
 use dokime_plots::raster::Raster;
 use dokime_plots::scene::{self, Align, Cache, Primitive, Rect, Scene};
-use dokime_plots::view::{Lag, Viewport};
+use dokime_plots::view::{Hidden, Lag, Range, Viewport};
+
+#[derive(Clone, Debug)]
+pub enum PlotEvent {
+    /// None restores the owner's live window.
+    WindowChanged(Option<Range>),
+    HiddenChanged(Box<Hidden>),
+}
+impl EventEmitter<PlotEvent> for PlotView {}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    start: Point<Pixels>,
+    button: MouseButton,
+    pan: bool,
+    started_inside: bool,
+}
+
+fn position(p: Point<Pixels>) -> [f32; 2] {
+    [p.x.into(), p.y.into()]
+}
+
+fn rect(area: Bounds<Pixels>) -> Rect {
+    Rect {
+        x: area.left().into(),
+        y: area.top().into(),
+        w: area.size.width.into(),
+        h: area.size.height.into(),
+    }
+}
 
 /// Frames whose timings the statistics keep.
 const SAMPLES: usize = 600;
+
+#[derive(Clone, Copy, PartialEq)]
+struct SceneKey {
+    revision: u64,
+    viewport: Viewport,
+    size: [f32; 2],
+    scale: f32,
+    zoom: f32,
+    hover: Option<[f32; 2]>,
+    lag: Option<u64>,
+    playback: Option<usize>,
+}
 
 /// A plot in a GPUI window: it owns the viewport, so data revisions never move a view the
 /// viewer holds.
 pub struct PlotView {
     plot: Plot,
+    card: bool,
+    playback: playback::Playback,
     viewport: Viewport,
     theme: Theme,
     lag: Lag,
     cache: Cache,
+    revision: u64,
+    building: bool,
+    prepared: Option<(SceneKey, Arc<Scene>)>,
     /// The textures of the rasters the last frame painted, by raster.
     images: HashMap<usize, (Arc<Raster>, Arc<RenderImage>)>,
     /// Textures no frame uses any more, released at the next paint.
     released: Vec<Arc<RenderImage>>,
-    drag: Option<Point<Pixels>>,
+    drag: Option<Drag>,
+    activation: Option<gpui_kit::Subscription>,
+    legend: Vec<(Bounds<Pixels>, usize)>,
     hovered: bool,
+    linked: Option<f64>,
+    /// A cursor a click locked in place, in data coordinates; another click releases it.
+    locked: Option<[f64; 2]>,
     /// The plot area of the last frame, in window coordinates.
     area: Bounds<Pixels>,
     stats: FrameStats,
@@ -52,15 +105,24 @@ pub struct PlotView {
 impl PlotView {
     pub fn new(plot: Plot, viewport: Viewport, theme: Theme) -> PlotView {
         PlotView {
+            card: false,
             plot,
+            playback: Default::default(),
             viewport,
             theme,
             lag: Lag::default(),
             cache: Cache::default(),
+            revision: 0,
+            building: false,
+            prepared: None,
             images: HashMap::new(),
             released: Vec::new(),
             drag: None,
+            activation: None,
+            legend: Vec::new(),
             hovered: false,
+            linked: None,
+            locked: None,
             area: Bounds::default(),
             stats: FrameStats::default(),
         }
@@ -68,7 +130,23 @@ impl PlotView {
 
     /// Takes a new revision of the plot's data; the viewport follows it only while it fits or follows.
     pub fn set_plot(&mut self, plot: Plot, cx: &mut Context<Self>) {
+        if !matches!(plot, Plot::Xy(_)) {
+            self.playback = Default::default();
+        }
+        self.revision += 1;
         self.plot = plot;
+        if self.playback.held.is_none() {
+            cx.notify();
+        }
+    }
+
+    /// For when the series themselves change: shows every series again, since hidden indices would
+    /// land on other series (or hide the last one with no legend left to bring it back), and leaves
+    /// playback, so the new series draw rather than the frame held from before.
+    pub fn traces_changed(&mut self, cx: &mut Context<Self>) {
+        self.viewport.hidden = Default::default();
+        self.playback = Default::default();
+        cx.emit(PlotEvent::HiddenChanged(Box::new(self.viewport.hidden)));
         cx.notify();
     }
 
@@ -82,16 +160,30 @@ impl PlotView {
 
     /// Pans by fractions of the plot area, as a drag right and down would.
     pub fn pan(&mut self, dx: f64, dy: f64, cx: &mut Context<Self>) {
+        let old = self.viewport;
         self.viewport.pan(dx, dy);
+        self.report(old, cx);
         cx.notify();
     }
 
     pub fn plot(&self) -> &Plot {
-        &self.plot
+        self.playback.held.as_ref().unwrap_or(&self.plot)
     }
 
     pub fn viewport(&self) -> Viewport {
         self.viewport
+    }
+
+    /// What the last frame's cursor reads: the traces with their colours and hovered values.
+    pub fn readout(&self) -> Option<&dokime_plots::scene::Readout> {
+        self.prepared.as_ref().map(|(_, scene)| &scene.readout)
+    }
+
+    /// Shows or hides one trace, as a click on its legend entry does.
+    pub fn toggle_trace(&mut self, key: usize, cx: &mut Context<Self>) {
+        self.viewport.hidden.toggle(key);
+        cx.emit(PlotEvent::HiddenChanged(Box::new(self.viewport.hidden)));
+        cx.notify();
     }
 
     pub fn stats(&self) -> &FrameStats {
@@ -103,30 +195,107 @@ impl PlotView {
         self.stats = FrameStats::default();
     }
 
-    /// Lays the frame out; runs before paint, with the window's cursor and scale.
-    fn prepare(&mut self, bounds: Bounds<Pixels>, scale: f32, cursor: Point<Pixels>) -> (Scene, Vec<Arc<RenderImage>>) {
-        let started = Instant::now();
+    fn prepare(&mut self, bounds: Bounds<Pixels>, window: &Window, cx: &mut Context<Self>) -> Option<(Arc<Scene>, Vec<Arc<RenderImage>>)> {
+        let cursor = window.mouse_position();
         let local = [f32::from(cursor.x - bounds.origin.x), f32::from(cursor.y - bounds.origin.y)];
-        let inside =
-            local[0] >= 0.0 && local[1] >= 0.0 && local[0] <= f32::from(bounds.size.width) && local[1] <= f32::from(bounds.size.height);
-        let scene = scene::build(scene::Frame {
-            plot: &self.plot,
-            viewport: &mut self.viewport,
-            size: [f32::from(bounds.size.width), f32::from(bounds.size.height)],
-            scale,
-            theme: &self.theme,
-            hover: (inside && self.drag.is_none()).then_some(local),
+        let key = SceneKey {
+            revision: self.revision,
+            viewport: self.viewport,
+            size: [bounds.size.width.into(), bounds.size.height.into()],
+            scale: window.scale_factor(),
+            zoom: crate::settings_page::plot_zoom(cx),
+            hover: if let Some([x, y]) = self.locked {
+                Some([
+                    f32::from(self.area.left() - bounds.left()) + self.viewport.x.fraction(x) as f32 * f32::from(self.area.size.width),
+                    f32::from(self.area.top() - bounds.top())
+                        + (1. - self.viewport.y.fraction(y) as f32) * f32::from(self.area.size.height),
+                ])
+            } else if self.hovered && self.drag.is_none() && bounds.contains(&cursor) {
+                Some(local)
+            } else {
+                self.linked.map(|x| {
+                    [f32::from(self.area.left() - bounds.left()) + self.viewport.x.fraction(x) as f32 * f32::from(self.area.size.width), 0.]
+                })
+            },
             lag: self.lag.shown(),
-            cache: &mut self.cache,
-        });
+            playback: match &self.playback.held {
+                Some(Plot::Xy(p)) => p.shown_until,
+                _ => None,
+            },
+        };
+        if !self.building && self.prepared.as_ref().is_none_or(|(previous, _)| previous != &key) {
+            self.building = true;
+            let mut plot = self.plot().clone();
+            if self.card {
+                plot.title_mut().clear();
+            }
+            let theme = self.theme.clone();
+            let mut cache = std::mem::take(&mut self.cache);
+            let work = cx.background_spawn(async move {
+                let started = Instant::now();
+                let mut viewport = key.viewport;
+                cache.local_time = Some(|ms, date| {
+                    chrono::DateTime::from_timestamp_millis(ms)
+                        .map(|t| {
+                            t.with_timezone(&chrono::Local).format(if date { "%Y-%m-%d %H:%M:%S%.3f" } else { "%H:%M:%S%.3f" }).to_string()
+                        })
+                        .unwrap_or_default()
+                });
+                let scene = scene::build(scene::Frame {
+                    plot: &plot,
+                    viewport: &mut viewport,
+                    size: key.size,
+                    scale: key.scale,
+                    theme: &theme,
+                    zoom: key.zoom,
+                    hover: key.hover,
+                    lag: key.lag,
+                    cache: &mut cache,
+                });
+                (viewport, cache, Arc::new(scene), started.elapsed())
+            });
+            let handle = window.window_handle();
+            cx.spawn(async move |view, cx| {
+                let (viewport, cache, scene, elapsed) = work.await;
+                let _ = handle.update(cx, |_, window, _| {
+                    window.on_next_frame(move |_, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            this.building = false;
+                            this.cache = cache;
+                            this.stats.build.push(elapsed);
+                            // A gesture during the build takes precedence over automatic fitting.
+                            if this.viewport == key.viewport {
+                                this.viewport = viewport;
+                                this.prepared = Some((SceneKey { viewport, ..key }, scene));
+                            }
+                            cx.notify();
+                        });
+                    })
+                });
+            })
+            .detach();
+        }
+        let scene = self.prepared.as_ref()?.1.clone();
+        self.legend = scene
+            .legend
+            .iter()
+            .map(|(rect, key)| {
+                (
+                    Bounds {
+                        origin: bounds.origin + point(px(rect.x), px(rect.y)),
+                        size: size(px(rect.w), px(rect.h)),
+                    },
+                    *key,
+                )
+            })
+            .collect();
         let area = scene.area;
         self.area = Bounds {
             origin: bounds.origin + point(px(area.x), px(area.y)),
             size: size(px(area.w), px(area.h)),
         };
         let images = self.textures(&scene);
-        self.stats.build.push(started.elapsed());
-        (scene, images)
+        Some((scene, images))
     }
 
     /// The texture of each raster in the scene, converting only rasters new to this frame.
@@ -144,126 +313,355 @@ impl PlotView {
         images
     }
 
-    fn mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        if event.button != MouseButton::Left || !self.area.contains(&event.position) {
-            return;
+    fn report(&self, old: Viewport, cx: &mut Context<Self>) {
+        let held = |view: Viewport| view.holds_x().then_some(view.x);
+        if held(old) != held(self.viewport) {
+            cx.emit(PlotEvent::WindowChanged(held(self.viewport)));
         }
-        if event.click_count == 2 {
-            self.viewport.reset();
-            self.drag = None;
-        } else {
-            self.drag = Some(event.position);
-        }
+    }
+
+    fn reset(&mut self, cx: &mut Context<Self>) {
+        let old = self.viewport;
+        self.viewport.reset();
+        self.report(old, cx);
+        self.drag = None;
         cx.notify();
     }
 
-    fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(from) = self.drag else {
-            // Hover readouts follow the cursor in and out of the plot.
-            let inside = self.area.contains(&event.position);
-            if inside || self.hovered {
-                self.hovered = inside;
-                cx.notify();
+    fn export(&self, save: bool, title: String, cx: &mut Context<Self>) {
+        let Some((key, _)) = &self.prepared else { return };
+        let size = key.size;
+        let scale = key.scale * 2.;
+        let mut viewport = self.viewport;
+        let mut plot = self.plot().clone();
+        let theme = self.theme.clone();
+        if !title.is_empty() {
+            *plot.title_mut() = title;
+        }
+        let name = plot.title().replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+        let name = if name.is_empty() { "Plot" } else { &name };
+        let dialog = save.then(|| cx.prompt_for_new_path(std::path::Path::new("."), Some(&format!("{name}.png"))));
+        cx.spawn(async move |_, cx| {
+            let path = if let Some(dialog) = dialog {
+                let Ok(Ok(Some(path))) = dialog.await else { return };
+                Some(path)
+            } else {
+                None
+            };
+            let work = cx.background_spawn(async move {
+                let scene = scene::build(scene::Frame {
+                    plot: &plot,
+                    viewport: &mut viewport,
+                    size,
+                    scale,
+                    theme: &theme,
+                    zoom: 1.0,
+                    hover: None,
+                    lag: None,
+                    cache: &mut Cache::default(),
+                });
+                let bytes = dokime_plots::export::png(&scene, size, scale, theme.background, include_bytes!("../../fonts/roboto.ttf"))
+                    .ok_or_else(|| std::io::Error::other("Could not render plot"))?;
+                if let Some(path) = path {
+                    std::fs::write(path, bytes)?;
+                    Ok::<_, std::io::Error>(None)
+                } else {
+                    Ok(Some(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes)))
+                }
+            });
+            match work.await {
+                Ok(Some(image)) => {
+                    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image)));
+                }
+                Err(error) => eprintln!("Image export failed: {error}"),
+                Ok(None) => {}
             }
-            return;
-        };
-        let delta = event.position - from;
-        let (width, height) = (f32::from(self.area.size.width).max(1.0), f32::from(self.area.size.height).max(1.0));
-        self.viewport.pan((f32::from(delta.x) / width) as f64, (f32::from(delta.y) / height) as f64);
-        self.drag = Some(event.position);
-        cx.notify();
+        })
+        .detach();
     }
 
-    fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
-        if event.button == MouseButton::Left && self.drag.take().is_some() {
+    fn legend_at(&self, p: Point<Pixels>) -> Option<usize> {
+        self.legend.iter().find(|(bounds, _)| bounds.contains(&p)).map(|(_, key)| *key)
+    }
+
+    fn reset_pointer(&mut self, cx: &mut Context<Self>) {
+        if self.linked.take().is_some() || self.drag.is_some() || self.hovered {
+            self.drag = None;
+            self.hovered = false;
             cx.notify();
         }
     }
 
+    fn mouse_down(&mut self, event: &MouseDownEvent, window: &Window, cx: &mut Context<Self>) {
+        if event.button == MouseButton::Left
+            && let Some(key) = self.legend_at(event.position)
+        {
+            if event.click_count == 2 {
+                self.viewport.hidden = Hidden::only(key);
+            } else {
+                self.viewport.hidden.toggle(key);
+            }
+            cx.emit(PlotEvent::HiddenChanged(Box::new(self.viewport.hidden)));
+        } else if self.plot.navigable()
+            && self.area.contains(&event.position)
+            && matches!(event.button, MouseButton::Left | MouseButton::Middle)
+        {
+            if event.click_count == 2 && event.button == MouseButton::Left {
+                // A double click resets the view and drops any lock its first click made.
+                self.locked = None;
+                self.reset(cx);
+            } else {
+                self.drag = Some(Drag {
+                    start: event.position,
+                    started_inside: window.is_window_hovered(),
+                    button: event.button,
+                    pan: event.modifiers.shift || event.button == MouseButton::Middle,
+                });
+            }
+        } else {
+            return;
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn mouse_move(&mut self, event: &MouseMoveEvent, inside: bool, cx: &mut Context<Self>) {
+        if let Some(drag) = self.drag {
+            if event.pressed_button != Some(drag.button) {
+                self.drag = None;
+            } else if drag.pan {
+                self.drag = Some(Drag { start: event.position, ..drag });
+                let old = self.viewport;
+                rect(self.area).pan(
+                    position(drag.start),
+                    position(event.position),
+                    matches!(self.plot, Plot::TimeSeries(_)),
+                    &mut self.viewport,
+                );
+                self.report(old, cx);
+                cx.notify();
+                return;
+            }
+        } else if !inside && !self.hovered {
+            return;
+        }
+        self.hovered = inside;
+        cx.notify();
+    }
+
+    fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        let Some(drag) = self.drag.filter(|d| d.button == event.button) else { return };
+        self.drag = None;
+        let area = rect(self.area);
+        if !drag.pan
+            && let Some(selection) = area.selection(position(drag.start), position(event.position))
+        {
+            let old = self.viewport;
+            area.apply_selection(selection, &mut self.viewport);
+            self.report(old, cx);
+        } else if !drag.pan && drag.button == MouseButton::Left && event.click_count == 1 {
+            // A click without a drag locks the cursor where it is, or releases a locked one.
+            self.locked = match self.locked {
+                Some(_) => None,
+                None => {
+                    let [x, y] = position(event.position);
+                    let fx = f64::from((x - area.x) / area.w);
+                    let fy = f64::from((y - area.y) / area.h);
+                    Some([self.viewport.x.at(fx), self.viewport.y.at(1. - fy)])
+                }
+            };
+        }
+        cx.notify();
+    }
+
     fn scroll(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
-        if !self.area.contains(&event.position) {
+        if !event.modifiers.control || !self.plot.navigable() || self.drag.is_some() || !self.area.contains(&event.position) {
             return;
         }
         let delta = event.delta.pixel_delta(window.line_height());
-        let factor = (-f32::from(delta.y) as f64 * 0.003).exp();
-        let local = event.position - self.area.origin;
-        let fx = (f32::from(local.x) / f32::from(self.area.size.width)) as f64;
-        let fy = 1.0 - (f32::from(local.y) / f32::from(self.area.size.height)) as f64;
-        // Time series zoom time; shift zooms values instead, and control zooms both.
-        let (zoom_x, zoom_y) = match (&self.plot, event.modifiers.shift, event.modifiers.control) {
-            (_, _, true) => (factor, factor),
-            (Plot::TimeSeries(_), true, false) => (1.0, factor),
-            (Plot::TimeSeries(_), false, false) => (factor, 1.0),
-            _ => (factor, factor),
-        };
-        self.viewport.zoom(fx, fy, zoom_x, zoom_y);
+        let amount = if event.modifiers.shift && delta.y == px(0.) { delta.x } else { delta.y };
+        if amount == px(0.) {
+            return;
+        }
+        let factor = (-f32::from(amount) as f64 * 0.003).clamp(-2., 2.).exp();
+        let old = self.viewport;
+        rect(self.area).zoom(position(event.position), factor, &mut self.viewport);
+        self.report(old, cx);
+        cx.stop_propagation();
         cx.notify();
     }
 }
 
 impl Render for PlotView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.activation.is_none() {
+            self.activation = Some(cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.reset_pointer(cx);
+                }
+            }));
+        }
+        if self.drag.is_some_and(|d| d.started_inside) && !window.is_window_hovered() {
+            self.drag = None;
+        }
         let view = cx.entity();
         let painter = view.clone();
-        div().size_full().child(
-            canvas(
-                move |bounds, window, cx| {
-                    let (scale, cursor) = (window.scale_factor(), window.mouse_position());
-                    view.update(cx, |this, _| this.prepare(bounds, scale, cursor))
-                },
-                move |bounds, (scene, images), window, cx| {
-                    let started = Instant::now();
-                    let released = painter.update(cx, |this, _| std::mem::take(&mut this.released));
-                    for image in released {
-                        // A texture already gone is fine to skip.
-                        let _ = window.drop_image(image);
-                    }
-                    paint(&scene, &images, bounds, &painter.read(cx).theme.clone(), window, cx);
-                    listen(&painter, window);
-                    painter.update(cx, |this, _| this.stats.paint(started.elapsed()));
-                },
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                canvas(
+                    move |bounds, window, cx| {
+                        if !window.content_mask().bounds.intersects(&bounds) {
+                            return None;
+                        }
+                        let frame = view.update(cx, |this, cx| this.prepare(bounds, window, cx))?;
+                        Some((frame, window.insert_hitbox(bounds, HitboxBehavior::Normal)))
+                    },
+                    move |bounds, frame, window, cx| {
+                        let Some(((scene, images), hitbox)) = frame else { return };
+                        let started = Instant::now();
+                        let released = painter.update(cx, |this, _| std::mem::take(&mut this.released));
+                        for image in released {
+                            // A texture already gone is fine to skip.
+                            let _ = window.drop_image(image);
+                        }
+                        paint(&scene, &images, bounds, painter.read(cx).theme.background, window, cx);
+                        let plot = painter.read(cx);
+                        let cursor = window.mouse_position();
+                        if let Some(drag) = plot.drag.filter(|d| !d.pan)
+                            && let Some(b) = rect(plot.area).selection(position(drag.start), position(cursor))
+                        {
+                            let bounds = Bounds::new(point(px(b.x), px(b.y)), size(px(b.w), px(b.h)));
+                            let color = plot.theme.foreground;
+                            window.paint_quad(gpui_kit::quad(
+                                bounds,
+                                px(0.),
+                                hsla(color.with_alpha(0.25)),
+                                px(1.),
+                                hsla(color),
+                                gpui_kit::BorderStyle::Solid,
+                            ));
+                        }
+                        let style = if plot.drag.is_some_and(|d| d.pan) {
+                            CursorStyle::ClosedHand
+                        } else if plot.legend_at(cursor).is_some() {
+                            CursorStyle::PointingHand
+                        } else if plot.area.contains(&cursor) && plot.plot.navigable() {
+                            CursorStyle::Crosshair
+                        } else {
+                            CursorStyle::Arrow
+                        };
+                        window.set_cursor_style(style, &hitbox);
+                        listen(&painter, hitbox, window);
+                        painter.update(cx, |this, _| this.stats.paint(started.elapsed()));
+                    },
+                )
+                .w_full()
+                .flex_1()
+                .min_h_0(),
             )
-            .size_full(),
-        )
+            .children(self.controls(window, cx))
     }
 }
 
+/// Capture publishes the hovered time before the other plots handle the same move in bubble.
+struct LinkedCursor {
+    window: gpui_kit::WindowId,
+    source: gpui_kit::EntityId,
+    axis: dokime_plots::TimeAxis,
+    x: f64,
+}
+
+impl gpui_kit::Global for LinkedCursor {}
+
 /// Registers the frame's pointer listeners; window-wide, so a drag continues past the plot's edge.
-fn listen(view: &Entity<PlotView>, window: &mut Window) {
+fn listen(view: &Entity<PlotView>, hitbox: Hitbox, window: &mut Window) {
+    let id = hitbox.id;
+    let bounds = hitbox.bounds;
     let target = view.clone();
-    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-        if phase == DispatchPhase::Bubble {
-            target.update(cx, |this, cx| this.mouse_down(event, cx));
+    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+        if phase == DispatchPhase::Bubble && id.is_hovered(window) {
+            target.update(cx, |this, cx| this.mouse_down(event, window, cx));
         }
     });
     let target = view.clone();
-    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-        if phase == DispatchPhase::Bubble {
-            target.update(cx, |this, cx| this.mouse_move(event, cx));
+    window.on_mouse_event(move |_: &gpui_kit::MouseExitEvent, phase, _, cx| {
+        if phase == DispatchPhase::Capture {
+            target.update(cx, |this, cx| this.reset_pointer(cx));
+        }
+    });
+    let target = view.clone();
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+        let inside = id.is_hovered(window);
+        let plot = target.read(cx);
+        let axis = plot.plot.time_axis();
+        if phase == DispatchPhase::Capture {
+            if let Some(axis) = axis
+                && inside
+                && let Some(x) = rect(plot.area).cursor_x(plot.viewport.x, position(event.position))
+            {
+                cx.set_global(LinkedCursor {
+                    window: window.window_handle().window_id(),
+                    source: target.entity_id(),
+                    axis,
+                    x,
+                });
+            } else if cx.try_global::<LinkedCursor>().is_some_and(|c| c.source == target.entity_id()) {
+                cx.remove_global::<LinkedCursor>();
+            }
+            target.update(cx, |this, cx| this.mouse_move(event, inside, cx));
+        } else {
+            let linked = cx
+                .try_global::<LinkedCursor>()
+                .filter(|c| !inside && Some(c.axis) == axis && c.window == window.window_handle().window_id())
+                .map(|c| c.x);
+            if plot.linked != linked {
+                target.update(cx, |this, cx| {
+                    this.linked = linked;
+                    cx.notify()
+                });
+            }
         }
     });
     let target = view.clone();
     window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-        if phase == DispatchPhase::Bubble {
+        if phase == DispatchPhase::Capture {
             target.update(cx, |this, cx| this.mouse_up(event, cx));
         }
     });
     let target = view.clone();
+    window.on_mouse_event(move |event: &gpui_kit::PinchEvent, phase, _, cx| {
+        // A touch pinch moves no pointer, so the frame's bounds, not hover, decide the target.
+        if phase == DispatchPhase::Bubble && bounds.contains(&event.position) && event.delta != 0. {
+            target.update(cx, |this, cx| {
+                if this.plot.navigable() && this.area.contains(&event.position) {
+                    let old = this.viewport;
+                    rect(this.area).zoom(position(event.position), (-f64::from(event.delta)).exp(), &mut this.viewport);
+                    this.report(old, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            });
+        }
+    });
+    let target = view.clone();
     window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-        if phase == DispatchPhase::Bubble {
+        if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
             target.update(cx, |this, cx| this.scroll(event, window, cx));
         }
     });
 }
 
-fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, theme: &Theme, window: &mut Window, cx: &mut App) {
+fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, background: Color, window: &mut Window, cx: &mut App) {
     let origin = bounds.origin;
     let at = |point: [f32; 2]| origin + gpui_kit::point(px(point[0]), px(point[1]));
     let rect = |rect: &Rect| Bounds {
         origin: at([rect.x, rect.y]),
         size: size(px(rect.w), px(rect.h)),
     };
-    window.paint_quad(fill(bounds, hsla(theme.background)));
+    window.paint_quad(fill(bounds, hsla(background)));
     let mut images = images.iter();
     let mut draw = |primitive: &Primitive, window: &mut Window, cx: &mut App| match primitive {
         Primitive::Line { points, color, width } => {
@@ -289,7 +687,7 @@ fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, the
                 window.paint_path(path, hsla(*color));
             }
         }
-        Primitive::Rect { rect: area, color } => window.paint_quad(fill(rect(area), hsla(*color)).corner_radii(px(3.0))),
+        Primitive::Rect { rect: area, color } => window.paint_quad(fill(rect(area), hsla(*color))),
         Primitive::Dot { center, radius, color } => {
             let bounds = Bounds {
                 origin: at([center[0] - radius, center[1] - radius]),
@@ -304,22 +702,32 @@ fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, the
         }
         Primitive::Text(text) => {
             let font = window.text_style().font();
-            let content = SharedString::from(text.text.clone());
-            let run = TextRun {
-                len: content.len(),
-                font,
-                color: hsla(text.color),
+            // An axis title's unit follows it in the same line, in its own fainter ink.
+            let run = |len, color| TextRun {
+                len,
+                font: font.clone(),
+                color: hsla(color),
                 background_color: None,
                 underline: None,
                 strikethrough: None,
             };
-            let line = window.text_system().shape_line(content, px(text.size), &[run], None);
+            let mut runs = vec![run(text.text.len(), text.color)];
+            let mut content = text.text.clone();
+            if let Some((unit, color)) = &text.unit {
+                content.push(' ');
+                content.push_str(unit);
+                runs[0].len += 1;
+                runs.push(run(unit.len(), *color));
+            }
+            let content = SharedString::from(content);
+            let line = window.text_system().shape_line(content, px(text.size), &runs, None);
             let line_height = px(text.size * 1.3);
             let x = match text.horizontal {
                 Align::Start => px(text.at[0]),
                 Align::Center => px(text.at[0]) - line.width / 2.0,
                 Align::End => px(text.at[0]) - line.width,
             };
+            let x = x.min(bounds.size.width - line.width - px(2.)).max(px(2.));
             let y = match text.vertical {
                 Align::Start => px(text.at[1]),
                 Align::Center => px(text.at[1]) - line_height / 2.0,
@@ -342,7 +750,7 @@ fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, the
     }
 }
 
-fn hsla(color: Color) -> Hsla {
+pub(crate) fn hsla(color: Color) -> Hsla {
     Rgba {
         r: color.r,
         g: color.g,
@@ -407,5 +815,169 @@ impl Samples {
         let mut sorted: Vec<Duration> = self.0.iter().copied().collect();
         sorted.sort();
         sorted.get(((sorted.len() as f64 - 1.0) * fraction).round().max(0.0) as usize).copied().unwrap_or_default()
+    }
+}
+
+pub(crate) mod data;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{act, open};
+    use dokime_plots::{Mode, TimeSeries, Trace};
+    use gpui_kit::{Modifiers, PlatformInput, TestAppContext, test::TestWindowExt};
+
+    #[gpui_kit::test]
+    fn trajectory_controls_share_one_row(cx: &mut TestAppContext) {
+        let (window, view) = open(cx, |_, _| {
+            PlotView::new(
+                Plot::Xy(dokime_plots::Xy {
+                    times: vec![0., 600.].into(),
+                    y: vec![Trace {
+                        x: vec![1., 2.].into(),
+                        y: vec![3., 4.].into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                Viewport::new(Mode::Fit),
+                Theme::light(),
+            )
+        });
+        cx.simulate_window_resize(window.into(), size(px(380.), px(300.)));
+        act(window, cx, |w, cx| {
+            let play = w.find("play");
+            for id in ["replay", "latest", "speed"] {
+                assert_eq!(w.find(id).bounds().top(), play.bounds().top());
+            }
+            assert_eq!(play.label(), Some("Play"));
+            w.click("play", cx);
+        });
+        act(window, cx, |w, cx| {
+            assert_eq!(w.find("play").label(), Some("Pause"));
+            w.click("play", cx);
+        });
+        act(window, cx, |w, cx| {
+            assert_eq!(w.find("play").label(), Some("Play"));
+            w.click("replay", cx);
+        });
+        act(window, cx, |w, cx| {
+            assert_eq!(w.find("play").label(), Some("Pause"));
+            w.click("latest", cx);
+        });
+        act(window, cx, |w, cx| {
+            assert_eq!(w.find("play").label(), Some("Play"));
+            assert!(view.read(cx).playback.held.is_none());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn plot_gestures_in_a_narrow_window(cx: &mut TestAppContext) {
+        let home = Mode::Follow { span: 10. };
+        let (window, plot) = open(cx, |_, _| {
+            PlotView::new(
+                Plot::TimeSeries(TimeSeries {
+                    y: vec![Trace {
+                        x: vec![0., 5., 10.].into(),
+                        y: vec![0., 1., 2.].into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                Viewport::new(home),
+                Theme::light(),
+            )
+        });
+        cx.simulate_window_resize(window.into(), size(px(800.), px(1280.)));
+        act(window, cx, |_, _| {});
+        act(window, cx, |w, cx| {
+            w.simulate_next_frame(cx);
+        });
+        act(window, cx, |w, cx| {
+            let area = plot.read(cx).area;
+            assert!(area.size.width > px(400.));
+            let start = area.center();
+            let end = point(area.right() + px(5.), start.y);
+            w.drag(start, end, cx);
+            let zoom = plot.read(cx).viewport();
+            let wheel = |control| {
+                PlatformInput::Scroll(ScrollEvent {
+                    position: start,
+                    modifiers: Modifiers { control, ..Default::default() },
+                    delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(100.))),
+                    ..Default::default()
+                })
+            };
+            w.dispatch_event(wheel(false), cx);
+            assert_eq!(plot.read(cx).viewport(), zoom);
+            assert_eq!(zoom.mode, Mode::HeldX);
+            assert!((zoom.x.span() - 5.).abs() < 0.01);
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: start,
+                    button: MouseButton::Left,
+                    modifiers: Modifiers { shift: true, ..Default::default() },
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: end,
+                    pressed_button: Some(MouseButton::Left),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    position: end,
+                    button: MouseButton::Left,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            assert!(plot.read(cx).viewport().x.min < zoom.x.min);
+            assert!(plot.read(cx).drag.is_none());
+            let panned = plot.read(cx).viewport();
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: start,
+                    button: MouseButton::Middle,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: point(start.x - px(100.), start.y),
+                    pressed_button: Some(MouseButton::Middle),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    position: point(start.x - px(100.), start.y),
+                    button: MouseButton::Middle,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            assert!(plot.read(cx).viewport().x.min > panned.x.min, "a middle-button drag pans");
+            assert!(plot.read(cx).drag.is_none());
+            w.dispatch_event(wheel(true), cx);
+            assert!(plot.read(cx).viewport().x.span() < zoom.x.span());
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: start,
+                    button: MouseButton::Left,
+                    click_count: 2,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            assert_eq!(plot.read(cx).viewport().mode, home);
+        });
     }
 }

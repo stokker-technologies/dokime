@@ -142,6 +142,7 @@ impl ExecutionCommandPhase {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod commands_client {
     #![allow(
         unused_variables,
@@ -284,6 +285,7 @@ pub mod commands_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod commands_server {
     #![allow(
         unused_variables,
@@ -591,6 +593,7 @@ pub struct ProgressSetResponse {
     pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod progress_client {
     #![allow(
         unused_variables,
@@ -757,6 +760,7 @@ pub mod progress_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod progress_server {
     #![allow(
         unused_variables,
@@ -1074,6 +1078,7 @@ pub struct SchemasGetResponse {
     pub next_page_token: ::prost::alloc::string::String,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod schemas_client {
     #![allow(
         unused_variables,
@@ -1192,6 +1197,7 @@ pub mod schemas_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod schemas_server {
     #![allow(
         unused_variables,

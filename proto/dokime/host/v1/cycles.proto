@@ -127,6 +127,8 @@ message CyclesCreateRequest {
   bool continue_automatically = 3;
   string source_cycle = 4;
   string request_id = 5;
+  // Operator display name, up to 80 characters. Blank uses the signed-in host user.
+  string operator = 6;
 }
 
 // CyclesCreateResponse for Cycles.Create.
@@ -252,10 +254,11 @@ enum CycleStatus {
 
 // ResultStatus choices.
 enum ResultStatus {
+  reserved 5;
+
   RESULT_STATUS_UNSPECIFIED = 0;
   RESULT_STATUS_PENDING = 1;
   RESULT_STATUS_PASSED = 2;
   RESULT_STATUS_FAILED = 3;
   RESULT_STATUS_BLOCKED = 4;
-  RESULT_STATUS_CANCELLED = 5;
 }

@@ -41,7 +41,6 @@ const PAD: f32 = 8.0;
 const LINE_WIDTH: f32 = 1.5;
 const DOT_RADIUS: f32 = 1.6;
 const COLOR_BAR: f32 = 10.0;
-const LEGEND_ROWS: usize = 3;
 const HOVER_REACH: f32 = 12.0;
 /// Minimum spacing of trajectory vertices in logical pixels.
 const PATH_SPACING: f32 = 1.5;
@@ -84,6 +83,8 @@ pub struct Text {
     pub text: String,
     pub size: f32,
     pub color: Color,
+    /// A unit symbol drawn after the text, a space apart, in a fainter ink.
+    pub unit: Option<(String, Color)>,
     pub horizontal: Align,
     pub vertical: Align,
 }
@@ -119,9 +120,27 @@ pub enum Primitive {
     Text(Text),
 }
 
+/// One trace as the legend shows it: its name, colour and the value under the cursor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReadoutEntry {
+    pub label: String,
+    pub color: Color,
+    pub value: Option<String>,
+}
+
+/// What the cursor reads, for a host that shows it outside the plot.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Readout {
+    /// The cursor's x, formatted like the axis.
+    pub x: Option<String>,
+    pub entries: Vec<ReadoutEntry>,
+}
+
 /// A plot ready to paint: primitives under the data, the data clipped to `area`, and primitives over it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
+    /// The legend's entries and the cursor's reading, drawn or not.
+    pub readout: Readout,
     /// Legend rectangles paired with trace keys.
     pub legend: Vec<(Rect, usize)>,
     pub area: Rect,
@@ -132,18 +151,59 @@ pub struct Scene {
     pub drawn: usize,
 }
 
+impl Rect {
+    fn zoomed(self, k: f32) -> Rect {
+        Rect {
+            x: self.x * k,
+            y: self.y * k,
+            w: self.w * k,
+            h: self.h * k,
+        }
+    }
+}
+
+impl Scene {
+    fn zoom(&mut self, k: f32) {
+        let point = |p: &mut [f32; 2]| *p = p.map(|v| v * k);
+        self.area = self.area.zoomed(k);
+        for (rect, _) in &mut self.legend {
+            *rect = rect.zoomed(k);
+        }
+        for primitive in self.under.iter_mut().chain(&mut self.data).chain(&mut self.over) {
+            match primitive {
+                Primitive::Line { points, width, .. } => {
+                    points.iter_mut().for_each(point);
+                    *width *= k;
+                }
+                Primitive::Fill { points, .. } => points.iter_mut().for_each(point),
+                Primitive::Rect { rect, .. } | Primitive::Image { rect, .. } => *rect = rect.zoomed(k),
+                Primitive::Dot { center, radius, .. } => {
+                    point(center);
+                    *radius *= k;
+                }
+                Primitive::Text(text) => {
+                    point(&mut text.at);
+                    text.size *= k;
+                }
+            }
+        }
+    }
+}
+
 /// Keeps what the last frame computed from unchanged data: rasters, so a frame that only moves
 /// the cursor reuses them, and column extents, so panning skips a pass over every point.
 #[derive(Debug, Default)]
 pub struct Cache {
+    /// Formats epoch milliseconds in the viewer's time zone, optionally including the date.
+    pub local_time: Option<fn(i64, bool) -> String>,
     cloud: Option<xy::Cloud>,
     columns: HashMap<usize, (Column, Column)>,
     previous_columns: HashMap<usize, (Column, Column)>,
 
     previous: HashMap<u64, Arc<Raster>>,
     current: HashMap<u64, Arc<Raster>>,
-    previous_extents: HashMap<(usize, usize), Option<Range>>,
-    extents: HashMap<(usize, usize), Option<Range>>,
+    previous_extents: HashMap<u64, Option<Range>>,
+    extents: HashMap<u64, Option<Range>>,
 }
 
 impl Cache {
@@ -156,11 +216,11 @@ impl Cache {
     /// A column's extent, computed once while the column lives. Columns are immutable shared
     /// slices, so their address and length identify their contents.
     fn extent(&mut self, column: &Column) -> Option<Range> {
-        let key = (column.as_ptr() as usize, column.len());
-        let range = match self.previous_extents.remove(&key) {
-            Some(range) => range,
-            None => extent(column),
-        };
+        self.cached_extent(hash((column.as_ptr(), column.len())), || extent(column))
+    }
+
+    fn cached_extent(&mut self, key: u64, compute: impl FnOnce() -> Option<Range>) -> Option<Range> {
+        let range = self.previous_extents.remove(&key).unwrap_or_else(compute);
         self.extents.insert(key, range);
         range
     }
@@ -196,6 +256,9 @@ pub struct Frame<'a> {
     /// Device pixels per pixel, for rasters.
     pub scale: f32,
     pub theme: &'a Theme,
+    /// How much larger than the plot's own sizes to draw text, strokes and hit areas, so a plot
+    /// follows the interface's text size; 1 draws them as designed.
+    pub zoom: f32,
     /// The cursor, in pixels, while it is over the plot.
     pub hover: Option<[f32; 2]>,
     /// Whole seconds the plot trails its sources, while that should show.
@@ -204,7 +267,22 @@ pub struct Frame<'a> {
 }
 
 /// Lays out and draws one frame.
-pub fn build(frame: Frame<'_>) -> Scene {
+pub fn build(mut frame: Frame<'_>) -> Scene {
+    let zoom = frame.zoom.max(0.25);
+    if zoom != 1.0 {
+        // Lay out on a smaller canvas, then draw it larger; rasters keep the device's resolution.
+        frame.size = frame.size.map(|v| v / zoom);
+        frame.hover = frame.hover.map(|p| p.map(|v| v / zoom));
+        frame.scale *= zoom;
+    }
+    let mut scene = draw(frame);
+    if zoom != 1.0 {
+        scene.zoom(zoom);
+    }
+    scene
+}
+
+fn draw(frame: Frame<'_>) -> Scene {
     frame.cache.begin();
     if !matches!(frame.plot, Plot::Xy(_)) {
         frame.cache.cloud = None;
@@ -213,16 +291,16 @@ pub fn build(frame: Frame<'_>) -> Scene {
         Plot::TimeSeries(p) => lines::time_series(p, frame),
         Plot::FrequencySeries(p) => {
             let mut axes = p.axes.clone();
+            axes.x_label = "Frequency".into();
             if axes.x_unit.is_empty() {
                 axes.x_unit = "Hz".into();
             }
             lines::time_series(
                 &TimeSeries {
                     title: p.title.clone(),
-                    x_label: "Frequency".into(),
-                    y_label: p.y_label.clone(),
                     axes,
-                    style: p.style,
+                    // A spectrum reads as bins, so its default line draws as bars.
+                    style: if p.style == LineStyle::Line { LineStyle::Bars } else { p.style },
                     y: p.y.clone(),
                     ..Default::default()
                 },
@@ -232,8 +310,6 @@ pub fn build(frame: Frame<'_>) -> Scene {
         Plot::XyInterval(p) => lines::time_series(
             &TimeSeries {
                 title: p.title.clone(),
-                x_label: p.x_label.clone(),
-                y_label: p.y_label.clone(),
                 axes: p.axes.clone(),
                 y: p.y.clone(),
                 ..Default::default()
@@ -274,10 +350,40 @@ mod tests {
             size: [800.0, 400.0],
             scale: 1.0,
             theme,
+            zoom: 1.0,
             hover,
             lag: Some(3),
             cache,
         }
+    }
+
+    #[test]
+    fn zoom_draws_text_and_hit_areas_larger_in_the_same_size() {
+        let plot = Plot::from(TimeSeries {
+            y: vec![sine(500), sine(400)],
+            ..Default::default()
+        });
+        let theme = Theme::light();
+        let (mut cache, mut view) = (Cache::default(), Viewport::new(Mode::Fit));
+        let plain = build(frame(&plot, &mut view, &theme, &mut cache, None));
+        let (mut cache, mut view) = (Cache::default(), Viewport::new(Mode::Fit));
+        let zoomed = build(Frame {
+            zoom: 1.5,
+            ..frame(&plot, &mut view, &theme, &mut cache, None)
+        });
+        let largest = |scene: &Scene| {
+            scene
+                .under
+                .iter()
+                .chain(&scene.over)
+                .filter_map(|p| if let Primitive::Text(t) = p { Some(t.size) } else { None })
+                .fold(0f32, f32::max)
+        };
+        assert!((largest(&zoomed) - largest(&plain) * 1.5).abs() < 0.01);
+        assert!(zoomed.area.right() <= 800.0 && zoomed.area.bottom() <= 400.0);
+        assert!(zoomed.area.w < plain.area.w);
+        let legend = |scene: &Scene| scene.legend.first().map_or(0.0, |(r, _)| r.h);
+        assert!(legend(&zoomed) > legend(&plain));
     }
 
     fn sine(count: usize) -> Trace {
@@ -289,6 +395,72 @@ mod tests {
             y: y.into(),
             ..Trace::default()
         }
+    }
+
+    #[test]
+    fn markers_share_one_row_outside_the_data() {
+        let (theme, mut cache, mut viewport) = (Theme::light(), Cache::default(), Viewport::new(Mode::Fit));
+        let mut plot = Plot::TimeSeries(TimeSeries {
+            y: vec![sine(1001)],
+            ..Default::default()
+        });
+        let plain = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        let Plot::TimeSeries(series) = &mut plot else { unreachable!() };
+        series.axes.markers = [(0., "First"), (0.01, "Adjacent"), (10., "Last")]
+            .map(|(x, label)| Marker {
+                x,
+                label: label.into(),
+                color: theme.foreground,
+            })
+            .into();
+        series.axes.bands.push(ReferenceBand {
+            min: 0.,
+            max: 1.,
+            label: "Nominal".into(),
+            color: theme.foreground,
+        });
+        let marked = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        assert_eq!(marked.area.y, plain.area.y + 2. * ROW);
+        assert_eq!(marked.area.bottom(), plain.area.bottom());
+        let mut labels = vec![];
+        for item in &marked.over {
+            if let Primitive::Text(t) = item
+                && matches!(t.text.as_str(), "First" | "Adjacent" | "Last" | "Nominal")
+            {
+                assert!(t.at[1] >= plain.area.y && t.at[1] + t.size <= marked.area.y);
+                assert!(t.at[0] >= marked.area.x && t.at[0] + text_width(&t.text, t.size) <= marked.area.right());
+                labels.push(t.text.as_str());
+            }
+        }
+        assert_eq!(labels, ["Nominal", "First", "Last"]);
+    }
+
+    #[test]
+    fn spectra_draw_bars_and_axis_units_apart() {
+        let plot = Plot::from(FrequencySeries {
+            axes: Axes {
+                y_label: "Voltage".into(),
+                y_unit: "V".into(),
+                ..Default::default()
+            },
+            y: vec![Trace {
+                x: vec![10., 20., 30.].into(),
+                y: vec![1., 5., 2.].into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let (theme, mut cache, mut view) = (Theme::light(), Cache::default(), Viewport::new(Mode::Fit));
+        let scene = build(frame(&plot, &mut view, &theme, &mut cache, None));
+        assert_eq!(scene.data.iter().filter(|p| matches!(p, Primitive::Rect { .. })).count(), 3);
+        let title = |name: &str| {
+            scene.over.iter().find_map(|p| match p {
+                Primitive::Text(t) if t.text == name => t.unit.as_ref().map(|(unit, _)| unit.clone()),
+                _ => None,
+            })
+        };
+        assert_eq!(title("Voltage").as_deref(), Some("V"));
+        assert_eq!(title("Frequency").as_deref(), Some("Hz"));
     }
 
     #[test]
@@ -312,8 +484,114 @@ mod tests {
         assert!(viewport.y.min < -1.1 && viewport.y.max > 1.1);
         let texts: Vec<&str> =
             scene.over.iter().filter_map(|p| if let Primitive::Text(t) = p { Some(t.text.as_str()) } else { None }).collect();
-        assert!(texts.contains(&"Falling behind · 3 s"));
+        assert!(texts.contains(&"Falling Behind · 3 s"));
         assert!(texts.iter().any(|text| text.starts_with("Sine ")), "the legend shows hovered values: {texts:?}");
+
+        // Measure the middle of each slope, excluding turning points and clipped ends.
+        #[cfg(not(target_arch = "wasm32"))]
+        for (width, periods) in [(480., 12.), (1024., 27.)] {
+            let trace = Trace {
+                x: (0..10001).map(|i| 1800000000. + i as f64 * periods / 10000.).collect(),
+                y: (0..10001).map(|i| (i as f64 * periods * std::f64::consts::TAU / 10000.).sin()).collect(),
+                color: Some(Color::hex(0xffffff)),
+                ..Default::default()
+            };
+            let plot = Plot::from(TimeSeries { y: vec![trace], ..Default::default() });
+            let size = [width, 240.];
+            let mut view = Viewport::new(Mode::Fit);
+            let mut scene = build(Frame {
+                size,
+                ..frame(&plot, &mut view, &theme, &mut cache, None)
+            });
+            scene.over.clear();
+            scene.under.clear();
+            let a = scene.area;
+            for scale in [1., 1.25, 1.5, 2.] {
+                let png = crate::export::png(&scene, size, scale, Color::hex(0), &[]).unwrap();
+                let pixels = resvg::tiny_skia::Pixmap::decode_png(&png).unwrap();
+                let mut ink = vec![0u64; periods as usize * 2 + 1];
+                for y in (a.y * scale + a.h * scale * 0.25) as u32..((a.y + a.h * 0.75) * scale) as u32 {
+                    for x in 0..pixels.width() {
+                        let edge = (((x as f32 / scale - a.x) / a.w) * periods as f32 * 2.).round() as usize;
+                        if edge > 0 && edge + 1 < ink.len() {
+                            ink[edge] += pixels.pixel(x, y).unwrap().red() as u64;
+                        }
+                    }
+                }
+                let edges = &ink[1..ink.len() - 1];
+                assert!(edges.iter().max().unwrap() * 100 < edges.iter().min().unwrap() * 115, "{width} {scale}: {edges:?}");
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn dense_ac_covers_the_raw_polyline() {
+        let trace = Trace {
+            x: (0..=45000).map(|i| i as f64 / 1000.).collect(),
+            y: (0..=45000).map(|i| (i as f64 * std::f64::consts::TAU * 50. / 1000.).sin()).collect(),
+            color: Some(Color::hex(0xffffff)),
+            ..Default::default()
+        };
+        let plot = Plot::TimeSeries(TimeSeries {
+            y: vec![trace.clone()],
+            style: LineStyle::LinePoints,
+            ..Default::default()
+        });
+        let (theme, mut cache, mut view) = (Theme::dark(), Cache::default(), Viewport::new(Mode::Fit));
+        for width in [480., 927., 1280.] {
+            let size = [width, 184.];
+            for scale in [1., 1.25, 1.5, 2.] {
+                let mut scene = build(Frame {
+                    size,
+                    scale,
+                    ..frame(&plot, &mut view, &theme, &mut cache, None)
+                });
+                scene.over.clear();
+                scene.under.clear();
+                let map = Mapping { area: scene.area, x: view.x, y: view.y };
+                let paint = |scene: &Scene| {
+                    let png = crate::export::png(scene, size, scale, Color::hex(0), &[]).unwrap();
+                    resvg::tiny_skia::Pixmap::decode_png(&png).unwrap()
+                };
+                let reduced = paint(&scene);
+                scene.data = vec![Primitive::Line {
+                    points: trace.x.iter().zip(trace.y.iter()).map(|(&x, &y)| map.point(x, y)).collect(),
+                    color: trace.color.unwrap(),
+                    width: LINE_WIDTH,
+                }];
+                let raw = paint(&scene);
+                for x in (map.area.x * scale).ceil() as u32..(map.area.right() * scale) as u32 {
+                    let ink = |p: &resvg::tiny_skia::Pixmap, y| p.pixel(x, y).unwrap().red() > 127;
+                    let mut ys = (0..raw.height()).filter(|&y| ink(&raw, y));
+                    let first = ys.next().unwrap();
+                    let last = ys.next_back().unwrap();
+                    for y in 0..raw.height() {
+                        if y > first && y < last && ink(&raw, y) {
+                            assert!(ink(&reduced, y), "slit at {width} × {scale} ({x},{y})");
+                        }
+                        if ink(&reduced, y) {
+                            assert!(y + 1 >= first && y <= last + 1, "peak at {width} × {scale} ({x},{y}) raw {first}..{last}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn horizontal_selection_refits_xy_to_visible_points() {
+        let trace = Trace {
+            x: vec![0., 2., 1.].into(),
+            y: vec![3., 100., 5.].into(),
+            ..Default::default()
+        };
+        let plot = Plot::Xy(Xy { y: vec![trace], ..Default::default() });
+        let (theme, mut cache, mut viewport) = (Theme::light(), Cache::default(), Viewport::new(Mode::Fit));
+        build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        viewport.select(Range { min: 0., max: 0.6 }, Range::UNIT);
+        build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        assert_eq!(viewport.y, Range { min: 3., max: 5. }.padded(0.05));
     }
 
     #[test]
@@ -327,12 +605,7 @@ mod tests {
             }),
             ..base
         };
-        let mut plot = Plot::from(Xy {
-            y: vec![trace],
-            x_label: "x".into(),
-            y_label: "y".into(),
-            ..Xy::default()
-        });
+        let mut plot = Plot::from(Xy { y: vec![trace], ..Xy::default() });
         let (theme, mut cache) = (Theme::dark(), Cache::default());
         let mut viewport = Viewport::new(Mode::Fit);
         let first = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
@@ -346,6 +619,33 @@ mod tests {
         xy.shown_until = Some(3);
         let cut = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
         assert!(!Arc::ptr_eq(&image(&first).unwrap(), &image(&cut).unwrap()));
+    }
+
+    #[test]
+    fn appended_trajectory_matches_a_fresh_path_and_preserves_the_old_frame() {
+        let path = |values: &[f64]| {
+            Plot::Xy(Xy {
+                style: XyStyle::Trajectory,
+                append_id: Some(7),
+                y: vec![Trace {
+                    x: values.into(),
+                    y: vec![0., 1., 0.5, 0.8][..values.len()].into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+        };
+        let (theme, mut cache, mut viewport) = (Theme::dark(), Cache::default(), Viewport::new(Mode::Fit));
+        let draw = |plot: &Plot, viewport: &mut Viewport, cache: &mut Cache| {
+            let scene = build(frame(plot, viewport, &theme, cache, None));
+            let Primitive::Image { raster, .. } = &scene.data[0] else { unreachable!() };
+            raster.clone()
+        };
+        let first = draw(&path(&[0., 1., 0.3]), &mut viewport, &mut cache);
+        let next = path(&[0., 1., 0.3, 0.2]);
+        let appended = draw(&next, &mut viewport, &mut cache);
+        assert_ne!(first.rgba, appended.rgba);
+        assert_eq!(appended, draw(&next, &mut viewport, &mut Cache::default()));
     }
 
     #[test]

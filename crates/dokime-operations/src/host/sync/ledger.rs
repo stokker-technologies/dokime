@@ -279,11 +279,16 @@ pub async fn exchange(context: &Context, transport: &Transport, own: &str, files
         let Some((_, name)) = file.path.split_once('/').filter(|(other, _)| format!("{other}/") != own) else {
             continue;
         };
-        let seen = (file.length, file.modified.map(|at| (at.seconds, at.nanos)));
-        if name != FILE || context.sync.seen(&file.path) == Some(seen) || context.host.shutting_down() {
+        if name != FILE || context.host.shutting_down() {
             continue;
         }
-        let ledger = Ledger::decode(fetch(transport, &file.path, file.length).await?.as_slice())?;
+        // Archive toggles can keep the same file length and the store's timestamp can be coarse or absent.
+        let bytes = fetch(transport, &file.path, file.length).await?;
+        let digest = Sha256::digest(&bytes).into();
+        if context.sync.seen(&file.path) == Some(digest) {
+            continue;
+        }
+        let ledger = Ledger::decode(bytes.as_slice())?;
         let mut settled = true;
         for remote in ledger.entries {
             context.sync.observe(remote.clock);
@@ -301,7 +306,7 @@ pub async fn exchange(context: &Context, transport: &Transport, own: &str, files
             }
         }
         if settled {
-            context.sync.mark_seen(&file.path, seen);
+            context.sync.mark_seen(&file.path, digest);
         }
     }
     if exchanged.merged > 0 {

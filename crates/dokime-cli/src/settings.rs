@@ -85,8 +85,7 @@ pub(crate) struct Settings {
     /// Bytes One Capture or Follow Pass Reads From One File.
     pub capture_read_bytes: NonZeroU64,
     pub captures: NonZeroUsize,
-    /// The Prefix of the Host's Native Credentials; Default `dokime`.
-    pub credential_namespace: String,
+    pub credential_namespace: Option<String>,
 }
 
 /* === Enums === */
@@ -124,7 +123,7 @@ impl Default for Settings {
             capture_files: NonZeroUsize::new(CaptureSettings::default().maximum_files).unwrap(),
             capture_read_bytes: NonZeroU64::new(CaptureSettings::default().read_limit_bytes).unwrap(),
             captures: NonZeroUsize::new(CaptureSettings::default().maximum_captures).unwrap(),
-            credential_namespace: CredentialNamespace::DEFAULT.into(),
+            credential_namespace: None,
         }
     }
 }
@@ -168,7 +167,7 @@ impl Settings {
         }
     }
     pub fn credentials(&self) -> Result<CredentialNamespace> {
-        Ok(CredentialNamespace::new(self.credential_namespace.clone())?)
+        Ok(CredentialNamespace::configured(self.credential_namespace.clone())?)
     }
     pub fn host(&self, controlled: bool) -> Result<HostSettings> {
         let clock: Arc<dyn SchedulerClock> = if controlled { Arc::new(ControlledClock::new(0)) } else { Arc::new(WallClock) };

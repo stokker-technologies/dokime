@@ -22,8 +22,10 @@ description = "Dokime GPUI desktop."
 dokime-client-internal.workspace = true
 dokime-packaging.workspace = true
 dokime-plots.workspace = true
+dokime-presentation.workspace = true
 dokime-runtime.workspace = true
 dokime-sdk = { package = "dokime", path = "../../sdk/rust" }
+dokime-protocol.workspace = true
 gpui-kit.workspace = true
 harmos-protocol.workspace = true
 harmos-runtime.workspace = true
@@ -39,17 +41,68 @@ tokio-util = { workspace = true, features = ["rt"] }
 tokio.workspace = true
 tonic = { workspace = true, features = ["channel", "tls-aws-lc", "tls-native-roots"] }
 tracing.workspace = true
+tracing-subscriber.workspace = true
 url = { version = "2.5.9" }
+mime_guess = { version = "2.0.5", default-features = false }
 zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Authorization"] }
+raw-window-handle = { version = "0.6.2" }
+windows = { workspace = true, features = [
+  "UI_ViewManagement",
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security_Authorization",
+  "Win32_System_SystemServices",
+  "Win32_System_WinRT",
+  "Win32_UI_Input_Pointer",
+  "Win32_UI_Input_Touch",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+dokime-packaging = { workspace = true, features = ["icons"] }
+tauri-winres.workspace = true
 
 [dev-dependencies]
-dokime-test-support.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+dokime-test-support = { workspace = true }
+prost.workspace = true
+gpui-kit = { workspace = true, features = ["test-support"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
-tracing-subscriber.workspace = true
 rayon.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies.chrono]
+version = "0.4.46"
+
+[dependencies.sha2]
+workspace = true
+[dependencies.toml]
+workspace = true
+[dependencies.base64]
+workspace = true
+[dependencies.semver]
+workspace = true
+[dependencies.minisign-verify]
+version = "0.3.2"
+[dependencies.reqwest]
+workspace = true
+features = ["blocking"]
+[dependencies.flate2]
+workspace = true
+[dependencies.tar]
+workspace = true
+[target.'cfg(windows)'.dependencies.windows-sys]
+workspace = true
+features = ["Win32_System_Threading"]
+
+[dependencies.uuid]
+workspace = true
+
+[[test]]
+name = "frames"
+path = "src/plots/measure.rs"

@@ -329,12 +329,14 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         port = self.host.add_insecure_port("127.0.0.1:0")
         await self.host.start()
         self.addAsyncCleanup(self.host.stop, None)
-        self.client = await connect(f"http://127.0.0.1:{port}")
+        self.client = await connect(f"http://127.0.0.1:{port}", operator="Ada")
         self.addAsyncCleanup(self.client.close)
 
     async def test_create_lookup_controls_and_mutation_replay(self) -> None:
         cycle = await self.client.cycle(label="Capture", request_id="cycle-id")
-        self.assertEqual(self.trace[-1], cycles_pb2.CyclesCreateRequest(metadata={"label": "Capture"}, request_id="cycle-id"))
+        self.assertEqual(
+            self.trace[-1], cycles_pb2.CyclesCreateRequest(metadata={"label": "Capture"}, request_id="cycle-id", operator="Ada")
+        )
         await self.client.cycle(label="Capture", request_id="cycle-id")
         self.assertEqual(self.trace[-2], self.trace[-1])
         cases = await self.client.cases.materialize(
@@ -354,6 +356,7 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         execution = await cycle.execution(cases[0], request_id="execution-id")
         request = self.trace[-1]
         assert isinstance(request, executions_pb2.ExecutionsCreateRequest)
+        self.assertEqual(request.operator, "Ada")
         self.assertEqual(request.parent, "cycle")
         self.assertEqual(request.executions[0].case_id, "case")
         self.assertEqual(request.request_id, "execution-id")
@@ -369,7 +372,9 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.trace[-2:],
             [
-                executions_pb2.ExecutionsStartRequest(name="execution", mode="EXECUTION_MODE_AUTOMATIC", request_id="start-id"),
+                executions_pb2.ExecutionsStartRequest(
+                    name="execution", operator="Ada", mode="EXECUTION_MODE_AUTOMATIC", request_id="start-id"
+                ),
                 executions_pb2.ExecutionsStopRequest(name="execution", request_id="stop-id"),
             ],
         )
@@ -535,8 +540,12 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         self.trace.clear()
         self.assertEqual(await execution.seal(request_id="seal-id"), Outcome(ResultStatus.PASSED, "evaluated", "Evaluated"))
         self.assertEqual(self.trace, [executions_pb2.ExecutionsSealRequest(name="execution", request_id="seal-id")])
-        self.outcome = executions_pb2.ExecutionOutcome(not_evaluated={"termination": "TERMINATION_CANCELLED", "reason": "Interrupted"})
-        self.assertEqual(await execution.seal(), Outcome(ResultStatus.PENDING, "not_evaluated", "Interrupted", Termination.CANCELLED))
+        self.outcome = executions_pb2.ExecutionOutcome(
+            not_evaluated={"termination": "TERMINATION_STOPPED", "reason": "Stopped by the Operator"}
+        )
+        self.assertEqual(
+            await execution.seal(), Outcome(ResultStatus.PENDING, "not_evaluated", "Stopped by the Operator", Termination.STOPPED)
+        )
         self.outcome = executions_pb2.ExecutionOutcome(
             declared={"status": "RESULT_STATUS_FAILED", "reason": "Imported", "importer": "reader"}
         )
@@ -556,7 +565,7 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.trace,
             [
-                executions_pb2.ExecutionsStartRequest(name="execution", mode="EXECUTION_MODE_AUTOMATIC", request_id="run"),
+                executions_pb2.ExecutionsStartRequest(name="execution", operator="Ada", mode="EXECUTION_MODE_AUTOMATIC", request_id="run"),
                 progress_pb2.ProgressWatchRequest(name="execution"),
             ],
         )

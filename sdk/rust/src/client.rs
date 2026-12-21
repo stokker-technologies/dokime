@@ -74,6 +74,7 @@ use tonic::transport::Channel;
 pub struct Client {
     resources: resources::Root,
     context: CallOptions,
+    operator: String,
     reconnect_timeout: Duration,
     lifetime: Arc<handles::Lifetime>,
 }
@@ -91,6 +92,7 @@ impl Client {
         Ok(Self {
             resources,
             context: CallOptions::default(),
+            operator: String::new(),
             reconnect_timeout: connection::RECONNECT_TIMEOUT,
             lifetime: Arc::new(handles::Lifetime::default()),
         })

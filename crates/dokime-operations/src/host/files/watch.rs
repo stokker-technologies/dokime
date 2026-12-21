@@ -19,7 +19,6 @@
 
 // Third Party Imports
 use tokio::sync::mpsc;
-use tokio::time;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::Status;
 
@@ -99,12 +98,8 @@ pub async fn handle(context: &Context, request: FilesWatchRequest) -> Result<Out
         };
         tokio::select! {
             _ = sender.closed() => {},
-            result = time::timeout(context.settings.watch_timeout, work) => {
-                match result {
-                    Ok(Ok(())) => {},
-                    Ok(Err(cause)) => { let _ = sender.send(Err(crate::host::status(cause))).await; },
-                    Err(_) => { let _ = sender.send(Err(crate::host::reopen(ID))).await; },
-                }
+            result = work => if let Err(cause) = result {
+                let _ = sender.send(Err(crate::host::status(cause))).await;
             }
         }
     });

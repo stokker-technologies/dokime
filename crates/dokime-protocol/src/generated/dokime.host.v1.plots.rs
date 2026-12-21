@@ -253,24 +253,6 @@ pub struct PlotHistogramSeries {
     pub bins: ::prost::alloc::vec::Vec<PlotHistogramBin>,
     #[prost(uint64, tag = "3")]
     pub count: u64,
-    #[prost(message, optional, tag = "4")]
-    pub statistics: ::core::option::Option<PlotHistogramStatistics>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PlotHistogramStatistics {
-    #[prost(message, optional, tag = "1")]
-    pub mean: ::core::option::Option<super::super::super::model::v1::Value>,
-    #[prost(message, optional, tag = "2")]
-    pub median: ::core::option::Option<super::super::super::model::v1::Value>,
-    #[prost(double, tag = "3")]
-    pub std: f64,
-    #[prost(double, tag = "4")]
-    pub rms: f64,
-    #[prost(message, optional, tag = "5")]
-    pub min: ::core::option::Option<super::super::super::model::v1::Value>,
-    #[prost(message, optional, tag = "6")]
-    pub max: ::core::option::Option<super::super::super::model::v1::Value>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -315,8 +297,8 @@ pub struct PlotPayload {
     pub cycle_started_at: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(message, optional, tag = "14")]
     pub analysis: ::core::option::Option<PlotAnalysis>,
-    #[prost(message, repeated, tag = "16")]
-    pub summaries: ::prost::alloc::vec::Vec<PlotSeriesSummary>,
+    #[prost(message, optional, tag = "16")]
+    pub statistics: ::core::option::Option<PlotStatistics>,
     #[prost(double, optional, tag = "17")]
     pub bucket_width_s: ::core::option::Option<f64>,
     #[prost(message, optional, tag = "18")]
@@ -362,25 +344,35 @@ pub struct PlotSeries {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PlotSeriesSummary {
+pub struct PlotStatistics {
+    #[prost(message, repeated, tag = "1")]
+    pub columns: ::prost::alloc::vec::Vec<PlotStatisticColumn>,
+    #[prost(message, repeated, tag = "2")]
+    pub rows: ::prost::alloc::vec::Vec<PlotStatisticRow>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PlotStatisticColumn {
     #[prost(string, tag = "1")]
-    pub series_id: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "2")]
-    pub count: u64,
-    #[prost(message, optional, tag = "3")]
-    pub min: ::core::option::Option<super::super::super::model::v1::Value>,
-    #[prost(message, optional, tag = "4")]
-    pub max: ::core::option::Option<super::super::super::model::v1::Value>,
-    #[prost(message, optional, tag = "5")]
-    pub mean: ::core::option::Option<super::super::super::model::v1::Value>,
-    #[prost(message, optional, tag = "6")]
-    pub median: ::core::option::Option<super::super::super::model::v1::Value>,
-    #[prost(double, optional, tag = "7")]
-    pub std: ::core::option::Option<f64>,
-    #[prost(double, optional, tag = "8")]
-    pub rms: ::core::option::Option<f64>,
-    #[prost(message, optional, tag = "9")]
-    pub window: ::core::option::Option<PlotWindow>,
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub unit: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PlotStatisticRow {
+    #[prost(message, repeated, tag = "1")]
+    pub cells: ::prost::alloc::vec::Vec<PlotStatisticCell>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PlotStatisticCell {
+    #[prost(message, optional, tag = "1")]
+    pub value: ::core::option::Option<super::super::super::model::v1::Value>,
+    #[prost(string, optional, tag = "2")]
+    pub unit: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -614,6 +606,7 @@ impl PlotStreamKind {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod snapshots_client {
     #![allow(
         unused_variables,
@@ -756,6 +749,7 @@ pub mod snapshots_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod snapshots_server {
     #![allow(
         unused_variables,
@@ -1053,6 +1047,7 @@ pub struct PlotSettingsValue {
     pub traces: ::prost::alloc::vec::Vec<super::super::super::model::v1::Trace>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod settings_client {
     #![allow(
         unused_variables,
@@ -1195,6 +1190,7 @@ pub mod settings_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod settings_server {
     #![allow(
         unused_variables,

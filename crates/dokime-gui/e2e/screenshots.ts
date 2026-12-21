@@ -490,7 +490,7 @@ try {
         "report",
         () =>
           session.execute(
-            "const doc = document.querySelector('#screenshot-report')?.contentDocument; if (!doc) return false; const row = doc.querySelector('li[data-level=case] button[data-tree-select]'); if (!doc.querySelector('[data-execution-section=Report]')) row?.click(); doc.querySelector('[data-execution-section=Report]')?.scrollIntoView({block:'start'}); return doc.querySelectorAll('.uplot canvas').length > 0",
+            "const doc = document.querySelector('#screenshot-report')?.contentDocument; if (!doc) return false; const report = doc.querySelector('[data-execution-section=Report]'); report?.scrollIntoView({block:'start'}); return Boolean(report?.querySelector('canvas[width]'))",
           ),
         async (theme) => {
           await session.goto(route);

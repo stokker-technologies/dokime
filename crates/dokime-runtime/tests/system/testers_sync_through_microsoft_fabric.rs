@@ -28,7 +28,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 // Local Imports
-use dokime_protocol::host::{CycleWritable, ExecutionWritable, SyncSettings, WorkstationSettings};
+use dokime_protocol::host::{CycleWritable, ExecutionWritable, SyncSettings};
 use dokime_runtime::{Host, PluginProcess};
 use dokime_storage::ExecutionState;
 use plugin_fabric_standin::Lake;
@@ -209,14 +209,9 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
             // The Bench Seals an Execution, and Turning Sync On Brings It to the Desk Through OneLake
 
             step("The Bench Seals an Execution, and Turning Sync On Brings It to the Desk Through OneLake");
-            let names = WorkstationSettings {
-                operator: "Ada Lovelace".into(),
-                machine: "Bench 3".into(),
-            };
-            bench.configure_workstation(names.clone()).await?;
             let runner = bench.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let origin_value = bench.materialize(&runner, "execution.execution.capture", super::support::parameters(21.0, 0, true)).await?;
-            let cycle = bench.start_cycle(vec![origin_value]).await?;
+            let cycle = bench.start_cycle(vec![origin_value], "Ada Lovelace").await?;
             let cycle_id = cycle.identifier.clone();
             let execution = cycle.executions[0].clone();
             let prompt = bench.next_prompt(&execution).await?;
@@ -236,7 +231,11 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
             assert_eq!(copy.execution.outcome, sealed.execution.outcome);
             assert_eq!(copy.execution.provenance.expect("synced executions record where they ran").seal, sealed.seal);
             let summary = desk.execution_detail(&execution).await?.execution.and_then(|detail| detail.summary).unwrap_or_default();
-            assert_eq!((summary.operator, summary.machine), (names.operator, names.machine), "every tester sees who ran it and where");
+            assert_eq!(
+                (summary.operator, summary.machine),
+                ("Ada Lovelace".into(), sealed.execution.machine.clone()),
+                "every tester sees who ran it and where"
+            );
 
             // The Lakehouse Holds the Bench's Archive and Ledger, and No Half-Written File
 
@@ -269,7 +268,7 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                     assert!(String::from_utf8_lossy(metadata).contains("keyColumns"), "{table} declares its keys");
                 }
                 let executions = landed("executions").unwrap_or_default();
-                for value in [execution.as_str(), "Ada Lovelace", "Bench 3"] {
+                for value in [execution.as_str(), "Ada Lovelace", &sealed.execution.machine] {
                     assert!(executions.windows(value.len()).any(|window| window == value.as_bytes()), "the executions row holds {value}");
                 }
                 // Each Record Type Lands as Its Own Table, Each Field a Column Beside the Step It Was Recorded In
@@ -345,21 +344,36 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
             })
             .await?;
 
-            // Edits Made After the Seal Reach Power BI, Including on an Execution Another Tester Ran
+            eventually("Republish the Renamed Cycle", || async {
+                let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
+                Ok(lake.files.iter().any(|(name, file)| {
+                    name.starts_with(&format!("{ZONE}/cycles/edit-"))
+                        && file.visible.windows(renamed.label.len()).any(|window| window == renamed.label.as_bytes())
+                }))
+            })
+            .await?;
 
-            step("Edits Made After the Seal Reach Power BI, Including on an Execution Another Tester Ran");
-            let relabelled = ExecutionWritable {
-                label: "Retested at the Desk".into(),
-                ..desk.execution_detail(&execution).await?.value.unwrap_or_default()
+            // Each Archive Change Reaches the Host That Ran the Execution and Publishes a Fresh Power BI Row.
+            let publications = || -> Result<usize, Box<dyn Error>> {
+                let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
+                Ok(lake
+                    .files
+                    .iter()
+                    .filter(|(name, file)| {
+                        name.starts_with(&format!("{ZONE}/executions/edit-"))
+                            && file.visible.windows(execution.len()).any(|window| window == execution.as_bytes())
+                    })
+                    .count())
             };
-            desk.edit_execution(&execution, relabelled).await?;
-            for (table, label) in [("executions", "Retested at the Desk"), ("cycles", renamed.label.as_str())] {
-                eventually("Republish the Edited Rows", || async {
-                    let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
-                    Ok(lake.files.iter().any(|(name, file)| {
-                        name.starts_with(&format!("{ZONE}/{table}/edit-"))
-                            && file.visible.windows(label.len()).any(|window| window == label.as_bytes())
-                    }))
+            for archived in [true, false] {
+                let before = publications()?;
+                let value = ExecutionWritable {
+                    archived,
+                    ..desk.execution_detail(&execution).await?.value.unwrap()
+                };
+                desk.edit_execution(&execution, value).await?;
+                eventually("Republish the Archive Change", || async {
+                    Ok(bench.execution_detail(&execution).await?.value.is_some_and(|v| v.archived == archived) && publications()? > before)
                 })
                 .await?;
             }

@@ -20,7 +20,6 @@ use std::{collections::BTreeSet, env, fs};
 use std::{error::Error, num::NonZeroUsize, path::PathBuf, sync::Arc, time::Duration};
 
 // Third Party Imports
-use base64::{Engine, engine::general_purpose::STANDARD};
 use harmos_protocol::model;
 use harmos_protocol::model::{Declarations, StreamDeclaration};
 use prost::Message;
@@ -75,7 +74,6 @@ use dokime_protocol::host::ExecutionsListRequest;
 use dokime_protocol::host::FilesGetRequest;
 use dokime_protocol::host::FilesReadRequest;
 use dokime_protocol::host::PromptsListRequest;
-use dokime_protocol::host::ReportCapture;
 use dokime_protocol::host::ReportsCreateRequest;
 use dokime_protocol::host::SuitesGetRequest;
 use dokime_protocol::host::SuitesListRequest;
@@ -820,18 +818,7 @@ fn bench_execution_prompts_evidence_and_report() -> Result<(), Box<dyn Error>> {
             .await?;
             assert!(exported.is_some());
             let html = fs::read(destination)?;
-            let html = str::from_utf8(&html)?;
-            let marker =
-                html.find("id=\"hub-report-data\"").or_else(|| html.find("id=hub-report-data")).ok_or("Open Report: Missing Capture")?;
-            let data = html[marker..]
-                .split_once('>')
-                .ok_or("Open Report: Missing Data")?
-                .1
-                .split_once("</script>")
-                .ok_or("Open Report: Incomplete Data")?
-                .0;
-            let data = STANDARD.decode(data.trim())?;
-            let capture = ReportCapture::decode(data.as_slice())?;
+            let capture = dokime_operations::host::reports::embedded(&html)?;
             let detail = capture.executions[0].detail.as_ref().unwrap().execution.as_ref().unwrap();
             let summary = detail.summary.as_ref().unwrap();
             assert!(

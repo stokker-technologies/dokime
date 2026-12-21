@@ -29,8 +29,11 @@ use crate::{ControlledClock, HostSettings, PlacementSettings, SchedulerClock, cl
 use dokime::plugin::State;
 use dokime::templates::{Context, Criterion, Handler, Producer, Record, Step, Stream, Template};
 use dokime::{Plugin, Suite, Termination};
-use dokime_operations::host::ClientSettings;
-use dokime_protocol::host::{CaseStatus, CasesListRequest, CriterionStatus, ExecutionsStepsRequest, evidence::RecordsAppendRequest};
+use dokime_operations::host::{ClientSettings, reports};
+use dokime_protocol::host::{
+    CaseStatus, CasesListRequest, CriterionStatus, EvaluatedOutcome, ExecutionOutcome, ExecutionsStepsRequest, ReportSubject,
+    ReportsCreateRequest, ResultStatus, StepStatus, evidence::RecordsAppendRequest, execution_outcome, report_subject,
+};
 use dokime_storage::ExecutionState;
 use dokime_test_support::credentials;
 
@@ -212,12 +215,38 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
             let host = &server.host;
             let cases = client.cases().materialize::<()>().await?;
             let cycle = client.cycle("Waits").await?;
+            let short = cycle.execution(&cases[0]).await?;
             let execution = cycle.execution(&cases[0]).await?;
             let execution = execution.identifier().to_owned();
 
             // Wait Until the Actual Host Sleep Is Pending, Then Stop It, Pause Through It or Let It Elapse.
-            let run = host.start_execution(&execution).await?;
+            let run = host.start_execution(&execution, "").await?;
             clock.waiting.notified().await;
+            // Poll Save Report Between the Short Run's Close and Seal While Its Sibling Sleeps.
+            let id = short.identifier();
+            host.executions.track(&[id.into()])?;
+            let outcome = ExecutionOutcome {
+                attribution: Some(execution_outcome::Attribution::Evaluated(EvaluatedOutcome {
+                    status: ResultStatus::Passed as i32,
+                    ..Default::default()
+                })),
+            };
+            host.store.close(id, Termination::Completed, outcome).await?;
+            let request = ReportsCreateRequest {
+                subject: Some(ReportSubject {
+                    kind: Some(report_subject::Kind::Execution(id.into())),
+                }),
+                request_id: "download".into(),
+            };
+            let context = &host.assembly.as_ref().unwrap().context;
+            let (report, seal) = tokio::join!(biased; reports::create::handle(context, request), async {
+                host.store.seal(id, Default::default())?;
+                host.executions.finish_progress(id, None)
+            });
+            seal?;
+            assert!(report?.file.is_some());
+            assert_eq!(host.store.cut(id)?.state, ExecutionState::Sealed);
+            assert!(host.execution_controls(&execution)?.running);
             let woke = match action {
                 "stop" => {
                     host.stop_execution(&execution)?;
@@ -260,8 +289,12 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
             }
             // A Criterion Says Whether It Passed, Raised an Error or Was Never Evaluated.
             let request = ExecutionsStepsRequest { name: execution.clone(), at: None };
-            let context = &host.assembly.as_ref().unwrap().context;
             let read = dokime_operations::host::executions::steps::handle(context, request).await?;
+            if action == "stop" {
+                assert_eq!(read.steps[0].status(), StepStatus::Stopped);
+                assert_eq!(read.steps[0].detail.as_ref().unwrap().message, "Stopped by the Operator");
+                assert_eq!(read.steps[1].status(), StepStatus::Skipped);
+            }
             assert_eq!(read.criteria[0].status(), criterion);
             assert_eq!(read.criteria[0].message().contains("Connect the Reference"), action == "raise");
             assert!(!snapshot.samples.is_empty());

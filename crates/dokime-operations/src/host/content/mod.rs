@@ -52,7 +52,7 @@ use crate::{
 use dokime_protocol::host::content::{ArtifactsCreateRequest, ArtifactsCreateResponse};
 use dokime_protocol::model::{ArtifactMetadata, ArtifactScope, ArtifactState};
 use dokime_storage::persisted::{self, Administration, Scope};
-use dokime_storage::{ExecutionState, Store, StoredArtifact};
+use dokime_storage::{Store, StoredArtifact};
 
 /* === Constants === */
 
@@ -154,13 +154,18 @@ pub async fn validate_root(context: &Context) -> Result<()> {
 
 pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<bool> {
     let metadata = file.metadata.as_ref().ok_or_else(|| Error::Invalid("Delete File: Supply Its Stored Identifier".into()))?;
-    match metadata.scope.as_deref().and_then(|scope| scope.split_once('/')) {
+    let scope = context.host.store().file_scope(&metadata.id)?;
+    match scope.as_deref().and_then(|scope| scope.split_once('/')) {
         Some(("root", _)) => return Ok(files::default::lookup(context, &file.sha256).await?.as_ref() == Some(file)),
-        Some(("cycle", owner)) if crate::host::cycles::stored::get(context, owner).await?.is_some_and(|cycle| cycle.sealed) => {
-            return Ok(true);
+        Some(("execution", execution)) => {
+            crate::host::evidence::require_open_execution(context, execution)?;
         }
-        Some(("execution", owner)) if context.host.store().metadata(owner)?.state != ExecutionState::Open => return Ok(true),
-        _ => {}
+        Some(("cycle", cycle)) => {
+            if crate::host::cycles::stored::get(context, cycle).await?.is_some_and(|cycle| cycle.sealed) {
+                return Ok(true);
+            }
+        }
+        _ => return Ok(false),
     }
     let schema =
         ObjectDefinition::of::<Administration>().schema().map_err(|source| Error::Invalid(format!("Check Retained Files: {source}")))?;

@@ -29,9 +29,11 @@ use std::{
 };
 
 // Third Party Imports
+use harmos::client::Watching;
 use harmos_protocol::model;
 use tokio::sync::Mutex;
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::{Code, Request, Status, transport::Endpoint};
@@ -42,14 +44,11 @@ use dokime_client_internal::BackendOverviewGetOptions;
 use dokime_client_internal::OperationsListOptions;
 use dokime_client_internal::StatusGetOptions;
 use dokime_sdk::StorageTransferSettings;
-use harmos_protocol::host::plugin_placement;
 
 use super::ConnectionTarget;
-use dokime_client_internal::{CallOptions, PluginsCreateOptions, PluginsWatchOptions};
+use dokime_client_internal::{CallOptions, PluginsWatchOptions};
 use dokime_runtime::{failure_text, status_failure};
-use dokime_sdk::FileReference;
 use harmos_protocol::host::PluginEntry;
-use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginValue};
 
 use dokime_runtime::services::LocalCredential;
 use dokime_runtime::{HostSettings, services};
@@ -64,9 +63,6 @@ use dokime_client_internal::host::StatusGetResponse;
 use dokime_client_internal::{Client, ClientSettings};
 
 /* === Constants === */
-
-/// How Long an Install May Take: the Host Answers Once the Plugin Is Ready, and a First Start May Build Its Environment.
-const INSTALL_TIMEOUT: Duration = Duration::from_secs(360);
 
 /* === Macros === */
 
@@ -186,28 +182,6 @@ impl Session {
         }
     }
 
-    /// Install a managed bundle, or upgrade the plugin it declares in place.
-    ///
-    /// The host stops the running bundle, starts the new one and answers once it is ready; when the new
-    /// bundle fails it brings the previous one back and answers with the failure.
-    pub async fn install_plugin(&self, plugin: &str, file: FileReference) -> Result<PluginEntry, Error> {
-        let placement = PluginPlacement {
-            kind: Some(plugin_placement::Kind::Managed(PluginManaged { sha256: file.sha256.clone() })),
-        };
-        let installing = self.with_timeout(INSTALL_TIMEOUT);
-        let options = PluginsCreateOptions {
-            bundle: Some(file),
-            context: installing.call_options()?,
-            ..Default::default()
-        };
-        installing
-            .execute(
-                "Plugins.Create",
-                installing.client.plugins.create_with(plugin.to_owned(), placement, PluginValue { enabled: true }, options),
-            )
-            .await
-    }
-
     pub fn call_options(&self) -> Result<CallOptions, Error> {
         let mut options = CallOptions::default();
         if let Some(authorization) = &self.authorization {
@@ -289,52 +263,49 @@ impl Session {
         }
         while tasks.try_join_next().is_some() {}
         tasks.spawn(async move {
-            let mut watch = match observer.execute("Plugins.Watch", observer.client.plugins.watch_with(options)).await {
-                Ok(watch) => watch,
-                Err(_) => return,
-            };
             let mut failures = HashMap::new();
             loop {
-                let event = tokio::select! {
-                    biased;
-                    _ = observer.cancellation.cancelled() => break,
-                    event = observer.execute("Plugins.Watch", watch.next()) => event,
+                let open = observer.client.plugins.watch_with(options.clone());
+                let mut watch = match observer.execute("Plugins.Watch", Watch::open(open)).await {
+                    Ok(watch) => watch,
+                    Err(_) => return,
                 };
-                let event = match event {
-                    Ok(Some(event)) => event.event,
-                    Ok(None) | Err(_) => break,
-                };
-                let entries = match event {
-                    Some(plugins_watch_response::Event::Snapshot(snapshot)) => {
-                        failures.retain(|name, _| snapshot.entries.iter().any(|entry| entry.name == *name));
-                        snapshot.entries
-                    }
-                    Some(plugins_watch_response::Event::Change(change)) => match change.kind {
-                        Some(plugin_change::Kind::Entry(entry)) => vec![entry],
-                        Some(plugin_change::Kind::Deleted(name)) => {
-                            failures.remove(&name);
-                            continue;
+                loop {
+                    let event = tokio::select! {
+                        biased;
+                        _ = observer.cancellation.cancelled() => return,
+                        event = watch.next() => event,
+                    };
+                    let event = match event {
+                        Ok(event) => event.event,
+                        Err(status) if status.code() == Code::DeadlineExceeded => break,
+                        Err(status) => {
+                            log_failure("Plugins.Watch", status.code(), &status_failure(&status), "");
+                            tokio::select! {
+                                _ = observer.cancellation.cancelled() => return,
+                                _ = tokio::time::sleep(Duration::from_secs(1)) => break,
+                            }
                         }
+                    };
+                    let entries = match event {
+                        Some(plugins_watch_response::Event::Snapshot(snapshot)) => {
+                            failures.retain(|name, _| snapshot.entries.iter().any(|entry| entry.name == *name));
+                            snapshot.entries
+                        }
+                        Some(plugins_watch_response::Event::Change(change)) => match change.kind {
+                            Some(plugin_change::Kind::Entry(entry)) => vec![entry],
+                            Some(plugin_change::Kind::Deleted(name)) => {
+                                failures.remove(&name);
+                                continue;
+                            }
+                            None => continue,
+                        },
+                        Some(plugins_watch_response::Event::ResyncRequired(_)) => break,
                         None => continue,
-                    },
-                    Some(plugins_watch_response::Event::ResyncRequired(_)) => {
-                        let options = PluginsWatchOptions {
-                            context: match observer.call_options() {
-                                Ok(options) => options,
-                                Err(_) => break,
-                            },
-                            ..Default::default()
-                        };
-                        watch = match observer.execute("Plugins.Watch", observer.client.plugins.watch_with(options)).await {
-                            Ok(watch) => watch,
-                            Err(_) => break,
-                        };
-                        continue;
+                    };
+                    for entry in entries {
+                        log_plugin_failure(&entry, &mut failures);
                     }
-                    None => continue,
-                };
-                for entry in entries {
-                    log_plugin_failure(&entry, &mut failures);
                 }
             }
         });
@@ -433,6 +404,9 @@ impl Connection {
         let result = Session::connect(&endpoint, Access::Local(server.credential().cloned()), &self.settings).await;
         match result {
             Ok(session) => {
+                if let Some(status) = crate::app::HOST_STATUS.get() {
+                    let _ = status.reload(Some(server.status().layer()));
+                }
                 self.server = Some(server);
                 self.session = Some(session.clone());
                 // Request failures are recorded by execute; observation is background work.
@@ -503,7 +477,11 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
     let stream_buffer = NonZeroUsize::new(8).expect("desktop stream buffer");
 
     #[cfg(test)]
-    let clock = Arc::new(ControlledClock::new(0));
+    let clock: Arc<dyn dokime_runtime::SchedulerClock> = if std::env::var_os("DOKIME_WORKSPACE_TEST").is_some() {
+        Arc::new(dokime_runtime::services::WallClock)
+    } else {
+        Arc::new(ControlledClock::new(0))
+    };
 
     #[cfg(not(test))]
     let clock = Arc::new(WallClock);
@@ -511,14 +489,9 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
     #[cfg(test)]
     let credentials = dokime_test_support::credentials::namespace();
 
-    // DOKIME_CREDENTIAL_NAMESPACE Configures the Desktop's Namespace, Default `dokime`.
     #[cfg(not(test))]
-    let credentials = match std::env::var("DOKIME_CREDENTIAL_NAMESPACE") {
-        Ok(namespace) => {
-            dokime_runtime::CredentialNamespace::new(namespace).expect("Start the Desktop: Correct DOKIME_CREDENTIAL_NAMESPACE")
-        }
-        Err(_) => dokime_runtime::CredentialNamespace::default(),
-    };
+    let credentials =
+        dokime_runtime::CredentialNamespace::configured(None).expect("Start the Desktop: Correct DOKIME_CREDENTIAL_NAMESPACE");
 
     ConnectionSettings {
         host: HostSettings {
@@ -539,7 +512,7 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
         services: services::ClientSettings {
             read_timeout: Duration::from_secs(30),
             mutation_timeout: Duration::from_secs(30),
-            watch_timeout: Duration::from_secs(3600),
+            watch_timeout: WATCH_TIMEOUT,
             max_cases: 1000,
             page_items: 1000,
             message_bytes: message_bytes.get(),
@@ -554,6 +527,45 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
         },
         connect_timeout: Duration::from_secs(30),
     }
+}
+
+/// The longest a host watch runs before the host ends it; watchers reopen at that point.
+pub(crate) const WATCH_TIMEOUT: Duration = Duration::from_secs(3600);
+
+pub(crate) struct Watch<T> {
+    opened: Instant,
+    stream: Watching<T>,
+}
+
+impl<T: Send + 'static> Watch<T> {
+    pub(crate) async fn open(open: impl Future<Output = Result<Watching<T>, Status>>) -> Result<Self, Status> {
+        let opened = Instant::now();
+        let stream = watch_reply(opened, open.await.map(Some)).await?;
+        Ok(Self { opened, stream })
+    }
+
+    pub(crate) async fn next(&mut self) -> Result<T, Status> {
+        watch_reply(self.opened, self.stream.next().await).await
+    }
+}
+
+/// Desktop readers already reopen on DeadlineExceeded. Hosts may finish cleanly or
+/// send a transport error near the hourly deadline. Limit rapid reopens to one per second.
+async fn watch_reply<T>(opened: Instant, reply: Result<Option<T>, Status>) -> Result<T, Status> {
+    match reply {
+        Ok(Some(value)) => return Ok(value),
+        Err(status) if status.code() != Code::DeadlineExceeded && !expired(opened) => return Err(status),
+        Ok(None) | Err(_) => {}
+    }
+    let retry = opened + Duration::from_secs(1);
+    if retry > Instant::now() {
+        tokio::time::sleep_until(retry).await;
+    }
+    Err(Status::deadline_exceeded("Watch ended"))
+}
+
+fn expired(opened: Instant) -> bool {
+    opened.elapsed() + Duration::from_secs(60) >= WATCH_TIMEOUT
 }
 
 /* === Private Functions === */
@@ -629,6 +641,33 @@ pub(super) fn validate_local(endpoint: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::{log_failure, log_plugin_failure};
+
+    #[tokio::test(start_paused = true)]
+    async fn clean_watch_ends_reopen_at_the_deadline_and_throttle_immediate_repeats() {
+        use tokio::time::{Duration, Instant, advance};
+
+        let opened = Instant::now();
+        advance(super::WATCH_TIMEOUT).await;
+        let deadline = Instant::now();
+        assert_eq!(super::watch_reply::<()>(opened, Ok(None)).await.unwrap_err().code(), Code::DeadlineExceeded);
+        assert_eq!(Instant::now(), deadline);
+        for _ in 0..2 {
+            let opened = Instant::now();
+            assert_eq!(super::watch_reply(opened, Ok(Some(7))).await.unwrap(), 7);
+            assert_eq!(super::watch_reply::<()>(opened, Ok(None)).await.unwrap_err().code(), Code::DeadlineExceeded);
+            assert!(opened.elapsed() >= Duration::from_secs(1));
+        }
+        let refusal = tonic::Status::permission_denied("denied");
+        assert_eq!(super::watch_reply::<()>(Instant::now(), Err(refusal)).await.unwrap_err().code(), Code::PermissionDenied);
+    }
+
+    #[test]
+    fn a_watch_expires_only_near_its_deadline() {
+        let now = tokio::time::Instant::now();
+        assert!(!super::expired(now));
+        let near = now.checked_sub(super::WATCH_TIMEOUT - std::time::Duration::from_secs(30)).expect("an hour back");
+        assert!(super::expired(near));
+    }
     use harmos_protocol::host::PluginEntry;
     use harmos_protocol::model::Failure;
     use std::collections::HashMap;
@@ -638,6 +677,9 @@ mod tests {
     };
     use tonic::Code;
     use tracing::Level;
+
+    // Keep first registration of the shared error callsite out of the subscriber change.
+    static LOG_TEST: Mutex<()> = Mutex::new(());
 
     #[derive(Clone)]
     struct Buffer(Arc<Mutex<Vec<u8>>>);
@@ -653,6 +695,7 @@ mod tests {
 
     #[test]
     fn plugin_failures_log_once_until_recovery_or_replacement() {
+        let _guard = LOG_TEST.lock().unwrap();
         let mut seen = HashMap::new();
         let failure = Failure {
             message: "bench_source".into(),
@@ -678,7 +721,7 @@ mod tests {
 
     #[tokio::test]
     async fn owned_host_keeps_one_observer_across_selection_and_clients() {
-        let root = tempfile::tempdir().unwrap();
+        let root = dokime_test_support::credentials::tempdir().unwrap();
         let connection = crate::connection::ConnectionSession::default();
         let owner = crate::native_session::DesktopSession::with_local_backend(
             connection.clone(),
@@ -701,6 +744,7 @@ mod tests {
 
     #[test]
     fn failures_log_structured_fields_without_payloads_at_default_levels() {
+        let _guard = LOG_TEST.lock().unwrap();
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let output = Buffer(Arc::clone(&bytes));
         let subscriber = tracing_subscriber::fmt()

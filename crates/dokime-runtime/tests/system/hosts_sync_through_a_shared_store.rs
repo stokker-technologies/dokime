@@ -83,10 +83,15 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
             // The Bench Seals an Execution
             let runner = bench.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let origin = bench.materialize(&runner, "execution.execution.capture", super::support::parameters(21.0, 0, true)).await?;
-            let cycle = bench.start_cycle(vec![origin]).await?;
+            let cycle = bench.start_cycle(vec![origin], "").await?;
             let cycle_id = cycle.identifier.clone();
             let execution = cycle.executions[0].clone();
             let prompt = bench.next_prompt(&execution).await?;
+            let labelled = ExecutionWritable {
+                label: "Checked at the Bench".into(),
+                ..bench.execution_detail(&execution).await?.value.unwrap()
+            };
+            bench.edit_execution(&execution, labelled.clone()).await?;
             super::support::answer(&bench, &execution, prompt)?;
             cycle.wait().await?;
             let sealed = bench.execution(&execution)?;
@@ -94,7 +99,7 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
             // The Desk Is Running an Execution of Its Own, Waiting at a Prompt
             let tester = desk.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let origin = desk.materialize(&tester, "execution.execution.capture", super::support::parameters(7.0, 0, true)).await?;
-            let running = desk.start_cycle(vec![origin]).await?;
+            let running = desk.start_cycle(vec![origin], "").await?;
             let own = running.executions[0].clone();
             let prompt = desk.next_prompt(&own).await?;
 
@@ -153,13 +158,17 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
                 Ok(read.label == renamed.label && read.archived)
             })
             .await?;
-            let noted = ExecutionWritable {
-                label: "Checked at the Desk".into(),
-                ..desk.execution_detail(&execution).await?.value.unwrap_or_default()
-            };
-            desk.edit_execution(&execution, noted.clone()).await?;
-            eventually(|| async { Ok(bench.execution_detail(&execution).await?.value.is_some_and(|read| read.label == noted.label)) })
-                .await?;
+            // A Label Accepted While Open Merges Into the Sealed Copy. A Local Rename There Fails.
+            eventually(|| async { Ok(desk.execution_detail(&execution).await?.value == Some(labelled.clone())) }).await?;
+            let mut value = labelled;
+            value.label = "Checked at the Desk".into();
+            assert!(desk.edit_execution(&execution, value).await.unwrap_err().to_string().contains("Execution Is Sealed"));
+            for archived in [true, false] {
+                let mut value = desk.execution_detail(&execution).await?.value.unwrap();
+                value.archived = archived;
+                desk.edit_execution(&execution, value.clone()).await?;
+                eventually(|| async { Ok(bench.execution_detail(&execution).await?.value.as_ref() == Some(&value)) }).await?;
+            }
 
             // A Note on the Cycle Reaches the Other Host, and Sealing It on One Seals It on Both
             let note = desk.note_cycle(&cycle_id, "Fixture reseated between runs").await?;

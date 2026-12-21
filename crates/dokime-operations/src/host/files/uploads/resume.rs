@@ -47,6 +47,7 @@ pub const ID: &str = "dokime.host.v1.files.Uploads/Resume";
 pub async fn handle(context: &Context, request: UploadsResumeRequest) -> Result<UploadsResumeResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
         super::authorize(context, request.upload.as_ref())?;
+        transfer::require_open_upload(context, request.upload.as_ref())?;
         let session = transfer::session(request.upload)?;
         let (maximum, mutation) = transfer::admission(context, ID, &request.request_id).await?;
         let native = CreateFileWriterRequest { session: Some(session), mutation: None };

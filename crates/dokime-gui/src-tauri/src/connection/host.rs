@@ -626,14 +626,9 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
     #[cfg(any(test, feature = "testing"))]
     let credentials = crate::test_support::credentials();
 
-    // DOKIME_CREDENTIAL_NAMESPACE Configures the Desktop's Namespace, Default `dokime`.
     #[cfg(not(any(test, feature = "testing")))]
-    let credentials = match std::env::var("DOKIME_CREDENTIAL_NAMESPACE") {
-        Ok(namespace) => {
-            dokime_runtime::CredentialNamespace::new(namespace).expect("Start the Desktop: Correct DOKIME_CREDENTIAL_NAMESPACE")
-        }
-        Err(_) => dokime_runtime::CredentialNamespace::default(),
-    };
+    let credentials =
+        dokime_runtime::CredentialNamespace::configured(None).expect("Start the Desktop: Correct DOKIME_CREDENTIAL_NAMESPACE");
 
     ConnectionSettings {
         host: HostSettings {

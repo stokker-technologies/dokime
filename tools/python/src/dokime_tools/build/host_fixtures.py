@@ -77,15 +77,6 @@ def build(profile: str, language: str = "auto", fixture: str | None = None) -> N
 
     # Prepare the Report for Focused Rust Fixtures Too.
     if "rust" in languages and not (root / "target/generated/report/report.html").is_file():
-        subprocess.run(
-            ["mise", "-C", "crates/dokime-gui", "run", "generate:host-frontend"],
-            cwd=root,
-            check=True,
-            creationflags=spawn_flags(),
-            stdin=sys.stdin,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-        )
         frontend.build_report([])
 
     # Build the Rust SDK Fixtures.

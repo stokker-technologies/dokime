@@ -192,7 +192,7 @@ pub async fn admit(client: &Client, cases: Vec<PlannedCase>) -> Result<Vec<Strin
         label: "Story Cycle".into(),
         ..Default::default()
     };
-    let admitted = client.cycles.create(origins, metadata, true, String::new()).await?;
+    let admitted = client.cycles.create(origins, metadata, true, String::new(), "").await?;
     let parent = admitted.cycle.ok_or("Admit Story Cases: Missing Cycle")?.cycle_id;
     let executions = client.executions.list(parent, Default::default(), Default::default(), Default::default()).await?;
     executions
@@ -200,6 +200,12 @@ pub async fn admit(client: &Client, cases: Vec<PlannedCase>) -> Result<Vec<Strin
         .into_iter()
         .map(|execution| Ok(execution.summary.ok_or("Admit Story Cases: Missing Execution Summary")?.execution_id))
         .collect()
+}
+
+// The generated client prefixes the host's status message with the operation it called.
+pub fn assert_execution_sealed(action: &str, error: tonic::Status) {
+    assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(error.message(), format!("Call {action}: Execution Is Sealed"));
 }
 
 pub fn thermal_fixture() -> Result<PathBuf, Box<dyn Error>> {

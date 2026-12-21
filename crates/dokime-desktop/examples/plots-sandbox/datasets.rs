@@ -207,6 +207,14 @@ impl Noise {
     }
 }
 
+fn labels(x: &str, y: &str) -> Axes {
+    Axes {
+        x_label: x.into(),
+        y_label: y.into(),
+        ..Default::default()
+    }
+}
+
 fn column(values: Vec<f64>) -> Column {
     Arc::from(values)
 }
@@ -280,19 +288,19 @@ impl Telemetry {
     fn plots(&self) -> Vec<Plot> {
         let t = column(self.t.clone());
         let rails = TimeSeries {
+            axes: labels("Elapsed Time", "Voltage [V]"),
             title: "Supply Rails".into(),
             x_kind: AxisKind::Elapsed,
-            y_label: "Voltage [V]".into(),
             right_label: "Current [A]".into(),
             y: vec![
                 Trace {
-                    label: "12 V rail".into(),
+                    label: "12 V Rail".into(),
                     x: t.clone(),
                     y: column(self.rail_12.clone()),
                     ..Trace::default()
                 },
                 Trace {
-                    label: "5 V rail".into(),
+                    label: "5 V Rail".into(),
                     x: t.clone(),
                     y: column(self.rail_5.clone()),
                     ..Trace::default()
@@ -308,9 +316,9 @@ impl Telemetry {
             ..Default::default()
         };
         let summary = TimeSeries {
-            title: "12 V rail, one-second summaries".into(),
+            axes: labels("Elapsed Time", "Voltage [V]"),
+            title: "12 V Rail, One-Second Summaries".into(),
             x_kind: AxisKind::Elapsed,
-            y_label: "Voltage [V]".into(),
             right_label: String::new(),
             y: vec![Trace {
                 label: "Mean".into(),
@@ -362,9 +370,9 @@ fn dense() -> Plot {
         })
         .collect();
     TimeSeries {
-        title: "Channel history".into(),
+        axes: labels("Elapsed Time", "Signal"),
+        title: "Channel History".into(),
         x_kind: AxisKind::Elapsed,
-        y_label: "Signal".into(),
         y,
         ..TimeSeries::default()
     }
@@ -400,9 +408,9 @@ fn steps() -> Plot {
         })
         .collect();
     TimeSeries {
+        axes: labels("Elapsed Time", "Position"),
         title: "Step Responses".into(),
         x_kind: AxisKind::Elapsed,
-        y_label: "Position".into(),
         y,
         ..TimeSeries::default()
     }
@@ -411,7 +419,7 @@ fn steps() -> Plot {
 
 // === Lorenz Trajectory === //
 
-const LORENZ_KEEP: usize = 60_000;
+const LORENZ_INITIAL: usize = 1_000_000;
 const LORENZ_STEP: usize = 200;
 
 pub struct Lorenz {
@@ -429,7 +437,7 @@ impl Lorenz {
             z: Vec::new(),
             speed: Vec::new(),
         };
-        for _ in 0..50 {
+        for _ in 0..LORENZ_INITIAL / LORENZ_STEP {
             lorenz.tick();
         }
         lorenz
@@ -445,18 +453,15 @@ impl Lorenz {
             self.z.push(self.state[2]);
             self.speed.push(derivative.iter().map(|d| d * d).sum::<f64>().sqrt());
         }
-        let excess = self.x.len().saturating_sub(LORENZ_KEEP);
-        for column in [&mut self.x, &mut self.z, &mut self.speed] {
-            column.drain(..excess);
-        }
     }
 
     fn plot(&self) -> Plot {
         Xy {
+            axes: labels("X", "Z"),
             title: "Lorenz Attractor".into(),
-            x_label: "x".into(),
-            y_label: "z".into(),
             style: XyStyle::Trajectory,
+            append_id: Some(1),
+            times: (0..self.x.len()).map(|i| i as f64 * 0.004).collect(),
             y: vec![Trace {
                 label: "Path".into(),
                 x: column(self.x.clone()),
@@ -504,16 +509,19 @@ fn clusters() -> Plot {
         .collect();
     let mut noise = Noise(0xd1b5_4a32_d192_ed03);
     let (x, y): (Vec<f64>, Vec<f64>) = (0..20_000).map(|_| (noise.next() * 12.0 - 6.0, noise.next() * 9.0 - 2.0)).unzip();
-    traces.push(Trace {
-        label: "Background".into(),
-        x: column(x),
-        y: column(y),
-        ..Trace::default()
-    });
+    traces.insert(
+        0,
+        Trace {
+            label: "Background".into(),
+            color: Some(Theme::dark().muted.with_alpha(0.45)),
+            x: column(x),
+            y: column(y),
+            ..Trace::default()
+        },
+    );
     Xy {
+        axes: labels("Feature A", "Feature B"),
         title: "Clusters".into(),
-        x_label: "Feature A".into(),
-        y_label: "Feature B".into(),
         style: XyStyle::Points,
         y: traces,
         ..Default::default()
@@ -543,8 +551,8 @@ fn surfaces() -> Vec<Plot> {
     vec![
         Contour {
             title: "Peaks".into(),
-            x_label: "x".into(),
-            y_label: "y".into(),
+            x_label: "X".into(),
+            y_label: "Y".into(),
             z_label: "Height".into(),
             grid: grid(peaks),
             scale: ColorScale::Viridis,
@@ -554,8 +562,8 @@ fn surfaces() -> Vec<Plot> {
         .into(),
         Contour {
             title: "Ripple".into(),
-            x_label: "x".into(),
-            y_label: "y".into(),
+            x_label: "X".into(),
+            y_label: "Y".into(),
             z_label: "Amplitude".into(),
             grid: grid(ripple),
             scale: ColorScale::Thermal,
@@ -582,8 +590,9 @@ fn examples(kind: Kind) -> Vec<Plot> {
     let plot = match kind {
         Kind::Frequency => FrequencySeries {
             title,
-            y_label: "Level".into(),
             axes: Axes {
+                y_label: "Level".into(),
+
                 log_x: true,
                 log_y: true,
                 y_unit: "V".into(),
@@ -605,9 +614,10 @@ fn examples(kind: Kind) -> Vec<Plot> {
         .into(),
         Kind::Interval => XyInterval {
             title,
-            x_label: "Speed".into(),
-            y_label: "Torque".into(),
             axes: Axes {
+                x_label: "Speed".into(),
+                y_label: "Torque".into(),
+
                 x_unit: "rpm".into(),
                 y_unit: "Nm".into(),
                 lines: vec![ReferenceLine {

@@ -16,6 +16,8 @@ pub mod create;
 
 /* === Re-Exports === */
 
+pub use capture::embedded;
+
 /* === Imports === */
 
 // Standard Library Imports
@@ -59,3 +61,9 @@ pub(crate) struct CycleReport {
 /* === Private Functions === */
 
 /* === Tests === */
+
+#[cfg(test)]
+pub(crate) fn round_trip(capture: &dokime_protocol::host::ReportCapture) -> dokime_protocol::host::ReportCapture {
+    let data = capture::encode(capture).unwrap();
+    embedded(format!(r#"<script id="hub-report-data">{data}</script>"#).as_bytes()).unwrap()
+}

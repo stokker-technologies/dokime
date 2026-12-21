@@ -28,6 +28,7 @@ publish.workspace = true
 [dependencies]
 # Local
 dokime-protocol = { workspace = true }
+dokime-report = { path = "../dokime-report" }
 dokime-storage = { workspace = true }
 
 # Git
@@ -53,6 +54,7 @@ arrow-buffer = { workspace = true }
 arrow-ipc = { workspace = true }
 arrow-schema = { workspace = true }
 base64 = { workspace = true }
+flate2 = { workspace = true }
 prost = { workspace = true }
 prost-reflect = { workspace = true }
 prost-types = { workspace = true }

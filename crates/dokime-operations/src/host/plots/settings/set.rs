@@ -55,6 +55,9 @@ const MAX_TRACES: usize = 16;
 pub async fn handle(context: &Context, request: SettingsSetRequest) -> Result<SettingsSetResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
         let scope = request.scope.as_ref().ok_or_else(|| Error::Invalid("Set Plot Settings: Select Its Document Scope".into()))?;
+        if !scope.execution_id.is_empty() {
+            crate::host::evidence::require_open_execution(context, &scope.execution_id)?;
+        }
         let value = request.value.as_ref().ok_or_else(|| Error::Invalid("Set Plot Settings: Supply the Whole Writable Value".into()))?;
         if value.display_points == Some(0) || Downsample::try_from(value.downsample).is_err() {
             return Err(Error::Invalid("Set Plot Settings: Select a Positive Resolution and Declared Technique".into()));

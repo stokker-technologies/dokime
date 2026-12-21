@@ -56,6 +56,7 @@ pub const ID: &str = "dokime.host.v1.Cycles/Create";
 pub async fn handle(context: &Context, request: CyclesCreateRequest) -> Result<CyclesCreateResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
         let mut request = request;
+        let operator = executions::create::operator(&request.operator)?;
         let mut skipped = Vec::new();
         if !request.source_cycle.is_empty() {
             let source = execution_state::cycle(context, &request.source_cycle).await?;
@@ -136,6 +137,7 @@ pub async fn handle(context: &Context, request: CyclesCreateRequest) -> Result<C
                 ExecutionsCreateRequest {
                     parent: cycle.cycle_id.clone(),
                     executions: bindings,
+                    operator,
                     request_id: request.request_id.clone(),
                 },
             )

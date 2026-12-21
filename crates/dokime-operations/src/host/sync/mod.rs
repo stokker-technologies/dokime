@@ -64,7 +64,7 @@ pub struct Shared {
     wake: Notify,
     /// The Latest Hybrid Logical Clock This Host Issued or Saw.
     clock: Mutex<u64>,
-    /// The Digest of the Ledger Last Published, and the Length and Time of Each Remote Ledger Fully Taken.
+    /// Digests of the Last Published Ledger and Each Fully Applied Remote Ledger.
     ledgers: Mutex<Ledgers>,
     /// Executions and Cycles Testers Changed Since Their Rows Were Last Published.
     edited: Mutex<Edited>,
@@ -79,15 +79,12 @@ struct Edited {
     cycles: BTreeSet<String>,
 }
 
-/// What the Service Remembers About Ledger Files Between Rounds, So Unchanged Files Are Neither Sent Nor Read Again.
+/// Skip Publishing or Applying the Same Ledger Twice.
 #[derive(Default)]
 struct Ledgers {
     published: Vec<u8>,
-    seen: HashMap<String, Seen>,
+    seen: HashMap<String, [u8; 32]>,
 }
-
-/// A Listed File's Length and Modification Time.
-type Seen = (u64, Option<(i64, i32)>);
 
 /// The Resident Service That Shares This Host's Sealed Executions Through a Plugin's Store and Imports Everyone Else's.
 ///
@@ -131,13 +128,13 @@ impl Shared {
         }
     }
 
-    fn seen(&self, path: &str) -> Option<Seen> {
+    fn seen(&self, path: &str) -> Option<[u8; 32]> {
         self.ledgers.lock().ok().and_then(|ledgers| ledgers.seen.get(path).copied())
     }
 
-    fn mark_seen(&self, path: &str, seen: Seen) {
+    fn mark_seen(&self, path: &str, digest: [u8; 32]) {
         if let Ok(mut ledgers) = self.ledgers.lock() {
-            ledgers.seen.insert(path.into(), seen);
+            ledgers.seen.insert(path.into(), digest);
         }
     }
 

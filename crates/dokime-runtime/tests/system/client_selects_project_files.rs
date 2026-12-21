@@ -172,10 +172,10 @@ async fn admission(client: &Client, host: &dokime_runtime::Host) -> Result<(), B
         origin
     };
     for invalid in [None, Some(FileSource::Default)] {
-        let refused = client.cycles.create(vec![supplied(invalid)], label.clone(), false, "").await.unwrap_err();
+        let refused = client.cycles.create(vec![supplied(invalid)], label.clone(), false, "", "").await.unwrap_err();
         assert!(refused.message().contains("project"), "{refused}");
     }
-    let cycle = client.cycles.create(vec![supplied(Some(FileSource::Uploaded))], label, false, "").await?.cycle.unwrap();
+    let cycle = client.cycles.create(vec![supplied(Some(FileSource::Uploaded))], label, false, "", "").await?.cycle.unwrap();
     let execution = queued(client, cycle.cycle_id).await?;
     assert!(client.files.delete(file.clone()).await.unwrap_err().message().contains("Retain Content"));
     let chosen = project(client, &execution).await?;
@@ -203,7 +203,7 @@ async fn admission(client: &Client, host: &dokime_runtime::Host) -> Result<(), B
             },
         )
         .await?;
-    client.executions.start(execution.clone(), ExecutionMode::Automatic).await?;
+    client.executions.start(execution.clone(), ExecutionMode::Automatic, "").await?;
     let mut progress = client.executions.progress.watch(execution.clone()).await?;
     while !progress.next().await?.ok_or("Seal the Failed Execution")?.sealed {}
     let failed = host.execution(&execution)?.execution;
@@ -320,11 +320,13 @@ fn client_selects_project_files() -> Result<(), Box<dyn Error>> {
                     },
                     false,
                     imported.cycle_id,
+                    "  Dorothy  ",
                 )
                 .await?
                 .cycle
                 .unwrap();
             let execution = queued(&client, rerun.cycle_id).await?;
+            assert_eq!(client.executions.get(execution.clone()).await?.execution.unwrap().summary.unwrap().operator, "Dorothy");
             assert_eq!(project(&client, &execution).await?.file, Some(restored));
             server.close().await?;
             plugin.close().await?;

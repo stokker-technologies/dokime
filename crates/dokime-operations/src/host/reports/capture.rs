@@ -16,12 +16,14 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::io::{Read, Write};
 use std::num::NonZeroUsize;
 use std::time::Instant;
 
 // Third Party Imports
 use base64::{Engine, engine::general_purpose::STANDARD};
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use harmos_operations::storage::{GetFileBytes, GetFileBytesRequest};
 use harmos_protocol::model::{Declarations, FileReference, History, PageRequest, Position, ReadCut};
 use harmos_runtime::storage;
@@ -32,7 +34,8 @@ use crate::host::files::transfer;
 use crate::host::{Context, documents};
 use crate::{Error, Result};
 use dokime_protocol::host::{self, evidence, executions, plots};
-use dokime_protocol::model::{ArtifactScope, EvidenceScope, Suites};
+use dokime_protocol::model::{ArtifactScope, Downsample, EvidenceScope, PlotKind, Suites};
+use dokime_report::zoom;
 use dokime_storage::ExecutionState;
 
 /* === Constants === */
@@ -73,7 +76,7 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
             }
             let cut = reader.cut(&id)?;
             if cut.state != ExecutionState::Sealed {
-                return Err(Error::Precondition(format!("Create Report: Wait until Execution {id} Is Sealed")));
+                return Err(Error::Precondition("Create Report: Wait Until the Execution Is Sealed".into()));
             }
             cuts.push(cut);
         }
@@ -197,7 +200,7 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
         let documented = async {
             let phase = Instant::now();
             let sections = document.sections.len();
-            let document = documents::get::response_at_with_reader(
+            let mut document = documents::get::response_at_with_reader(
                 context,
                 &host::DocumentsGetRequest { scope: Some(scope), ..Default::default() },
                 document,
@@ -208,27 +211,31 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
             tracing::debug!(phase = "documents", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, sections, "Report Stage");
             let phase = Instant::now();
             let mut requests = Vec::new();
-            for frame in &document.frames {
-                let Some(host::document_frame_frame::Kind::Binding(binding)) = frame.frame.as_ref().and_then(|frame| frame.kind.as_ref())
+            let mut ids = BTreeMap::new();
+            for frame in &mut document.frames {
+                let Some(host::document_frame_frame::Kind::Binding(binding)) = frame.frame.as_mut().and_then(|frame| frame.kind.as_mut())
                 else {
                     continue;
                 };
-                let Some(host::document_binding_result::Kind::Plot(plot)) = binding.result.as_ref().and_then(|result| result.kind.as_ref())
+                let Some(host::document_binding_result::Kind::Plot(plot)) = binding.result.as_mut().and_then(|result| result.kind.as_mut())
                 else {
                     continue;
                 };
-                let plot = plot.request.as_ref().ok_or_else(|| Error::Invalid("Create Report: Restore the Bound Plot Request".into()))?;
-                requests.push(plot.clone());
+                let plot = plot.request.as_mut().ok_or_else(|| Error::Invalid("Create Report: Restore the Bound Plot Request".into()))?;
+                if unique_plot(plot, &mut ids) {
+                    requests.push(plot.clone());
+                }
             }
-            let envelopes = crate::host::plots::snapshots::list::snapshots_at(
+            let mut envelopes = crate::host::plots::snapshots::list::snapshots_at(
                 &reader,
                 cut,
-                requests,
+                requests.iter().map(|plot| detail_request(plot, cut.frontier)).collect(),
                 context.settings.page_items,
                 context.host.now_ns(),
                 &context.host.identity().epoch,
             )
             .await?;
+            zoom::index(&requests, &mut envelopes);
             tracing::debug!(phase = "plots", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, plots = envelopes.len(), "Report Stage");
             Ok::<_, Error>((document, envelopes))
         };
@@ -458,15 +465,67 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
     Ok((capture, resolved_at))
 }
 
+// The document describes the author's view. Only the frozen read needs zoom detail.
+fn detail_request(plot: &plots::PlotRequest, frontier: u64) -> plots::PlotRequest {
+    let mut request = plot.clone();
+    if zoom::sampled(plot) {
+        let fields = plot.y_expressions.len().max(plot.y_keys.len()).max(1) as u64;
+        let limit = (zoom::POINTS * 3 / 4 / fields).max(4);
+        // The frontier bounds every stream's row count. Keep the original
+        // selection when it already returns all samples within the budget.
+        if frontier > plot.max_points.unwrap_or(crate::host::plots::snapshots::list::DEFAULT_POINTS).min(limit)
+            || plot.plot_type() == PlotKind::FrequencySeries
+        {
+            request.max_points = Some(limit);
+            request.panel_width = None;
+            request.technique = Downsample::MinMax as i32;
+        }
+    }
+    request
+}
+
+// Keep Each Card's Presentation, but Point Identical Requests at One Frozen Snapshot.
+fn unique_plot(plot: &mut plots::PlotRequest, ids: &mut BTreeMap<Vec<u8>, String>) -> bool {
+    let Some(id) = plot.plot_id.take() else { return true };
+    match ids.entry(plot.encode_to_vec()) {
+        Entry::Occupied(entry) => {
+            plot.plot_id = Some(entry.get().clone());
+            false
+        }
+        Entry::Vacant(entry) => {
+            plot.plot_id = Some(id.clone());
+            entry.insert(id);
+            true
+        }
+    }
+}
+
+pub(super) fn encode(capture: &host::ReportCapture) -> Result<String> {
+    let bytes = capture.encode_to_vec();
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+    let compressed = encoder
+        .write_all(&bytes)
+        .and_then(|_| encoder.finish())
+        .map_err(|_| Error::Invalid("Create Report: Cannot Compress the Capture".into()))?;
+    Ok(STANDARD.encode(if compressed.len() < bytes.len() { compressed } else { bytes }))
+}
+
 /// The Capture a Frozen Report Embeds, Read Back From Its HTML.
-pub(super) fn embedded(html: &[u8]) -> Result<host::ReportCapture> {
+pub fn embedded(html: &[u8]) -> Result<host::ReportCapture> {
     let missing = || Error::Precondition("Create Report: Restore the Frozen Report's Embedded Data".into());
     let element = b"id=\"hub-report-data\"";
     let start = html.windows(element.len()).position(|window| window == element).ok_or_else(missing)?;
     let start = start + html[start..].iter().position(|byte| *byte == b'>').ok_or_else(missing)? + 1;
     let end = start + html[start..].iter().position(|byte| *byte == b'<').ok_or_else(missing)?;
     let data = STANDARD.decode(&html[start..end]).map_err(|_| missing())?;
-    Ok(host::ReportCapture::decode(data.as_slice())?)
+    let mut expanded = Vec::new();
+    let bytes = if data.starts_with(&[0x1f, 0x8b]) {
+        GzDecoder::new(data.as_slice()).read_to_end(&mut expanded).map_err(|_| missing())?;
+        &expanded
+    } else {
+        &data
+    };
+    Ok(host::ReportCapture::decode(bytes.as_slice())?)
 }
 
 /* === Private Functions === */
@@ -476,7 +535,7 @@ async fn frozen_capture(context: &Context, execution: &str) -> Result<host::Repo
     let file = super::create::frozen(context, execution)
         .await?
         .and_then(|report| report.file)
-        .ok_or_else(|| Error::Precondition(format!("Create Report: Freeze Execution {execution}'s Report First")))?;
+        .ok_or_else(|| Error::Precondition("Create Report: Freeze the Execution's Report First".into()))?;
     embedded(&html(context, &file).await?)
 }
 
@@ -531,3 +590,65 @@ async fn read_file(context: &Context, file: &FileReference) -> Result<host::Repo
 }
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_frozen_read_shares_one_budget_without_changing_the_authored_plot() {
+        for kind in [PlotKind::TimeSeries, PlotKind::Xy, PlotKind::Trajectory, PlotKind::FrequencySeries] {
+            let plot = plots::PlotRequest {
+                plot_type: kind as i32,
+                max_points: Some(64),
+                panel_width: Some(16),
+                y_keys: vec!["a".into(), "b".into()],
+                ..Default::default()
+            };
+            let read = detail_request(&plot, 2 * zoom::POINTS);
+            assert_eq!(read.max_points, Some(zoom::POINTS * 3 / 8));
+            assert_eq!(read.panel_width, None);
+            assert_eq!(read.technique(), Downsample::MinMax);
+            assert_eq!(plot.max_points, Some(64));
+        }
+        let histogram = plots::PlotRequest {
+            plot_type: PlotKind::Histogram as i32,
+            ..Default::default()
+        };
+        assert_eq!(detail_request(&histogram, 2 * zoom::POINTS), histogram);
+    }
+
+    #[test]
+    fn identical_requests_share_a_snapshot_but_different_windows_do_not() {
+        let mut ids = BTreeMap::new();
+        let mut plot = plots::PlotRequest {
+            plot_id: Some("first".into()),
+            ..Default::default()
+        };
+        assert!(unique_plot(&mut plot, &mut ids));
+        plot.plot_id = Some("second".into());
+        assert!(!unique_plot(&mut plot, &mut ids));
+        assert_eq!(plot.plot_id.as_deref(), Some("first"));
+        plot.plot_id = Some("third".into());
+        plot.window_s = Some(5.);
+        assert!(unique_plot(&mut plot, &mut ids));
+    }
+
+    #[test]
+    fn frozen_reports_preserve_file_bytes() {
+        let capture = host::ReportCapture {
+            files: vec![host::ReportFile {
+                reads: vec![host::FilesReadResponse {
+                    data: vec![42; 8192],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let data = encode(&capture).unwrap();
+        assert!(data.len() < capture.encoded_len());
+        let html = format!(r#"<script id="hub-report-data">{data}</script>"#);
+        assert_eq!(embedded(html.as_bytes()).unwrap(), capture);
+    }
+}

@@ -305,29 +305,10 @@ class PlotHistogramSeries(_message.Message, metaclass=GeneratedProtocolMessageTy
     KEY_FIELD_NUMBER: _ClassVar[int]
     BINS_FIELD_NUMBER: _ClassVar[int]
     COUNT_FIELD_NUMBER: _ClassVar[int]
-    STATISTICS_FIELD_NUMBER: _ClassVar[int]
     key: str
     bins: _containers.RepeatedCompositeFieldContainer[PlotHistogramBin]
     count: int
-    statistics: PlotHistogramStatistics
-    def __init__(self, key: _Optional[str] = ..., bins: _Optional[_Iterable[_Union[PlotHistogramBin, _Mapping]]] = ..., count: _Optional[int] = ..., statistics: _Optional[_Union[PlotHistogramStatistics, _Mapping]] = ...) -> None: ...
-
-@final
-class PlotHistogramStatistics(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    MEAN_FIELD_NUMBER: _ClassVar[int]
-    MEDIAN_FIELD_NUMBER: _ClassVar[int]
-    STD_FIELD_NUMBER: _ClassVar[int]
-    RMS_FIELD_NUMBER: _ClassVar[int]
-    MIN_FIELD_NUMBER: _ClassVar[int]
-    MAX_FIELD_NUMBER: _ClassVar[int]
-    mean: _scalar_pb2.Value
-    median: _scalar_pb2.Value
-    std: float
-    rms: float
-    min: _scalar_pb2.Value
-    max: _scalar_pb2.Value
-    def __init__(self, mean: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., median: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., std: _Optional[float] = ..., rms: _Optional[float] = ..., min: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., max: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ...) -> None: ...
+    def __init__(self, key: _Optional[str] = ..., bins: _Optional[_Iterable[_Union[PlotHistogramBin, _Mapping]]] = ..., count: _Optional[int] = ...) -> None: ...
 
 @final
 class PlotMarker(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -359,7 +340,7 @@ class PlotPayload(_message.Message, metaclass=GeneratedProtocolMessageType):
     RUN_STARTED_AT_FIELD_NUMBER: _ClassVar[int]
     CYCLE_STARTED_AT_FIELD_NUMBER: _ClassVar[int]
     ANALYSIS_FIELD_NUMBER: _ClassVar[int]
-    SUMMARIES_FIELD_NUMBER: _ClassVar[int]
+    STATISTICS_FIELD_NUMBER: _ClassVar[int]
     BUCKET_WIDTH_S_FIELD_NUMBER: _ClassVar[int]
     BUCKET_WINDOW_FIELD_NUMBER: _ClassVar[int]
     REPLACED_BUCKETS_FIELD_NUMBER: _ClassVar[int]
@@ -377,11 +358,11 @@ class PlotPayload(_message.Message, metaclass=GeneratedProtocolMessageType):
     run_started_at: str
     cycle_started_at: str
     analysis: PlotAnalysis
-    summaries: _containers.RepeatedCompositeFieldContainer[PlotSeriesSummary]
+    statistics: PlotStatistics
     bucket_width_s: float
     bucket_window: PlotWindow
     replaced_buckets: _containers.RepeatedScalarFieldContainer[float]
-    def __init__(self, stream: _Optional[str] = ..., x_key: _Optional[str] = ..., series_by: _Optional[str] = ..., context: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., series: _Optional[_Iterable[_Union[PlotSeries, _Mapping]]] = ..., frame: _Optional[_Union[PlotFrame, _Mapping]] = ..., markers: _Optional[_Iterable[_Union[PlotMarker, _Mapping]]] = ..., max_points: _Optional[int] = ..., window_s: _Optional[float] = ..., generated_at: _Optional[str] = ..., x_format: _Optional[_Union[_record_schemas_pb2.ValueFormat, _Mapping]] = ..., run_started_at: _Optional[str] = ..., cycle_started_at: _Optional[str] = ..., analysis: _Optional[_Union[PlotAnalysis, _Mapping]] = ..., summaries: _Optional[_Iterable[_Union[PlotSeriesSummary, _Mapping]]] = ..., bucket_width_s: _Optional[float] = ..., bucket_window: _Optional[_Union[PlotWindow, _Mapping]] = ..., replaced_buckets: _Optional[_Iterable[float]] = ...) -> None: ...
+    def __init__(self, stream: _Optional[str] = ..., x_key: _Optional[str] = ..., series_by: _Optional[str] = ..., context: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., series: _Optional[_Iterable[_Union[PlotSeries, _Mapping]]] = ..., frame: _Optional[_Union[PlotFrame, _Mapping]] = ..., markers: _Optional[_Iterable[_Union[PlotMarker, _Mapping]]] = ..., max_points: _Optional[int] = ..., window_s: _Optional[float] = ..., generated_at: _Optional[str] = ..., x_format: _Optional[_Union[_record_schemas_pb2.ValueFormat, _Mapping]] = ..., run_started_at: _Optional[str] = ..., cycle_started_at: _Optional[str] = ..., analysis: _Optional[_Union[PlotAnalysis, _Mapping]] = ..., statistics: _Optional[_Union[PlotStatistics, _Mapping]] = ..., bucket_width_s: _Optional[float] = ..., bucket_window: _Optional[_Union[PlotWindow, _Mapping]] = ..., replaced_buckets: _Optional[_Iterable[float]] = ...) -> None: ...
 
 @final
 class PlotPayloadDiagnostics(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -422,27 +403,40 @@ class PlotSeries(_message.Message, metaclass=GeneratedProtocolMessageType):
     def __init__(self, key: _Optional[str] = ..., label: _Optional[str] = ..., unit: _Optional[str] = ..., raw_points: _Optional[int] = ..., downsampled: _Optional[bool] = ..., format: _Optional[_Union[_record_schemas_pb2.ValueFormat, _Mapping]] = ...) -> None: ...
 
 @final
-class PlotSeriesSummary(_message.Message, metaclass=GeneratedProtocolMessageType):
+class PlotStatistics(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
-    SERIES_ID_FIELD_NUMBER: _ClassVar[int]
-    COUNT_FIELD_NUMBER: _ClassVar[int]
-    MIN_FIELD_NUMBER: _ClassVar[int]
-    MAX_FIELD_NUMBER: _ClassVar[int]
-    MEAN_FIELD_NUMBER: _ClassVar[int]
-    MEDIAN_FIELD_NUMBER: _ClassVar[int]
-    STD_FIELD_NUMBER: _ClassVar[int]
-    RMS_FIELD_NUMBER: _ClassVar[int]
-    WINDOW_FIELD_NUMBER: _ClassVar[int]
-    series_id: str
-    count: int
-    min: _scalar_pb2.Value
-    max: _scalar_pb2.Value
-    mean: _scalar_pb2.Value
-    median: _scalar_pb2.Value
-    std: float
-    rms: float
-    window: PlotWindow
-    def __init__(self, series_id: _Optional[str] = ..., count: _Optional[int] = ..., min: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., max: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., mean: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., median: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., std: _Optional[float] = ..., rms: _Optional[float] = ..., window: _Optional[_Union[PlotWindow, _Mapping]] = ...) -> None: ...
+    COLUMNS_FIELD_NUMBER: _ClassVar[int]
+    ROWS_FIELD_NUMBER: _ClassVar[int]
+    columns: _containers.RepeatedCompositeFieldContainer[PlotStatisticColumn]
+    rows: _containers.RepeatedCompositeFieldContainer[PlotStatisticRow]
+    def __init__(self, columns: _Optional[_Iterable[_Union[PlotStatisticColumn, _Mapping]]] = ..., rows: _Optional[_Iterable[_Union[PlotStatisticRow, _Mapping]]] = ...) -> None: ...
+
+@final
+class PlotStatisticColumn(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    UNIT_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    name: str
+    unit: str
+    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., unit: _Optional[str] = ...) -> None: ...
+
+@final
+class PlotStatisticRow(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    CELLS_FIELD_NUMBER: _ClassVar[int]
+    cells: _containers.RepeatedCompositeFieldContainer[PlotStatisticCell]
+    def __init__(self, cells: _Optional[_Iterable[_Union[PlotStatisticCell, _Mapping]]] = ...) -> None: ...
+
+@final
+class PlotStatisticCell(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    UNIT_FIELD_NUMBER: _ClassVar[int]
+    value: _scalar_pb2.Value
+    unit: str
+    def __init__(self, value: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., unit: _Optional[str] = ...) -> None: ...
 
 @final
 class PlotSigmaBin(_message.Message, metaclass=GeneratedProtocolMessageType):

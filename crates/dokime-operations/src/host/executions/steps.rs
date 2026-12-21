@@ -32,9 +32,10 @@ use dokime_protocol::host::ExecutionStep;
 use dokime_protocol::host::ExecutionsStepsRequest;
 use dokime_protocol::host::ExecutionsStepsResponse;
 use dokime_protocol::host::StepStatus;
+use dokime_protocol::host::execution_outcome::Attribution;
 use dokime_protocol::model::Criterion;
 use dokime_protocol::plugin::CriteriaEvaluateResponse;
-use dokime_storage::{ExecutionCut, ExecutionState, Store};
+use dokime_storage::{Evidence, ExecutionCut, ExecutionState, Store};
 
 /* === Constants === */
 
@@ -69,19 +70,23 @@ pub async fn handle(context: &Context, request: ExecutionsStepsRequest) -> Resul
     .await
 }
 
-/// Steps Read Only Their Start, End and Failure Marks Through the Kind Index, Never the Execution's Whole Evidence.
+/// Read each step through the kind index at the requested evidence cut.
 pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStepsResponse> {
-    let marked = store.evidence_of_kinds(&fixed.execution.identifier, &["step:start", "step:end", "step:failure"], fixed.frontier)?;
+    let marked = store.evidence_of_kinds(
+        &fixed.execution.identifier,
+        &["step:start", "step:end", "step:failure", "step:stopped"],
+        fixed.frontier,
+    )?;
     let origin = fixed.execution.origin.as_ref().ok_or_else(|| Error::Invalid("List Execution Steps: Restore Its Frozen Origin".into()))?;
     let case = execution_state::case(origin)?;
-    // One Pass Marks Each Step's First Start, Last End and Last Failure.
-    let mut marks = HashMap::<&str, (Option<i64>, Option<i64>, Option<&[u8]>)>::new();
+    // Keep the first start and the most recent invocation's end and diagnostic.
+    let mut marks = HashMap::<&str, (Option<i64>, Option<i64>, Option<&Evidence>)>::new();
     for entry in &marked {
         let mark = marks.entry(entry.step.as_str()).or_default();
         match entry.kind.as_str() {
-            "step:start" if mark.0.is_none() => mark.0 = Some(entry.receipt_ns),
+            "step:start" => *mark = (mark.0.or(Some(entry.receipt_ns)), None, None),
             "step:end" => mark.1 = Some(entry.receipt_ns),
-            "step:failure" => mark.2 = Some(&entry.payload),
+            "step:failure" | "step:stopped" => mark.2 = Some(entry),
             _ => {}
         }
     }
@@ -89,13 +94,23 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStep
     for (index, step) in case.steps.iter().enumerate() {
         let metadata =
             step.metadata.as_ref().ok_or_else(|| Error::Invalid("List Execution Steps: Restore Its Frozen Step Metadata".into()))?;
-        let (started, finished, failure) = marks.get(metadata.identifier.as_str()).copied().unwrap_or_default();
+        let (started, finished, diagnostic) = marks.get(metadata.identifier.as_str()).copied().unwrap_or_default();
         let status = match (started, finished) {
-            (_, Some(_)) if failure.is_some() => StepStatus::Failed,
+            _ if diagnostic.is_some_and(|entry| entry.kind == "step:stopped") => StepStatus::Stopped,
+            (_, Some(_)) if diagnostic.is_some() => StepStatus::Failed,
             (_, Some(_)) => StepStatus::Passed,
-            (Some(_), None) if fixed.state == ExecutionState::Sealed => StepStatus::Cancelled,
+            (Some(_), None) if fixed.state == ExecutionState::Sealed => StepStatus::Stopped,
             (Some(_), None) => StepStatus::Running,
+            (None, None) if fixed.state == ExecutionState::Sealed => StepStatus::Skipped,
             (None, None) => StepStatus::Pending,
+        };
+        let message = match diagnostic {
+            Some(entry) => Some(String::from_utf8_lossy(&entry.payload).into_owned()),
+            None if status == StepStatus::Stopped => match fixed.execution.outcome.as_ref().and_then(|o| o.attribution.as_ref()) {
+                Some(Attribution::NotEvaluated(outcome)) => Some(outcome.reason.clone()),
+                _ => None,
+            },
+            None => None,
         };
         steps.push(ExecutionStep {
             step_id: metadata.identifier.clone(),
@@ -104,10 +119,7 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStep
             status: status as i32,
             started_at: started.map(crate::host::projection::timestamp),
             finished_at: finished.map(crate::host::projection::timestamp),
-            detail: failure.map(|message| Diagnostic {
-                message: String::from_utf8_lossy(message).into_owned(),
-                ..Default::default()
-            }),
+            detail: message.map(|message| Diagnostic { message, ..Default::default() }),
         });
     }
     let criteria = criteria_at(store, fixed, &case.criteria)?;
@@ -262,6 +274,18 @@ mod tests {
         assert_eq!(failed_response.steps[0].status, StepStatus::Failed as i32);
         assert!(failed_response.steps[0].finished_at.is_some());
         assert_eq!(failed_response.steps[0].detail.as_ref().unwrap().message, "Measure: Connect the Load");
+
+        // Recovery seals an unfinished step with the host's interruption reason.
+        let mut recovered = running.clone();
+        recovered.state = ExecutionState::Sealed;
+        recovered.execution.outcome.get_or_insert_default().attribution =
+            Some(super::Attribution::NotEvaluated(dokime_protocol::host::UnevaluatedOutcome {
+                termination: dokime_protocol::model::Termination::Interrupted as i32,
+                reason: "Host Restarted During Execution".into(),
+            }));
+        let stopped = response_at(&store, &recovered)?;
+        assert_eq!(stopped.steps[0].status(), StepStatus::Stopped);
+        assert_eq!(stopped.steps[0].detail.as_ref().unwrap().message, "Host Restarted During Execution");
 
         // Preserve the Frozen Parameter Contract at the Same Evidence Cut
         let inputs = parameters::response_at(&store, &running, ExecutionParameterSet::Inputs as i32)?;

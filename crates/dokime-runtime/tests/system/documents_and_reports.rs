@@ -19,7 +19,6 @@
 use std::{error::Error, fs};
 
 // Third Party Imports
-use base64::{Engine, engine::general_purpose::STANDARD};
 use prost::Message;
 
 // Local Imports
@@ -53,12 +52,7 @@ use dokime_runtime::{Host, HostSettings, services};
 /* === Public Functions === */
 
 pub(super) fn decode_report(html: &[u8]) -> Result<ReportCapture, Box<dyn Error>> {
-    let html = str::from_utf8(html)?;
-    let start = html.find("id=\"hub-report-data\"").or_else(|| html.find("id=hub-report-data")).ok_or("Report Data Element Is Missing")?;
-    let element = &html[start..];
-    let data = element.split_once('>').ok_or("Report Data Is Missing")?.1.split_once("</script>").ok_or("Report Data Is Incomplete")?.0;
-    let bytes = STANDARD.decode(data.trim())?;
-    Ok(ReportCapture::decode(bytes.as_slice())?)
+    Ok(dokime_operations::host::reports::embedded(html)?)
 }
 
 /* === Private Functions === */
@@ -86,7 +80,7 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             let entry = host.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let document = host.catalog(&entry)?.suites[0].templates[0].documents[0].clone();
             let origin = host.materialize(&entry, "execution.execution.capture", super::support::parameters(23.0, 0, true)).await?;
-            let cycle = host.start_cycle(vec![origin]).await?;
+            let cycle = host.start_cycle(vec![origin], "").await?;
             let execution = cycle.executions[0].clone();
             let cycle_id = cycle.identifier.clone();
             let prompt = host.next_prompt(&execution).await?;

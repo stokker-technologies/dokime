@@ -46,7 +46,7 @@ test("Live Document Responsiveness", async ({ signal }) => {
   try {
     await build({
       configFile: resolve("vite.config.ts"),
-      mode: "report",
+      mode: "fixture",
       logLevel: "error",
       plugins: [
         {
@@ -62,7 +62,7 @@ test("Live Document Responsiveness", async ({ signal }) => {
     });
     browser = await openBrowser(join(scratch, "profile"), signal);
     const { command, evaluate } = browser;
-    const fixture = pathToFileURL(join(scratch, "frozen/report.html"));
+    const fixture = pathToFileURL(join(scratch, "frozen/index.html"));
     if (process.env.DOKIME_GUI_PERF_SYNC_RECORDS === "1") {
       fixture.searchParams.set("synchronous", "1");
     }

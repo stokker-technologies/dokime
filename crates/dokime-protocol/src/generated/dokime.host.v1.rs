@@ -104,6 +104,8 @@ pub struct CyclesCreateRequest {
     pub source_cycle: ::prost::alloc::string::String,
     #[prost(string, tag = "5")]
     pub request_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub operator: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -361,7 +363,6 @@ pub enum ResultStatus {
     Passed = 2,
     Failed = 3,
     Blocked = 4,
-    Cancelled = 5,
 }
 impl ResultStatus {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -375,7 +376,6 @@ impl ResultStatus {
             Self::Passed => "RESULT_STATUS_PASSED",
             Self::Failed => "RESULT_STATUS_FAILED",
             Self::Blocked => "RESULT_STATUS_BLOCKED",
-            Self::Cancelled => "RESULT_STATUS_CANCELLED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -386,12 +386,12 @@ impl ResultStatus {
             "RESULT_STATUS_PASSED" => Some(Self::Passed),
             "RESULT_STATUS_FAILED" => Some(Self::Failed),
             "RESULT_STATUS_BLOCKED" => Some(Self::Blocked),
-            "RESULT_STATUS_CANCELLED" => Some(Self::Cancelled),
             _ => None,
         }
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod cycles_client {
     #![allow(
         unused_variables,
@@ -628,6 +628,7 @@ pub mod cycles_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod cycles_server {
     #![allow(
         unused_variables,
@@ -1165,6 +1166,7 @@ impl LogoVariant {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod backend_client {
     #![allow(
         unused_variables,
@@ -1307,6 +1309,7 @@ pub mod backend_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod backend_server {
     #![allow(
         unused_variables,
@@ -1863,6 +1866,7 @@ impl UnitFamily {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod record_schemas_client {
     #![allow(
         unused_variables,
@@ -2005,6 +2009,7 @@ pub mod record_schemas_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod record_schemas_server {
     #![allow(
         unused_variables,
@@ -2352,6 +2357,8 @@ pub struct ExecutionsCreateRequest {
     pub executions: ::prost::alloc::vec::Vec<ExecutionBinding>,
     #[prost(string, tag = "3")]
     pub request_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub operator: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2370,6 +2377,8 @@ pub struct ExecutionsStartRequest {
     pub request_id: ::prost::alloc::string::String,
     #[prost(enumeration = "ExecutionMode", tag = "3")]
     pub mode: i32,
+    #[prost(string, tag = "4")]
+    pub operator: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2781,7 +2790,6 @@ pub enum LiveExecutionState {
     Evaluating = 4,
     CleaningUp = 5,
     Finished = 6,
-    Cancelled = 7,
     Interrupted = 8,
 }
 impl LiveExecutionState {
@@ -2798,7 +2806,6 @@ impl LiveExecutionState {
             Self::Evaluating => "LIVE_EXECUTION_STATE_EVALUATING",
             Self::CleaningUp => "LIVE_EXECUTION_STATE_CLEANING_UP",
             Self::Finished => "LIVE_EXECUTION_STATE_FINISHED",
-            Self::Cancelled => "LIVE_EXECUTION_STATE_CANCELLED",
             Self::Interrupted => "LIVE_EXECUTION_STATE_INTERRUPTED",
         }
     }
@@ -2812,7 +2819,6 @@ impl LiveExecutionState {
             "LIVE_EXECUTION_STATE_EVALUATING" => Some(Self::Evaluating),
             "LIVE_EXECUTION_STATE_CLEANING_UP" => Some(Self::CleaningUp),
             "LIVE_EXECUTION_STATE_FINISHED" => Some(Self::Finished),
-            "LIVE_EXECUTION_STATE_CANCELLED" => Some(Self::Cancelled),
             "LIVE_EXECUTION_STATE_INTERRUPTED" => Some(Self::Interrupted),
             _ => None,
         }
@@ -3044,7 +3050,7 @@ pub enum StepStatus {
     Passed = 3,
     Failed = 4,
     Skipped = 5,
-    Cancelled = 6,
+    Stopped = 7,
 }
 impl StepStatus {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3059,7 +3065,7 @@ impl StepStatus {
             Self::Passed => "STEP_STATUS_PASSED",
             Self::Failed => "STEP_STATUS_FAILED",
             Self::Skipped => "STEP_STATUS_SKIPPED",
-            Self::Cancelled => "STEP_STATUS_CANCELLED",
+            Self::Stopped => "STEP_STATUS_STOPPED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3071,7 +3077,7 @@ impl StepStatus {
             "STEP_STATUS_PASSED" => Some(Self::Passed),
             "STEP_STATUS_FAILED" => Some(Self::Failed),
             "STEP_STATUS_SKIPPED" => Some(Self::Skipped),
-            "STEP_STATUS_CANCELLED" => Some(Self::Cancelled),
+            "STEP_STATUS_STOPPED" => Some(Self::Stopped),
             _ => None,
         }
     }
@@ -3110,6 +3116,7 @@ impl ExecutionState {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod executions_client {
     #![allow(
         unused_variables,
@@ -3492,6 +3499,7 @@ pub mod executions_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod executions_server {
     #![allow(
         unused_variables,
@@ -4480,7 +4488,6 @@ pub enum CaseStatus {
     Passed = 6,
     Failed = 7,
     Blocked = 8,
-    Cancelled = 9,
     Interrupted = 10,
     NotRun = 11,
     Stopped = 12,
@@ -4501,7 +4508,6 @@ impl CaseStatus {
             Self::Passed => "CASE_STATUS_PASSED",
             Self::Failed => "CASE_STATUS_FAILED",
             Self::Blocked => "CASE_STATUS_BLOCKED",
-            Self::Cancelled => "CASE_STATUS_CANCELLED",
             Self::Interrupted => "CASE_STATUS_INTERRUPTED",
             Self::NotRun => "CASE_STATUS_NOT_RUN",
             Self::Stopped => "CASE_STATUS_STOPPED",
@@ -4519,7 +4525,6 @@ impl CaseStatus {
             "CASE_STATUS_PASSED" => Some(Self::Passed),
             "CASE_STATUS_FAILED" => Some(Self::Failed),
             "CASE_STATUS_BLOCKED" => Some(Self::Blocked),
-            "CASE_STATUS_CANCELLED" => Some(Self::Cancelled),
             "CASE_STATUS_INTERRUPTED" => Some(Self::Interrupted),
             "CASE_STATUS_NOT_RUN" => Some(Self::NotRun),
             "CASE_STATUS_STOPPED" => Some(Self::Stopped),
@@ -4528,6 +4533,7 @@ impl CaseStatus {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod cases_client {
     #![allow(
         unused_variables,
@@ -4762,6 +4768,7 @@ pub mod cases_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod cases_server {
     #![allow(
         unused_variables,
@@ -6153,6 +6160,7 @@ impl PlotAxisKind {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod documents_client {
     #![allow(
         unused_variables,
@@ -6319,6 +6327,7 @@ pub mod documents_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod documents_server {
     #![allow(
         unused_variables,
@@ -6716,6 +6725,7 @@ pub mod output {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod evidence_client {
     #![allow(
         unused_variables,
@@ -6858,6 +6868,7 @@ pub mod evidence_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod evidence_server {
     #![allow(
         unused_variables,
@@ -7212,6 +7223,7 @@ pub struct FileCompletion {
     pub bytes: u64,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod files_client {
     #![allow(
         unused_variables,
@@ -7422,6 +7434,7 @@ pub mod files_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod files_server {
     #![allow(
         unused_variables,
@@ -7811,6 +7824,7 @@ pub mod files_server {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod invocations_client {
     #![allow(
         unused_variables,
@@ -7931,6 +7945,7 @@ pub mod invocations_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod invocations_server {
     #![allow(
         unused_variables,
@@ -8117,6 +8132,7 @@ pub mod invocations_server {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod operations_client {
     #![allow(
         unused_variables,
@@ -8263,6 +8279,7 @@ pub mod operations_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod operations_server {
     #![allow(
         unused_variables,
@@ -8520,6 +8537,7 @@ pub struct PluginsCreateRequest {
     pub bundle: ::core::option::Option<::harmos_protocol::model::FileReference>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod plugins_client {
     #![allow(
         unused_variables,
@@ -8790,6 +8808,7 @@ pub mod plugins_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod plugins_server {
     #![allow(
         unused_variables,
@@ -9340,6 +9359,7 @@ pub struct PromptDefinitionsListResponse {
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod prompt_definitions_client {
     #![allow(
         unused_variables,
@@ -9482,6 +9502,7 @@ pub mod prompt_definitions_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod prompt_definitions_server {
     #![allow(
         unused_variables,
@@ -9902,6 +9923,7 @@ impl PromptKind {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod prompts_client {
     #![allow(
         unused_variables,
@@ -10092,6 +10114,7 @@ pub mod prompts_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod prompts_server {
     #![allow(
         unused_variables,
@@ -10465,6 +10488,7 @@ pub struct SuitesListResponse {
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod suites_client {
     #![allow(
         unused_variables,
@@ -10606,6 +10630,7 @@ pub mod suites_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod suites_server {
     #![allow(
         unused_variables,
@@ -10986,6 +11011,7 @@ impl ReportOrigin {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod reports_client {
     #![allow(
         unused_variables,
@@ -11104,6 +11130,7 @@ pub mod reports_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod reports_server {
     #![allow(
         unused_variables,
@@ -11515,6 +11542,7 @@ impl SecretImportAction {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod secrets_client {
     #![allow(
         unused_variables,
@@ -11777,6 +11805,7 @@ pub mod secrets_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod secrets_server {
     #![allow(
         unused_variables,
@@ -12346,8 +12375,6 @@ pub struct ApplicationSettings {
     pub telemetry: ::core::option::Option<TelemetryPreferences>,
     #[prost(message, optional, tag = "7")]
     pub sync: ::core::option::Option<SyncSettings>,
-    #[prost(message, optional, tag = "8")]
-    pub workstation: ::core::option::Option<WorkstationSettings>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -12575,14 +12602,6 @@ pub struct TelemetryPreferences {
     pub interval_ms: u64,
 }
 #[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct WorkstationSettings {
-    #[prost(string, tag = "1")]
-    pub operator: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub machine: ::prost::alloc::string::String,
-}
-#[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum Density {
@@ -12730,6 +12749,7 @@ impl ThemeMode {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod settings_client {
     #![allow(
         unused_variables,
@@ -12896,6 +12916,7 @@ pub mod settings_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod settings_server {
     #![allow(
         unused_variables,
@@ -13211,6 +13232,7 @@ pub struct HostBuild {
     pub channel: ::prost::alloc::string::String,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod status_client {
     #![allow(
         unused_variables,
@@ -13352,6 +13374,7 @@ pub mod status_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod status_server {
     #![allow(
         unused_variables,
@@ -13631,6 +13654,7 @@ pub struct StreamSchemasListResponse {
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod stream_schemas_client {
     #![allow(
         unused_variables,
@@ -13773,6 +13797,7 @@ pub mod stream_schemas_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod stream_schemas_server {
     #![allow(
         unused_variables,

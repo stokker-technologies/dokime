@@ -26,6 +26,7 @@ use tonic::Code;
 use tonic::transport::Endpoint;
 
 // Local Imports
+use super::support::assert_execution_sealed;
 use dokime_client_internal::{Client, ContentArtifactsCreateOptions, EvidenceNotesCreateOptions};
 use dokime_protocol::host::CycleSummary;
 use dokime_protocol::host::evidence::{
@@ -80,7 +81,7 @@ fn hosts_refuse_occupied_roots_before_opening_evidence() -> Result<(), Box<dyn e
         let reopened = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
         assert!(reopened.executions()?.is_empty());
         assert!(retained.add_remote("unavailable", "http://127.0.0.1:1").await.is_err());
-        assert!(retained.start_cycle(Vec::new()).await.is_err());
+        assert!(retained.start_cycle(Vec::new(), "").await.is_err());
         reopened.shutdown().await?;
 
         // Release The Root With Its Last Owner When A Host Is Dropped Without Shutdown
@@ -209,8 +210,23 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
             )
             .await?;
 
+        // A Client Can Still Hold a Writer When the Execution Ends.
+        let uploads = &client.files.uploads;
+        let writer = uploads
+            .create(FileMetadata {
+                id: "pending".into(),
+                scope: Some("execution/evidence".into()),
+                media_type: "application/octet-stream".into(),
+                ..Default::default()
+            })
+            .await?
+            .upload
+            .unwrap();
+
         // Closing the Execution Refuses New Writes and Preserves Original Admission Replay.
-        store.seal_unstarted("evidence", Default::default()).await?;
+        store.close("evidence", dokime_protocol::model::Termination::NotRun, Default::default()).await?;
+        assert_execution_sealed("evidence.notes.create", client.evidence.notes.create(execution.clone(), value.clone()).await.unwrap_err());
+        store.seal("evidence", Default::default())?;
         let replay = client
             .evidence
             .notes
@@ -224,9 +240,13 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
             )
             .await?;
         assert_eq!(replay.encode_to_vec(), created.encode_to_vec());
-        assert!(client.evidence.notes.create(execution.clone(), value.clone()).await.is_err());
-        assert!(client.evidence.notes.set(note.note_id.clone(), value.clone(), updated.revision).await.is_err());
-        assert!(
+        assert_execution_sealed("evidence.notes.create", client.evidence.notes.create(execution.clone(), value.clone()).await.unwrap_err());
+        assert_execution_sealed(
+            "evidence.notes.set",
+            client.evidence.notes.set(note.note_id.clone(), value.clone(), updated.revision).await.unwrap_err(),
+        );
+        assert_execution_sealed(
+            "files.uploads.create",
             client
                 .files
                 .uploads
@@ -236,9 +256,15 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
                     ..Default::default()
                 })
                 .await
-                .is_err()
+                .unwrap_err(),
         );
-        assert!(
+        assert_execution_sealed("files.uploads.resume", uploads.resume(writer.clone()).await.unwrap_err());
+        assert_execution_sealed("files.uploads.append", uploads.append(writer.clone(), 0, vec![1]).await.unwrap_err());
+        assert_execution_sealed("files.uploads.publish", uploads.publish(writer.clone(), 0, vec![0; 32]).await.unwrap_err());
+        uploads.delete(writer).await?;
+        assert_execution_sealed("files.delete", client.files.delete(file.clone()).await.unwrap_err());
+        assert_execution_sealed(
+            "content.artifacts.create",
             client
                 .content
                 .artifacts
@@ -246,10 +272,10 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
                     file,
                     "late.bin",
                     "application/octet-stream",
-                    ContentArtifactsCreateOptions { scope: Some(scope), ..Default::default() }
+                    ContentArtifactsCreateOptions { scope: Some(scope), ..Default::default() },
                 )
                 .await
-                .is_err()
+                .unwrap_err(),
         );
         let contextual = client.evidence.notes.create(cycle_owner.clone(), value.clone()).await?;
 

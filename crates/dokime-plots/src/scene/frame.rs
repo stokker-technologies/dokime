@@ -49,7 +49,7 @@ pub(super) struct Entry {
     pub(super) value: Option<String>,
 }
 
-/// The rows above the plot area: title, legend and axis labels.
+/// The title, axis labels and legend.
 pub(super) struct Header {
     pub(super) title: String,
     pub(super) entries: Vec<Entry>,
@@ -57,43 +57,62 @@ pub(super) struct Header {
     pub(super) right_label: String,
 }
 
-/// Lays the header out across `width` and returns its height.
-pub(super) fn header_height(header: &Header, width: f32, theme: &Theme, scene: &mut Scene, viewport: &Viewport) -> f32 {
+/// Reserve the title above the axes and the wrapped legend below them.
+pub(super) fn layout(
+    header: &Header, [width, height]: [f32; 2], left: f32, theme: &Theme, scene: &mut Scene, viewport: &Viewport,
+) -> (f32, f32) {
     let over = &mut scene.over;
     let mut y = PAD;
     if !header.title.is_empty() {
         over.push(text([PAD, y], &header.title, TITLE_FONT, theme.foreground, Align::Start, Align::Start));
         y += TITLE_FONT + 7.0;
     }
-    if !header.entries.is_empty() {
-        let (mut x, mut row) = (PAD, 0);
+    let mut footer = PAD;
+    scene.readout.entries = header
+        .entries
+        .iter()
+        .map(|e| super::ReadoutEntry {
+            label: e.label.clone(),
+            color: e.color,
+            value: e.value.clone(),
+        })
+        .collect();
+    if viewport.legend && header.entries.len() > 1 {
+        let start = over.len();
+        let left = PAD + left;
+        let (mut x, mut row) = (left, 0);
         for (index, entry) in header.entries.iter().enumerate() {
             let label = match &entry.value {
                 Some(value) => format!("{} {value}", entry.label),
                 None => entry.label.clone(),
             };
             let width_needed = 14.0 + text_width(&label, FONT);
-            // The last row keeps room to say how many entries did not fit.
-            let reserve = if row + 1 == LEGEND_ROWS && index + 1 < header.entries.len() { text_width("+999 more", FONT) } else { 0.0 };
-            if x + width_needed + reserve > width - PAD && x > PAD {
-                if row + 1 == LEGEND_ROWS {
-                    let rest = format!("+{} more", header.entries.len() - index);
-                    over.push(text([x, y + row as f32 * ROW], &rest, FONT, theme.muted, Align::Start, Align::Start));
-                    break;
-                }
+            if x + width_needed > width - PAD && x > left {
                 row += 1;
-                x = PAD;
+                x = left;
             }
-            let top = y + row as f32 * ROW;
+            let top = row as f32 * (ROW + 4.);
             over.push(Primitive::Rect {
                 rect: Rect { x, y: top + 3.0, w: 9.0, h: 9.0 },
                 color: if viewport.hidden.contains(index) { theme.muted } else { entry.color },
             });
-            over.push(text([x + 13.0, top], &label, FONT, theme.foreground, Align::Start, Align::Start));
+            let ink = if viewport.hidden.contains(index) { theme.muted } else { theme.foreground };
+            over.push(text([x + 13.0, top], &label, FONT, ink, Align::Start, Align::Start));
             scene.legend.push((Rect { x, y: top, w: width_needed, h: ROW }, index));
-            x += width_needed + 12.0;
+            x += width_needed + 22.0;
         }
-        y += (row + 1) as f32 * ROW;
+        footer += (row + 1) as f32 * (ROW + 4.) + PAD;
+        let offset = height - footer + PAD;
+        for (r, _) in &mut scene.legend {
+            r.y += offset;
+        }
+        for item in &mut over[start..] {
+            match item {
+                Primitive::Rect { rect, .. } => rect.y += offset,
+                Primitive::Text(t) => t.at[1] += offset,
+                _ => unreachable!(),
+            }
+        }
     }
     if !(header.left_label.is_empty() && header.right_label.is_empty()) {
         y += 4.0;
@@ -101,15 +120,21 @@ pub(super) fn header_height(header: &Header, width: f32, theme: &Theme, scene: &
         over.push(text([width - PAD, y], &header.right_label, FONT, theme.muted, Align::End, Align::Start));
         y += ROW;
     }
-    y + 4.0
+    (y + 4.0, footer)
 }
 
 pub(super) fn text(at: [f32; 2], content: &str, size: f32, color: Color, horizontal: Align, vertical: Align) -> Primitive {
+    // An axis title carries its unit after a separator: the unit is drawn fainter, unbracketed.
+    let (content, unit) = match content.split_once(UNIT) {
+        Some((label, unit)) => (label, Some((unit.to_owned(), color.with_alpha(color.a * 0.6)))),
+        None => (content, None),
+    };
     Primitive::Text(Text {
         at,
         text: content.to_owned(),
         size,
         color,
+        unit,
         horizontal,
         vertical,
     })
@@ -135,6 +160,35 @@ pub(super) fn grid_lines(mapping: &Mapping, x_ticks: &[Tick], y_ticks: &[Tick], 
     Primitive::Line { points, color: theme.grid, width: 1.0 }
 }
 
+pub(super) fn crosshair(area: Rect, hover: Option<[f32; 2]>, theme: &Theme, over: &mut Vec<Primitive>) {
+    let Some([x, y]) = hover.filter(|p| p[0] >= area.x && p[0] <= area.right()) else { return };
+    let mut points = vec![[x, area.y], [x, area.bottom()]];
+    if area.contains([x, y]) {
+        points.extend([[f32::NAN; 2], [area.x, y], [area.right(), y]]);
+    }
+    over.push(Primitive::Line {
+        points,
+        color: theme.foreground,
+        width: 1.,
+    });
+}
+
+pub(super) fn x_title(label: &str, axes: &Axes) -> String {
+    if axes.time_origin.is_some() { unit("Elapsed Time", "s") } else { unit(label, &axes.x_unit) }
+}
+
+pub(super) fn x_labels(ticks: &[Tick], map: &Mapping, theme: &Theme, over: &mut Vec<Primitive>) {
+    let mut end = 0.;
+    for tick in ticks {
+        let width = text_width(&tick.label, FONT) + 4.;
+        let x = (map.sx(tick.value) - width / 2.).min(map.area.right() - width).max(0.);
+        if x >= end {
+            over.push(text([x + width, map.area.bottom() + 4.], &tick.label, FONT, theme.muted, Align::End, Align::Start));
+            end = x + width + 4.;
+        }
+    }
+}
+
 /// Tick labels left of, right of, or below the area.
 pub(super) fn tick_labels(
     ticks: &[Tick], at: impl Fn(f64) -> [f32; 2], horizontal: Align, vertical: Align, theme: &Theme, over: &mut Vec<Primitive>,
@@ -152,10 +206,20 @@ pub(super) fn tooltip(lines: &[String], anchor: [f32; 2], bounds: Rect, theme: &
     if x + width > bounds.right() {
         x = anchor[0] - 14.0 - width;
     }
+    x = x.max(bounds.x);
     let y = (anchor[1] - height - 8.0).max(bounds.y);
     over.push(Primitive::Rect {
         rect: Rect { x, y, w: width, h: height },
-        color: theme.background.with_alpha(0.92),
+        color: theme.crosshair,
+    });
+    over.push(Primitive::Rect {
+        rect: Rect {
+            x: x + 1.,
+            y: y + 1.,
+            w: width - 2.,
+            h: height - 2.,
+        },
+        color: theme.background,
     });
     for (index, line) in lines.iter().enumerate() {
         over.push(text([x + 6.0, y + 3.0 + index as f32 * ROW], line, FONT, theme.foreground, Align::Start, Align::Start));
@@ -165,7 +229,7 @@ pub(super) fn tooltip(lines: &[String], anchor: [f32; 2], bounds: Rect, theme: &
 /// The steady falling-behind notice in the area's top-right corner.
 pub(super) fn lag_notice(lag: Option<u64>, area: Rect, theme: &Theme, over: &mut Vec<Primitive>) {
     let Some(seconds) = lag else { return };
-    let label = format!("Falling behind · {seconds} s");
+    let label = format!("Falling Behind · {seconds} s");
     let width = text_width(&label, FONT) + 16.0;
     let rect = Rect {
         x: area.right() - width - 6.0,
@@ -251,16 +315,46 @@ pub(super) fn project(v: f64, log: bool) -> f64 {
         f64::NAN
     }
 }
+pub(super) fn vertical_kind(axes: &Axes) -> AxisKind {
+    if axes.count_y && !axes.log_y { AxisKind::Count } else { kind(axes.log_y) }
+}
+
 pub(super) fn kind(log: bool) -> AxisKind {
     if log { AxisKind::Log } else { AxisKind::Value }
 }
+/// Separates an axis title from its unit until `text` draws them.
+pub(super) const UNIT: char = '\u{1f}';
+
 pub(super) fn unit(label: &str, unit: &str) -> String {
-    if unit.is_empty() { label.into() } else { format!("{label} [{unit}]").trim().into() }
+    if unit.is_empty() { label.into() } else { format!("{}{UNIT}{unit}", label.trim()) }
 }
 
-pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes) {
+impl Primitive {
+    // Encode dash breaks once so every renderer draws the same path.
+    fn dashed([x, y]: [f32; 2], length: f32, vertical: bool, color: Color) -> Self {
+        let point = |d| if vertical { [x, y + d] } else { [x + d, y] };
+        let mut points = Vec::with_capacity((length / 9.).ceil() as usize * 3);
+        let mut at = 0.;
+        while at < length {
+            points.extend([point(at), point((at + 5.).min(length)), [f32::NAN; 2]]);
+            at += 9.;
+        }
+        Self::Line { points, color, width: 2. }
+    }
+}
+
+pub(super) fn marker_height(axes: &Axes) -> f32 {
+    ROW * (usize::from(!axes.markers.is_empty()) + axes.bands.iter().filter(|b| !b.label.is_empty()).count()) as f32
+}
+
+pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option<[f32; 2]>, theme: &Theme) {
     let a = map.area;
+    let mut top = a.y - marker_height(axes);
     for band in &axes.bands {
+        if !band.label.is_empty() {
+            scene.over.push(text([a.x, top + 1.], &band.label, FONT, band.color, Align::Start, Align::Start));
+            top += ROW;
+        }
         let y = map.sy(project(band.max, axes.log_y));
         let bottom = map.sy(project(band.min, axes.log_y));
         if y.is_finite() && bottom > y {
@@ -268,30 +362,54 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes) {
                 rect: Rect { x: a.x, y, w: a.w, h: bottom - y },
                 color: band.color.with_alpha(0.16),
             });
-            scene.data.push(text([a.right() - 4., y], &band.label, FONT, band.color, Align::End, Align::Start));
         }
     }
     for line in &axes.lines {
         let y = map.sy(project(line.value, axes.log_y));
         if y >= a.y && y <= a.bottom() {
-            scene.data.push(Primitive::Line {
-                points: vec![[a.x, y], [a.right(), y]],
-                color: line.color,
-                width: 1.,
-            });
-            scene.data.push(text([a.right() - 4., y], &line.label, FONT, line.color, Align::End, Align::End));
+            scene.data.push(Primitive::dashed([a.x, y], a.w, false, line.color));
+            scene.data.push(text([a.x + 4., y], &line.label, FONT, line.color, Align::Start, Align::End));
         }
     }
+    let mut end = a.x;
+    let mut hits = vec![];
+    let hover = hover.filter(|p| (a.x..=a.right()).contains(&p[0]) && (top..=a.bottom()).contains(&p[1]));
     for marker in &axes.markers {
         let x = map.sx(project(marker.x, axes.log_x));
-        if x >= a.x && x <= a.right() {
-            scene.data.push(Primitive::Line {
-                points: vec![[x, a.y], [x, a.bottom()]],
-                color: marker.color,
-                width: 1.,
-            });
-            scene.data.push(text([x + 3., a.y], &marker.label, FONT, marker.color, Align::Start, Align::Start));
+        if !(a.x..=a.right()).contains(&x) {
+            continue;
         }
+        // Start below an earlier label when markers are close together.
+        let start = if x < end { a.y - 2. } else { top };
+        scene.over.push(Primitive::dashed([x, start], a.bottom() - start, true, marker.color));
+        let first = marker.label.lines().next().unwrap_or_default();
+        let short;
+        let label = if first.chars().count() > 32 {
+            short = format!("{}…", first.chars().take(31).collect::<String>());
+            &short
+        } else {
+            first
+        };
+        let width = text_width(label, FONT);
+        let left = if x + 5. + width <= a.right() { x + 5. } else { x - 5. - width };
+        let mut hit = hover.is_some_and(|p| (p[0] - x).abs() <= 5.);
+        if left >= end {
+            let rect = Rect { x: left, y: top, w: width, h: ROW };
+            hit |= hover.is_some_and(|p| rect.contains(p));
+            end = rect.right() + PAD;
+            scene.over.push(text([left, top + 1.], label, FONT, marker.color, Align::Start, Align::Start));
+        }
+        if hit {
+            for line in marker.label.lines() {
+                let chars: Vec<_> = line.chars().collect();
+                hits.extend(chars.chunks((a.w / (FONT * 0.6) - 3.).max(1.) as usize).map(|chunk| chunk.iter().collect::<String>()));
+            }
+        }
+    }
+    if let Some(p) = hover
+        && !hits.is_empty()
+    {
+        tooltip(&hits, p, a, theme, &mut scene.over);
     }
 }
 pub(super) fn entries<'a>(labels: impl Iterator<Item = &'a String>, theme: &Theme) -> Vec<Entry> {
@@ -310,9 +428,15 @@ pub(super) fn cartesian(
 ) -> (Scene, Mapping) {
     let mut scene = Scene::default();
     let theme = frame.theme;
-    let top = header_height(&header, frame.size[0], theme, &mut scene, frame.viewport);
-    let yt = ticks::ticks(y, (frame.size[1] / 50.) as usize, kind(axes.log_y));
-    let a = area(frame.size, top, gutter(&yt) + 6., PAD, ROW * 2. + 4.);
+    let yt = ticks::ticks(
+        y,
+        (frame.size[1] / 50.) as usize,
+        if matches!(frame.plot, Plot::Histogram(_)) && !axes.log_y { AxisKind::Count } else { vertical_kind(axes) },
+    );
+    let (top, footer) = layout(&header, frame.size, gutter(&yt) + 6., theme, &mut scene, frame.viewport);
+    let bottom = if x_label.is_empty() && axes.x_unit.is_empty() { ROW + 4. } else { ROW * 2. + 4. };
+    let right = if header.right_label.is_empty() { PAD } else { text_width("100", FONT) + 6. };
+    let a = area(frame.size, top + marker_height(axes), gutter(&yt) + 6., right, bottom + footer);
     scene.area = a;
     let map = Mapping { area: a, x, y };
     let xt = if categories.is_empty() {
@@ -331,7 +455,7 @@ pub(super) fn cartesian(
     };
     scene.under.push(grid_lines(&map, &xt, &yt, theme));
     tick_labels(&yt, |v| [a.x - 6., map.sy(v)], Align::End, Align::Center, theme, &mut scene.over);
-    tick_labels(&xt, |v| [map.sx(v), a.bottom() + 4.], Align::Center, Align::Start, theme, &mut scene.over);
+    x_labels(&xt, &map, theme, &mut scene.over);
     scene.over.push(text(
         [a.x + a.w / 2., a.bottom() + ROW + 4.],
         &unit(x_label, &axes.x_unit),

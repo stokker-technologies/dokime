@@ -52,7 +52,7 @@ use dokime_protocol::host::plots::PlotPayload;
 use dokime_protocol::host::plots::PlotPayloadDiagnostics;
 use dokime_protocol::host::plots::PlotRequest;
 use dokime_protocol::host::plots::PlotSeries;
-use dokime_protocol::host::plots::PlotSeriesSummary;
+use dokime_protocol::host::plots::PlotStatistics;
 use dokime_protocol::host::plots::PlotWindow;
 use dokime_protocol::host::plots::SnapshotsListRequest;
 use dokime_protocol::host::plots::SnapshotsListResponse;
@@ -61,6 +61,7 @@ use dokime_protocol::model::Aggregate;
 use dokime_protocol::model::AxisScale;
 use dokime_protocol::model::DataExpression;
 use dokime_protocol::model::Downsample;
+use dokime_protocol::model::FrequencyLevelUnit;
 use dokime_protocol::model::PlotIntervalOptions;
 use dokime_protocol::model::PlotKind;
 use dokime_protocol::model::Reduction;
@@ -69,6 +70,7 @@ use dokime_protocol::model::XyInterval;
 use dokime_protocol::model::data_expression;
 use dokime_protocol::model::value;
 use dokime_storage::persisted::Scope;
+use dokime_storage::plot_statistics as stats;
 use dokime_storage::{ExecutionCut, ExecutionState, FrozenCatalog, KindWindow, NumericWindow, Store};
 
 /* === Constants === */
@@ -76,7 +78,9 @@ use dokime_storage::{ExecutionCut, ExecutionState, FrozenCatalog, KindWindow, Nu
 pub const ID: &str = "dokime.host.v1.plots.Snapshots/List";
 
 // M4 Keeps Four Points per Pixel Column; a 4K-Wide Plot Needs 4 x 3840 to Draw Every Sample Exactly.
-const DEFAULT_POINTS: u64 = 15_360;
+pub(crate) const DEFAULT_POINTS: u64 = 15_360;
+/// The transform window stays the same across readers regardless of response pagination.
+const SPECTRUM_SAMPLES: usize = 1024;
 
 /* === Macros === */
 
@@ -321,6 +325,14 @@ async fn batch(
         .collect()
 }
 
+fn contour_bins(request: &PlotRequest, limit: usize, samples: u64) -> (usize, usize) {
+    // Reserve the axes and colour bar, using the standard panel height for frozen reports.
+    let bins = dokime_storage::default_bins(samples).min((limit as f64).sqrt() as usize);
+    let columns = (request.panel_width.unwrap_or(420).saturating_sub(120) as usize / 10).clamp(1, bins);
+    let rows = (request.panel_height.unwrap_or(300).saturating_sub(100) as usize / 10).clamp(1, bins);
+    (columns, rows)
+}
+
 fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEnvelope> {
     let PlotRead {
         store,
@@ -358,7 +370,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     };
     let kind = PlotKind::try_from(request.plot_type).map_err(|_| Error::Invalid("Query Plot: Select a Declared Plot Kind".into()))?;
     let mut fields = if request.y_expressions.is_empty() && !stream.is_empty() { request.y_keys.clone() } else { Vec::new() };
-    let mut aggregate = None;
+    let mut aggregates = BTreeMap::<String, Vec<(Aggregate, f64)>>::new();
     for expression in &request.y_expressions {
         match expression.kind.as_ref() {
             Some(data_expression::Kind::Stream(reference)) if reference.identifier == stream => fields.push(reference.field.clone()),
@@ -372,10 +384,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 fields.push(reference.field.clone());
                 let reducer = Aggregate::try_from(expression.kind)
                     .map_err(|_| Error::Invalid("Query Plot Aggregate: Select a Declared Reducer".into()))?;
-                if aggregate.is_some_and(|previous| previous != reducer) {
-                    return Err(Error::Invalid("Query Plot Aggregate: Use One Reducer per Plot or Split the Series".into()));
-                }
-                aggregate = Some(reducer);
+                aggregates.entry(reference.field.clone()).or_default().push((reducer, expression.percentile));
             }
             _ => return Err(Error::Invalid("Query Plot: Select Numeric Columns from the Requested Stream".into())),
         }
@@ -425,15 +434,11 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     if request.z_stream.as_ref().is_some_and(|selected| selected != stream) {
         return Err(Error::Invalid("Query Plot: Select Coordinate Columns from One Stream".into()));
     }
-    if aggregate.is_some_and(|kind| !matches!(kind, Aggregate::Count | Aggregate::Sum | Aggregate::Min | Aggregate::Max | Aggregate::Mean))
-    {
-        return Err(Error::Invalid("Query Category Plot: Select Count, Sum, Min, Max or Mean".into()));
-    }
     if request.panel_width == Some(0) || request.panel_height == Some(0) {
         return Err(Error::Invalid("Query Plot: Supply Positive Panel Dimensions".into()));
     }
     let temporal = matches!(kind, PlotKind::Unspecified | PlotKind::TimeSeries | PlotKind::Xy | PlotKind::Trajectory);
-    if aggregate.is_some()
+    if !aggregates.is_empty()
         && (!matches!(kind, PlotKind::Bar | PlotKind::Pie)
             || request.y_expressions.iter().any(|expression| !matches!(expression.kind, Some(data_expression::Kind::Aggregate(_)))))
     {
@@ -481,15 +486,14 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     if request.pareto && (kind != PlotKind::Bar || request.arrangement.is_some() || group.is_some()) {
         return Err(Error::Invalid("Query Pareto: Select One Ungrouped Bar Series".into()));
     }
-    if request.arrangement.is_some() && (kind != PlotKind::Bar || group.is_none()) {
+    let traces = if aggregates.is_empty() { fields.len() } else { request.y_expressions.len() };
+    if request.arrangement.is_some() && (kind != PlotKind::Bar || (group.is_none() && traces < 2)) {
         return Err(Error::Invalid("Query Grouped Bars: Select a Series Column".into()));
     }
     if request.xy_interval.is_some() && (kind != PlotKind::Xy || request.xy_interval != Some(XyInterval::Sigma as i32)) {
         return Err(Error::Invalid("Query XY Intervals: Select Sigma on an XY Plot".into()));
     }
-    if fields.len() != 1
-        && (matches!(kind, PlotKind::Pie | PlotKind::Contour | PlotKind::GridChart | PlotKind::HeatStrip) || request.pareto)
-    {
+    if traces != 1 && (matches!(kind, PlotKind::Pie | PlotKind::Contour | PlotKind::GridChart | PlotKind::HeatStrip) || request.pareto) {
         return Err(Error::Invalid("Query Plot: Select Exactly One Value Column for This Kind".into()));
     }
     let requested = usize::try_from(request.max_points.unwrap_or(DEFAULT_POINTS))
@@ -504,8 +508,8 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let bins = NonZeroUsize::new(request.panel_width.map(|width| width as usize).unwrap_or(display / 4).min(display / 4).max(1)).unwrap();
     let (after, through) =
         store.step_range(execution, request.scope.as_ref().and_then(|scope| scope.step_id.as_deref()).unwrap_or_default(), cut.frontier)?;
-    // An Open Execution's Fields Fold Only the Rows Saved Since Their Live Series Last Read.
-    let live = cut.state == ExecutionState::Open;
+    // A Historical Cut Needs Its Own Exact Statistics, Even on the First Read After Reconnect.
+    let live = cut.state == ExecutionState::Open && through == store.accepted_frontier(execution)?;
     let field_bounds =
         |stream: &str, field: &str| match live.then(|| store.live_bounds(execution, stream, field, through)).transpose()?.flatten() {
             Some(bounds) => Ok::<_, Error>(bounds),
@@ -567,6 +571,10 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         max_points: display as u64,
         window_s: request.window_s,
         generated_at: projection::timestamp(now_ns).to_string(),
+        run_started_at: cut.execution.origin.as_ref().and_then(|origin| match origin.kind.as_ref()? {
+            dokime_protocol::model::origin::Kind::PluginRun(run) => run.started_at.as_ref().map(ToString::to_string),
+            _ => None,
+        }),
         bucket_width_s: Some(resolution as f64 / 1e9),
         bucket_window: Some(PlotWindow {
             from: start_ns as f64 / 1e9,
@@ -582,7 +590,44 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let mut warnings = Vec::new();
     let mut histograms = Vec::new();
     let mut boxes = Vec::new();
+    let mut intervals = Vec::new();
+    let mut statistics = PlotStatistics::default();
+    let field_unit = |field: &str| {
+        let key = selected
+            .direct
+            .get(field)
+            .map(|r| r.field.as_str())
+            .or_else(|| selected.labels.get(field).map(String::as_str))
+            .unwrap_or(field);
+        dokime_protocol::model::labels::field(key, "").1
+    };
+    let x_unit = x.as_deref().map(field_unit).unwrap_or_default();
+    let multiple = fields.len() > 1;
+    let declared = request
+        .histogram
+        .as_ref()
+        .and_then(|h| h.unit.as_deref())
+        .filter(|u| !u.is_empty())
+        .or(request.unit.as_deref())
+        .unwrap_or_default();
     for field in fields {
+        let measured = field_unit(if kind == PlotKind::Contour { z.as_deref().unwrap_or(&field) } else { &field });
+        let reductions = aggregates.get(&field).map_or(&[][..], Vec::as_slice);
+        let reduction = |index: usize| reductions.get(index % reductions.len().max(1)).copied();
+        let unit = if request.reduction == Some(Reduction::Count as i32) {
+            ""
+        } else if !declared.is_empty() && (!multiple || measured.is_empty()) {
+            declared
+        } else {
+            &measured
+        };
+        let trace_unit = |index| if matches!(reduction(index), Some((Aggregate::Count, _))) { "" } else { unit };
+        let display_unit = match request.fft.filter(|_| kind == PlotKind::FrequencySeries).map(|o| o.level_unit()) {
+            Some(FrequencyLevelUnit::Db) => "dB",
+            Some(FrequencyLevelUnit::Dbu) => "dBu",
+            Some(FrequencyLevelUnit::Dbm) => "dBm",
+            _ => unit,
+        };
         let (window_stream, window_field) = source(&field);
         let window = NumericWindow {
             execution,
@@ -595,6 +640,15 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             bins,
         };
 
+        let histogram = |statistics: &mut PlotStatistics, window, limit: usize, live: bool| -> Result<_> {
+            let bins = request.histogram.as_ref().map_or(0, |h| h.bins as usize).min(limit);
+            let h = match live.then(|| store.live_histogram_window(window, bins)).transpose()?.flatten() {
+                Some(h) => h,
+                None => store.histogram_window(window, bins)?,
+            };
+            stats::histogram(statistics, unit, &h);
+            Ok(h.series)
+        };
         let mut column_groups = None;
         let frame_start = frame.series.len();
         let count = if let Some(group_field) = group
@@ -615,26 +669,22 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     ..window
                 };
                 let count = if kind == PlotKind::Histogram {
-                    let mut histogram = store.histogram_window(
-                        group_window,
-                        request.histogram.as_ref().map_or(group_display, |options| options.bins as usize).clamp(1, group_display),
-                    )?;
+                    let mut histogram = histogram(&mut statistics, group_window, group_display, false)?;
                     histogram.key = format!("{field}/{label}");
                     let count = histogram.count;
                     histograms.push(histogram);
                     count
                 } else if kind == PlotKind::BoxPlot {
-                    let mut summary = store.box_window(group_window, group_display.saturating_sub(1))?;
+                    let (mut summary, outliers) = store.box_window(group_window, group_display.saturating_sub(1))?;
+                    stats::boxes(&mut statistics, unit, &summary, Some(outliers));
                     summary.key = format!("{field}/{label}");
                     summary.label = label.clone();
                     let count = summary.count;
                     boxes.push(summary);
                     count
                 } else {
-                    let (column, mut summary, count) = store.sampled_time_series_window(group_window, technique, group_display)?;
-                    summary.series_id = format!("{field}/{label}");
-                    summary.window = payload.bucket_window;
-                    payload.summaries.push(summary);
+                    let (column, summary, count) = store.sampled_time_series_window(group_window, technique, group_display)?;
+                    stats::time(&mut statistics, unit, summary);
                     frame.point_count += column.y.len() as u64;
                     frame.series.push(column);
                     count
@@ -646,27 +696,21 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             column_groups = Some(counts);
             total
         } else if kind == PlotKind::Histogram {
-            let count = request
-                .histogram
-                .as_ref()
-                .map(|options| options.bins as usize)
-                .filter(|bins| *bins != 0)
-                .unwrap_or(bins.get())
-                .min(display)
-                .max(1);
-            let mut histogram = match live.then(|| store.live_histogram_window(window, count)).transpose()?.flatten() {
-                Some(histogram) => histogram,
-                None => store.histogram_window(window, count)?,
-            };
+            let mut histogram = histogram(&mut statistics, window, display, live)?;
             histogram.key = field.clone();
             let count = histogram.count;
             histograms.push(histogram);
             count
         } else if kind == PlotKind::BoxPlot {
-            let (mut summary, estimated) = match live.then(|| store.live_box_window(window)).transpose()?.flatten() {
-                Some(estimate) => (estimate, true),
-                None => (store.box_window(window, display.saturating_sub(1))?, false),
+            let (mut summary, outliers) = match live.then(|| store.live_box_window(window)).transpose()?.flatten() {
+                Some(estimate) => (estimate, None),
+                None => {
+                    let (summary, n) = store.box_window(window, display.saturating_sub(1))?;
+                    (summary, Some(n))
+                }
             };
+            stats::boxes(&mut statistics, unit, &summary, outliers);
+            let estimated = outliers.is_none();
             summary.key = field.clone();
             summary.label = if estimated { format!("{field} (Estimated Until Sealed)") } else { field.clone() };
             if estimated {
@@ -685,11 +729,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 z: z.as_deref(),
                 color: colors.get(&field).map(String::as_str),
                 group: group.as_deref(),
-                limit: if kind == PlotKind::Contour {
-                    display.min(bins.get().saturating_mul(request.panel_height.unwrap_or(display as u32) as usize))
-                } else {
-                    display
-                },
+                limit: display,
             };
             if request.xy_interval.is_some() {
                 let options = request.interval.unwrap_or(PlotIntervalOptions {
@@ -697,25 +737,40 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     sigma: 1.0,
                     clip_to_observed: false,
                 });
-                let (analysis, count) = store.sigma_window(settings, options)?;
-                payload.analysis = Some(PlotAnalysis {
-                    result: Some(PlotAnalysisResult {
-                        kind: Some(plot_analysis_result::Kind::SigmaInterval(analysis)),
-                    }),
-                });
+                let (analysis, paths) = store.sigma_window(settings, options)?;
+                let count = paths.values().map(|p| p.count).sum();
+                column_groups = Some(
+                    paths
+                        .into_iter()
+                        .map(|(group, p)| {
+                            stats::path(&mut statistics, &x_unit, unit, &p);
+                            (group, p.count)
+                        })
+                        .collect(),
+                );
+                intervals.extend(analysis.series);
                 count
             } else if kind == PlotKind::Contour {
                 if z.is_none() {
                     return Err(Error::Invalid("Query Contour: Select a Numeric Z Column".into()));
                 }
-                let (grid, count) = store.contour_scaled_window(
-                    settings,
+                let (columns, rows) = contour_bins(request, display, u64::MAX);
+                let (grid, count, cells) = store.contour_scaled_window(
+                    KindWindow {
+                        window: NumericWindow {
+                            bins: NonZeroUsize::new(columns).unwrap(),
+                            ..window
+                        },
+                        limit: columns * rows,
+                        ..settings
+                    },
                     request.viewport.as_ref(),
                     request.y_viewport.as_ref(),
                     request.reduction.and_then(|value| Reduction::try_from(value).ok()).unwrap_or(Reduction::Mean),
                     request.x_scale == AxisScale::Log as i32,
                     request.y_scale == AxisScale::Log as i32,
                 )?;
+                stats::cells(&mut statistics, unit, cells.into_iter());
                 payload.analysis = Some(PlotAnalysis {
                     result: Some(PlotAnalysisResult {
                         kind: Some(plot_analysis_result::Kind::Contour(grid)),
@@ -724,19 +779,22 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 count
             } else {
                 let (mut series, count, groups) = if matches!(kind, PlotKind::Bar | PlotKind::Pie) {
-                    store.category_window(settings, aggregate, kind == PlotKind::Pie || request.pareto)?
+                    store.category_window(settings, reductions, kind == PlotKind::Pie || request.pareto)?
                 } else {
-                    // The trace table summarises each series' y values, keyed as the series is.
-                    let (read, summaries) = store.cartesian_window(settings)?;
-                    payload.summaries.extend(summaries.into_iter().map(|(group, summary)| PlotSeriesSummary {
-                        series_id: if group.is_empty() { field.clone() } else { format!("{field}/{group}") },
-                        ..summary
-                    }));
+                    let (read, paths) = store.cartesian_window(settings)?;
+                    for path in paths.values() {
+                        stats::path(&mut statistics, &x_unit, unit, path);
+                    }
                     read
                 };
                 if request.pareto {
                     for column in &mut series.series {
                         order_categories(column)?;
+                    }
+                }
+                if kind == PlotKind::Bar {
+                    for (i, column) in series.series.iter().enumerate() {
+                        stats::bar(&mut statistics, trace_unit(i), column)?;
                     }
                 }
                 column_groups = Some(groups);
@@ -762,6 +820,15 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 },
                 reduction,
             )?;
+            // Playback statistics describe all valid cells at the latest instant.
+            for column in &series.series {
+                let latest = column.instants.last();
+                stats::cells(
+                    &mut statistics,
+                    unit,
+                    column.instants.iter().zip(&column.y).filter_map(|(at, v)| (Some(at) == latest).then_some(v.value).flatten()),
+                );
+            }
             column_groups = Some(groups);
             frame.point_count += series.point_count;
             frame.series.extend(series.series);
@@ -788,6 +855,11 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 grid,
                 reduction,
             )?;
+            stats::cells(
+                &mut statistics,
+                unit,
+                frames.frames.last().into_iter().flat_map(|f| f.values.iter().zip(&f.valid)).filter_map(|(&v, &valid)| valid.then_some(v)),
+            );
             payload.analysis = Some(PlotAnalysis {
                 result: Some(PlotAnalysisResult {
                     kind: Some(plot_analysis_result::Kind::GridChart(frames)),
@@ -796,19 +868,20 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             count
         } else if kind == PlotKind::FrequencySeries {
             let options = request.fft.unwrap_or_default();
-            let (column, count) = store.spectrum_window(
+            let (column, count, spectrum) = store.spectrum_window(
                 KindWindow {
                     window,
                     x: None,
                     z: None,
                     color: None,
                     group: None,
-                    limit: maximum,
+                    limit: SPECTRUM_SAMPLES,
                 },
                 &options,
             )?;
             frame.point_count += column.y.len() as u64;
             frame.series.push(column);
+            stats::spectrum(&mut statistics, unit, spectrum);
             payload.x_key = "frequency".into();
             payload.bucket_width_s = None;
             count
@@ -818,26 +891,20 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     Some(read) => read,
                     None => store.sampled_time_series_window(window, technique, display)?,
                 };
-            summary.series_id = field.clone();
-            summary.window = payload.bucket_window;
-            payload.summaries.push(summary);
+            if let Some(bounds) = request.summary_window.filter(|_| group.is_none()) {
+                let (from, to) = (ns(bounds.from)?, ns(bounds.to)?);
+                if from > to {
+                    return Err(Error::Invalid("Query Plot Summary: Choose Increasing Source-Time Bounds".into()));
+                }
+                if (from, to) != (start_ns, end_ns) {
+                    summary = store.series_summary(&NumericWindow { start_ns: from, end_ns: to, ..window })?;
+                }
+            }
+            stats::time(&mut statistics, unit, summary);
             frame.point_count += column.y.len() as u64;
             frame.series.push(column);
             count
         };
-        if let Some(summary_window) = request.summary_window.as_ref().filter(|_| group.is_none()) {
-            let from = ns(summary_window.from)?;
-            let to = ns(summary_window.to)?;
-            if from > to {
-                return Err(Error::Invalid("Query Plot Summary: Choose Increasing Source-Time Bounds".into()));
-            }
-            let summary_window = NumericWindow { start_ns: from, end_ns: to, ..window };
-            let mut summary = store.series_summary(&summary_window)?;
-            payload.summaries.retain(|summary| summary.series_id != field);
-            summary.series_id = field.clone();
-            summary.window = request.summary_window;
-            payload.summaries.push(summary);
-        }
         examined += count;
         if let Some(groups) = column_groups {
             for (index, (group, raw_points)) in groups.into_iter().enumerate() {
@@ -846,10 +913,17 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 } else {
                     display as u64
                 };
+                let group = if reductions.len() > 1 {
+                    let (kind, rank) = reduction(index).unwrap();
+                    let name = if kind == Aggregate::Percentile { format!("P{rank}") } else { format!("{kind:?}") };
+                    if group.is_empty() { name } else { format!("{group}/{name}") }
+                } else {
+                    group
+                };
                 payload.series.push(PlotSeries {
                     key: if group.is_empty() { field.clone() } else { format!("{field}/{group}") },
                     label: if group.is_empty() { field.clone() } else { group },
-                    unit: request.unit.clone(),
+                    unit: Some(trace_unit(index).into()),
                     raw_points,
                     downsampled: raw_points > served,
                     ..Default::default()
@@ -864,7 +938,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             payload.series.push(PlotSeries {
                 key: field.clone(),
                 label: field,
-                unit: request.unit.clone(),
+                unit: if kind == PlotKind::Contour { None } else { Some(display_unit.into()) },
                 raw_points: count,
                 downsampled: count > served,
                 ..Default::default()
@@ -881,6 +955,14 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         payload.analysis = Some(PlotAnalysis {
             result: Some(PlotAnalysisResult {
                 kind: Some(plot_analysis_result::Kind::BoxPlot(PlotBoxSummaryAnalysis { series: boxes, total: examined })),
+            }),
+        });
+    } else if request.xy_interval.is_some() {
+        payload.analysis = Some(PlotAnalysis {
+            result: Some(PlotAnalysisResult {
+                kind: Some(plot_analysis_result::Kind::SigmaInterval(dokime_protocol::host::plots::PlotSigmaIntervalAnalysis {
+                    series: intervals,
+                })),
             }),
         });
     } else if payload.analysis.is_none() {
@@ -907,6 +989,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         frame.signature = Sha256::digest(frame.encode_to_vec()).iter().map(|byte| format!("{byte:02x}")).collect();
     }
     if !request.marker_record_types.is_empty() {
+        let records = dokime_storage::frozen_schemas(&cut.execution.catalog)?.records;
         let mut markers = BTreeMap::<u64, (PlotMarker, u64)>::new();
         // Only Marker Record Kinds Are Read, Each Through the Kind Index, Never the Execution's Whole Evidence.
         let kinds = store.evidence_kinds(execution)?.into_iter().filter(|kind| {
@@ -915,6 +998,13 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         });
         for stored in kinds {
             let kind = &stored["record:".len()..];
+            let title = records
+                .iter()
+                .find(|r| r.record_type == kind)
+                .and_then(|r| r.metadata.as_ref())
+                .map(|m| m.label.as_str())
+                .filter(|s| !s.trim().is_empty() && *s != kind)
+                .unwrap_or("Record");
             let mut cursor = after;
             loop {
                 let page = store.evidence_page_of_kind(execution, &stored, cursor, through, NonZeroUsize::new(maximum).unwrap())?;
@@ -926,7 +1016,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                         x: Some(Value {
                             kind: Some(value::Kind::Number(evidence.source_ns as f64 / 1e9)),
                         }),
-                        label: kind.into(),
+                        label: title.into(),
                         record_type: kind.into(),
                         color: String::new(),
                     };
@@ -978,8 +1068,9 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         series.key = label(&series.key);
         series.label = label(&series.label);
     }
-    for summary in &mut payload.summaries {
-        summary.series_id = label(&summary.series_id);
+    if !statistics.columns.is_empty() {
+        debug_assert_eq!(statistics.rows.len(), payload.series.len());
+        payload.statistics = Some(statistics);
     }
     if let Some(analysis) = payload.analysis.as_mut().and_then(|analysis| analysis.result.as_mut()).and_then(|result| result.kind.as_mut())
     {
@@ -1113,6 +1204,18 @@ fn ns(seconds: f64) -> Result<i64> {
 
 /* === Tests === */
 
+#[test]
+fn bins_follow_sample_count_and_available_space() {
+    let mut request = PlotRequest::default();
+    assert_eq!(contour_bins(&request, 4096, 250), (16, 16));
+    request.panel_width = Some(640);
+    request.panel_height = Some(300);
+    assert_eq!(contour_bins(&request, 4096, 250), (16, 16));
+    request.panel_width = Some(240);
+    assert_eq!(contour_bins(&request, 4096, 10000), (12, 20));
+    assert_eq!([1, 6, 100000].map(dokime_storage::default_bins), [5, 5, 30]);
+}
+
 #[cfg(test)]
 mod tests {
     use std::f64::consts::TAU;
@@ -1135,6 +1238,19 @@ mod tests {
     /// Stored Chunks One Windowed Read May Decode Whatever the Run Age: Its Window Plus the Unmerged Tail.
     const DECODE_LIMIT: u64 = 32;
 
+    fn cells(payload: &PlotPayload, index: usize) -> &[dokime_protocol::host::plots::PlotStatisticCell] {
+        let table = payload.statistics.as_ref().unwrap();
+        assert_eq!(table.rows.len(), payload.series.len());
+        assert_eq!(table.rows[index].cells.len(), table.columns.len());
+        &table.rows[index].cells
+    }
+    fn count(payload: &PlotPayload, index: usize) -> u64 {
+        let Some(value::Kind::UnsignedInteger(n)) = cells(payload, index)[0].value.as_ref().unwrap().kind else { panic!() };
+        n
+    }
+    fn counts(payload: &PlotPayload) -> Vec<(&str, u64)> {
+        payload.series.iter().enumerate().map(|(i, s)| (s.key.as_str(), count(payload, i))).collect()
+    }
     async fn readings(fields: &[(&str, Type)]) -> ((TempDir, dokime_storage::Attached), Store) {
         streams(fields, &["readings"]).await
     }
@@ -1368,19 +1484,19 @@ mod tests {
                 ..request.clone()
             };
             let envelopes = snapshots_at(&reader, &cut, vec![request.clone()], 1000, 0, "epoch").await.unwrap();
-            let summary = &envelopes[0].payload.as_ref().unwrap().summaries[0];
-            assert_eq!(summary.count, 5);
-            for (actual, expected) in [(&summary.min, 0.0), (&summary.max, 4.0), (&summary.mean, 2.0), (&summary.median, 2.0)] {
-                assert_eq!(actual.as_ref().unwrap().kind, Some(value::Kind::Number(expected)));
+            let payload = envelopes[0].payload.as_ref().unwrap();
+            let summary = cells(payload, 0);
+            assert_eq!(count(payload, 0), 5);
+            for (cell, expected) in summary[1..].iter().zip([0., 4., 2., 2., 2.0_f64.sqrt(), 6.0_f64.sqrt()]) {
+                let Some(value::Kind::Number(n)) = cell.value.as_ref().unwrap().kind else { panic!() };
+                assert!((n - expected).abs() < 1e-12);
             }
-            assert!((summary.std.unwrap() - 2.0_f64.sqrt()).abs() < 1e-12);
-            assert!((summary.rms.unwrap() - 6.0_f64.sqrt()).abs() < 1e-12);
             let explicit = PlotRequest {
                 summary_window: Some(PlotWindow { from: 0.0, to: 4.0 }),
                 ..request
             };
             let explicit = snapshots_at(&reader, &cut, vec![explicit], 1000, 0, "epoch").await.unwrap();
-            assert_eq!(summary, &explicit[0].payload.as_ref().unwrap().summaries[0]);
+            assert_eq!(summary, cells(explicit[0].payload.as_ref().unwrap(), 0));
         }
     }
 
@@ -1414,19 +1530,17 @@ mod tests {
                 let column = &payload.frame.as_ref().unwrap().series[index];
                 assert!(column.y.len() <= 16);
                 assert_eq!(payload.series[index].raw_points, samples.len() as u64);
-                let summary = payload.summaries.iter().find(|summary| summary.series_id == field).unwrap();
-                assert_eq!(summary.count, samples.len() as u64);
+                let summary = cells(payload, index);
+                assert_eq!(count(payload, index), samples.len() as u64);
                 if field == "phase" {
                     assert!(column.y.iter().all(|value| matches!(value.value, Some(0.0 | 1.0))));
                     assert_eq!(column.y.first().unwrap().value, Some(0.0));
                     assert_eq!(column.y.last().unwrap().value, Some(1.0));
-                    assert!(summary.mean.is_none());
-                    assert!(summary.rms.is_none());
-                    assert!(summary.std.is_none());
+                    assert!(summary[1..].iter().all(|c| c.value.is_none()));
                 } else {
                     assert_eq!(column.y.first().unwrap().value, Some(0.0));
                     assert_eq!(column.y.last().unwrap().value, Some(708000.0));
-                    assert_eq!(summary.mean.as_ref().unwrap().kind, Some(value::Kind::Number(354000.0)));
+                    assert_eq!(summary[3].value.as_ref().unwrap().kind, Some(value::Kind::Number(354000.0)));
                 }
             }
         }
@@ -1466,8 +1580,21 @@ mod tests {
                     }
                 }
                 if budget == 2000 && technique == Downsample::Auto {
-                    let summaries = payload.summaries.iter().map(|summary| (summary.series_id.as_str(), summary.count)).collect::<Vec<_>>();
+                    let summaries = counts(payload);
                     assert_eq!(summaries, vec![("value", samples.len() as u64)]);
+                    let columns = &payload.statistics.as_ref().unwrap().columns;
+                    assert_eq!(columns[1].unit, "s");
+                    assert!(columns[2].unit.is_empty());
+                    // The saved pyramid and the reduced live frame share the full path's measurements.
+                    let detailed = PlotRequest {
+                        max_points: Some(samples.len() as u64),
+                        ..request.clone()
+                    };
+                    let mut saved = snapshots_at(&reader, &cut, vec![detailed], 1000, 0, "epoch").await.unwrap();
+                    dokime_report::zoom::index(std::slice::from_ref(&request), &mut saved);
+                    let saved = saved[0].payload.as_ref().unwrap();
+                    assert!(dokime_report::zoom::Pyramid::read(saved.context.as_ref()).is_some());
+                    assert_eq!(saved.statistics, payload.statistics);
                     let colored = PlotRequest {
                         y_keys: Vec::new(),
                         y_expressions: vec![FieldReference::new("readings").field("value")],
@@ -1495,7 +1622,7 @@ mod tests {
                     assert_eq!(payload.series.len(), 2);
                     assert!(payload.series.iter().all(|series| series.downsampled));
                     let keys = payload.series.iter().map(|series| (series.key.as_str(), series.raw_points)).collect::<Vec<_>>();
-                    let summaries = payload.summaries.iter().map(|summary| (summary.series_id.as_str(), summary.count)).collect::<Vec<_>>();
+                    let summaries = counts(payload);
                     assert_eq!(summaries, keys);
                 }
                 let response = SnapshotsListResponse { envelopes, ..Default::default() };
@@ -1543,6 +1670,199 @@ mod tests {
 
         #[prost(uint64, tag = "3")]
         cell: u64,
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn tables_follow_the_samples_through_live_frozen_and_embedded_reports() {
+        use PlotKind::*;
+        use dokime_protocol::{
+            host::{ReportCapture, ReportExecution},
+            model::{GridChart as Grid, PlotFftOptions, Reduction},
+        };
+        let (_root, store) = readings(&[("x_m", Type::Double), ("y_m", Type::Double), ("level_v", Type::Uint64)]).await;
+        let rows = [1, 2, 2, 2, 3, 4, 5, 6, 20]
+            .into_iter()
+            .enumerate()
+            .map(|(i, cell)| Sample {
+                stream: "readings".into(),
+                source_ns: 1,
+                sequence: i as u64,
+                row: Tracking {
+                    value: i as f64 * 3.,
+                    lost: i as f64 * 4.,
+                    cell,
+                }
+                .encode_to_vec(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        store.append_samples("execution", &rows).await.unwrap();
+        store.flush().await.unwrap();
+        let cut = store.cut("execution").unwrap();
+        let field = |name: &str| Some(FieldReference::new("readings").field(name));
+        let request = |kind: PlotKind| PlotRequest {
+            plot_id: Some(kind.as_str_name().into()),
+            scope: Some(EvidenceScope {
+                execution_id: Some("execution".into()),
+                ..Default::default()
+            }),
+            stream: "readings".into(),
+            plot_type: kind as i32,
+            y_keys: vec!["level_v".into()],
+            ..Default::default()
+        };
+        let requests = vec![
+            PlotRequest {
+                y_keys: vec!["level_v".into(), "y_m".into()],
+                unit: Some("V".into()),
+                ..request(TimeSeries)
+            },
+            PlotRequest {
+                max_points: Some(4),
+                ..request(Histogram)
+            },
+            PlotRequest {
+                x_key: Some("x_m".into()),
+                y_keys: vec!["y_m".into()],
+                max_points: Some(2),
+                ..request(Xy)
+            },
+            PlotRequest {
+                x_key: Some("x_m".into()),
+                y_keys: vec!["y_m".into()],
+                max_points: Some(4),
+                ..request(Trajectory)
+            },
+            PlotRequest { x_key: Some("x_m".into()), ..request(Xy) },
+            PlotRequest {
+                x_key: Some("x_m".into()),
+                ..request(Bar)
+            },
+            PlotRequest {
+                x_key: Some("x_m".into()),
+                ..request(Pie)
+            },
+            PlotRequest {
+                cell_expression: field("x_m"),
+                ..request(HeatStrip)
+            },
+            PlotRequest {
+                grid: Some(Grid {
+                    row: field("x_m"),
+                    column: field("y_m"),
+                    ..Default::default()
+                }),
+                reduction: Some(Reduction::Mean as i32),
+                ..request(GridChart)
+            },
+            request(BoxPlot),
+            PlotRequest {
+                fft: Some(PlotFftOptions {
+                    sample_rate_hz: Some(9.),
+                    ..Default::default()
+                }),
+                ..request(FrequencySeries)
+            },
+            PlotRequest {
+                x_key: Some("x_m".into()),
+                y_keys: vec!["y_m".into()],
+                z_field: Some("level_v".into()),
+                max_points: Some(9),
+                ..request(Contour)
+            },
+        ];
+        let mut requests = requests;
+        requests.push(PlotRequest {
+            max_points: Some(400),
+            ..requests[11].clone()
+        });
+        requests.push(PlotRequest {
+            xy_interval: Some(super::XyInterval::Sigma as i32),
+            max_points: Some(100),
+            ..requests[2].clone()
+        });
+        let v = || field("level_v").unwrap();
+        requests.push(PlotRequest {
+            y_expressions: vec![v().min(), v().percentile(95.), v().count()],
+            arrangement: Some(dokime_protocol::model::BarArrangement::Grouped as i32),
+            y_keys: vec![],
+            ..requests[5].clone()
+        });
+        let live = super::snapshots(&store, requests.clone(), 1000, 0, "epoch", None).await.unwrap();
+        let (reader, _cancel) = store.read_session().unwrap();
+        let frozen = snapshots_at(&reader, &cut, requests, 4, 0, "epoch").await.unwrap();
+        assert_eq!(live, frozen);
+        let capture = ReportCapture {
+            executions: vec![ReportExecution {
+                plots: Some(SnapshotsListResponse { envelopes: frozen, ..Default::default() }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let report = crate::host::reports::round_trip(&capture);
+        assert_eq!(live, report.executions[0].plots.as_ref().unwrap().envelopes);
+        let data = |i: usize| live[i].payload.as_ref().unwrap();
+        let table = |i| data(i).statistics.as_ref().unwrap();
+        let check = |i, expected: &[f64]| {
+            let row = cells(data(i), 0);
+            assert_eq!(row.len(), expected.len());
+            for (c, &v) in row.iter().zip(expected) {
+                let actual = match c.value.as_ref().and_then(|v| v.kind.as_ref()).unwrap() {
+                    value::Kind::Number(v) => *v,
+                    value::Kind::UnsignedInteger(v) => *v as f64,
+                    other => panic!("{other:?}"),
+                };
+                assert!((actual - v).abs() < 1e-9, "plot {i}: {actual} vs {v}");
+            }
+        };
+        assert_eq!(table(0).columns[1].unit, "V");
+        assert_eq!(cells(data(0), 1)[1].unit.as_deref(), Some("m"));
+        assert!(table(0).columns[0].unit.is_empty());
+        let h = cells(data(1), 0);
+        assert_eq!(count(data(1), 0), 9);
+        assert_eq!(h[1].value.as_ref().unwrap().kind, Some(value::Kind::UnsignedInteger(5)));
+        assert!(matches!(h[2].value.as_ref().unwrap().kind,Some(value::Kind::Number(v)) if (v-(274_f64/9.).sqrt()).abs()<1e-9));
+        assert!(matches!(h[3].value.as_ref().unwrap().kind,Some(value::Kind::Number(v)) if (v-2.).abs()<0.01));
+        for i in [2, 3] {
+            check(i, &[9., 24., 32., 40.]);
+        }
+        assert!(cells(data(4), 0)[3].value.is_none());
+        assert_eq!(table(4).columns[2].unit, "V");
+        let bars = cells(data(5), 0);
+        for (j, n) in [9, 45, 20].into_iter().enumerate() {
+            assert_eq!(bars[j].value.as_ref().unwrap().kind, Some(value::Kind::UnsignedInteger(n)));
+        }
+        assert_eq!(bars[3].value.as_ref().unwrap().kind, Some(value::Kind::Text("24".into())));
+        assert!(data(6).statistics.is_none());
+        for i in [7, 8] {
+            check(i, &[1., 20., 5., 9.]);
+        }
+        assert_eq!(
+            table(10).columns.iter().map(|c| c.unit.as_str()).collect::<Vec<_>>(),
+            ["Hz", "V", "%", "%", "%", "%", "%", "Hz", "dB", "V", "V"]
+        );
+        check(11, &[1.5, 13., 4.8, 5.]);
+        assert_eq!(table(11), table(12));
+        assert_eq!(table(2), table(13));
+        assert_eq!(table(14).rows.len(), 3);
+        assert_eq!(table(14).columns[1].unit, "V");
+        assert_eq!(cells(data(14), 0)[1].value, bars[1].value);
+        assert_eq!(cells(data(14), 2)[1].unit.as_deref(), Some(""));
+        assert_eq!(cells(data(14), 2)[1].value, bars[0].value);
+
+        store.close_streams("execution").unwrap();
+        store.close("execution", dokime_protocol::model::Termination::Completed, Default::default()).await.unwrap();
+        store.seal("execution", Default::default()).unwrap();
+        let sealed = store.cut("execution").unwrap();
+        let boxes = snapshots_at(&reader, &sealed, vec![request(BoxPlot)], 1000, 0, "epoch").await.unwrap();
+        let row = cells(boxes[0].payload.as_ref().unwrap(), 0);
+        for (c, n) in row.iter().zip([9., 3., 2., 5., 3., 1.]) {
+            assert!(match c.value.as_ref().unwrap().kind {
+                Some(value::Kind::Number(v)) => v == n,
+                Some(value::Kind::UnsignedInteger(v)) => v as f64 == n,
+                _ => false,
+            });
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1617,6 +1937,10 @@ mod tests {
             sampled,
             heat_strip,
             PlotRequest {
+                x_key: Some("cell".into()),
+                ..request(PlotKind::Xy, "value")
+            },
+            PlotRequest {
                 series_by: Some("value".into()),
                 ..request(PlotKind::TimeSeries, "value")
             },
@@ -1627,19 +1951,21 @@ mod tests {
         ] {
             payloads.push(snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap());
         }
-        let [series, lost, histogram, lost_histogram, sampled, heat_strip, grouped, bucketed] = payloads.try_into().unwrap();
+        let [series, lost, histogram, lost_histogram, sampled, heat_strip, xy, grouped, bucketed] = payloads.try_into().unwrap();
+        assert_eq!(count(&xy, 0), 5);
+        assert!(xy.statistics.as_ref().unwrap().columns.iter().all(|column| column.unit.is_empty()));
 
         // Check Time Series Serve and Summarize Only Finite Samples
         let number = |value: f64| Some(Value { kind: Some(value::Kind::Number(value)) });
-        let summary = &series.summaries[0];
+        let summary = cells(&series, 0);
         // An Open Execution's Full-History Median Waits for Its Seal.
-        assert_eq!((summary.count, &summary.min, &summary.max, &summary.median), (5, &number(1.0), &number(5.0), &None));
+        assert_eq!((count(&series, 0), &summary[1].value, &summary[2].value, &summary[4].value), (5, &number(1.0), &number(5.0), &None));
         let ys = |payload: &PlotPayload| {
             payload.frame.as_ref().unwrap().series.iter().flat_map(|column| &column.y).map(|y| y.value).collect::<Vec<_>>()
         };
         assert_eq!(ys(&series), [Some(1.0), Some(2.0), Some(3.0), Some(4.0), Some(5.0)]);
-        assert_eq!((bucketed.summaries[0].count, bucketed.bucket_width_s.is_some(), ys(&bucketed)), (5, true, vec![Some(1.0), Some(5.0)]));
-        assert_eq!((lost.summaries[0].count, &lost.summaries[0].min), (0, &None));
+        assert_eq!((count(&bucketed, 0), bucketed.bucket_width_s.is_some(), ys(&bucketed)), (5, true, vec![Some(1.0), Some(5.0)]));
+        assert_eq!((count(&lost, 0), &cells(&lost, 0)[1].value), (0, &None));
         assert!(ys(&lost).is_empty());
         assert_eq!((grouped.series.len(), ys(&grouped)), (5, ys(&series)));
         // An Open Execution's Percentile Tile Is Estimated From the Field Histogram, Within One Fine Bin of the Exact Rank.
@@ -1648,15 +1974,14 @@ mod tests {
         assert!((4.0..4.01).contains(&percentile), "{percentile}");
 
         // Check Histograms of Streams and of Status Events Bin Only Finite Samples
-        // An Open Execution's Full-History Median Waits for Its Seal, Filtered or Not.
-        for (payload, count, median) in [(&histogram, 5, None), (&sampled, 4, None), (&lost_histogram, 0, None)] {
+        for (payload, n) in [(&histogram, 5), (&sampled, 4), (&lost_histogram, 0)] {
+            assert_eq!(count(payload, 0), n);
             let Some(plot_analysis_result::Kind::Histogram(analysis)) = payload.analysis.clone().and_then(|analysis| analysis.result?.kind)
             else {
                 panic!("expected a histogram");
             };
-            assert_eq!(analysis.series[0].count, count);
-            assert_eq!(analysis.series[0].bins.iter().map(|bin| bin.count).sum::<u64>(), count);
-            assert_eq!(analysis.series[0].statistics.clone().and_then(|statistics| statistics.median), median);
+            assert_eq!(analysis.series[0].count, n);
+            assert_eq!(analysis.series[0].bins.iter().map(|bin| bin.count).sum::<u64>(), n);
         }
 
         // Check Heat Strip Cells Show No Value for Nonfinite Samples
@@ -1698,7 +2023,7 @@ mod tests {
             };
             let payload = snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap();
             let points = ys(&payload);
-            assert_eq!((payload.summaries[0].count, payload.series[0].raw_points, payload.series[0].downsampled), (finite, finite, true));
+            assert_eq!((count(&payload, 0), payload.series[0].raw_points, payload.series[0].downsampled), (finite, finite, true));
             assert!((2..=DEFAULT_POINTS as usize).contains(&points.len()) && points.iter().all(|y| y.is_some_and(f64::is_finite)));
         }
     }
@@ -1754,9 +2079,8 @@ mod tests {
             let Some(plot_analysis_result::Kind::Histogram(analysis)) = payload.analysis.and_then(|analysis| analysis.result?.kind) else {
                 panic!("expected a histogram");
             };
-            let number = |value: f64| Some(Value { kind: Some(value::Kind::Number(value)) });
-            let statistics = analysis.series[0].statistics.clone().unwrap();
-            assert_eq!((analysis.series[0].count, statistics.min, statistics.max), (3, number(120.0), number(470.0)));
+            let h = &analysis.series[0];
+            assert_eq!((h.count, h.bins.first().unwrap().lower, h.bins.last().unwrap().upper), (3, 120.0, 470.0));
             work.push(root.1.work().await.unwrap().decoded_chunks - before);
         }
 

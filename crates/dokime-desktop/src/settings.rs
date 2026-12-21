@@ -60,6 +60,10 @@ pub struct DesktopSettings {
     /// Absent until the operator first chooses an update source.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updates: Option<UpdateSelection>,
+
+    /// Who runs the tests from this app; absent means the signed-in OS user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operator: Option<String>,
 }
 
 /// One remembered parameter input.
@@ -115,6 +119,16 @@ impl Store {
 }
 
 /* === Public Functions === */
+
+/// The operator this app names on the cycles and executions it creates; empty lets the host use
+/// the signed-in OS user.
+pub fn operator() -> String {
+    crate::paths::ApplicationPaths::resolve(crate::paths::DEFAULT_APPLICATION_ID)
+        .ok()
+        .and_then(|paths| load(&path(&paths.root)).ok())
+        .and_then(|settings| settings.operator)
+        .unwrap_or_default()
+}
 
 /// The desktop's one settings file.
 pub fn path(root: &Path) -> PathBuf {

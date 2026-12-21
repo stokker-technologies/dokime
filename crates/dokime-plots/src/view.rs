@@ -11,6 +11,7 @@
 //! A viewport is the viewer's: new data never moves a viewport the viewer has panned or zoomed.
 //! Only a fitted or following viewport tracks the data, and a double click returns to that.
 
+use crate::scene::Rect;
 use std::time::{Duration, Instant};
 
 /// A closed interval of data values.
@@ -93,15 +94,71 @@ impl Range {
     }
 }
 
+impl Rect {
+    pub fn cursor_x(self, x: Range, point: [f32; 2]) -> Option<f64> {
+        self.contains(point).then(|| x.at(((point[0] - self.x) / self.w).into()))
+    }
+
+    /// A one-axis drag fills the other axis. Short drags choose their longer direction.
+    pub fn selection(self, start: [f32; 2], end: [f32; 2]) -> Option<Rect> {
+        let [x, y] = start;
+        let u = end[0].clamp(self.x, self.right());
+        let v = end[1].clamp(self.y, self.bottom());
+        let dx = (x - u).abs();
+        let dy = (y - v).abs();
+        if dx.max(dy) < 4. {
+            return None;
+        }
+        let mut rect = self;
+        if dx >= 24. || dx >= dy {
+            rect.x = x.min(u);
+            rect.w = dx;
+        }
+        if dy >= 24. || dy > dx {
+            rect.y = y.min(v);
+            rect.h = dy;
+        }
+        Some(rect)
+    }
+
+    pub fn apply_selection(self, rect: Rect, view: &mut Viewport) {
+        let part = |start: f32, size: f32, full: f32| {
+            if start <= 0.5 && size >= full - 0.5 {
+                Range::UNIT
+            } else {
+                Range {
+                    min: (start / full) as f64,
+                    max: ((start + size) / full) as f64,
+                }
+            }
+        };
+        view.select(part(rect.x - self.x, rect.w, self.w), part(self.bottom() - rect.bottom(), rect.h, self.h));
+    }
+
+    pub fn pan(self, from: [f32; 2], to: [f32; 2], time_series: bool, view: &mut Viewport) {
+        let dx = (to[0] - from[0]) / self.w;
+        let dy = if time_series { 0. } else { (to[1] - from[1]) / self.h };
+        view.pan(dx.into(), dy.into());
+    }
+
+    pub fn zoom(self, point: [f32; 2], factor: f64, view: &mut Viewport) {
+        view.zoom(((point[0] - self.x) / self.w).into(), ((self.bottom() - point[1]) / self.h).into(), factor, factor);
+    }
+}
+
 /// How the viewport chooses what it shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
     /// Every axis fits the data.
     Fit,
     /// The x axis shows the latest `span` of the data; y fits what is visible. For live time series.
-    Follow { span: f64 },
+    Follow {
+        span: f64,
+    },
     /// The viewer moved the view; data changes leave it alone.
     Held,
+    HeldX,
+    HeldY,
 }
 
 /// The ranges a plot shows.
@@ -116,6 +173,9 @@ pub struct Viewport {
     pub y: Range,
     /// The right y axis of a time series.
     pub right: Range,
+    /// Whether the plot draws its own legend. A host that shows the readout beside the plot
+    /// (a statistics table with swatches) turns it off.
+    pub legend: bool,
 }
 
 /// The data's extent along each axis, which a fitted or following viewport tracks.
@@ -135,28 +195,30 @@ impl Viewport {
             x: Range::UNIT,
             y: Range::UNIT,
             right: Range::UNIT,
+            legend: true,
         }
     }
 
     /// Tracks the data's x extent unless the viewer holds the view.
     pub fn track_x(&mut self, extent: Option<Range>) {
         let Some(extent) = extent else { return };
-        match self.mode {
+        match if self.mode == Mode::HeldY { self.home } else { self.mode } {
             Mode::Fit => self.x = extent.padded(0.0),
             Mode::Follow { span } => self.x = Range { min: extent.max - span, max: extent.max },
-            Mode::Held => {}
+            Mode::Held | Mode::HeldX | Mode::HeldY => {}
         }
     }
 
     /// Fits both axes to the data's extent unless the viewer holds the view.
     pub fn fit(&mut self, x: Option<Range>, y: Option<Range>) {
-        if self.mode == Mode::Held {
-            return;
-        }
-        if let Some(x) = x {
+        if !self.holds_x()
+            && let Some(x) = x
+        {
             self.x = x;
         }
-        if let Some(y) = y {
+        if !self.holds_y()
+            && let Some(y) = y
+        {
             self.y = y;
         }
     }
@@ -170,18 +232,42 @@ impl Viewport {
             Some(wanted) => wanted,
             None => current,
         };
-        let follow = match self.mode {
-            Mode::Held => return,
-            Mode::Fit => false,
-            Mode::Follow { .. } => true,
-        };
+        if self.holds_y() {
+            return;
+        }
+        let follow = matches!(self.mode, Mode::Follow { .. });
         self.y = fit(self.y, visible.y, follow);
         self.right = fit(self.right, visible.right, follow);
     }
 
+    pub fn holds_x(&self) -> bool {
+        matches!(self.mode, Mode::Held | Mode::HeldX)
+    }
+    fn holds_y(&self) -> bool {
+        matches!(self.mode, Mode::Held | Mode::HeldY)
+    }
+
+    fn hold(&mut self, x: bool, y: bool) {
+        self.mode = match (x, y) {
+            (true, true) => Mode::Held,
+            (true, false) => Mode::HeldX,
+            (false, true) => Mode::HeldY,
+            (false, false) => self.home,
+        };
+    }
+
+    /// Selects fractions of each axis, releasing axes spanned in full.
+    pub fn select(&mut self, x: Range, y: Range) {
+        let part = |r: Range, f: Range| Range { min: r.at(f.min), max: r.at(f.max) };
+        self.hold(x != Range::UNIT, y != Range::UNIT);
+        self.x = part(self.x, x);
+        self.y = part(self.y, y);
+        self.right = part(self.right, y);
+    }
+
     /// Moves the view with a drag of `dx` and `dy` fractions of its size, rightwards and downwards.
     pub fn pan(&mut self, dx: f64, dy: f64) {
-        self.mode = Mode::Held;
+        self.hold(self.holds_x() || dx != 0., self.holds_y() || dy != 0.);
         self.x = self.x.shifted(-dx * self.x.span());
         self.y = self.y.shifted(dy * self.y.span());
         self.right = self.right.shifted(dy * self.right.span());
@@ -189,7 +275,7 @@ impl Viewport {
 
     /// Zooms around the point at fractions `(fx, fy)` of the view, by `factor` on each axis it names.
     pub fn zoom(&mut self, fx: f64, fy: f64, factor_x: f64, factor_y: f64) {
-        self.mode = Mode::Held;
+        self.hold(self.holds_x() || factor_x != 1., self.holds_y() || factor_y != 1.);
         self.x = self.x.zoomed(self.x.at(fx), factor_x);
         self.y = self.y.zoomed(self.y.at(fy), factor_y);
         self.right = self.right.zoomed(self.right.at(fy), factor_y);
@@ -264,6 +350,26 @@ impl Lag {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gestures_use_plot_pixels_and_release_unselected_axes() {
+        let area = Rect { x: 10., y: 20., w: 200., h: 100. };
+        let start = [110., 70.];
+        assert!(area.selection(start, [113., 67.]).is_none());
+        let mut view = Viewport::new(Mode::Fit);
+        for (end, mode) in [([114., 70.], Mode::HeldX), ([133., 110.], Mode::HeldY), ([86., 46.], Mode::Held), ([400., 93.], Mode::HeldX)] {
+            area.apply_selection(area.selection(start, end).unwrap(), &mut view);
+            assert_eq!(view.mode, mode);
+        }
+        let mut view = Viewport::new(Mode::Fit);
+        area.apply_selection(area.selection(start, [0., 0.]).unwrap(), &mut view);
+        assert_eq!(view.x, Range { min: 0., max: 0.5 });
+        assert_eq!(view.y, Range { min: 0.5, max: 1. });
+        area.pan(start, [210., 120.], true, &mut view);
+        assert_eq!((view.x.min, view.y.min), (-0.25, 0.5));
+        area.pan(start, [10., 120.], false, &mut view);
+        assert_eq!((view.x.min, view.y.min), (0., 0.75));
+    }
+
     use super::*;
 
     #[test]
@@ -272,7 +378,7 @@ mod tests {
         viewport.track_x(Some(Range { min: 0.0, max: 100.0 }));
         assert_eq!(viewport.x, Range { min: 90.0, max: 100.0 });
 
-        viewport.pan(0.5, 0.0);
+        viewport.pan(0.5, 0.25);
         let held = viewport;
         viewport.track_x(Some(Range { min: 0.0, max: 200.0 }));
         viewport.track_y(Extent {
@@ -313,7 +419,25 @@ mod tests {
         viewport.x = Range { min: 0.0, max: 10.0 };
         viewport.zoom(0.2, 0.5, 0.5, 1.0);
         assert_eq!(viewport.x, Range { min: 1.0, max: 6.0 });
-        assert_eq!(viewport.mode, Mode::Held);
+        assert_eq!(viewport.mode, Mode::HeldX);
+    }
+
+    #[test]
+    fn selecting_one_axis_releases_the_other() {
+        let mut v = Viewport::new(Mode::Follow { span: 10. });
+        let middle = Range { min: 0.25, max: 0.75 };
+        v.select(middle, Range::UNIT);
+        v.pan(0.5, 0.);
+        v.track_y(Extent {
+            y: Some(Range { min: 10., max: 20. }),
+            ..Default::default()
+        });
+        assert_eq!(v.x, Range { min: 0., max: 0.5 });
+        assert_eq!(v.y.min, 9.5);
+        v.select(Range::UNIT, middle);
+        v.track_x(Some(Range { min: 0., max: 40. }));
+        assert_eq!(v.x.min, 30.);
+        assert_eq!(v.right, middle);
     }
 
     #[test]
@@ -339,6 +463,11 @@ pub struct Hidden([u64; 32]);
 impl Hidden {
     pub fn contains(&self, key: usize) -> bool {
         self.0.get(key / 64).is_some_and(|bits| bits & (1 << (key % 64)) != 0)
+    }
+    pub fn only(key: usize) -> Self {
+        let mut hidden = Self([u64::MAX; 32]);
+        hidden.toggle(key);
+        hidden
     }
     pub fn toggle(&mut self, key: usize) {
         if let Some(bits) = self.0.get_mut(key / 64) {

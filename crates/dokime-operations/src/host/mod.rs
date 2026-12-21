@@ -214,7 +214,7 @@ pub trait Host: Send + Sync {
     fn running(&self) -> bool;
     fn signal_change(&self);
     fn spawn_work(&self, work: Pin<Box<dyn Future<Output = ()> + Send>>) -> Result<()>;
-    async fn start_existing(&self, execution: &str, mode: ExecutionMode) -> Result<StartedCycle>;
+    async fn start_existing(&self, execution: &str, mode: ExecutionMode, operator: &str) -> Result<StartedCycle>;
     fn control_execution(&self, execution: &str, action: RunAction) -> Result<()>;
     async fn submit_command(&self, request: CommandsCreateRequest) -> Result<ExecutionCommandReceipt>;
     fn now_ns(&self) -> i64;
@@ -232,6 +232,7 @@ pub trait Host: Send + Sync {
     ///
     /// The caller holds [`Context::plugin_folder`] across the edit and this call.
     async fn record_plugin(&self, edit: PluginEdit) -> Result<()>;
+    fn require_plugin_install(&self) -> Result<()>;
     /// Install or Upgrade a Bundle Staged in the Plugins Folder Under Its Plugin Identifier, and Wait Until It Is Ready.
     ///
     /// A nonempty `name` must be that identifier.
@@ -344,19 +345,7 @@ pub fn status(error: Error) -> Status {
     status.set_source(Arc::new(error));
     status
 }
-/// The Code a Watch's Failure Carries When the Host Ends It at Its Deadline and Asks the Client to Reopen It.
-pub const REOPEN: &str = "watch_reopen";
 
-/// End a Watch at Its Deadline: the Routine End of a Long Stream, Which the Client Reopens Without Reporting a Failure.
-pub(crate) fn reopen(action: &str) -> Status {
-    let failure = model::Failure {
-        classification: model::Classification::TimedOut as i32,
-        code: REOPEN.into(),
-        message: format!("{action}: Reopen After Its Deadline"),
-        ..Default::default()
-    };
-    Status::with_details(Code::DeadlineExceeded, failure.message.clone(), failure.encode_to_vec().into())
-}
 pub fn bounded_reply<T: prost::Message>(context: &Context, reply: T) -> Result<T> {
     if reply.encoded_len() > context.settings.message_bytes {
         return Err(Error::Bound("Receive Reply: Reduce the Selection or Page Limit to Fit the Configured Message Bound".into()));
@@ -416,13 +405,6 @@ mod tests {
         let unavailable =
             harmos_runtime::operations::ServingError::Native(Arc::new(status(backend(harmos_runtime::BackendFailure::Transient))));
         assert_eq!(crate::native::classify(&unavailable), harmos_runtime::operations::FailureKind::Transient);
-    }
-
-    #[test]
-    fn a_watch_deadline_asks_for_a_reopen_by_code() {
-        let status = reopen("Watch Cases");
-        assert_eq!(status.code(), Code::DeadlineExceeded);
-        assert_eq!(model::Failure::decode(status.details()).unwrap().code, REOPEN);
     }
 
     #[test]

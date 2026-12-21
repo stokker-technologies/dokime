@@ -30,7 +30,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use super::list;
 use crate::{
     Result,
-    host::{self, Context, Output, evidence::selection},
+    host::{Context, Output, evidence::selection},
 };
 use dokime_protocol::host::plots::PlotRequest;
 use dokime_protocol::host::plots::PlotStreamKind;
@@ -182,133 +182,125 @@ impl Lag {
 /* === Public Functions === */
 
 pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result<Output<SnapshotsWatchResponse>> {
-    host::complete(ID, context.settings.watch_timeout, async {
-        let (mut saved, mut runtime) = (context.host.store().tally(), context.host.changes());
-        let plots = request.requests.into_iter().map(Plot::new).collect::<Vec<_>>();
-        let mut selection = SnapshotsListRequest {
-            requests: plots.iter().map(|plot| plot.request.clone()).collect(),
-            at: request.at,
-            page: request.page,
-        };
-        let storage = context.host.store().storage_settings();
-        let mut pacer = Pacer::start(storage.previews.refresh_interval);
-        // Data Lags a Plot by Up to a Write Flush and a Refresh Interval in Normal Operation; Only More Is Behind.
-        let slack = storage.previews.refresh_interval + storage.write_flush_interval;
-        // Keep the Query State off the Watch's Inline Future and Poll Stack.
-        let first = Box::pin(list::handle(context, selection.clone())).await?;
-        let context = context.clone();
-        let (sender, output) = mpsc::channel(context.settings.stream_buffer);
-        tokio::spawn(async move {
-            let work = async {
-                let mut page = first;
-                let mut opening = true;
-                let mut observed = BTreeMap::new();
-                // A Refresh Outlasting the Normal Lag Leaves the Plots Behind by Its Read Time, Reported With Its Page.
-                let mut trailing = Duration::ZERO;
-                let mut lag = Lag::default();
-                loop {
-                    let cut = page.resolved_at.clone();
-                    let token = page.next_page_token;
-                    for envelope in &page.envelopes {
-                        observed.insert(envelope.plot_id.clone(), envelope.revision);
+    let (mut saved, mut runtime) = (context.host.store().tally(), context.host.changes());
+    let plots = request.requests.into_iter().map(Plot::new).collect::<Vec<_>>();
+    let mut selection = SnapshotsListRequest {
+        requests: plots.iter().map(|plot| plot.request.clone()).collect(),
+        at: request.at,
+        page: request.page,
+    };
+    let storage = context.host.store().storage_settings();
+    let mut pacer = Pacer::start(storage.previews.refresh_interval);
+    // Data Lags a Plot by Up to a Write Flush and a Refresh Interval in Normal Operation; Only More Is Behind.
+    let slack = storage.previews.refresh_interval + storage.write_flush_interval;
+    // Keep the Query State off the Watch's Inline Future and Poll Stack.
+    let first = Box::pin(list::handle(context, selection.clone())).await?;
+    let context = context.clone();
+    let (sender, output) = mpsc::channel(context.settings.stream_buffer);
+    tokio::spawn(async move {
+        let mut page = first;
+        let mut opening = true;
+        let mut observed = BTreeMap::new();
+        // A Refresh Outlasting the Normal Lag Leaves the Plots Behind by Its Read Time, Reported With Its Page.
+        let mut trailing = Duration::ZERO;
+        let mut lag = Lag::default();
+        loop {
+            let cut = page.resolved_at.clone();
+            let token = page.next_page_token;
+            for envelope in &page.envelopes {
+                observed.insert(envelope.plot_id.clone(), envelope.revision);
+            }
+            let response = SnapshotsWatchResponse {
+                updates: page
+                    .envelopes
+                    .into_iter()
+                    .map(|envelope| PlotStreamUpdate {
+                        kind: PlotStreamKind::Snapshot as i32,
+                        envelope: Some(envelope),
+                    })
+                    .collect(),
+                resolved_at: cut.clone(),
+                opening,
+                resync_required: None,
+                behind_ms: trailing.as_millis() as u64,
+            };
+            if sender.send(Ok(response)).await.is_err() {
+                return;
+            }
+            if !token.is_empty() {
+                selection.at = cut;
+                selection.page.get_or_insert_default().page_token = token;
+            } else {
+                let evaluate = || {
+                    if context.host.shutting_down() {
+                        return WatchProgress::Complete;
                     }
-                    let response = SnapshotsWatchResponse {
-                        updates: page
-                            .envelopes
-                            .into_iter()
-                            .map(|envelope| PlotStreamUpdate {
-                                kind: PlotStreamKind::Snapshot as i32,
-                                envelope: Some(envelope),
-                            })
-                            .collect(),
-                        resolved_at: cut.clone(),
-                        opening,
-                        resync_required: None,
-                        behind_ms: trailing.as_millis() as u64,
-                    };
-                    if sender.send(Ok(response)).await.is_err() {
-                        return;
-                    }
-                    if !token.is_empty() {
-                        selection.at = cut;
-                        selection.page.get_or_insert_default().page_token = token;
-                    } else {
-                        let evaluate = || {
-                            if context.host.shutting_down() {
-                                return WatchProgress::Complete;
-                            }
-                            let store = context.host.store();
-                            progress(
-                                &plots,
-                                &observed,
-                                |execution, plot| store.published(execution, |published| plot.latest(published)).ok().flatten(),
-                                |execution, live| {
-                                    let cut = store.metadata(execution).ok()?;
-                                    let frontier = if live { store.accepted_frontier(execution).ok()? } else { cut.frontier };
-                                    Some((cut.state, frontier))
-                                },
-                            )
+                    let store = context.host.store();
+                    progress(
+                        &plots,
+                        &observed,
+                        |execution, plot| store.published(execution, |published| plot.latest(published)).ok().flatten(),
+                        |execution, live| {
+                            let cut = store.metadata(execution).ok()?;
+                            let frontier = if live { store.accepted_frontier(execution).ok()? } else { cut.frontier };
+                            Some((cut.state, frontier))
+                        },
+                    )
+                };
+                let refresh = tokio::select! {
+                    _ = sender.closed() => return,
+                    refresh = behind(&pacer, &mut saved, &mut runtime, evaluate) => refresh,
+                };
+                let Some(refresh) = refresh else { return };
+                pacer = Pacer::start(pacer.interval);
+                opening = false;
+                // Only Plots Behind Their Own Sources Are Queried and Sent; the Rest Keep Their Frames.
+                selection.requests = refresh.into_iter().map(|index| plots[index].request.clone()).collect();
+                selection.at = None;
+                selection.page.get_or_insert_default().page_token.clear();
+            }
+            let query = time::Instant::now();
+            // A Client Closing Its Watch Cancels the Read in Flight; Nobody Is Left to Receive It. A Read Outlasting
+            // the Read Deadline Is Slowness, Not a Failure: Each Deadline It Outlasts Says How Far Behind the Plots Are.
+            let mut read = Box::pin(list::read(&context, selection.clone()));
+            let mut notices = time::interval_at(query + context.settings.read_timeout, context.settings.read_timeout);
+            let read = loop {
+                tokio::select! {
+                    _ = sender.closed() => return,
+                    read = &mut read => break read,
+                    _ = notices.tick() => {
+                        let notice = SnapshotsWatchResponse {
+                            behind_ms: query.elapsed().as_millis() as u64,
+                            ..Default::default()
                         };
-                        let refresh = tokio::select! {
-                            _ = sender.closed() => return,
-                            refresh = behind(&pacer, &mut saved, &mut runtime, evaluate) => refresh,
-                        };
-                        let Some(refresh) = refresh else { return };
-                        pacer = Pacer::start(pacer.interval);
-                        opening = false;
-                        // Only Plots Behind Their Own Sources Are Queried and Sent; the Rest Keep Their Frames.
-                        selection.requests = refresh.into_iter().map(|index| plots[index].request.clone()).collect();
-                        selection.at = None;
-                        selection.page.get_or_insert_default().page_token.clear();
-                    }
-                    let query = time::Instant::now();
-                    // A Client Closing Its Watch Cancels the Read in Flight; Nobody Is Left to Receive It. A Read Outlasting
-                    // the Read Deadline Is Slowness, Not a Failure: Each Deadline It Outlasts Says How Far Behind the Plots Are.
-                    let mut read = Box::pin(list::read(&context, selection.clone()));
-                    let mut notices = time::interval_at(query + context.settings.read_timeout, context.settings.read_timeout);
-                    let read = loop {
-                        tokio::select! {
-                            _ = sender.closed() => return,
-                            read = &mut read => break read,
-                            _ = notices.tick() => {
-                                let notice = SnapshotsWatchResponse {
-                                    behind_ms: query.elapsed().as_millis() as u64,
-                                    ..Default::default()
-                                };
-                                if sender.send(Ok(notice)).await.is_err() {
-                                    return;
-                                }
-                            }
-                        }
-                    };
-                    page = match read {
-                        Ok(page) => page,
-                        Err(error) => {
-                            let _ = sender
-                                .send(Ok(SnapshotsWatchResponse {
-                                    resync_required: Some(Failure {
-                                        code: "resync_required".into(),
-                                        message: format!("{ID}: {error}"),
-                                        ..Default::default()
-                                    }),
-                                    ..Default::default()
-                                }))
-                                .await;
+                        if sender.send(Ok(notice)).await.is_err() {
                             return;
                         }
-                    };
-                    let elapsed = query.elapsed();
-                    trailing = if elapsed > slack { elapsed } else { Duration::ZERO };
-                    lag.observe(elapsed, pacer.interval, selection.requests.len());
+                    }
                 }
             };
-            if time::timeout(context.settings.watch_timeout, work).await.is_err() {
-                let _ = sender.try_send(Err(crate::host::reopen(ID)));
-            }
-        });
-        Ok(ReceiverStream::new(output))
-    })
-    .await
+            page = match read {
+                Ok(page) => page,
+                Err(error) => {
+                    let _ = sender
+                        .send(Ok(SnapshotsWatchResponse {
+                            resync_required: Some(Failure {
+                                code: "resync_required".into(),
+                                message: format!("{ID}: {error}"),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        }))
+                        .await;
+                    return;
+                }
+            };
+            let elapsed = query.elapsed();
+            trailing = if elapsed > slack { elapsed } else { Duration::ZERO };
+            lag.observe(elapsed, pacer.interval, selection.requests.len());
+        }
+    });
+    Ok(ReceiverStream::new(output))
 }
 
 /* === Private Functions === */

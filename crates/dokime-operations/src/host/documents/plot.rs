@@ -151,7 +151,7 @@ pub fn trace_choices(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<V
                 field: field.name().to_owned(),
             };
             DataExpression {
-                label: String::new(),
+                label: dokime_protocol::model::labels::field(field.name(), "").0,
                 kind: Some(if record { data_expression::Kind::Record(reference) } else { data_expression::Kind::Stream(reference) }),
             }
         })
@@ -540,6 +540,7 @@ mod tests {
             }],
             ..Default::default()
         };
+        assert_eq!(super::trace_choices(&store, &cut, &temporal).unwrap(), vec![categories.x.clone().unwrap().label("Value")]);
         let requests = [&histogram, &temporal, &boxes, &categories].into_iter().map(|plot| request(plot, scope.clone()).unwrap()).collect();
         let envelopes = snapshots_at(&store, &cut, requests, 128, 0, "epoch").await.unwrap();
         let payload = envelopes[0].payload.as_ref().unwrap();

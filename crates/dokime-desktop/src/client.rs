@@ -39,14 +39,15 @@ pub fn follow<T: 'static, R: Send + 'static>(
     mut deliver: impl FnMut(&mut T, Result<R, Status>, &mut Context<T>) + 'static,
 ) -> Task<()> {
     let mut replies = forward(cx.global::<HostRuntime>().0.handle(), move |tx| async move {
-        let mut watch = match open.await {
+        let mut watch = match crate::connection::host::Watch::open(open).await {
             Ok(watch) => watch,
             Err(error) => {
                 let _ = tx.send(Err(error)).await;
                 return;
             }
         };
-        while let Some(reply) = watch.next().await.transpose() {
+        loop {
+            let reply = watch.next().await;
             let failed = reply.is_err();
             if tx.send(reply).await.is_err() || failed {
                 break;

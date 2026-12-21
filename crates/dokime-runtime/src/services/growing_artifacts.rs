@@ -63,7 +63,7 @@ struct Gate {
 
 /* === Private Functions === */
 
-pub(super) fn settings() -> HostSettings {
+pub(crate) fn settings() -> HostSettings {
     HostSettings {
         installation: None,
         placement: PlacementSettings {
@@ -81,7 +81,7 @@ pub(super) fn settings() -> HostSettings {
     }
 }
 
-pub(super) fn operations() -> ClientSettings {
+pub(crate) fn operations() -> ClientSettings {
     ClientSettings {
         read_timeout: crate::PLUGINS_TIMEOUT,
         mutation_timeout: crate::PLUGINS_TIMEOUT,
@@ -216,7 +216,7 @@ fn sealing_closes_a_growing_artifact_its_holder_left_open() -> Proof {
         let cases = client.cases().materialize::<()>().await?;
         let cycle = client.cycle("Growing").await?;
         let execution = cycle.execution(&cases[0]).await?.identifier().to_owned();
-        let run = host.start_execution(&execution).await?;
+        let run = host.start_execution(&execution, "").await?;
         gate.running.notified().await;
 
         // Leave an Artifact Growing When the Step Ends

@@ -63,7 +63,7 @@ fn stopping_a_thermal_step_runs_cleanup() -> Result<(), Box<dyn Error>> {
             let origin = host.materialize(&entry, "thermal.thermal.cycle", parameters).await?;
 
             // Stop While the Hold Step Waits for the Operator
-            let cycle = host.start_cycle(vec![origin]).await?;
+            let cycle = host.start_cycle(vec![origin], "").await?;
             let execution = cycle.executions[0].clone();
             host.next_prompt(&execution).await?;
             host.stop_execution(&execution)?;

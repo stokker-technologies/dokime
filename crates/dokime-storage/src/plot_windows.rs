@@ -44,15 +44,12 @@ use dokime_protocol::model::Downsample;
 use dokime_protocol::model::Value;
 use harmos_query::{Grid, Totals};
 
+use dokime_protocol::host::Statistics;
 use dokime_protocol::host::plots::NullableNumber;
 use dokime_protocol::host::plots::PlotBoxSummary;
 use dokime_protocol::host::plots::PlotColumn;
 use dokime_protocol::host::plots::PlotHistogramBin;
 use dokime_protocol::host::plots::PlotHistogramSeries;
-use dokime_protocol::host::plots::PlotHistogramStatistics;
-use dokime_protocol::host::plots::PlotSeriesSummary;
-
-use dokime_protocol::host::Statistics;
 
 use dokime_protocol::model::value;
 
@@ -69,6 +66,25 @@ type SharedRanks = Arc<Mutex<Option<Vec<u8>>>>;
 
 /* === Structs === */
 
+#[derive(Debug, Default, PartialEq)]
+pub struct TimeSummary {
+    pub count: u64,
+    pub min: Option<Value>,
+    pub max: Option<Value>,
+    pub mean: Option<Value>,
+    pub median: Option<Value>,
+    pub std: Option<f64>,
+    pub rms: Option<f64>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct HistogramRead {
+    pub series: PlotHistogramSeries,
+    pub mean: Option<Value>,
+    pub std: Option<f64>,
+    pub mode: Option<Value>,
+}
+
 /// One Window's Moments, Its Exact Median (None While a Live Full History Waits for Its Seal) and What a Plot Draws.
 struct Selected {
     moments: NumericSummary,
@@ -84,6 +100,7 @@ struct Whiskers {
     lower: Option<f64>,
     upper: Option<f64>,
     outliers: Vec<f64>,
+    count: u64,
 }
 
 /// A Sealed Field's Exact Full-Range Median and Percentiles.
@@ -102,12 +119,14 @@ struct Ranks {
 impl Store {
     pub fn sampled_time_series_window(
         &self, window: NumericWindow<'_>, technique: Downsample, limit: usize,
-    ) -> Result<(PlotColumn, PlotSeriesSummary, u64)> {
+    ) -> Result<(PlotColumn, TimeSummary, u64)> {
         if limit == 0 {
             return Err(Error::Data("supply a positive raw limit or at least three LTTB vertices"));
         }
         let boolean = self.boolean_window(window)?;
-        let (summary, bins) = self.series_window(window, boolean)?;
+        // Raw and numeric LTTB read their points directly. Neither consumes a MinMax preview.
+        let draw_bins = technique != Downsample::Raw && (boolean || technique != Downsample::Lttb);
+        let (summary, bins) = self.series_window(window, boolean, draw_bins)?;
         let count = summary.count;
         if count > limit as u64 && !boolean && technique == Downsample::Lttb && limit < 3 {
             return Err(Error::Data("supply at least three LTTB vertices or include every selected sample"));
@@ -115,8 +134,8 @@ impl Store {
         if technique == Downsample::Raw && count > limit as u64 {
             return Err(Error::Data("narrow the raw plot window or select downsampling"));
         }
-        if count > limit as u64 && (boolean || !matches!(technique, Downsample::Raw | Downsample::Lttb)) {
-            return Ok((binned(&bins, boolean), summary, count));
+        if count > limit as u64 && draw_bins {
+            return Ok((binned(&bins, boolean && technique != Downsample::MinMax), summary, count));
         }
         let schema = Arc::new(Schema::new(vec![
             Field::new("time", DataType::Int64, false),
@@ -199,12 +218,12 @@ impl Store {
         Ok(self.numeric_summary(*window)?.rms)
     }
     /// A Series' Moments and Exact Median Over Its Window.
-    pub fn series_summary(&self, window: &NumericWindow<'_>) -> Result<PlotSeriesSummary> {
+    pub fn series_summary(&self, window: &NumericWindow<'_>) -> Result<TimeSummary> {
         series(&self.selected(*window, false, false)?, self.boolean_window(*window)?)
     }
     #[tracing::instrument(level = "debug", name = "plot.preview", skip_all)]
-    fn series_window(&self, window: NumericWindow<'_>, boolean: bool) -> Result<(PlotSeriesSummary, Vec<NumericBin>)> {
-        let selected = self.selected(window, true, false)?;
+    fn series_window(&self, window: NumericWindow<'_>, boolean: bool, bins: bool) -> Result<(TimeSummary, Vec<NumericBin>)> {
+        let selected = self.selected(window, bins, false)?;
         Ok((series(&selected, boolean)?, selected.bins))
     }
     /// A Window's Moments, Exact Median and, When Asked, Display Bins or Value Histogram: the Field's Incremental
@@ -213,7 +232,7 @@ impl Store {
         if let Some(envelope) = self.envelope(window)? {
             return Ok(Selected {
                 moments: NumericSummary::of(envelope.totals())?,
-                median: self.sealed_ranks(window)?.map(|ranks| ranks.median),
+                median: if histogram { None } else { self.sealed_ranks(window)?.map(|ranks| ranks.median) },
                 bins: if bins { self.display_bins(window, previews::bounds(&envelope))? } else { Vec::new() },
                 grid: if histogram { envelope.grid().cloned() } else { None },
             });
@@ -225,7 +244,9 @@ impl Store {
         let mut grid = histogram.then(|| Grid::new(settings.previews.histogram_bins.get()));
         self.numeric_batches(window, |batch, column| {
             column.total(&mut totals, &mut next);
-            ranked.extend(&column.values, |row| column.valid(row))?;
+            if !histogram {
+                ranked.extend(&column.values, |row| column.valid(row))?;
+            }
             if let Some(grid) = &mut grid {
                 column.each(|value| grid.push(value.float()));
             }
@@ -236,7 +257,7 @@ impl Store {
         })?;
         Ok(Selected {
             moments: NumericSummary::of(&totals)?,
-            median: Some(ranked.finish(&[Aggregate::Median])?.remove(0)),
+            median: if histogram { None } else { Some(ranked.finish(&[Aggregate::Median])?.remove(0)) },
             bins: display.map_or_else(Vec::new, WindowBins::finish),
             grid,
         })
@@ -321,23 +342,21 @@ impl Store {
             last: Some(scalar::wire(&moments.last)?),
         })
     }
-    pub fn time_series_window(&self, window: NumericWindow<'_>) -> Result<(PlotColumn, PlotSeriesSummary, u64)> {
+    pub fn time_series_window(&self, window: NumericWindow<'_>) -> Result<(PlotColumn, TimeSummary, u64)> {
         let boolean = self.boolean_window(window)?;
-        let (summary, bins) = self.series_window(window, boolean)?;
+        let (summary, bins) = self.series_window(window, boolean, true)?;
         let count = summary.count;
         Ok((binned(&bins, boolean), summary, count))
     }
-    /// The Window's Values in `bins` Equal Bins From Its Lowest to Its Highest Value, With Its Moments and Median.
-    pub fn histogram_window(&self, window: NumericWindow<'_>, bins: usize) -> Result<PlotHistogramSeries> {
-        if bins == 0 {
-            return Err(Error::Data("supply at least one histogram bin"));
-        }
+    /// The Window's Values in `bins` Equal Bins From Its Lowest to Its Highest Value, With Its Moments and Modal Bin.
+    /// Zero Bins Follow the Sample Count.
+    pub fn histogram_window(&self, window: NumericWindow<'_>, bins: usize) -> Result<HistogramRead> {
         let selected = self.selected(window, false, true)?;
-        histogram(&selected.moments, &selected.median, selected.grid.as_ref(), bins)
+        histogram(&selected.moments, selected.grid.as_ref(), bins)
     }
     /// The Window's Exact Quartiles, Tukey Whiskers and First `maximum_outliers` Outliers in Row Order, as the Library's
     /// Box Summary, From One Pass; Only a Window Beyond the Query Budget Is Read Again for Its Whiskers.
-    pub fn box_window(&self, window: NumericWindow<'_>, maximum_outliers: usize) -> Result<PlotBoxSummary> {
+    pub fn box_window(&self, window: NumericWindow<'_>, maximum_outliers: usize) -> Result<(PlotBoxSummary, u64)> {
         let budget = self.storage_settings().query_bytes.get() / 2;
         let (mut totals, mut next) = (Totals::default(), 0);
         let mut ranked = Ranked::new(budget);
@@ -368,7 +387,8 @@ impl Store {
             })?,
         }
         whiskers.outliers.sort_by(f64::total_cmp);
-        boxed(&summary, [q1, median, q3], whiskers)
+        let count = whiskers.count;
+        Ok((boxed(&summary, [q1, median, q3], whiskers)?, count))
     }
     /// An Open Execution's Whole-Field Box From the Field's Envelope, So a Refresh Reads Only the Rows Saved Since:
     /// Count and Extremes Exact, Quartiles and Whiskers Within One Fine Histogram Bin, Outliers Listed at the Seal.
@@ -415,10 +435,12 @@ impl Whiskers {
             lower: None,
             upper: None,
             outliers: Vec::new(),
+            count: 0,
         }
     }
     fn push(&mut self, value: f64) {
         if value < self.fences[0] || value > self.fences[1] {
+            self.count += 1;
             if self.outliers.len() < self.bound {
                 self.outliers.push(value);
             }
@@ -473,19 +495,19 @@ fn wired(median: &Option<ScalarValue>) -> Result<Option<Value>> {
     median.as_ref().filter(|median| !matches!(median, ScalarValue::Missing | ScalarValue::Null)).map(scalar::wire).transpose()
 }
 
-fn series(selected: &Selected, boolean: bool) -> Result<PlotSeriesSummary> {
+fn series(selected: &Selected, boolean: bool) -> Result<TimeSummary> {
     summary(&selected.moments, &selected.median, boolean)
 }
 
 /// The Statistics a Trace Table Shows; Booleans and Empty Windows Report Only Their Count.
-pub(crate) fn summary(moments: &NumericSummary, median: &Option<ScalarValue>, boolean: bool) -> Result<PlotSeriesSummary> {
+pub(crate) fn summary(moments: &NumericSummary, median: &Option<ScalarValue>, boolean: bool) -> Result<TimeSummary> {
     if boolean || moments.count == 0 {
-        return Ok(PlotSeriesSummary {
+        return Ok(TimeSummary {
             count: moments.count,
             ..Default::default()
         });
     }
-    Ok(PlotSeriesSummary {
+    Ok(TimeSummary {
         count: moments.count,
         min: Some(scalar::wire(&moments.min)?),
         max: Some(scalar::wire(&moments.max)?),
@@ -493,7 +515,6 @@ pub(crate) fn summary(moments: &NumericSummary, median: &Option<ScalarValue>, bo
         median: wired(median)?,
         std: Some(moments.standard_deviation),
         rms: Some(moments.rms),
-        ..Default::default()
     })
 }
 
@@ -521,32 +542,39 @@ pub(crate) fn binned(bins: &[NumericBin], boolean: bool) -> PlotColumn {
     }
 }
 
-pub(crate) fn histogram(
-    summary: &NumericSummary, median: &Option<ScalarValue>, grid: Option<&Grid>, bins: usize,
-) -> Result<PlotHistogramSeries> {
+/// Readable Bins for a Sample Count.
+pub fn default_bins(samples: u64) -> usize {
+    ((samples as f64).sqrt().ceil() as usize).clamp(5, 30)
+}
+
+/// The mode is the midpoint of the most populated fine bin (lowest wins ties).
+/// Use the sample grid before display rebinning, and the exact value for constant samples.
+pub(crate) fn histogram(summary: &NumericSummary, grid: Option<&Grid>, bins: usize) -> Result<HistogramRead> {
     let Some(grid) = grid.filter(|_| summary.count > 0) else {
         return Ok(Default::default());
     };
-    Ok(PlotHistogramSeries {
-        bins: grid
-            .bins(bins)
+    let count = summary.count;
+    let (bins, mode) = if summary.min == summary.max {
+        let v = scalar::number(&summary.min).ok_or(Error::Data("Read Numeric Histogram"))?;
+        (vec![PlotHistogramBin { lower: v, upper: v, count }], Some(scalar::wire(&summary.min)?))
+    } else {
+        let mode = grid.bins(grid.resolution()).into_iter().rev().max_by_key(|b| b.count).map(|b| number(b.lower.midpoint(b.upper)));
+        let bins = grid
+            .bins(if bins == 0 { default_bins(count) } else { bins })
             .into_iter()
-            .map(|bin| PlotHistogramBin {
-                lower: bin.lower,
-                upper: bin.upper,
-                count: bin.count,
+            .map(|b| PlotHistogramBin {
+                lower: b.lower,
+                upper: b.upper,
+                count: b.count,
             })
-            .collect(),
-        count: summary.count,
-        statistics: Some(PlotHistogramStatistics {
-            mean: Some(scalar::wire(&summary.average)?),
-            median: wired(median)?,
-            std: summary.standard_deviation,
-            rms: summary.rms,
-            min: Some(scalar::wire(&summary.min)?),
-            max: Some(scalar::wire(&summary.max)?),
-        }),
-        ..Default::default()
+            .collect();
+        (bins, mode)
+    };
+    Ok(HistogramRead {
+        series: PlotHistogramSeries { bins, count, ..Default::default() },
+        mean: Some(scalar::wire(&summary.average)?),
+        std: Some(summary.standard_deviation),
+        mode,
     })
 }
 

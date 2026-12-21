@@ -14,6 +14,7 @@
 # Standard Library Imports
 import hashlib
 import json
+import ntpath
 import stat
 import subprocess
 import tomllib
@@ -98,6 +99,10 @@ def export(root: Path, profile: str) -> Path:
         if path.is_file():
             source[f"organization/{path.relative_to(organization).as_posix()}"] = path
 
+    # The installer consumes the kit at its root. A portable desktop reads beside its executable.
+    source.update({f"bin/{name}": path for name, path in source.items() if name.startswith(("organization/", "plugins/"))})
+    launcher = _launcher(organization) if suffix else None
+
     # Validate Inputs Before Replacing the Owned Export
     invalid = []
     for invalid_path in source.values():
@@ -113,6 +118,10 @@ def export(root: Path, profile: str) -> Path:
     for name, path in sorted(source.items()):
         stage_file(path, destination / name)
         hashes[name] = hashlib.sha256((destination / name).read_bytes()).hexdigest()
+    if launcher:
+        command = b'@echo off\r\nstart "" "%~dp0bin\\dokime-gui.exe"\r\n'
+        (destination / launcher).write_bytes(command)
+        hashes[launcher] = hashlib.sha256(command).hexdigest()
     manifest = {
         "schema": 1,
         "version": identity["version"],
@@ -137,13 +146,21 @@ def archive(source: Path, output: Path) -> Path:
     bundle = zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED)
     try:
         for name, path in zip(names, entries, strict=True):
-            write_file(bundle, path, name, 0o755 if name.startswith("bin/") else 0o644, checksum=checksums.get(name))
+            write_file(bundle, path, name, 0o755 if Path(name).parent == Path("bin") else 0o644, checksum=checksums.get(name))
     finally:
         bundle.close()
     return destination
 
 
 # === Private Functions === #
+
+
+def _launcher(organization: Path) -> str:
+    manifest = organization / "organization.toml"
+    label = tomllib.loads(manifest.read_text(encoding="utf-8"))["app"]["label"] if manifest.is_file() else "Dokime"
+    if not isinstance(label, str) or not label or label != label.strip() or ntpath.basename(label) != label or ntpath.isreserved(label):
+        raise ValueError("Package Product: the organization label must be a safe Windows filename")
+    return f"Start {label}.cmd"
 
 
 def _entry(source: Path, name: str) -> Path:
