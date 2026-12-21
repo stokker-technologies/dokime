@@ -25,14 +25,39 @@ pub(super) fn io(error: std::io::Error) -> Status {
 }
 
 pub(super) async fn list(host: &Session, scope: &EvidenceScope) -> Result<Vec<ArtifactMetadata>, Status> {
-    if scope.template_id.is_some() {
-        return Err(Status::unimplemented("Open an execution to see this template’s files."));
+    if let Some(template) = &scope.template_id {
+        let cycle = scope.cycle_id.as_deref().filter(|id| !id.is_empty()).ok_or_else(|| Status::invalid_argument("Select a cycle."))?;
+        let runs = crate::cycle::data::executions(host, cycle, String::new(), vec![template.clone()]).await?;
+        let mut reads = tokio::task::JoinSet::new();
+        let mut artifacts = vec![vec![]; runs.len()];
+        for (index, run) in runs.into_iter().filter_map(|run| run.summary).enumerate() {
+            if scope.case_id.as_ref().is_some_and(|id| *id != run.case_id)
+                || scope.execution_id.as_ref().is_some_and(|id| *id != run.execution_id)
+            {
+                continue;
+            }
+            let host = host.clone();
+            let scope = ArtifactScope {
+                execution_id: Some(run.execution_id),
+                ..Default::default()
+            };
+            reads.spawn(async move { (index, files(&host, scope).await) });
+        }
+        while let Some(result) = reads.join_next().await {
+            let (index, files) = result.map_err(|_| Status::internal("Reload the artifacts."))?;
+            artifacts[index] = files?;
+        }
+        return Ok(artifacts.into_iter().flatten().collect());
     }
     let scope = ArtifactScope {
         cycle_id: scope.cycle_id.clone(),
         case_id: scope.case_id.clone(),
         execution_id: scope.execution_id.clone(),
     };
+    files(host, scope).await
+}
+
+async fn files(host: &Session, scope: ArtifactScope) -> Result<Vec<ArtifactMetadata>, Status> {
     let mut options = api::ContentArtifactsListOptions {
         context: context(host)?,
         ..Default::default()
