@@ -53,7 +53,6 @@ use dokime_protocol::host::executions::CommandsCreateRequest;
 use dokime_protocol::host::executions::ExecutionCommandReceipt;
 use dokime_protocol::model::Origin;
 use dokime_protocol::model::PluginRun;
-use dokime_protocol::model::Suite;
 use dokime_protocol::model::Suites;
 use dokime_protocol::model::Value;
 use dokime_protocol::model::origin::Kind;
@@ -191,30 +190,9 @@ impl host::Host for State {
         self.plugins().await?;
         Ok(())
     }
-    fn suites(&self) -> Result<Vec<(String, Suite)>> {
+    fn cached_suite_count(&self) -> Result<usize> {
         let plugins = self.catalogs.read().map_err(|source| Error::Unavailable(format!("Read Suites: {source}")))?;
-        let mut suites = Vec::new();
-        // An Offline Plugin Keeps Its Last Reported Suites, Marked Unavailable Until It Registers Again.
-        for plugin in
-            plugins.iter().filter(|entry| matches!(PluginState::try_from(entry.state), Ok(PluginState::Ready | PluginState::Offline)))
-        {
-            let Some(catalog) = plugin.description.as_ref().and_then(|description| description.declarations.as_ref()) else {
-                continue;
-            };
-            let unavailable = plugin.state != PluginState::Ready as i32;
-            for section in catalog.sections.iter().filter(|section| section.r#type == "dokime.model.v1.Suites") {
-                let declarations = Suites::decode(section.payload.as_slice())?;
-                suites.extend(declarations.suites.into_iter().map(|suite| (plugin.name.clone(), Suite { unavailable, ..suite })));
-            }
-        }
-        suites.sort_by(|left, right| {
-            left.1
-                .metadata
-                .as_ref()
-                .map(|metadata| &metadata.identifier)
-                .cmp(&right.1.metadata.as_ref().map(|metadata| &metadata.identifier))
-        });
-        Ok(suites)
+        Ok(host::catalog_inventory::suites(&plugins)?.len())
     }
     async fn materialize(&self, plugin: &str, template: &str, parameters: HashMap<String, Value>) -> Result<Origin> {
         let entries = self.plugins().await?;

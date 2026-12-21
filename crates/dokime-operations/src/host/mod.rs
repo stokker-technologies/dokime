@@ -76,7 +76,7 @@ use dokime_protocol::host::PromptsCreateRequest;
 use dokime_protocol::host::PromptsCreateResponse;
 use dokime_protocol::host::executions::CommandsCreateRequest;
 use dokime_protocol::host::executions::ExecutionCommandReceipt;
-use dokime_protocol::model::{Origin, Suite, Value};
+use dokime_protocol::model::{Origin, Value};
 use dokime_storage::Store;
 
 /* === Constants === */
@@ -238,7 +238,7 @@ pub trait Host: Send + Sync {
     async fn install_bundle(&self, staged: std::path::PathBuf, name: &str, enabled: bool) -> Result<PluginEntry>;
     fn plugin_admission_failures(&self) -> Result<Vec<(String, String)>>;
     async fn refresh_plugin_states(&self) -> Result<()>;
-    fn suites(&self) -> Result<Vec<(String, Suite)>>;
+    fn cached_suite_count(&self) -> Result<usize>;
     async fn materialize(&self, plugin: &str, template: &str, parameters: HashMap<String, Value>) -> Result<Origin>;
     fn progress(&self, execution: &str) -> Result<watch::Receiver<Progress>>;
     fn pending(&self) -> Result<Vec<(String, PromptsCreateRequest)>>;
