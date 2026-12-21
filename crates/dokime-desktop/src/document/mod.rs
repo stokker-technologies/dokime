@@ -149,24 +149,42 @@ enum Section {
     Traceability(Entity<Projection<dokime_sdk::TraceabilityGetResponse>>),
 }
 
-fn owners(nodes: &[Node<'_>], scopes: &mut Vec<(DocumentCardKind, EvidenceScope)>) {
+#[derive(PartialEq)]
+struct Owner {
+    kind: DocumentCardKind,
+    scope: EvidenceScope,
+    label: SharedString,
+    id: SharedString,
+}
+
+fn owners(nodes: &[Node<'_>], scopes: &mut Vec<Owner>, defaults: &mut Vec<DocumentCardKind>) {
     use DocumentCardKind::*;
     for node in nodes {
         match node {
-            Node::Section { children, .. } | Node::Grid { children, .. } => owners(children, scopes),
-            Node::Card { source, .. } => {
+            Node::Section { children, .. } | Node::Grid { children, .. } => owners(children, scopes, defaults),
+            Node::Card { source, binding, .. } => {
                 let Some(Body::Owner(owner)) = source.body.as_ref().and_then(|b| b.kind.as_ref()) else { continue };
-                let kind = match owner.kind() {
-                    Artifacts | Media => Artifacts,
-                    Records | Traceability => owner.kind(),
+                let (kind, fallback) = match owner.kind() {
+                    Artifacts | Media => (Artifacts, "Artifacts"),
+                    Records => (Records, "Records"),
+                    Traceability => (Traceability, "Traceability"),
                     _ => continue,
                 };
-                if let Some(scope) = &source.scope {
-                    let entry = (kind, scope.clone());
-                    if !scopes.contains(&entry) {
-                        scopes.push(entry);
-                    }
+                defaults.retain(|k| *k != kind);
+                if !matches!(binding.result.as_ref().and_then(|r| r.kind.as_ref()), Some(Binding::Literal(true))) {
+                    continue;
                 }
+                let (Some(scope), Some(metadata)) = (&source.scope, &binding.metadata) else { continue };
+                if scopes.iter().any(|s| s.kind == kind && s.scope == *scope) {
+                    continue;
+                }
+                let label = binding.metadata.iter().chain(&source.metadata).find(|m| !m.label.is_empty());
+                scopes.push(Owner {
+                    kind,
+                    scope: scope.clone(),
+                    label: label.map_or_else(|| fallback.into(), |m| SharedString::from(m.label.clone())),
+                    id: format!("evidence-{}", metadata.identifier).into(),
+                });
             }
         }
     }
@@ -184,7 +202,7 @@ pub struct Document {
     pending: Vec<api::DocumentsGetResponse>,
     error: Option<String>,
     pub(crate) panels: Panels,
-    sections: Vec<((DocumentCardKind, EvidenceScope), Section)>,
+    sections: Vec<(Owner, Section)>,
 }
 
 impl Document {
@@ -193,14 +211,6 @@ impl Document {
         cx.observe(&capture, |this, capture, cx| {
             if let Some(data) = capture.read(cx).value.clone() {
                 let scope = data.scope.clone();
-                if !scope.execution_id.is_empty() && this.sections.is_empty() {
-                    let evidence = EvidenceScope {
-                        execution_id: Some(scope.execution_id.clone()),
-                        ..Default::default()
-                    };
-                    use DocumentCardKind::*;
-                    this.bind([Artifacts, Records, Traceability].map(|kind| (kind, evidence.clone())).into(), cx);
-                }
                 if this.watch.is_none()
                     && let Some(host) = this.session.read(cx).client.clone()
                 {
@@ -232,18 +242,18 @@ impl Document {
         }
     }
 
-    fn bind(&mut self, scopes: Vec<(DocumentCardKind, EvidenceScope)>, cx: &mut Context<Self>) {
+    fn bind(&mut self, scopes: Vec<Owner>, cx: &mut Context<Self>) {
         if self.sections.iter().map(|(key, _)| key).eq(&scopes) {
             return;
         }
         let mut sections = Vec::with_capacity(scopes.len());
-        for key in scopes {
-            if let Some(index) = self.sections.iter().position(|(old, _)| *old == key) {
-                sections.push(self.sections.swap_remove(index));
+        for owner in scopes {
+            if let Some(index) = self.sections.iter().position(|(old, _)| old.kind == owner.kind && old.scope == owner.scope) {
+                sections.push((owner, self.sections.swap_remove(index).1));
                 continue;
             }
-            let scope = key.1.clone();
-            let section = match key.0 {
+            let scope = owner.scope.clone();
+            let section = match owner.kind {
                 DocumentCardKind::Artifacts => {
                     let files = cx.new(|cx| Artifacts::new(self.session.clone(), scope, self.window, cx));
                     cx.observe(&files, |_, _, cx| cx.notify()).detach();
@@ -257,7 +267,7 @@ impl Document {
                 }
                 _ => unreachable!(),
             };
-            sections.push((key, section));
+            sections.push((owner, section));
         }
         self.sections = sections;
     }
@@ -277,14 +287,30 @@ impl Document {
         }
         self.pages = std::mem::take(&mut self.pending);
         self.error = None;
-        if self.capture.read(cx).value.as_ref().is_some_and(|c| c.scope.execution_id.is_empty()) {
+        if let Some(capture) = &self.capture.read(cx).value {
             match assemble(&self.pages) {
                 Ok(doc) => {
+                    use DocumentCardKind::*;
+                    let execution = &capture.scope.execution_id;
+                    let mut defaults = if execution.is_empty() { vec![] } else { vec![Artifacts, Records, Traceability] };
                     let mut scopes = vec![];
-                    owners(&doc.nodes, &mut scopes);
+                    owners(&doc.nodes, &mut scopes, &mut defaults);
+                    // Executions supply built-in sections only for evidence the document did not declare.
+                    scopes.extend(defaults.into_iter().map(|kind| Owner {
+                        kind,
+                        scope: EvidenceScope {
+                            execution_id: Some(execution.clone()),
+                            ..Default::default()
+                        },
+                        label: SharedString::default(),
+                        id: SharedString::default(),
+                    }));
                     self.bind(scopes, cx);
                 }
-                Err(e) => self.error = Some(e.into()),
+                Err(e) => {
+                    self.sections.clear();
+                    self.error = Some(e.into());
+                }
             }
         }
         cx.notify();
@@ -444,7 +470,9 @@ impl Document {
 }
 
 impl Document {
-    fn render_section(&mut self, section: Section, data: &Capture, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_section(
+        &mut self, section: Section, id: SharedString, label: SharedString, data: &Capture, window: &mut Window, cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut actions = vec![];
         let (title, subtitle, body) = match section {
             Section::Artifacts(files) => {
@@ -605,14 +633,16 @@ impl Document {
                 ("Traceability", "Execution Context", body.into_any_element())
             }
         };
+        let id = if id.is_empty() { title.into() } else { id };
+        let title = if label.is_empty() { title.into() } else { label };
         let content = crate::components::Section {
-            title: title.into(),
+            title: title.clone(),
             subtitle: subtitle.into(),
             actions,
             body,
         }
         .render(cx);
-        content.id(title).flex_none().w_full().test_support().aria_label(title).into_any_element()
+        content.id(id).flex_none().w_full().test_support().aria_label(title).into_any_element()
     }
 }
 
@@ -654,16 +684,17 @@ impl Render for Document {
             return notice(self.error.as_deref(), cx);
         }
         let mut view = v_flex().gap_6().id("inline-report").aria_label("Report").w_full().flex_none().test_support();
-        let mut sections = vec![Section::Report];
-        for (_, section) in &self.sections {
+        let mut sections = vec![(Section::Report, SharedString::default(), SharedString::default())];
+        for (owner, section) in &self.sections {
+            let entry = (section.clone(), owner.id.clone(), owner.label.clone());
             if matches!(section, Section::Artifacts(_)) {
-                sections.insert(0, section.clone());
+                sections.insert(0, entry);
             } else {
-                sections.push(section.clone());
+                sections.push(entry);
             }
         }
-        for section in sections {
-            view = view.child(self.render_section(section, &data, window, cx));
+        for (section, id, label) in sections {
+            view = view.child(self.render_section(section, id, label, &data, window, cx));
         }
         view.into_any_element()
     }
@@ -708,8 +739,9 @@ fn report_node(node: &Node<'_>) -> bool {
     match node {
         Node::Section { loading, unavailable, children, .. } => *loading || unavailable.is_some() || children.iter().any(report_node),
         Node::Grid { children, .. } => children.iter().any(report_node),
-        Node::Card { source, .. } => {
-            !matches!(source.body.as_ref().and_then(|b|b.kind.as_ref()),Some(Body::Owner(o)) if o.kind()!=DocumentCardKind::Plot)
+        Node::Card { source, binding, .. } => {
+            !matches!(binding.result.as_ref().and_then(|r| r.kind.as_ref()), Some(Binding::Literal(true)))
+                || !matches!(source.body.as_ref().and_then(|b| b.kind.as_ref()), Some(Body::Owner(_)))
         }
     }
 }

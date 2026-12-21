@@ -86,6 +86,7 @@ fn page(
         ..Default::default()
     })];
     let count = cards.len() as u64;
+    let partial = cards.iter().any(|(_, _, result, _)| matches!(result, super::Binding::Pending(_)));
     for (i, (name, body, result, scope)) in cards.into_iter().enumerate() {
         let metadata = Some(dokime_sdk::Metadata::new(name, name));
         frames.extend([
@@ -113,6 +114,7 @@ fn page(
         ]);
     }
     let counts = api::DocumentCompletion {
+        partial,
         card_count: count,
         binding_count: count,
         layout_node_count: count,
@@ -274,13 +276,52 @@ fn cycle_evidence_uses_each_owner_scope_after_completion(cx: &mut TestAppContext
     act(window, cx, |w, _| assert_eq!(w.find("document-notice").label(), Some("Loading Document")));
     doc.update(cx, |d, cx| {
         d.receive(completion, cx);
-        let scopes: Vec<_> = d.sections.iter().map(|(key, _)| key.clone()).collect();
+        let scopes: Vec<_> = d.sections.iter().map(|(owner, _)| (owner.kind, owner.scope.clone())).collect();
         assert_eq!(scopes, [(Records, records), (Artifacts, files), (Traceability, trace)]);
         cx.notify();
     });
     act(window, cx, |w, _| {
-        for title in ["Cycle Document", "Records", "Artifacts", "Traceability"] {
-            assert_eq!(w.find_all(title).len(), 1);
+        for id in ["Cycle Document", "evidence-Records", "evidence-Media", "evidence-Trace"] {
+            assert_eq!(w.find_all(id).len(), 1);
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn failed_and_pending_evidence_stay_in_the_report(cx: &mut TestAppContext) {
+    use super::Binding;
+    use api::DocumentCardKind::*;
+    let scope = api::DocumentScope {
+        cycle_id: "cycle".into(),
+        case_id: "case".into(),
+        ..Default::default()
+    };
+    let (window, doc) = scoped(cx, scope.clone(), 1200.);
+    let evidence = dokime_sdk::EvidenceScope {
+        cycle_id: Some("cycle".into()),
+        case_id: Some("case".into()),
+        ..Default::default()
+    };
+    let failure = Binding::Failure(api::DocumentCardFailure {
+        message: "Clear unsupported filters.".into(),
+        ..Default::default()
+    });
+    let update = page(
+        vec![
+            ("Filtered records", owner(Records), failure, evidence.clone()),
+            ("Run files", owner(Media), Binding::Pending(true), evidence),
+        ],
+        vec![],
+    );
+    doc.update(cx, |d, cx| {
+        d.capture.update(cx, |c, _| c.value = Some(super::Capture { scope, ..Default::default() }.into()));
+        d.receive(update, cx);
+        assert!(d.sections.is_empty());
+    });
+    act(window, cx, |w, _| {
+        let texts = gpui_kit::base::test_support::texts(w);
+        for label in ["Filtered records", "Clear unsupported filters.", "Run files", "Waiting for Data"] {
+            assert!(texts.iter().any(|t| t.visible() && t.text() == label), "Missing {label}");
         }
     });
 }
@@ -292,14 +333,15 @@ fn adding_a_template_keeps_the_existing_records_view(cx: &mut TestAppContext) {
         cycle_id: "cycle".into(),
         ..Default::default()
     };
-    let (_window, doc) = scoped(cx, scope.clone(), 1200.);
-    let records = |template: Option<&'static str>| {
+    let (window, doc) = scoped(cx, scope.clone(), 1200.);
+    let records = |template: Option<&str>| {
         let scope = dokime_sdk::EvidenceScope {
             cycle_id: Some("cycle".into()),
             template_id: template.map(str::to_owned),
             ..Default::default()
         };
-        (template.unwrap_or("all"), owner(Records), super::Binding::Literal(true), scope)
+        let label = if template.is_some() { "Sample records" } else { "All records" };
+        (label, owner(Records), super::Binding::Literal(true), scope)
     };
     doc.update(cx, |d, cx| {
         d.capture.update(cx, |c, _| c.value = Some(super::Capture { scope, live: true, ..Default::default() }.into()));
@@ -308,6 +350,21 @@ fn adding_a_template_keeps_the_existing_records_view(cx: &mut TestAppContext) {
         d.receive(page(vec![records(Some("sample")), records(None)], vec![]), cx);
         assert!(matches!(&d.sections[0].1, Section::Records(new) if new != &original));
         assert!(matches!(&d.sections[1].1, Section::Records(kept) if kept == &original));
+    });
+    act(window, cx, |w, _| {
+        assert_eq!(w.find("evidence-Sample records").label(), Some("Sample records"));
+        assert_eq!(w.find("evidence-All records").label(), Some("All records"));
+    });
+    let mut update = page(vec![records(Some("sample")), records(None)], vec![]);
+    for frame in &mut update.frames {
+        if let Some(api::document_frame_frame::Kind::Binding(binding)) = frame.frame.as_mut().and_then(|f| f.kind.as_mut()) {
+            binding.metadata.as_mut().unwrap().label = "Readings".into();
+        }
+    }
+    doc.update(cx, |d, cx| d.receive(update, cx));
+    act(window, cx, |w, _| {
+        assert_eq!(w.find("evidence-Sample records").label(), Some("Readings"));
+        assert_eq!(w.find("evidence-All records").label(), Some("Readings"));
     });
 }
 
