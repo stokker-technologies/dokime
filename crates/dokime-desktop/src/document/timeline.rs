@@ -111,7 +111,15 @@ async fn follow(host: host::Session, id: String, tx: tokio::sync::mpsc::Sender<V
             },
         )
         .await?;
-    while let Some(update) = watch.next().await? {
+    let opened = std::time::Instant::now();
+    loop {
+        let update = match watch.next().await {
+            Ok(Some(update)) => update,
+            Ok(None) => break,
+            // The host ends a watch at its deadline; the timeline reopens it.
+            Err(status) if crate::connection::host::expired(opened) => return Err(Status::deadline_exceeded(status.message().to_owned())),
+            Err(status) => return Err(status),
+        };
         if update.resync_required.is_some() {
             return Err(Status::aborted("Record History Changed"));
         }
@@ -180,7 +188,12 @@ impl Timeline {
         let Some(host) = session.read(cx).client.clone() else { return };
         self.loading = true;
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-        let worker = client::unary(cx, follow(host, id, tx), |this, result, cx| {
+        let (owner, reopen) = (session.clone(), id.clone());
+        let worker = client::unary(cx, follow(host, id, tx), move |this, result, cx| {
+            if matches!(&result, Err(e) if e.code() == tonic::Code::DeadlineExceeded) {
+                this.start(&owner, reopen.clone(), cx);
+                return;
+            }
             this.loading = false;
             this.error = result.err().map(|_| "Records Unavailable".into());
             cx.notify();
