@@ -19,7 +19,7 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
-use std::f64::consts::{E, SQRT_2, TAU};
+use std::f64::consts::E;
 use std::iter;
 
 // Third Party Imports
@@ -38,9 +38,6 @@ use crate::{Error, NumericWindow, Result, Store};
 use dokime_protocol::host::plots::PlotWindow;
 use dokime_protocol::model::Aggregate;
 use dokime_protocol::model::DataExpression;
-use dokime_protocol::model::FftDetrend;
-use dokime_protocol::model::FftWindow;
-use dokime_protocol::model::FrequencyLevelUnit;
 use dokime_protocol::model::GridAxisEntry;
 use dokime_protocol::model::GridChart;
 use dokime_protocol::model::PlotFftOptions;
@@ -789,7 +786,7 @@ impl Store {
             examined,
         ))
     }
-    pub fn spectrum_window(&self, request: KindWindow<'_>, options: &PlotFftOptions) -> Result<(PlotColumn, u64)> {
+    pub fn spectrum_window(&self, request: KindWindow<'_>, options: &PlotFftOptions) -> Result<(PlotColumn, u64, crate::Spectrum)> {
         let window = &request.window;
         let maximum = options.input_samples.map_or(request.limit, |count| count as usize);
         if maximum < 2 || maximum > request.limit {
@@ -799,20 +796,16 @@ impl Store {
         }
         // Retain the Latest Source-Time Samples, Including Late Arrivals at a Fixed Cut.
         let mut latest = BinaryHeap::new();
-        let mut keep = |position, time, value: f64| {
-            latest.push(Reverse((time, position, value.to_bits())));
-            if latest.len() > maximum {
-                latest.pop();
-            }
-        };
         if self.has_projection(*window)? {
             self.numeric_values(*window, |position, time, value| {
-                keep(position, time, value);
+                latest.push(Reverse((time, position, value.to_bits())));
+                if latest.len() > maximum {
+                    latest.pop();
+                }
                 Ok(())
             })?;
         } else {
             // Batch Ranges Permit an Early Stop Without Decoding the Old History.
-            let mut latest = BinaryHeap::new();
             self.ordered_batches(
                 BatchSelection {
                     execution: window.execution,
@@ -842,87 +835,10 @@ impl Store {
                     Ok(if latest.len() == maximum { latest.peek().map_or(i64::MIN, |Reverse((time, _, _))| *time) } else { i64::MIN })
                 },
             )?;
-            return self.spectrum_rows(
-                window,
-                options,
-                latest.into_sorted_vec().into_iter().rev().map(|Reverse((time, _, value))| (time, f64::from_bits(value))).collect(),
-            );
         }
-        self.spectrum_rows(
-            window,
-            options,
-            latest.into_sorted_vec().into_iter().rev().map(|Reverse((time, _, value))| (time, f64::from_bits(value))).collect(),
-        )
-    }
-    fn spectrum_rows(&self, window: &NumericWindow<'_>, options: &PlotFftOptions, rows: Vec<(i64, f64)>) -> Result<(PlotColumn, u64)> {
-        if rows.len() < 2 {
-            return Ok((PlotColumn::default(), rows.len() as u64));
-        }
-        let sample_rate = options.sample_rate_hz.unwrap_or(1e9 / (rows[1].0 - rows[0].0) as f64);
-        if !sample_rate.is_finite() || sample_rate <= 0.0 {
-            return Err(Error::Invalid("Read Frequency Plot: Supply a Positive Sample Rate and Distinct Sample Times".into()));
-        }
-        let count = rows.len();
-        let mean =
-            if options.detrend == FftDetrend::None as i32 { 0.0 } else { rows.iter().map(|(_, value)| value).sum::<f64>() / count as f64 };
-        let weighted = rows
-            .iter()
-            .enumerate()
-            .map(|(index, (_, value))| {
-                let weight = if options.window == FftWindow::Rectangular as i32 {
-                    1.0
-                } else {
-                    0.5 * (1.0 - (TAU * index as f64 / (count - 1) as f64).cos())
-                };
-                ((*value - mean) * weight, weight)
-            })
-            .collect::<Vec<_>>();
-        let gain = weighted.iter().map(|(_, weight)| weight).sum::<f64>();
-        if gain <= 0.0 {
-            return Err(Error::Invalid("Read Frequency Plot: Select a Rectangular Window or Include More Samples".into()));
-        }
-        let mut column = PlotColumn::default();
-        for frequency in 0..=count / 2 {
-            if frequency == 0 && !options.include_dc {
-                continue;
-            }
-            let hz = frequency as f64 * sample_rate / count as f64;
-            if options.min_frequency_hz.is_some_and(|min| hz < min) || options.max_frequency_hz.is_some_and(|max| hz > max) {
-                continue;
-            }
-            let (mut real, mut imag) = (0.0, 0.0);
-            for (index, (value, _)) in weighted.iter().enumerate() {
-                let angle = TAU * frequency as f64 * index as f64 / count as f64;
-                real += value * angle.cos();
-                imag -= value * angle.sin();
-            }
-            let scale = if frequency == 0 || frequency == count / 2 && count.is_multiple_of(2) { 1.0 } else { 2.0 };
-            let amplitude = real.hypot(imag) * scale / gain;
-            let level = match FrequencyLevelUnit::try_from(options.level_unit).unwrap_or(FrequencyLevelUnit::Linear) {
-                FrequencyLevelUnit::Db => 20.0 * amplitude.max(f64::MIN_POSITIVE).log10(),
-                FrequencyLevelUnit::Dbu => 20.0 * (amplitude / SQRT_2 / 0.775).max(f64::MIN_POSITIVE).log10(),
-                FrequencyLevelUnit::Dbm => 10.0 * (amplitude * amplitude / 100.0 / 0.001).max(f64::MIN_POSITIVE).log10(),
-                _ => amplitude,
-            };
-            column.x.push(value(ScalarValue::Float(hz)));
-            column.y.push(NullableNumber { value: Some(level) });
-        }
-        if column.y.len() > window.bins.get() {
-            let width = column.y.len().div_ceil(window.bins.get());
-            let mut reduced = PlotColumn::default();
-            for (index, chunk) in column.y.chunks(width).enumerate() {
-                let peak = chunk
-                    .iter()
-                    .enumerate()
-                    .max_by(|(_, left), (_, right)| left.value.unwrap_or_default().total_cmp(&right.value.unwrap_or_default()))
-                    .unwrap()
-                    .0;
-                reduced.x.push(column.x[index * width + peak].clone());
-                reduced.y.push(chunk[peak]);
-            }
-            column = reduced;
-        }
-        Ok((column, count as u64))
+        let rows =
+            latest.into_sorted_vec().into_iter().rev().map(|Reverse((time, _, value))| (time, f64::from_bits(value))).collect::<Vec<_>>();
+        crate::spectrum::transform(&rows, options, window.bins.get())
     }
 }
 

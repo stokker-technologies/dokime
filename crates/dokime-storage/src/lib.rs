@@ -42,6 +42,7 @@ mod scalar;
 mod seal;
 mod serial;
 pub mod settings;
+mod spectrum;
 mod store;
 mod stream_windows;
 mod telemetry;
@@ -62,6 +63,7 @@ pub use plot_selection::{PlotGroup, PlotSelection};
 pub use plot_windows::default_bins;
 pub use query::{ExecutionCut, StatisticsRead};
 pub use resource_values::ResourceValue;
+pub use spectrum::Spectrum;
 pub use store::{DATABASE, EVIDENCE, HOST_ENTRIES, IDENTITY, LEASE, LOGS, PLUGINS, ReadCancellation, Store, Tally};
 pub use stream_windows::{NumericBin, NumericWindow, SampleWindow};
 pub use telemetry::{

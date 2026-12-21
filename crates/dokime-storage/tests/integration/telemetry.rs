@@ -536,7 +536,7 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
             &options,
         )
     };
-    let (column, count) = read(&store, fixed)?;
+    let (column, count, _) = read(&store, fixed)?;
     assert_eq!(count, 16);
     let peak = column.y.iter().enumerate().max_by(|(_, a), (_, b)| a.value.unwrap().total_cmp(&b.value.unwrap())).unwrap().0;
     assert_eq!(column.x[peak].kind, Some(value::Kind::Number(0.25)));
