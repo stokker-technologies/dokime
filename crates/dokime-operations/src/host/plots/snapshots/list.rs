@@ -602,7 +602,6 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         dokime_protocol::model::labels::field(key, "").1
     };
     let x_unit = x.as_deref().map(field_unit).unwrap_or_default();
-    let x_unit = if x_unit.is_empty() { "a.u." } else { &x_unit };
     let multiple = fields.len() > 1;
     let declared = request
         .histogram
@@ -619,8 +618,6 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             ""
         } else if !declared.is_empty() && (!multiple || measured.is_empty()) {
             declared
-        } else if measured.is_empty() {
-            "a.u."
         } else {
             &measured
         };
@@ -746,7 +743,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     paths
                         .into_iter()
                         .map(|(group, p)| {
-                            stats::path(&mut statistics, x_unit, unit, &p);
+                            stats::path(&mut statistics, &x_unit, unit, &p);
                             (group, p.count)
                         })
                         .collect(),
@@ -786,7 +783,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 } else {
                     let (read, paths) = store.cartesian_window(settings)?;
                     for path in paths.values() {
-                        stats::path(&mut statistics, x_unit, unit, path);
+                        stats::path(&mut statistics, &x_unit, unit, path);
                     }
                     read
                 };
@@ -1585,6 +1582,9 @@ mod tests {
                 if budget == 2000 && technique == Downsample::Auto {
                     let summaries = counts(payload);
                     assert_eq!(summaries, vec![("value", samples.len() as u64)]);
+                    let columns = &payload.statistics.as_ref().unwrap().columns;
+                    assert_eq!(columns[1].unit, "s");
+                    assert!(columns[2].unit.is_empty());
                     // The saved pyramid and the reduced live frame share the full path's measurements.
                     let detailed = PlotRequest {
                         max_points: Some(samples.len() as u64),
@@ -1937,6 +1937,10 @@ mod tests {
             sampled,
             heat_strip,
             PlotRequest {
+                x_key: Some("cell".into()),
+                ..request(PlotKind::Xy, "value")
+            },
+            PlotRequest {
                 series_by: Some("value".into()),
                 ..request(PlotKind::TimeSeries, "value")
             },
@@ -1947,7 +1951,9 @@ mod tests {
         ] {
             payloads.push(snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap());
         }
-        let [series, lost, histogram, lost_histogram, sampled, heat_strip, grouped, bucketed] = payloads.try_into().unwrap();
+        let [series, lost, histogram, lost_histogram, sampled, heat_strip, xy, grouped, bucketed] = payloads.try_into().unwrap();
+        assert_eq!(count(&xy, 0), 5);
+        assert!(xy.statistics.as_ref().unwrap().columns.iter().all(|column| column.unit.is_empty()));
 
         // Check Time Series Serve and Summarize Only Finite Samples
         let number = |value: f64| Some(Value { kind: Some(value::Kind::Number(value)) });
