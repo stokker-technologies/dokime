@@ -84,14 +84,14 @@ impl Progress {
                     .await
             },
             move |this, result, cx| match result {
-                Ok(frame) => {
+                Ok(Some(frame)) => {
                     if frame.sealed {
                         this.watch = None
                     }
                     this.frame = Some(frame);
                     cx.notify()
                 }
-                Err(_) if !h.cancellation().is_cancelled() => {
+                Ok(None) | Err(_) if !h.cancellation().is_cancelled() => {
                     let (host, name) = (h.clone(), id.clone());
                     this.watch = Some(cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(std::time::Duration::from_secs(1)).await;

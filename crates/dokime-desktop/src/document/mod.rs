@@ -184,8 +184,7 @@ pub struct Document {
     pending: Vec<api::DocumentsGetResponse>,
     error: Option<String>,
     pub(crate) panels: Panels,
-    scopes: Vec<(DocumentCardKind, EvidenceScope)>,
-    sections: Vec<Section>,
+    sections: Vec<((DocumentCardKind, EvidenceScope), Section)>,
 }
 
 impl Document {
@@ -212,7 +211,6 @@ impl Document {
                 this.panels = Panels::default();
                 this.pages.clear();
                 this.sections.clear();
-                this.scopes.clear();
                 this.pending.clear();
                 this.error = None;
             }
@@ -222,7 +220,6 @@ impl Document {
         Self {
             window: window.window_handle(),
             sections: vec![],
-            scopes: vec![],
             watch: None,
             pages: vec![],
             pending: vec![],
@@ -236,30 +233,32 @@ impl Document {
     }
 
     fn bind(&mut self, scopes: Vec<(DocumentCardKind, EvidenceScope)>, cx: &mut Context<Self>) {
-        if self.scopes == scopes && !self.sections.is_empty() {
+        if self.sections.iter().map(|(key, _)| key).eq(&scopes) {
             return;
         }
-        let mut sections = vec![Section::Report];
-        for (kind, scope) in &scopes {
-            let scope = scope.clone();
-            match kind {
+        let mut sections = Vec::with_capacity(scopes.len());
+        for key in scopes {
+            if let Some(index) = self.sections.iter().position(|(old, _)| *old == key) {
+                sections.push(self.sections.swap_remove(index));
+                continue;
+            }
+            let scope = key.1.clone();
+            let section = match key.0 {
                 DocumentCardKind::Artifacts => {
                     let files = cx.new(|cx| Artifacts::new(self.session.clone(), scope, self.window, cx));
                     cx.observe(&files, |_, _, cx| cx.notify()).detach();
-                    sections.insert(0, Section::Artifacts(files));
+                    Section::Artifacts(files)
                 }
-                DocumentCardKind::Records => {
-                    sections.push(Section::Records(cx.new(|cx| timeline::Timeline::new(&self.session, scope, cx))))
-                }
+                DocumentCardKind::Records => Section::Records(cx.new(|cx| timeline::Timeline::new(&self.session, scope, cx))),
                 DocumentCardKind::Traceability => {
                     let trace = Projection::load(&self.session, &[Change::Runtime], move |host| traceability(host, scope.clone()), cx);
                     cx.observe(&trace, |_, _, cx| cx.notify()).detach();
-                    sections.push(Section::Traceability(trace));
+                    Section::Traceability(trace)
                 }
                 _ => unreachable!(),
-            }
+            };
+            sections.push((key, section));
         }
-        self.scopes = scopes;
         self.sections = sections;
     }
 
@@ -309,8 +308,9 @@ impl Document {
             },
             move |this, result, cx| {
                 match result {
-                    // The host ends a watch at its deadline; reopen it and keep showing the pages.
-                    Err(e) if e.code() == tonic::Code::DeadlineExceeded => {
+                    Ok(Some(page)) if page.resync_required.is_none() => return this.receive(page, cx),
+                    Ok(None) if !this.pages.is_empty() && this.pending.is_empty() => return,
+                    Err(_) if host::reopen(this.capture.read(cx).value.as_ref().is_some_and(|c| c.live), &result) => {
                         let (host, scope) = reopen.clone();
                         this.pending.clear();
                         this.watch = Some(cx.spawn(async move |this, cx| {
@@ -318,19 +318,11 @@ impl Document {
                         }));
                         return;
                     }
-                    Ok(page) if page.resync_required.is_none() => return this.receive(page, cx),
-                    Ok(_) => {
-                        this.pending.clear();
-                        this.error = Some("Document Changed".into());
-                        this.watch = None;
-                    }
-                    Err(e) if e.message() == "Stream ended" && !this.pages.is_empty() => return,
-                    Err(e) => {
-                        this.pending.clear();
-                        this.error = Some(e.message().to_owned());
-                        this.watch = None;
-                    }
+                    Ok(Some(_)) => this.error = Some("Document Changed".into()),
+                    Ok(None) => this.error = Some("Document incomplete. Reopen the document.".into()),
+                    Err(e) => this.error = Some(e.message().to_owned()),
                 }
+                this.pending.clear();
                 cx.notify();
             },
         ));
@@ -465,7 +457,7 @@ impl Document {
                 let notes =
                     data.notes.iter().filter(|n| n.scope.as_ref().and_then(|s| s.execution_id.as_ref()) == Some(&data.scope.execution_id));
                 self.panels.annotations(&data.prompts, notes, cx);
-                self.panels.begin(self.session.read(cx).client.clone(), window, cx);
+                self.panels.begin(self.session.read(cx).client.clone(), data.live, window, cx);
                 if self.pages.is_empty() {
                     return notice(self.error.as_deref(), cx);
                 }
@@ -504,10 +496,11 @@ impl Document {
             Section::Records(records) => ("Records", "Newest First", records.into_any_element()),
             Section::Traceability(trace) => {
                 let state = trace.read(cx);
-                let body = match (&state.value, &state.error) {
-                    (Some(page), _) => {
+                let failure = state.error.as_ref().map(|e| components::notice_card(Notice::Failed(e.message().to_owned().into()), cx));
+                let body = match &state.value {
+                    Some(page) => {
                         let groups = dokime_presentation::traceability::groups(&page.snapshots);
-                        if groups.is_empty() {
+                        let data = if groups.is_empty() {
                             // An empty section still reads as a card, like every other section.
                             components::notice_card(Notice::Empty("No Traceability Recorded".into()), cx)
                         } else {
@@ -604,10 +597,10 @@ impl Document {
                                 shortest.1 = std::mem::replace(&mut shortest.1, div()).child(table);
                             }
                             h_flex().items_start().gap_3().children(columns.into_iter().map(|(_, column)| column))
-                        }
+                        };
+                        v_flex().gap_3().children(failure).child(data)
                     }
-                    (_, Some(e)) => components::notice_card(Notice::Failed(e.message().to_owned().into()), cx),
-                    _ => components::notice_card(Notice::Loading, cx),
+                    None => failure.unwrap_or_else(|| components::notice_card(Notice::Loading, cx)),
                 };
                 ("Traceability", "Execution Context", body.into_any_element())
             }
@@ -657,11 +650,19 @@ impl Render for Document {
         let Some(data) = capture.value.clone() else {
             return notice(capture.error.as_ref().map(|e| e.message()), cx);
         };
-        if self.sections.is_empty() {
+        if self.sections.is_empty() && self.pages.is_empty() {
             return notice(self.error.as_deref(), cx);
         }
         let mut view = v_flex().gap_6().id("inline-report").aria_label("Report").w_full().flex_none().test_support();
-        for section in self.sections.clone() {
+        let mut sections = vec![Section::Report];
+        for (_, section) in &self.sections {
+            if matches!(section, Section::Artifacts(_)) {
+                sections.insert(0, section.clone());
+            } else {
+                sections.push(section.clone());
+            }
+        }
+        for section in sections {
             view = view.child(self.render_section(section, &data, window, cx));
         }
         view.into_any_element()

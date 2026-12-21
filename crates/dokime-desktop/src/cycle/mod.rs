@@ -219,7 +219,7 @@ impl Cycle {
             self.evidence = None;
             self.progress = None;
         }
-        if self.evidence.is_some() {
+        if self.selected.is_some() {
             self.overview = None;
         } else if self.overview.is_none() {
             let scope = api::DocumentScope {
@@ -488,6 +488,14 @@ impl Render for Cycle {
         if !runs.is_empty() {
             let content = self.case_view(plan, &runs, cx);
             return self.page(content);
+        }
+        if self.selected.is_some() && node.is_none() {
+            let notice = if state.loading() {
+                components::Notice::Loading
+            } else {
+                components::Notice::Failed("Selection unavailable. Select another case or execution.".into())
+            };
+            return self.page(components::notice_card(notice, cx));
         }
         let id = node.and_then(Node::id).map(str::to_owned);
         let title = if let Some(n) = node {

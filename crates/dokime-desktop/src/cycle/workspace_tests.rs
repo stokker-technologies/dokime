@@ -188,6 +188,11 @@ fn cycle_and_case_embed_the_document_below_the_selection(cx: &mut TestAppContext
     });
     act(window, cx, |w, cx| {
         assert_eq!(w.find("document-notice").label(), Some("Loading Document"));
+        cycle.update(cx, |cycle, cx| cycle.select(Some("new-run".into()), w, cx));
+    });
+    act(window, cx, |w, cx| {
+        assert!(w.try_find("document-notice").is_none());
+        assert!(gpui_kit::base::test_support::texts(w).iter().any(|t| t.visible() && t.text().starts_with("Selection unavailable")));
         cycle.update(cx, |cycle, cx| cycle.select(Some("case".into()), w, cx));
     });
     act(window, cx, |w, cx| {

@@ -108,8 +108,7 @@ async fn follow(host: host::Session, scope: EvidenceScope, tx: tokio::sync::mpsc
         },
     );
     let mut watch = host::Watch::open(open).await?;
-    loop {
-        let update = watch.next().await?;
+    while let Some(update) = watch.next().await? {
         if update.resync_required.is_some() {
             return Err(Status::aborted("Record History Changed"));
         }
