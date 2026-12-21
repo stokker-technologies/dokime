@@ -43,6 +43,9 @@ pub const SECTION: &str = "dokime.model.v1.TraceabilityContribution";
 /// The Source Recorded on the Application's Own Entries.
 const SOURCE: &str = "dokime";
 
+/// Who Ran the Execution; the Host Plugin Records the Machine, Since One Operator Can Run Several Hosts.
+const IDENTITY: &str = "Identity";
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -91,11 +94,10 @@ impl Defaults {
             .get_or_init(|| async {
                 let git_config = self.git_config;
                 tokio::task::spawn_blocking(move || {
-                    let section = "Git Identity";
-                    [("name", "Name", "user.name"), ("email", "Email", "user.email")]
+                    [("name", "Git Name", "user.name"), ("email", "Git Email", "user.email")]
                         .into_iter()
                         .filter_map(|(identifier, label, key)| {
-                            git_config(key).map(|found| entry(&format!("git.{identifier}"), label, text(found), section, SOURCE))
+                            git_config(key).map(|found| entry(&format!("git.{identifier}"), label, text(found), IDENTITY, SOURCE))
                         })
                         .collect()
                 })
@@ -225,14 +227,15 @@ pub async fn write(resources: &Resources) {
     if !identity.build.channel.is_empty() {
         entries.push(entry("channel", "Channel", text(identity.build.channel.clone()), &application, SOURCE));
     }
-    if let Ok(cut) = resources.store.cut(&resources.execution) {
-        entries.push(entry("operator", "Operator", text(cut.execution.operator), &application, SOURCE));
-        entries.push(entry("machine", "Machine", text(cut.execution.machine), &application, SOURCE));
-    }
     for entry in &mut entries {
         if let Some(metadata) = entry.metadata.as_mut() {
             metadata.identifier = format!("{SOURCE}.{}", metadata.identifier);
         }
+    }
+    if let Ok(cut) = resources.store.cut(&resources.execution)
+        && !cut.execution.operator.is_empty()
+    {
+        entries.push(entry("identity.operator", "Operator", text(cut.execution.operator), IDENTITY, SOURCE));
     }
     entries.extend(defaults.git().await.iter().cloned());
     match context.host.plugins().await {

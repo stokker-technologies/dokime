@@ -81,13 +81,12 @@ fn client_reads_default_traceability() -> Result<(), Box<dyn Error>> {
             .collect::<HashMap<_, _>>();
         let application = &entries["dokime.version"].section;
         assert!(!application.is_empty());
-        assert_eq!(&entries["dokime.operator"].section, application);
-        assert_eq!(&entries["dokime.machine"].section, application);
+        assert!(entries.values().filter(|entry| &entry.section == application).all(|entry| entry.source == "dokime"));
+        assert!(!entries.contains_key("dokime.machine"));
         assert_eq!(execution.operator, "Ada");
-        assert_eq!(execution.machine, sysinfo::System::host_name()?);
-        for (key, expected) in [("dokime.operator", &execution.operator), ("dokime.machine", &execution.machine)] {
-            assert_eq!(entries[key].value.as_ref().unwrap().kind, Some(value::Kind::Text(expected.clone())));
-        }
+        let operator = entries["identity.operator"];
+        assert_eq!(operator.section, "Identity");
+        assert_eq!(operator.value.as_ref().unwrap().kind, Some(value::Kind::Text(execution.operator.clone())));
         let instrument = entries["execution.model"];
         assert_eq!(instrument.section, "Instrument");
         assert_eq!(instrument.source, "execution");
