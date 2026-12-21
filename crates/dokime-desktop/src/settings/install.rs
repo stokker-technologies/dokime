@@ -6,7 +6,7 @@
 //
 // ***
 
-use crate::connection::host::Session;
+use crate::connection::host::{Error, Session};
 use dokime_client_internal::{
     FilesUploadsAppendOptions, FilesUploadsCreateOptions, FilesUploadsDeleteOptions, FilesUploadsPublishOptions, PluginsCreateOptions,
 };
@@ -15,11 +15,14 @@ use harmos_protocol::host::{PluginEntry, PluginManaged, PluginPlacement, PluginV
 use sha2::{Digest, Sha256};
 use tonic::Status;
 
-pub(super) const INSTALL_DISABLED: &str = "Your organization's policy turns off plugin installs";
+pub(super) use dokime_runtime::policy::INSTALL_DISABLED;
 
 pub(super) async fn install(session: Session, path: std::path::PathBuf) -> Result<(), Status> {
     let bytes = read_archive(path, crate::organization::plugin_installs_allowed()).await?;
-    upload(session, bytes).await.map(drop).map_err(Status::invalid_argument)
+    upload(session, bytes).await.map(drop).map_err(|message| match message.as_str() {
+        INSTALL_DISABLED => Status::permission_denied(message),
+        _ => Status::invalid_argument(message),
+    })
 }
 
 async fn read_archive(path: std::path::PathBuf, allowed: bool) -> Result<Vec<u8>, Status> {
@@ -113,7 +116,10 @@ async fn upload(session: Session, bytes: Vec<u8>) -> Result<PluginEntry, String>
             ..Default::default()
         };
         let create = installing.client().plugins.create_with(plugin, placement, PluginValue { enabled: true }, options);
-        installing.execute("Plugins.Create", create).await.map_err(text)
+        installing.execute("Plugins.Create", create).await.map_err(|error| match error {
+            Error::Rpc(status) => status.message().to_owned(),
+            error => text(error),
+        })
     }
     .await;
     if result.is_err() && !published {

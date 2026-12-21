@@ -68,27 +68,13 @@ pub(crate) fn installed_updates() -> Result<Option<UpdatePolicy>, String> {
 }
 
 pub(crate) fn plugin_installs_allowed() -> bool {
-    allows_installs(Policy::read())
-}
-
-fn allows_installs(policy: dokime_runtime::Result<Policy>) -> bool {
-    policy.is_ok_and(|policy| policy.allows_plugin_install())
+    Policy::enforced().allows_plugin_install()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
-
-    #[test]
-    fn unreadable_or_disabled_policy_refuses_installs() {
-        assert!(allows_installs(Ok(Policy::default())));
-        assert!(!allows_installs(Ok(Policy {
-            plugin_install: Some(false),
-            ..Policy::default()
-        })));
-        assert!(!allows_installs(Err(dokime_runtime::Error::Invalid("unreadable".into()))));
-    }
 
     #[test]
     fn only_the_executables_own_pack_supplies_appearance_and_updates() {
