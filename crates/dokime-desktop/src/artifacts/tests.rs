@@ -20,7 +20,11 @@ fn file_tree(cx: &mut TestAppContext) {
     let dir = dokime_test_support::credentials::tempdir().unwrap();
     let (_, session, runtime) = cx.update(|cx| connected(dir.path(), cx));
     let host = session.update(cx, |s, _| s.client.take());
-    let (handle, view) = open(cx, |w, cx| Artifacts::new(session.clone(), "test".into(), w, cx));
+    let scope = dokime_sdk::EvidenceScope {
+        execution_id: Some("test".into()),
+        ..Default::default()
+    };
+    let (handle, view) = open(cx, |w, cx| Artifacts::new(session.clone(), scope, w.window_handle(), cx));
     cx.simulate_window_resize(handle.into(), size(px(800.), px(1280.)));
     cx.update(|cx| cx.set_global(crate::settings_page::file::Density::Touch));
     let files = view.read_with(cx, |v, _| v.files.clone());

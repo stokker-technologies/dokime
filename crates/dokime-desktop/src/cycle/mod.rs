@@ -58,6 +58,7 @@ pub struct Cycle {
     history: Entity<Projection<Vec<api::PromptView>>>,
     forms: HashMap<String, Entity<prompts::Form>>,
     evidence: Option<Entity<Evidence>>,
+    overview: Option<Entity<crate::document::Document>>,
     progress: Option<Entity<progress::Progress>>,
     pub(crate) labels: HashMap<String, String>,
     busy: HashSet<String>,
@@ -122,6 +123,7 @@ impl Cycle {
                 this.busy.clear();
                 this.error = None;
                 this.evidence = None;
+                this.overview = None;
                 this.progress = None;
                 this.labels.clear();
                 this.forms.clear();
@@ -139,6 +141,7 @@ impl Cycle {
             history,
             forms: HashMap::new(),
             evidence: None,
+            overview: None,
             progress: None,
             labels: HashMap::new(),
             busy: HashSet::new(),
@@ -215,6 +218,15 @@ impl Cycle {
         } else {
             self.evidence = None;
             self.progress = None;
+        }
+        if self.evidence.is_some() {
+            self.overview = None;
+        } else if self.overview.is_none() {
+            let scope = api::DocumentScope {
+                cycle_id: self.id.clone(),
+                ..Default::default()
+            };
+            self.overview = Some(cx.new(|cx| crate::document::Document::new(self.session.clone(), scope, w, cx)));
         }
         if let Some(notes) = self.evidence.as_ref().map(|e| e.read(cx).notes.clone()) {
             notes.update(cx, |notes, cx| notes.set_read_only(ended, cx));
@@ -621,7 +633,7 @@ impl Render for Cycle {
                     .test_support(),
             )
         }
-        self.page(content)
+        self.page(content.children(self.overview.clone()))
     }
 }
 
@@ -721,7 +733,8 @@ impl Cycle {
             ],
             rows,
         }
-        .render(cx);
+        .render(cx)
+        .test_support();
         let executions = components::Section {
             title: "Executions".into(),
             subtitle: "Every run of this case. Open one to see its document.".into(),

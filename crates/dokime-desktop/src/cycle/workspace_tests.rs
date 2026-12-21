@@ -138,6 +138,70 @@ fn connect_plugin(
 }
 
 #[gpui_kit::test]
+fn cycle_and_case_embed_the_document_below_the_selection(cx: &mut TestAppContext) {
+    use crate::cycle::{
+        Cycle,
+        data::{Node, Plan},
+    };
+    use dokime_client_internal as api;
+    let root = tempfile::tempdir().unwrap();
+    let (window, cycle) = open(cx, |w, cx| {
+        let connection = ConnectionSession::default();
+        let desktop = DesktopSession::attached(connection.clone());
+        let inbox = cx.new(|_| Inbox::load(root.path().join("notifications.json")));
+        let session = cx.new(|cx| Session::new(desktop, connection, inbox, cx));
+        let route = Route::Cycle {
+            cycle: "cycle".into(),
+            case: None,
+            execution: None,
+            focus: false,
+        };
+        Cycle::new(session, route, w, cx)
+    });
+    let plan = cycle.read_with(cx, |cycle, _| cycle.plan.clone());
+    plan.update(cx, |plan, cx| {
+        plan.value = Some(Plan {
+            cycle: api::CycleSummary {
+                cycle_id: "cycle".into(),
+                sealed: true,
+                ..Default::default()
+            },
+            rows: vec![Node {
+                case: api::CaseSummary {
+                    case_id: "case".into(),
+                    ..Default::default()
+                },
+                execution: Some(api::ExecutionDetail {
+                    summary: Some(api::ExecutionSummary {
+                        execution_id: "run".into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                newest: true,
+                ordinal: 1,
+                title: "Voltage Check".into(),
+            }],
+            sealed_cases: 1,
+        });
+        cx.notify();
+    });
+    act(window, cx, |w, cx| {
+        assert_eq!(w.find("document-notice").label(), Some("Loading Document"));
+        cycle.update(cx, |cycle, cx| cycle.select(Some("case".into()), w, cx));
+    });
+    act(window, cx, |w, cx| {
+        assert_eq!(w.find_all("document-notice").len(), 1);
+        assert!(w.find("case-executions").bounds().bottom() < w.find("document-notice").bounds().top());
+        cycle.update(cx, |cycle, cx| cycle.select(Some("run".into()), w, cx));
+    });
+    act(window, cx, |w, _| {
+        assert!(w.try_find("case-executions").is_none());
+        assert_eq!(w.find_all("document-notice").len(), 1);
+    });
+}
+
+#[gpui_kit::test]
 #[ignore = "Build plugin-obc before running this system test"]
 fn workspace_grouping(cx: &mut TestAppContext) {
     let Some((handle, shell)) = workspace(cx, "workspace_grouping") else { return };

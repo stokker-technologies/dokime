@@ -209,6 +209,11 @@ impl Card {
 
 impl Panels {
     #[cfg(test)]
+    pub(crate) fn sample(&mut self, key: &str, plot: Plot, cx: &mut Context<Document>) {
+        self.cards.entry(key.into()).or_default().apply(Frame { plot: Some(plot), ..Default::default() }, &[], cx);
+    }
+
+    #[cfg(test)]
     pub(crate) fn painted(&self, cx: &App) -> bool {
         self.cards.values().filter_map(|c| c.view.as_ref()).any(|v| !v.read(cx).stats().paint.is_empty())
     }
@@ -326,7 +331,7 @@ impl Panels {
         let Some(id) = request.plot_id.clone() else { return div().child("Plot Unavailable") };
         let card = self.cards.get(&id);
         let view = card.and_then(|c| c.view.as_ref());
-        // An execution watch follows published samples beyond the document's current read cut.
+        // A live watch follows published samples beyond the document's current read cut.
         request.at = None;
         self.bound.borrow_mut().insert(id.clone(), def.traces.clone());
         let own = self.settings.get(&id).and_then(|s| s.window);
@@ -863,7 +868,7 @@ impl Render for Statistics {
                     .gap_2()
                     .min_w_0()
                     .child(div().size(rems(0.6)).flex_none().rounded(px(2.)).bg(color))
-                    .child(div().min_w_0().truncate().when(off, |d| d.text_color(muted)).child(row.label));
+                    .child(div().min_w_0().truncate().when(off, |d| d.text_color(muted)).child(row.label.clone().test_text(row.label)));
                 let mut cells = vec![Cell::Element(name.into_any_element())];
                 cells
                     .extend(row.cells.into_iter().map(|v| Cell::Value(v.text.into(), dokime_presentation::format::symbol(&v.unit).into())));

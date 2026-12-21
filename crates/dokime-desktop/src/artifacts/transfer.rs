@@ -11,7 +11,7 @@ use crate::{
     document::context,
 };
 use dokime_client_internal as api;
-use dokime_sdk::{ArtifactMetadata, ArtifactScope};
+use dokime_sdk::{ArtifactMetadata, ArtifactScope, EvidenceScope};
 use harmos_protocol::model::FileReference;
 use sha2::{Digest, Sha256};
 use std::{
@@ -24,13 +24,17 @@ pub(super) fn io(error: std::io::Error) -> Status {
     Status::internal(error.to_string())
 }
 
-pub(crate) async fn list(host: Session, id: String) -> Result<Vec<ArtifactMetadata>, Status> {
+pub(super) async fn list(host: &Session, scope: &EvidenceScope) -> Result<Vec<ArtifactMetadata>, Status> {
+    if scope.template_id.is_some() {
+        return Err(Status::unimplemented("Open an execution to see this template’s files."));
+    }
     let scope = ArtifactScope {
-        execution_id: Some(id),
-        ..Default::default()
+        cycle_id: scope.cycle_id.clone(),
+        case_id: scope.case_id.clone(),
+        execution_id: scope.execution_id.clone(),
     };
     let mut options = api::ContentArtifactsListOptions {
-        context: context(&host)?,
+        context: context(host)?,
         ..Default::default()
     };
     let mut files = vec![];

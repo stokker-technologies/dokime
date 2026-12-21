@@ -25,6 +25,7 @@ use dokime_presentation::{
     document::{Node, assemble},
     format,
 };
+use dokime_sdk::EvidenceScope;
 use gpui_kit::{
     base::TestTextExt,
     component::{ActiveTheme, h_flex, v_flex},
@@ -33,15 +34,10 @@ use gpui_kit::{
 use std::collections::HashSet;
 use tonic::Status;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Source {
-    pub execution: String,
-}
-
+#[derive(Default)]
 struct Capture {
     scope: api::DocumentScope,
-    notes: Result<api::NotesListResponse, Status>,
-    trace: Result<dokime_sdk::TraceabilityGetResponse, Status>,
+    notes: Vec<dokime_sdk::OperatorNote>,
     prompts: Vec<api::PromptView>,
     live: bool,
 }
@@ -50,12 +46,25 @@ pub(crate) fn context(host: &host::Session) -> Result<api::CallOptions, Status> 
     host.call_options().map_err(|e| Status::internal(e.to_string()))
 }
 
-async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>, Status> {
+async fn read(host: host::Session, mut scope: api::DocumentScope) -> Result<std::sync::Arc<Capture>, Status> {
     let client = host.client();
+    if scope.execution_id.is_empty() {
+        let options = api::CyclesGetOptions {
+            context: context(&host)?,
+            ..Default::default()
+        };
+        let cycle = client.cycles.get_with(&scope.cycle_id, options).await?.cycle.ok_or_else(|| Status::not_found("Reopen the cycle."))?;
+        return Ok(std::sync::Arc::new(Capture {
+            scope,
+            live: !cycle.sealed,
+            ..Default::default()
+        }));
+    }
+    let id = &scope.execution_id;
     let detail = client
         .executions
         .get_with(
-            &id,
+            id,
             api::ExecutionsGetOptions {
                 context: context(&host)?,
                 ..Default::default()
@@ -63,12 +72,8 @@ async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>
         )
         .await?
         .execution
-        .ok_or_else(|| Status::not_found("Execution unavailable"))?;
-    let scope = api::DocumentScope {
-        cycle_id: detail.cycle_id.clone(),
-        execution_id: id.clone(),
-        ..Default::default()
-    };
+        .ok_or_else(|| Status::not_found("Reopen the execution."))?;
+    scope.cycle_id = detail.cycle_id;
     let execution = dokime_sdk::ExecutionNoteOwner {
         cycle_id: scope.cycle_id.clone(),
         execution_id: id.clone(),
@@ -98,32 +103,78 @@ async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>
         }
         Ok::<_, Status>(page)
     };
-    let trace = client.evidence.traceability.get_with(api::EvidenceTraceabilityGetOptions {
-        scope: detail.scope.clone(),
-        context: context(&host)?,
-        ..Default::default()
-    });
     let prompts = client.prompts.list_with(
-        &id,
+        id,
         false,
         api::PromptsListOptions {
             context: context(&host)?,
             ..Default::default()
         },
     );
-    let (notes, trace, prompts) = tokio::join!(notes, trace, prompts);
+    let (notes, prompts) = tokio::join!(notes, prompts);
     Ok(std::sync::Arc::new(Capture {
         scope,
-        notes,
-        trace,
+        notes: notes.unwrap_or_default().notes,
         live: detail.summary.as_ref().is_some_and(|s| s.state() == api::ExecutionState::Open),
         prompts: prompts.map(|p| p.prompts).unwrap_or_default(),
     }))
 }
 
+async fn traceability(host: host::Session, scope: EvidenceScope) -> Result<dokime_sdk::TraceabilityGetResponse, Status> {
+    let mut options = api::EvidenceTraceabilityGetOptions {
+        scope: Some(scope),
+        context: context(&host)?,
+        ..Default::default()
+    };
+    let trace = &host.client().evidence.traceability;
+    let mut page = trace.get_with(options.clone()).await?;
+    while !page.next_page_token.is_empty() {
+        options.at = page.resolved_at.clone();
+        options.page = Some(api::PageRequest {
+            page_token: page.next_page_token,
+            ..Default::default()
+        });
+        let next = trace.get_with(options.clone()).await?;
+        page.snapshots.extend(next.snapshots);
+        page.next_page_token = next.next_page_token;
+    }
+    Ok(page)
+}
+
+#[derive(Clone)]
+enum Section {
+    Artifacts(Entity<Artifacts>),
+    Report,
+    Records(Entity<timeline::Timeline>),
+    Traceability(Entity<Projection<dokime_sdk::TraceabilityGetResponse>>),
+}
+
+fn owners(nodes: &[Node<'_>], scopes: &mut Vec<(DocumentCardKind, EvidenceScope)>) {
+    use DocumentCardKind::*;
+    for node in nodes {
+        match node {
+            Node::Section { children, .. } | Node::Grid { children, .. } => owners(children, scopes),
+            Node::Card { source, .. } => {
+                let Some(Body::Owner(owner)) = source.body.as_ref().and_then(|b| b.kind.as_ref()) else { continue };
+                let kind = match owner.kind() {
+                    Artifacts | Media => Artifacts,
+                    Records | Traceability => owner.kind(),
+                    _ => continue,
+                };
+                if let Some(scope) = &source.scope {
+                    let entry = (kind, scope.clone());
+                    if !scopes.contains(&entry) {
+                        scopes.push(entry);
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub struct Document {
     pub session: Entity<Session>,
-    pub source: Source,
+    window: AnyWindowHandle,
     capture: Entity<Projection<std::sync::Arc<Capture>>>,
     toggled: HashSet<String>,
     /// The report's own width, which sets how many cards share a row.
@@ -133,17 +184,24 @@ pub struct Document {
     pending: Vec<api::DocumentsGetResponse>,
     error: Option<String>,
     pub(crate) panels: Panels,
-    timeline: Entity<timeline::Timeline>,
-    artifacts: Entity<Artifacts>,
+    scopes: Vec<(DocumentCardKind, EvidenceScope)>,
+    sections: Vec<Section>,
 }
 
 impl Document {
-    pub fn new(session: Entity<Session>, source: Source, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let id = source.execution.clone();
-        let capture = Projection::load(&session, &[Change::Runtime], move |host| read(host, id.clone()), cx);
+    pub fn new(session: Entity<Session>, scope: api::DocumentScope, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let capture = Projection::load(&session, &[Change::Runtime], move |host| read(host, scope.clone()), cx);
         cx.observe(&capture, |this, capture, cx| {
             if let Some(data) = capture.read(cx).value.clone() {
                 let scope = data.scope.clone();
+                if !scope.execution_id.is_empty() && this.sections.is_empty() {
+                    let evidence = EvidenceScope {
+                        execution_id: Some(scope.execution_id.clone()),
+                        ..Default::default()
+                    };
+                    use DocumentCardKind::*;
+                    this.bind([Artifacts, Records, Traceability].map(|kind| (kind, evidence.clone())).into(), cx);
+                }
                 if this.watch.is_none()
                     && let Some(host) = this.session.read(cx).client.clone()
                 {
@@ -153,29 +211,84 @@ impl Document {
                 this.watch = None;
                 this.panels = Panels::default();
                 this.pages.clear();
+                this.sections.clear();
+                this.scopes.clear();
                 this.pending.clear();
                 this.error = None;
             }
             cx.notify();
         })
         .detach();
-        let timeline = cx.new(|cx| timeline::Timeline::new(&session, source.execution.clone(), cx));
-        let artifacts = cx.new(|cx| Artifacts::new(session.clone(), source.execution.clone(), window, cx));
-        cx.observe(&artifacts, |_, _, cx| cx.notify()).detach();
         Self {
-            artifacts,
-            timeline,
+            window: window.window_handle(),
+            sections: vec![],
+            scopes: vec![],
             watch: None,
             pages: vec![],
             pending: vec![],
             error: None,
             session,
-            source,
             capture,
             toggled: HashSet::new(),
             width: Default::default(),
             panels: Panels::default(),
         }
+    }
+
+    fn bind(&mut self, scopes: Vec<(DocumentCardKind, EvidenceScope)>, cx: &mut Context<Self>) {
+        if self.scopes == scopes && !self.sections.is_empty() {
+            return;
+        }
+        let mut sections = vec![Section::Report];
+        for (kind, scope) in &scopes {
+            let scope = scope.clone();
+            match kind {
+                DocumentCardKind::Artifacts => {
+                    let files = cx.new(|cx| Artifacts::new(self.session.clone(), scope, self.window, cx));
+                    cx.observe(&files, |_, _, cx| cx.notify()).detach();
+                    sections.insert(0, Section::Artifacts(files));
+                }
+                DocumentCardKind::Records => {
+                    sections.push(Section::Records(cx.new(|cx| timeline::Timeline::new(&self.session, scope, cx))))
+                }
+                DocumentCardKind::Traceability => {
+                    let trace = Projection::load(&self.session, &[Change::Runtime], move |host| traceability(host, scope.clone()), cx);
+                    cx.observe(&trace, |_, _, cx| cx.notify()).detach();
+                    sections.push(Section::Traceability(trace));
+                }
+                _ => unreachable!(),
+            }
+        }
+        self.scopes = scopes;
+        self.sections = sections;
+    }
+
+    fn receive(&mut self, page: api::DocumentsWatchResponse, cx: &mut Context<Self>) {
+        let complete = page
+            .frames
+            .iter()
+            .any(|f| matches!(f.frame.as_ref().and_then(|f| f.kind.as_ref()), Some(api::document_frame_frame::Kind::Completion(_))));
+        self.pending.push(api::DocumentsGetResponse {
+            frames: page.frames,
+            resolved_at: page.resolved_at,
+            ..Default::default()
+        });
+        if !complete {
+            return;
+        }
+        self.pages = std::mem::take(&mut self.pending);
+        self.error = None;
+        if self.capture.read(cx).value.as_ref().is_some_and(|c| c.scope.execution_id.is_empty()) {
+            match assemble(&self.pages) {
+                Ok(doc) => {
+                    let mut scopes = vec![];
+                    owners(&doc.nodes, &mut scopes);
+                    self.bind(scopes, cx);
+                }
+                Err(e) => self.error = Some(e.into()),
+            }
+        }
+        cx.notify();
     }
 
     fn follow(&mut self, host: host::Session, scope: api::DocumentScope, cx: &mut Context<Self>) {
@@ -205,21 +318,7 @@ impl Document {
                         }));
                         return;
                     }
-                    Ok(page) if page.resync_required.is_none() => {
-                        let complete = page.frames.iter().any(|f| {
-                            matches!(f.frame.as_ref().and_then(|f| f.kind.as_ref()), Some(api::document_frame_frame::Kind::Completion(_)))
-                        });
-                        this.pending.push(api::DocumentsGetResponse {
-                            frames: page.frames,
-                            resolved_at: page.resolved_at,
-                            ..Default::default()
-                        });
-                        if !complete {
-                            return;
-                        }
-                        this.pages = std::mem::take(&mut this.pending);
-                        this.error = None;
-                    }
+                    Ok(page) if page.resync_required.is_none() => return this.receive(page, cx),
                     Ok(_) => {
                         this.pending.clear();
                         this.error = Some("Document Changed".into());
@@ -269,7 +368,7 @@ impl Document {
                     );
                     if !closed {
                         section = if let Some(reason) = unavailable {
-                            section.child(reason.to_string())
+                            section.child(components::notice_card(Notice::Failed(reason.to_string().into()), cx))
                         } else if *loading {
                             section.child(components::notice_card(Notice::Loading, cx))
                         } else {
@@ -298,8 +397,8 @@ impl Document {
                                 cx,
                             ))
                         }
-                        Some(Binding::Failure(e)) => body = body.child(e.message.clone()),
-                        Some(Binding::Pending(_)) => body = body.child("Waiting for Data"),
+                        Some(Binding::Failure(e)) => body = body.child(components::notice(Notice::Failed(e.message.clone().into()), cx)),
+                        Some(Binding::Pending(_)) => body = body.child(components::notice(Notice::Waiting("Waiting for Data".into()), cx)),
                         _ => {
                             if let Some(Body::Markdown(s)) = source.body.as_ref().and_then(|b| b.kind.as_ref()) {
                                 body = body.child(markdown(SharedString::from(key.clone()), s.clone()))
@@ -308,12 +407,12 @@ impl Document {
                     }
                     for group in groups {
                         if let Some(m) = &group.group.metadata {
-                            body = body.child(m.label.clone());
+                            body = body.child(m.label.clone().test_text(m.label.clone()));
                         }
                         body =
-                            body.child(h_flex().flex_wrap().gap_4().children(
-                                group.tiles.iter().map(|t| metric(t.label.clone(), t.text.clone(), cx).child(t.detail.to_owned())),
-                            ));
+                            body.child(h_flex().flex_wrap().gap_4().children(group.tiles.iter().map(|t| {
+                                metric(t.label.clone(), t.text.clone(), cx).test_text(t.text.clone()).child(t.detail.to_owned())
+                            })));
                     }
                     if let Some(first) = rows.first() {
                         let keys: Vec<_> = first.keys().cloned().collect();
@@ -352,53 +451,19 @@ impl Document {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Section {
-    Artifacts,
-    Report,
-    Records,
-    Traceability,
-}
-
-pub struct DocumentSection {
-    document: Entity<Document>,
-    section: Section,
-}
-
-impl Render for DocumentSection {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.document.update(cx, |doc, cx| doc.render_section(self.section, window, cx))
-    }
-}
-
 impl Document {
-    /// Create once per section. The parent owns scrolling and all sections share this document.
-    pub fn section(document: &Entity<Self>, section: Section, cx: &mut App) -> Entity<DocumentSection> {
-        cx.new(|cx| {
-            cx.observe(document, |_, _, cx| cx.notify()).detach();
-            DocumentSection { document: document.clone(), section }
-        })
-    }
-
-    fn render_section(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let capture = self.capture.read(cx);
-        let Some(data) = capture.value.clone() else {
-            return notice(capture.error.as_ref().map(|e| e.message()), cx);
-        };
+    fn render_section(&mut self, section: Section, data: &Capture, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let mut actions = vec![];
         let (title, subtitle, body) = match section {
-            Section::Artifacts => {
-                if !data.live && self.artifacts.read(cx).empty(cx) {
+            Section::Artifacts(files) => {
+                if !data.scope.execution_id.is_empty() && !data.live && files.read(cx).empty(cx) {
                     return div().into_any_element();
                 }
-                ("Artifacts", "Files and Media", self.artifacts.clone().into_any_element())
+                ("Artifacts", "Files and Media", files.into_any_element())
             }
             Section::Report => {
-                let notes = data
-                    .notes
-                    .iter()
-                    .flat_map(|page| &page.notes)
-                    .filter(|n| n.scope.as_ref().and_then(|s| s.execution_id.as_ref()) == Some(&data.scope.execution_id));
+                let notes =
+                    data.notes.iter().filter(|n| n.scope.as_ref().and_then(|s| s.execution_id.as_ref()) == Some(&data.scope.execution_id));
                 self.panels.annotations(&data.prompts, notes, cx);
                 self.panels.begin(self.session.read(cx).client.clone(), window, cx);
                 if self.pages.is_empty() {
@@ -408,12 +473,15 @@ impl Document {
                     Ok(doc) => doc,
                     Err(e) => return notice(Some(e), cx),
                 };
-                let mut report = v_flex().gap_3().children(self.error.clone()).children(doc.warnings.iter().map(|w| w.message.clone()));
+                let mut report = v_flex()
+                    .gap_3()
+                    .children(self.error.clone().map(|e| components::notice_card(Notice::Failed(e.into()), cx)))
+                    .children(doc.warnings.iter().map(|w| w.message.clone()));
                 if doc.nodes.iter().any(report_node) {
                     let width = self.width.get(window);
                     report = report.relative().child(self.width.probe(cx.entity_id())).child(self.grid(
                         &doc.nodes,
-                        &data,
+                        data,
                         "root",
                         width.into(),
                         cx,
@@ -421,15 +489,23 @@ impl Document {
                 } else if data.live {
                     report = report.child(components::notice_card(Notice::Waiting("No Report Data Yet".into()), cx));
                 } else if doc.warnings.is_empty() {
-                    return div().into_any_element();
+                    report = report.child(components::notice_card(Notice::Empty("No Report Data".into()), cx));
                 }
                 actions.push(self.time_window(data.live, cx));
-                ("Execution Document", "Measurements and Analysis", report.into_any_element())
+                let title = if !data.scope.execution_id.is_empty() {
+                    "Execution Document"
+                } else if !data.scope.case_id.is_empty() {
+                    "Case Document"
+                } else {
+                    "Cycle Document"
+                };
+                (title, "Measurements and Analysis", report.into_any_element())
             }
-            Section::Records => ("Records", "Newest First", self.timeline.clone().into_any_element()),
-            Section::Traceability => {
-                let body = match &data.trace {
-                    Ok(page) => {
+            Section::Records(records) => ("Records", "Newest First", records.into_any_element()),
+            Section::Traceability(trace) => {
+                let state = trace.read(cx);
+                let body = match (&state.value, &state.error) {
+                    (Some(page), _) => {
                         let groups = dokime_presentation::traceability::groups(&page.snapshots);
                         if groups.is_empty() {
                             // An empty section still reads as a card, like every other section.
@@ -530,7 +606,8 @@ impl Document {
                             h_flex().items_start().gap_3().children(columns.into_iter().map(|(_, column)| column))
                         }
                     }
-                    Err(e) => components::notice(Notice::Failed(e.message().to_owned().into()), cx),
+                    (_, Some(e)) => components::notice_card(Notice::Failed(e.message().to_owned().into()), cx),
+                    _ => components::notice_card(Notice::Loading, cx),
                 };
                 ("Traceability", "Execution Context", body.into_any_element())
             }
@@ -574,19 +651,20 @@ impl Document {
     }
 }
 
-/// Tests render the document alone; the app embeds its sections in the cycle view.
-#[cfg(test)]
 impl Render for Document {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let capture = self.capture.read(cx);
-        if capture.value.is_none() {
+        let Some(data) = capture.value.clone() else {
             return notice(capture.error.as_ref().map(|e| e.message()), cx);
+        };
+        if self.sections.is_empty() {
+            return notice(self.error.as_deref(), cx);
         }
-        let mut view = v_flex().id("document").size_full().overflow_y_scroll().p_4().gap_4();
-        for section in [Section::Artifacts, Section::Report, Section::Records, Section::Traceability] {
-            view = view.child(self.render_section(section, window, cx));
+        let mut view = v_flex().gap_6().id("inline-report").aria_label("Report").w_full().flex_none().test_support();
+        for section in self.sections.clone() {
+            view = view.child(self.render_section(section, &data, window, cx));
         }
-        view.test_support().into_any_element()
+        view.into_any_element()
     }
 }
 

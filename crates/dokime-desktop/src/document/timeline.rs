@@ -15,7 +15,7 @@ use crate::{
 };
 use dokime_client_internal as api;
 use dokime_presentation::{format, records};
-use dokime_sdk::Severity;
+use dokime_sdk::{EvidenceScope, Severity};
 use gpui_kit::{
     base::{SelectableText, TestTextExt},
     component::{
@@ -30,7 +30,7 @@ use gpui_kit::{
     *,
 };
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     sync::Arc,
 };
 use tonic::Status;
@@ -71,7 +71,7 @@ impl Entry {
     }
 }
 
-async fn follow(host: host::Session, id: String, tx: tokio::sync::mpsc::Sender<Vec<Arc<Entry>>>) -> Result<(), Status> {
+async fn schemas(host: host::Session, id: String) -> Result<(String, Vec<api::SchemasGetResponse>, Option<records::Schemas>), Status> {
     let client = host.client();
     let mut pages = Vec::new();
     let mut options = api::ExecutionsSchemasGetOptions {
@@ -92,13 +92,13 @@ async fn follow(host: host::Session, id: String, tx: tokio::sync::mpsc::Sender<V
         };
     }
     let schemas = records::Schemas::new(&pages).ok();
-    let selection = dokime_sdk::CapturedRecordSelection {
-        scope: Some(dokime_sdk::EvidenceScope {
-            execution_id: Some(id),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
+    Ok((id, pages, schemas))
+}
+
+async fn follow(host: host::Session, scope: EvidenceScope, tx: tokio::sync::mpsc::Sender<Vec<Arc<Entry>>>) -> Result<(), Status> {
+    let client = host.client();
+    let mut contracts = HashMap::new();
+    let selection = dokime_sdk::CapturedRecordSelection { scope: Some(scope), ..Default::default() };
     let open = client.evidence.records.watch_with(
         "",
         api::EvidenceRecordsWatchOptions {
@@ -113,6 +113,21 @@ async fn follow(host: host::Session, id: String, tx: tokio::sync::mpsc::Sender<V
         if update.resync_required.is_some() {
             return Err(Status::aborted("Record History Changed"));
         }
+        // Each run can have a different frozen schema for the same record type.
+        let ids = update
+            .records
+            .iter()
+            .filter_map(|r| r.scope.as_ref()?.execution_id.as_ref())
+            .filter(|id| !contracts.contains_key(*id))
+            .collect::<HashSet<_>>();
+        let mut reads = tokio::task::JoinSet::new();
+        for id in ids {
+            reads.spawn(schemas(host.clone(), id.clone()));
+        }
+        while let Some(result) = reads.join_next().await {
+            let (id, pages, schemas) = result.map_err(|_| Status::internal("Reload Records"))??;
+            contracts.insert(id, (pages, schemas));
+        }
         let entries = update
             .records
             .iter()
@@ -125,11 +140,13 @@ async fn follow(host: host::Session, id: String, tx: tokio::sync::mpsc::Sender<V
                         format!("{time}.{:03}", t.nanos / 1_000_000)
                     })
                     .unwrap_or_default();
-                let schema = pages
-                    .iter()
+                let contract = record.scope.as_ref().and_then(|s| s.execution_id.as_ref()).and_then(|id| contracts.get(id));
+                let schema = contract
+                    .into_iter()
+                    .flat_map(|(pages, _)| pages)
                     .flat_map(|p| &p.records)
                     .find(|s| s.record_type == record.record_type && s.schema_version == record.schema_version);
-                let decoded = schemas.as_ref().and_then(|s| s.decode(record).ok());
+                let decoded = contract.and_then(|(_, schemas)| schemas.as_ref()).and_then(|s| s.decode(record).ok());
                 let display = records::display(record, schema, decoded.as_ref().map(records::fields).unwrap_or_default());
                 Entry::new(at, record.severity(), record.record_type.clone(), display)
             })
@@ -162,24 +179,24 @@ pub(super) struct Timeline {
 }
 
 impl Timeline {
-    pub(super) fn new(session: &Entity<Session>, id: String, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(session: &Entity<Session>, scope: EvidenceScope, cx: &mut Context<Self>) -> Self {
         let mut timeline = Self::default();
-        timeline.start(session, id.clone(), cx);
+        timeline.start(session, scope.clone(), cx);
         cx.subscribe(session, move |this, session, event: &Change, cx| {
             if *event == Change::Connection {
-                this.start(&session, id.clone(), cx)
+                this.start(&session, scope.clone(), cx)
             }
         })
         .detach();
         timeline
     }
-    fn start(&mut self, session: &Entity<Session>, id: String, cx: &mut Context<Self>) {
+    fn start(&mut self, session: &Entity<Session>, scope: EvidenceScope, cx: &mut Context<Self>) {
         *self = Self::default();
         let Some(host) = session.read(cx).client.clone() else { return };
         self.loading = true;
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-        let (owner, reopen) = (session.clone(), id.clone());
-        let worker = client::unary(cx, follow(host, id, tx), move |this, result, cx| {
+        let (owner, reopen) = (session.clone(), scope.clone());
+        let worker = client::unary(cx, follow(host, scope, tx), move |this, result, cx| {
             if matches!(&result, Err(e) if e.code() == tonic::Code::DeadlineExceeded) {
                 this.start(&owner, reopen.clone(), cx);
                 return;
@@ -424,7 +441,11 @@ impl Render for Timeline {
         if self.pending && !self.dialog && self.scroll.0.borrow().base_handle.offset().y >= px(0.) {
             self.filter();
         }
-        let mut body = v_flex().w_full().min_w_0().gap_2().children(self.error.clone().map(|e| e.clone().test_text(e)));
+        let mut body = v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_2()
+            .children(self.error.clone().map(|e| crate::components::notice_card(crate::components::Notice::Failed(e.into()), cx)));
         if self.entries.is_empty() {
             return body.when(self.error.is_none(), |el| {
                 let notice =
@@ -434,7 +455,7 @@ impl Render for Timeline {
         }
         body = body.child(self.controls(window, cx));
         if self.rows.is_empty() {
-            return body.child("No Matching Records".test_text("No Matching Records"));
+            return body.child(crate::components::notice_card(crate::components::Notice::Empty("No Matching Records".into()), cx));
         }
         let dates = self.dates;
         let time = Width::Rems(if dates { 12.5 } else { 6.75 });

@@ -6,7 +6,7 @@
 //
 // ***
 
-use super::{Document, Session, Source};
+use super::{Document, Section, Session, api};
 use crate::{
     connection::ConnectionSession,
     native_session::{BackendSelection, DesktopSession, launch},
@@ -18,6 +18,15 @@ use gpui_kit::{
 use std::time::{Duration, Instant};
 
 pub(crate) fn open(cx: &mut TestAppContext, execution: String, width: f32) -> (WindowHandle<Root>, Entity<Document>) {
+    let scope = api::DocumentScope {
+        execution_id: execution,
+        ..Default::default()
+    };
+    scoped(cx, scope, width)
+}
+
+fn scoped(cx: &mut TestAppContext, scope: api::DocumentScope, width: f32) -> (WindowHandle<Root>, Entity<Document>) {
+    use gpui_kit::{InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, component::v_flex, test::TestSupportExt};
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::install(cx);
@@ -31,9 +40,15 @@ pub(crate) fn open(cx: &mut TestAppContext, execution: String, width: f32) -> (W
     let session = cx.new(|cx| Session::new(desktop, connection, inbox, cx));
     let mut document = None;
     let window = cx.open_window(size(px(width), px(840.)), |window, cx| {
-        let view = cx.new(|cx| Document::new(session, Source { execution }, window, cx));
+        let view = cx.new(|cx| Document::new(session, scope, window, cx));
         document = Some(view.clone());
-        Root::new(view, window, cx)
+        struct Page(Entity<Document>);
+        impl gpui_kit::Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut gpui_kit::Context<Self>) -> impl gpui_kit::IntoElement {
+                v_flex().id("document").size_full().overflow_y_scroll().p_4().child(self.0.clone()).test_support()
+            }
+        }
+        Root::new(cx.new(|_| Page(view)), window, cx)
     });
     (window, document.unwrap())
 }
@@ -59,6 +74,214 @@ fn disconnected_document_and_read_failure(cx: &mut TestAppContext) {
         })
     });
     act(window, cx, |w, _| assert_eq!(w.find("document-notice").label(), Some("Document Unavailable")));
+}
+
+fn page(
+    cards: Vec<(&str, super::Body, super::Binding, dokime_sdk::EvidenceScope)>, values: Vec<api::document_frame_frame::Kind>,
+) -> api::DocumentsWatchResponse {
+    use api::{document_frame_frame::Kind as Frame, document_layout_node_node::Kind as Layout};
+    let mut frames = vec![Frame::Header(api::DocumentHeader {
+        document_id: "report".into(),
+        metadata: Some(Default::default()),
+        ..Default::default()
+    })];
+    let count = cards.len() as u64;
+    for (i, (name, body, result, scope)) in cards.into_iter().enumerate() {
+        let metadata = Some(dokime_sdk::Metadata::new(name, name));
+        frames.extend([
+            Frame::Card(api::DocumentCard {
+                metadata: metadata.clone(),
+                scope: Some(scope),
+                body: Some(api::DocumentCardBody { kind: Some(body) }),
+                ..Default::default()
+            }),
+            Frame::Binding(api::DocumentBinding {
+                metadata,
+                source_id: name.into(),
+                result: Some(api::DocumentBindingResult { kind: Some(result) }),
+            }),
+            Frame::LayoutNode(api::DocumentLayoutNode {
+                ordinal: i as u64,
+                node: Some(api::DocumentLayoutNodeNode {
+                    kind: Some(Layout::Placement(api::DocumentPlacement {
+                        card_id: name.into(),
+                        ..Default::default()
+                    })),
+                }),
+                ..Default::default()
+            }),
+        ]);
+    }
+    let counts = api::DocumentCompletion {
+        card_count: count,
+        binding_count: count,
+        layout_node_count: count,
+        ..Default::default()
+    };
+    frames.push(Frame::StructureComplete(api::DocumentCompletion {
+        frame_count: frames.len() as u64 + 1,
+        ..counts
+    }));
+    frames.push(Frame::EvidenceCut(Default::default()));
+    frames.extend(values);
+    frames.push(Frame::Completion(api::DocumentCompletion {
+        frame_count: frames.len() as u64 + 1,
+        ..counts
+    }));
+    api::DocumentsWatchResponse {
+        frames: frames
+            .into_iter()
+            .map(|kind| api::DocumentFrame {
+                frame: Some(api::DocumentFrameFrame { kind: Some(kind) }),
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+fn owner(kind: api::DocumentCardKind) -> super::Body {
+    super::Body::Owner(api::DocumentOwnerReference { kind: kind as i32, ..Default::default() })
+}
+
+#[gpui_kit::test]
+fn case_document_preserves_run_labels_and_summary_rows(cx: &mut TestAppContext) {
+    use super::{Binding, Body};
+    use api::document_frame_frame::Kind as Frame;
+    use dokime_presentation::plots;
+    use dokime_sdk::{Metadata, Value, value};
+    let scope = api::DocumentScope {
+        cycle_id: "cycle".into(),
+        case_id: "case".into(),
+        ..Default::default()
+    };
+    let (window, doc) = scoped(cx, scope.clone(), 1200.);
+    cx.simulate_window_resize(window.into(), size(px(1200.), px(1440.)));
+    let runs = ["Before #1", "After #3"];
+    let mut values = vec![];
+    for (i, label) in runs.iter().enumerate() {
+        values.push(Frame::SummaryGroup(api::DocumentSummaryGroup {
+            card_id: "Results".into(),
+            ordinal: i as u64,
+            metadata: Some(Metadata::new(format!("run-{i}"), *label)),
+            tile_count: 1,
+        }));
+        values.push(Frame::SummaryTile(api::DocumentSummaryTile {
+            card_id: "Results".into(),
+            group_ordinal: i as u64,
+            metadata: Some(Metadata::new("reading", "Reading")),
+            value: Some(Value {
+                kind: Some(value::Kind::UnsignedInteger([11, 31][i])),
+            }),
+            ..Default::default()
+        }));
+    }
+    let mut def = api::DocumentPlotDefinition::default();
+    let request = def.request.get_or_insert_default();
+    request.plot_id = Some("signal".into());
+    request.plot_type = dokime_sdk::PlotKind::TimeSeries as i32;
+    request.series_by = Some("Run".into());
+    let column = api::PlotColumn {
+        y: [1., 2.].map(|v| api::NullableNumber { value: Some(v) }).into(),
+        ..Default::default()
+    };
+    let envelope = api::PlotEnvelope {
+        payload: Some(api::PlotPayload {
+            series_by: request.series_by.clone(),
+            series: runs
+                .map(|run| api::PlotSeries {
+                    key: format!("signal/{run}"),
+                    label: format!("Signal · {run}"),
+                    ..Default::default()
+                })
+                .into(),
+            frame: Some(api::PlotFrame {
+                mode: Some(api::PlotCartesianMode::Aligned as i32),
+                time: vec![0., 1.],
+                series: vec![column.clone(), column],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let plot =
+        plots::project(&plots::descriptor(&def).unwrap(), &envelope, None, None, &dokime_plots::Theme::light(), |_, _| None).unwrap();
+    let page = page(
+        vec![
+            ("Results", Body::Summary(Default::default()), Binding::Summary(api::DocumentSummary { group_count: 2 }), Default::default()),
+            ("Signal", owner(api::DocumentCardKind::Plot), Binding::Plot(def), Default::default()),
+        ],
+        values,
+    );
+    doc.update(cx, |d, cx| {
+        d.capture.update(cx, |c, _| c.value = Some(super::Capture { scope, ..Default::default() }.into()));
+        d.receive(page, cx);
+        d.panels.sample("signal", plot, cx);
+        cx.notify();
+    });
+    // Layout, background plot preparation, then the legend from the prepared scene.
+    for _ in 0..3 {
+        act(window, cx, |_, _| {});
+    }
+    act(window, cx, |w, _| {
+        assert!(w.find("Case Document").visible());
+        let texts = gpui_kit::base::test_support::texts(w);
+        let labels = texts.iter().filter(|t| t.visible()).map(|t| t.text()).collect::<Vec<_>>();
+        for label in ["Before #1", "11", "After #3", "31", "Signal · Before #1", "Signal · After #3"] {
+            assert!(labels.contains(&label), "{label} missing from {labels:?}");
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn cycle_evidence_uses_each_owner_scope_after_completion(cx: &mut TestAppContext) {
+    use api::DocumentCardKind::*;
+    use dokime_sdk::EvidenceScope;
+    let scope = api::DocumentScope {
+        cycle_id: "cycle".into(),
+        ..Default::default()
+    };
+    let (window, doc) = scoped(cx, scope.clone(), 1200.);
+    let records = EvidenceScope {
+        cycle_id: Some("cycle".into()),
+        template_id: Some("sample".into()),
+        ..Default::default()
+    };
+    let files = EvidenceScope {
+        cycle_id: Some("cycle".into()),
+        case_id: Some("case".into()),
+        ..Default::default()
+    };
+    let trace = EvidenceScope {
+        execution_id: Some("run".into()),
+        ..Default::default()
+    };
+    let cards =
+        [("Records", Records, &records), ("Media", Media, &files), ("Artifacts", Artifacts, &files), ("Trace", Traceability, &trace)];
+    let mut page = page(
+        cards.into_iter().map(|(label, kind, scope)| (label, owner(kind), super::Binding::Literal(true), scope.clone())).collect(),
+        vec![],
+    );
+    let completion = api::DocumentsWatchResponse {
+        frames: vec![page.frames.pop().unwrap()],
+        ..Default::default()
+    };
+    doc.update(cx, |d, cx| {
+        d.capture.update(cx, |c, _| c.value = Some(super::Capture { scope, ..Default::default() }.into()));
+        d.receive(page, cx);
+        assert!(d.sections.is_empty());
+    });
+    act(window, cx, |w, _| assert_eq!(w.find("document-notice").label(), Some("Loading Document")));
+    doc.update(cx, |d, cx| {
+        d.receive(completion, cx);
+        assert_eq!(d.scopes, [(Records, records), (Artifacts, files), (Traceability, trace)]);
+        cx.notify();
+    });
+    act(window, cx, |w, _| {
+        for title in ["Cycle Document", "Records", "Artifacts", "Traceability"] {
+            assert_eq!(w.find_all(title).len(), 1);
+        }
+    });
 }
 
 #[gpui_kit::test]
@@ -100,12 +323,10 @@ fn execution_document(cx: &mut TestAppContext) {
         }
     };
     until(cx, &|w, _| w.try_find("Execution Document").is_some());
-    act(window, cx, |w, cx| {
-        let data = doc.read(cx).capture.read(cx).value.as_ref().unwrap();
+    until(cx, &|_, cx| doc.read(cx).sections.iter().any(|s| matches!(s, Section::Traceability(trace) if trace.read(cx).value.is_some())));
+    act(window, cx, |w, _| {
         assert!(w.find("Execution Document").bounds().top() < w.find("Records").bounds().top());
-        if !data.trace.as_ref().unwrap().snapshots.is_empty() {
-            assert!(w.find("Traceability").bounds().top() > w.find("Records").bounds().top());
-        }
+        assert!(w.find("Traceability").bounds().top() > w.find("Records").bounds().top());
     });
     if let Ok(word) = std::env::var("DOCUMENT_FIND") {
         until(cx, &|w, _| w.try_find("open").is_some_and(|s| s.visible()));
@@ -140,7 +361,7 @@ fn execution_document(cx: &mut TestAppContext) {
         let (tx, rx) = std::sync::mpsc::channel();
         doc.update(cx, |d, cx| {
             let host = d.session.read(cx).client.clone().unwrap();
-            let id = d.source.execution.clone();
+            let id = d.capture.read(cx).value.as_ref().unwrap().scope.execution_id.clone();
             crate::client::unary(
                 cx,
                 async move {
@@ -219,8 +440,8 @@ fn execution_document(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn live_records(cx: &mut TestAppContext) {
-    let (window, doc) = open(cx, String::new(), 420.);
-    let timeline = doc.read_with(cx, |doc, _| doc.timeline.clone());
+    let (window, _doc) = open(cx, String::new(), 420.);
+    let timeline = cx.new(|_| super::timeline::Timeline::default());
     act(window, cx, |w, cx| {
         w.replace_root(cx, |w, cx| Root::new(timeline.clone(), w, cx));
     });
