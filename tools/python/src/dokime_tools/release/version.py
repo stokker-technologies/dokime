@@ -35,10 +35,6 @@ VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
 
 
 def versions(text: str, name: str) -> list[str]:
-    if name.endswith(".json"):
-        document = json.loads(text)
-        value = document.get("version") if isinstance(document, dict) else None
-        return [value] if isinstance(value, str) else []
     if name.endswith(".toml"):
         value = tomllib.loads(text)
         tables = [
@@ -72,12 +68,7 @@ def run(directory: Path, verb: str, *, value: str | None = None) -> None:
         if verb == "check" and any(value != target for value in current):
             raise policy.ToolError(f"{name}: versions {current} differ from {target}")
         if verb == "sync":
-            if name.endswith(".json"):
-                newline = "\r\n" if "\r\n" in text else "\n"
-                document = json.loads(text)
-                document["version"] = target
-                text = (json.dumps(document, indent=2) + "\n").replace("\n", newline)
-            elif name.endswith(".toml"):
+            if name.endswith(".toml"):
                 sections = re.split(r"(?m)(^\[.+?\]\s*$)", text)
                 for index in range(1, len(sections), 2):
                     if sections[index].strip() in [

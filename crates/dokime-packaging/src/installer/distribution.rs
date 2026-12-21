@@ -27,7 +27,6 @@ use std::{
 // Third Party Imports
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
@@ -280,7 +279,7 @@ mod tests {
         assert!(matches!(validate(source.path(), &manifest.dokime), Err(Error::UnindexedDistribution { .. })));
         fs::remove_file(source.path().join("organization/unindexed.css"))?;
         let path = source.path().join("distribution.json");
-        let metadata: Value = serde_json::from_slice(&fs::read(&path)?)?;
+        let metadata: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
         for (field, value) in
             [("schema", serde_json::json!(2)), ("version", serde_json::json!("2.0.0")), ("target", serde_json::json!("unsupported"))]
         {

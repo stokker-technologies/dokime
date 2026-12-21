@@ -39,8 +39,8 @@ from . import changelog, definition
 def assemble(directory: Path, language: str, profile: str, target: str, staging: Path) -> None:
     build = paths.output(directory, "build", profile, target)
     substitutions = {"profile": profile, "target": target, "version": policy.config(directory).get("version", {}).get("value")}
-    if language in {"python", "typescript"}:
-        source = build / {"python": "python", "typescript": "web"}[language]
+    if language == "python":
+        source = build / "python"
         if target != "any" and not source.is_dir():
             raise policy.ToolError(f"Package Product: missing Product Build input: {source}")
         for entry in source.rglob("*"):

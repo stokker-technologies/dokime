@@ -187,16 +187,11 @@ class StageTests(unittest.TestCase):
                     archive.writestr("index.html", "<!doctype html>")
                 finally:
                     archive.close()
-                shell_inventory = root / "target/release-assets/any/dokime-shell.cdx.json"
 
                 def artifact(_: object, source: Path, output: Path, inventories: list[dict]) -> Path:
                     destination = output / (source.name + ".cdx.json")
                     destination.write_text('{"components": []}')
                     return destination
-
-                def shell(*_: Any, shell_inventory: Path = shell_inventory) -> Path:
-                    shell_inventory.write_text('{"components": []}')
-                    return shell_inventory
 
                 protocol_sources = set()
                 for protocol_sources_owner in ("dokime", "harmos"):
@@ -232,7 +227,6 @@ class StageTests(unittest.TestCase):
                 settings = {**SETTINGS, "targets": ["windows-x86_64"]}
                 config = {"package": {"executables": [{"name": "dokime-cli", "command": "dokime"}]}}
                 with (
-                    mock.patch.object(sbom, "shell", side_effect=shell),
                     mock.patch.object(sbom, "workspace", return_value=[]),
                     mock.patch.object(sbom, "artifact", side_effect=artifact),
                     mock.patch.object(layout, "triple", return_value="x86_64-pc-windows-msvc"),
@@ -268,7 +262,6 @@ class StageTests(unittest.TestCase):
                     self.assertIn("NOTICE", archive.namelist())
                     self.assertIn("THIRD-PARTY-NOTICES", archive.namelist())
                     self.assertIn("artifacts/" + installer.name + ".cdx.json", archive.namelist())
-                    self.assertIn("crates/any/dokime-shell.cdx.json", archive.namelist())
                 finally:
                     archive.close()
                 inventory = {}

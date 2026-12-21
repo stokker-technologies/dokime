@@ -99,7 +99,6 @@ def check(directory: Path) -> int:
             ],
         ),
         ("audit", ["cargo", "audit", "--json"]),
-        ("pnpm", ["pnpm", "--dir", "crates/dokime-gui", "audit", "--prod", "--json"]),
         ("uv", ["uv", "audit", "--locked", "--output-format", "json"]),
     ]
     failures = []
@@ -139,15 +138,6 @@ def check(directory: Path) -> int:
                 package = item["package"]
                 entry = accepted(document, "advisory", package["name"], package["version"], identifier)
                 findings.append((identifier, package["name"], package["version"], entry))
-        elif name == "pnpm":
-            report = json.loads(result.stdout)
-            if "advisories" not in report or report.get("error"):
-                raise policy.ToolError("Check Release Supply Chain: pnpm audit returned no advisory report")
-            for item in report["advisories"].values():
-                identifier = item["github_advisory_id"]
-                for version in sorted({finding["version"] for finding in item["findings"]}):
-                    entry = accepted(document, "advisory", item["module_name"], version, identifier)
-                    findings.append((identifier, item["module_name"], version, entry))
         if result.returncode and not findings:
             failures.append(f"{name}: tool failed with exit {result.returncode}; see {output}")
         for identifier, package, version, entry in findings:
@@ -234,25 +224,6 @@ def workspace(directory: Path, target: str, output: Path) -> list[Path]:
         temporary_directory.cleanup()
 
 
-def shell(directory: Path, output: Path) -> Path:
-    """Scan the Locked Shell Dependency Inventory with Syft."""
-    temporary_directory = tempfile.TemporaryDirectory(prefix="dokime-shell-sbom-")
-    temporary = temporary_directory.name
-    try:
-        snapshot = Path(temporary)
-        shutil.copyfile(directory / "crates/dokime-gui/package.json", snapshot / "package.json")
-        shutil.copyfile(directory / "pnpm-lock.yaml", snapshot / "pnpm-lock.yaml")
-        document = json.loads(policy.execute(directory, ["syft", "scan", f"dir:{snapshot}", "-o", "cyclonedx-json"], capture=True))
-    finally:
-        temporary_directory.cleanup()
-    if not document.get("components"):
-        raise policy.ToolError("Check Release Supply Chain: Syft produced an empty shell inventory")
-    output.mkdir(parents=True, exist_ok=True)
-    destination = output / "dokime-shell.cdx.json"
-    destination.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    return destination
-
-
 def unpack(archive: Path, destination: Path) -> None:
     """Reject Traversal and Links Before Extracting a Distribution."""
     if zipfile.is_zipfile(archive):
@@ -332,7 +303,6 @@ def main() -> int:
     if not options.target:
         parser.error("--target is required for SBOM generation")
     inventories = workspace(directory, options.target, options.output)
-    shell_inventory = shell(directory, options.output)
     if options.artifacts:
         sources = []
         for sources_source in sorted(options.artifacts.rglob("*")):
@@ -345,9 +315,7 @@ def main() -> int:
         if not sources:
             raise policy.ToolError("Check Release Supply Chain: no distribution artifacts found")
         for source in sources:
-            desktop = source.name.startswith("dokime-distribution-") or source.name.endswith(("-setup.exe", ".deb", ".rpm"))
-            source_inventories = [*inventories, shell_inventory] if desktop else inventories
-            artifact(directory, source, options.output, source_inventories)
+            artifact(directory, source, options.output, inventories)
     print(f"Generated {len(inventories)} Rust inventories for {options.target}")
     return 0
 

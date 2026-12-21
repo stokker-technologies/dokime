@@ -28,7 +28,7 @@ use std::{
 use serde::Serialize;
 use tauri_bundler::Settings;
 use tauri_bundler::{BundleBinary, BundleSettings, NsisSettings, PackageSettings, PackageType, SettingsBuilder};
-use tauri_utils::config::NSISInstallerMode;
+use tauri_utils::config::{NSISInstallerMode, WebviewInstallMode};
 
 // Local Imports
 use super::{Error, PackageOptions};
@@ -236,6 +236,7 @@ pub(super) fn prepare(
         license_file: Some(license_file),
         ..BundleSettings::default()
     };
+    bundle.windows.webview_install_mode = WebviewInstallMode::Skip;
     bundle.windows.nsis = Some(NsisSettings {
         template: Some(template),
         installer_hooks: Some(hooks),

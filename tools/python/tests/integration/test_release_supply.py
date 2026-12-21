@@ -140,7 +140,7 @@ class SupplyTests(unittest.TestCase):
                 warning = self.enterContext(mock.patch.object(notices, "_warning"))
                 counts = notices.generate(root, strict=strict)
                 contents.append((root / "target/notices/THIRD-PARTY-NOTICES").read_bytes())
-                self.assertEqual(counts, {"rust": 1, "shell": 0, "python": 0})
+                self.assertEqual(counts, {"rust": 1, "python": 0})
                 self.assertEqual(sum("about" in call.args[1] for call in execute.call_args_list), 2)
                 warning.assert_not_called()
         self.assertEqual(contents[0], contents[1])
@@ -205,7 +205,6 @@ class SupplyTests(unittest.TestCase):
         self.addCleanup(temporary_directory.cleanup)
         root = Path(temporary_directory.name)
         (root / "tools/config").mkdir(parents=True)
-        (root / "crates/dokime-gui/node_modules").mkdir(parents=True)
         (root / "tools/config/deny.toml").write_text('[licenses]\nallow = ["MIT"]\n')
         (root / "uv.lock").write_text("package = []\n")
         (root / "NOTICE").write_text("notice")
@@ -223,8 +222,6 @@ class SupplyTests(unittest.TestCase):
         def execute(directory: Path, command: list[str], *, capture: bool = False) -> str:
             if command[:2] == ["cargo", "metadata"]:
                 return (root / "metadata.json").read_text()
-            if command[0] == "pnpm":
-                return "{}"
             self.assertIn("about", command)
             config = tomllib.loads((root / "target/notices/about.toml").read_text())
             allowed = set(config["accepted"]) | set(config.get("dependency", {}).get("accepted", []))
@@ -240,7 +237,6 @@ class SupplyTests(unittest.TestCase):
             return ""
 
         self.enterContext(mock.patch.object(sbom, "exceptions", return_value={}))
-        self.enterContext(mock.patch.object(notices, "shell_notices", return_value=("shell", 0)))
         self.enterContext(mock.patch.object(notices, "python_notices", return_value=("python", 0)))
         mocked = self.enterContext(mock.patch.object(policy, "execute", side_effect=execute))
         return root, mocked, failure
@@ -269,57 +265,6 @@ class SupplyTests(unittest.TestCase):
             license_policy = tomllib.loads((root / "tools/config/deny.toml").read_text(encoding="utf-8"))
             self.assertEqual(config["accepted"], license_policy["licenses"]["allow"])
             self.assertEqual(config["dependency"]["accepted"], ["NCSA"])
-        finally:
-            temporary_directory.cleanup()
-
-    def test_notice_scope_without_installed_shell(self) -> None:
-        for installed in (False, True):
-            temporary_directory = tempfile.TemporaryDirectory()
-            temporary = temporary_directory.name
-            try:
-                with self.subTest(installed=installed):
-                    root = Path(temporary)
-                    output = root / "target/notices"
-                    output.mkdir(parents=True)
-                    (root / "tools/config").mkdir(parents=True)
-                    (root / "tools/config/deny.toml").write_text('[licenses]\nallow = ["MIT"]\n')
-                    (root / "uv.lock").write_text("package = []\n")
-                    (root / "NOTICE").write_text("notice")
-                    (output / "THIRD-PARTY-NOTICES").write_text("product")
-                    (output / "rust.json").write_text('{"licenses": []}')
-                    (output / "rust.txt").write_text("rust")
-                    if installed:
-                        (root / "crates/dokime-gui/node_modules").mkdir(parents=True)
-                    with (
-                        mock.patch.object(sbom, "exceptions", return_value={}),
-                        mock.patch.object(policy, "execute", return_value='{"packages": []}') as execute,
-                        mock.patch.object(notices, "shell_notices", return_value=("shell", 3)) as shell,
-                        mock.patch.object(notices, "python_notices", return_value=("python", 2)),
-                    ):
-                        if installed:
-                            counts = notices.generate(root)
-                            self.assertEqual(counts, {"rust": 0, "shell": 3, "python": 2})
-                            shell.assert_called_once()
-                            self.assertEqual(execute.call_args.args[1][0], "pnpm")
-                        else:
-                            with self.assertRaises(policy.ToolError):
-                                notices.generate(root)
-                        if not installed:
-                            shell.assert_not_called()
-                            self.assertTrue(all(call.args[1][0] == "cargo" for call in execute.call_args_list))
-                    self.assertFalse((root / "THIRD-PARTY-NOTICES").exists())
-                    if not installed:
-                        self.assertEqual((output / "THIRD-PARTY-NOTICES").read_text(), "product")
-            finally:
-                temporary_directory.cleanup()
-
-    def test_shell_notice_missing_package_is_tool_error(self) -> None:
-        temporary_directory = tempfile.TemporaryDirectory()
-        temporary = temporary_directory.name
-        try:
-            document = {"MIT": [{"name": "missing", "version": "1", "paths": [str(Path(temporary) / "missing")]}]}
-            with self.assertRaises(policy.ToolError):
-                notices.shell_notices(document)
         finally:
             temporary_directory.cleanup()
 
@@ -501,49 +446,6 @@ class SupplyTests(unittest.TestCase):
             self.assertEqual(opener.call_count, attempts)
             self.assertEqual(sleep.call_count, attempts - 1)
 
-    def test_shell_notice_download_retries_read_failure(self) -> None:
-        url = "https://example.invalid/license"
-        response = mock.MagicMock()
-        response.read.side_effect = TimeoutError("dropped body")
-        temporary_directory = tempfile.TemporaryDirectory()
-        temporary = temporary_directory.name
-        try:
-            with (
-                mock.patch.dict(notices.SHELL_LICENSE_SOURCES, {("dependency", "1"): url}),
-                mock.patch("urllib.request.urlopen", side_effect=[response, io.BytesIO(b"license bytes")]) as opener,
-                mock.patch.object(notices.time, "sleep"),
-            ):
-                text, count = notices.shell_notices({"MIT": [{"name": "dependency", "version": "1", "paths": [temporary]}]})
-        finally:
-            temporary_directory.cleanup()
-        self.assertEqual(count, 1)
-        self.assertIn("license bytes", text)
-        self.assertEqual(opener.call_count, 2)
-
-    def test_shell_missing_license_text_fails(self) -> None:
-        temporary_directory = tempfile.TemporaryDirectory()
-        temporary = temporary_directory.name
-        try:
-            with self.assertRaises(policy.ToolError):
-                notices.shell_notices({"MIT": [{"name": "dependency", "versions": ["1"], "paths": [temporary]}]})
-        finally:
-            temporary_directory.cleanup()
-
-    def test_shell_declared_mit_without_upstream_text_ships_the_mit_text(self) -> None:
-        temporary_directory = tempfile.TemporaryDirectory()
-        temporary = temporary_directory.name
-        try:
-            with mock.patch.dict(notices.SHELL_DECLARED_MIT, {("dependency", "1"): "Example Author"}):
-                text, count = notices.shell_notices({"MIT": [{"name": "dependency", "versions": ["1"], "paths": [temporary]}]})
-                self.assertEqual(count, 1)
-                self.assertIn("Declared MIT by the Published Manifest", text)
-                self.assertIn("Copyright (c) Example Author", text)
-                # A Different Declared License Never Borrows the MIT Text.
-                with self.assertRaises(policy.ToolError):
-                    notices.shell_notices({"ISC": [{"name": "dependency", "versions": ["1"], "paths": [temporary]}]})
-        finally:
-            temporary_directory.cleanup()
-
     def test_staged_notice_hashes_match_bytes(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory()
         temporary = temporary_directory.name
@@ -594,7 +496,6 @@ class SupplyTests(unittest.TestCase):
             results = [
                 subprocess.CompletedProcess([], 0, "", ""),
                 subprocess.CompletedProcess([], 1, json.dumps(report), ""),
-                subprocess.CompletedProcess([], 0, '{"advisories": {}}', ""),
                 subprocess.CompletedProcess([], 0, "{}", ""),
             ]
             document = {"advisory": [{"id": "RUSTSEC-example", "package": "dependency", "version": "1"}]}

@@ -6,7 +6,7 @@
 #
 # ***
 
-"Release Tooling: Policy, Versions, Registries and Screenshots"
+"Release Tooling: Policy, Versions and Registries"
 
 # === Imports === #
 

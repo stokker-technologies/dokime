@@ -216,12 +216,10 @@ def stage(
     files.append(describe(root, schema))
 
     compliance = root / context.SHARED / f"dokime-compliance-{tag[1:]}.zip"
-    shell_inventory = sbom.shell(directory, root / context.SHARED)
     archive = zipfile.ZipFile(compliance, "w", compression=zipfile.ZIP_DEFLATED)
     try:
         for name in ("NOTICE", "THIRD-PARTY-NOTICES"):
             archive.write(shared / name, name)
-        archive.write(shell_inventory, "crates/any/" + shell_inventory.name)
         for selected in targets:
             rust = sbom.workspace(directory, layout.triple(directory, settings, selected), root / selected)
             for source in rust:
@@ -232,10 +230,7 @@ def stage(
                     continue
                 if selected != targets[0] and item["path"].split("/")[0] == context.SHARED:
                     continue
-                desktop = source.name.startswith("dokime-distribution-") or source.name.endswith(("-setup.exe", ".deb", ".rpm"))
-                inventories = [*rust, shell_inventory] if desktop else rust
-                if source.parent == shared and source.name.endswith((".whl", ".tar.gz")):
-                    inventories = []
+                inventories = [] if source.parent == shared and source.name.endswith((".whl", ".tar.gz")) else rust
                 destination = sbom.artifact(directory, source, source.parent, inventories)
                 archive.write(destination, "artifacts/" + destination.name)
     finally:
@@ -260,7 +255,7 @@ def stage(
         files=files,
         sums="".join(f"{item['sha256']}  {item['name']}\n" for item in files),
     )
-    # Tauri Reads The Root Updater Fields; The Other Consumers Read Named Sections.
+    # The Desktop Reads The Root Updater Fields; The Other Consumers Read Named Sections.
     document = {
         **updater,
         "notes": content,
