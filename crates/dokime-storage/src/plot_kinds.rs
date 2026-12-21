@@ -579,7 +579,7 @@ impl Store {
         // from the same rows, without another pass over the window.
         let side = crate::default_bins(count);
         let columns = request.window.bins.get().min(side);
-        let rows = (request.limit / request.window.bins.get()).min(side).max(1);
+        let rows = (request.limit / request.window.bins).min(side).max(1);
         let x_start = if x_log { x_min.ln() } else { x_min };
         let x_end = if x_log { x_max.ln() } else { x_max };
         let y_start = if y_log { y_min.ln() } else { y_min };
