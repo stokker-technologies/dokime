@@ -46,6 +46,7 @@ pub fn run() {
         .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(file))
         .init();
+    tracing::debug!(organization = ?crate::organization::installed_appearance().map(|pack| pack.label), "Starting desktop");
     if crate::updates::finish(&paths, true) {
         return;
     }
@@ -64,6 +65,7 @@ pub fn run() {
         let inbox = cx.new(|_| Inbox::load(paths.root.join("notifications.json")));
         let session = cx.new(|cx| Session::new(desktop, connection.clone(), inbox, cx));
         let options = WindowOptions {
+            icon: crate::organization::window_icon(),
             window_bounds: Some(layout.bounds(cx)),
             window_min_size: Some(size(px(760.), px(560.))),
             titlebar: Some(TitlebarOptions {

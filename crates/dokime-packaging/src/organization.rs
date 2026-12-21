@@ -129,7 +129,6 @@ impl ResolvedPack {
         Some((path, self.files.get(path)?.as_slice()))
     }
 
-    #[cfg(feature = "icons")]
     pub fn application_image(&self) -> Result<image::DynamicImage, String> {
         let (_, bytes) = self.asset("application").ok_or("organization application artwork is required")?;
         image::load_from_memory(bytes).map_err(|error| error.to_string())

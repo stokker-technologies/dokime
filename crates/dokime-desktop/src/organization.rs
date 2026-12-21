@@ -11,10 +11,14 @@ use dokime_packaging::{
     organization::{self, Appearance, policy::UpdatePolicy},
 };
 use dokime_runtime::policy::Policy;
-use std::{path::Path, sync::OnceLock};
+use std::{
+    path::Path,
+    sync::{Arc, OnceLock},
+};
 
 struct Installed {
     appearance: Appearance,
+    icon: Option<Arc<image::RgbaImage>>,
     updates: Option<UpdatePolicy>,
 }
 
@@ -29,7 +33,13 @@ fn load(exe: &Path) -> Result<Option<Installed>, String> {
         .cloned()
         .map(|value| value.try_into().map_err(|_| "Invalid organization update settings"))
         .transpose()?;
-    Ok(Some(Installed { appearance, updates }))
+    // Only GPUI's X11 backend consumes WindowOptions.icon.
+    let icon = if cfg!(any(target_os = "linux", target_os = "freebsd", test)) && pack.asset("application").is_some() {
+        Some(Arc::new(pack.application_image()?.thumbnail(128, 128).into_rgba8()))
+    } else {
+        None
+    };
+    Ok(Some(Installed { appearance, icon, updates }))
 }
 
 fn installed() -> Result<Option<&'static Installed>, String> {
@@ -47,6 +57,10 @@ fn installed() -> Result<Option<&'static Installed>, String> {
 
 pub(crate) fn installed_appearance() -> Option<Appearance> {
     installed().ok().flatten().map(|pack| pack.appearance.clone())
+}
+
+pub(crate) fn window_icon() -> Option<Arc<image::RgbaImage>> {
+    installed().ok().flatten()?.icon.clone()
 }
 
 pub(crate) fn installed_updates() -> Result<Option<UpdatePolicy>, String> {
@@ -83,9 +97,17 @@ mod tests {
         let pack = exe.parent().unwrap().join(installation::ORGANIZATION);
         fs::create_dir_all(&pack).unwrap();
         assert!(load(&exe).unwrap().is_none());
-        fs::write(pack.join("organization.toml"), "[app]\nlabel='Lunar Bench'\n[updates]\nmode='disabled'").unwrap();
+        fs::create_dir(pack.join("icons")).unwrap();
+        let pixel = image::Rgba([1u8, 2, 3, 255]);
+        image::RgbaImage::from_pixel(2, 2, pixel).save(pack.join("icons/icon.png")).unwrap();
+        fs::write(
+            pack.join("organization.toml"),
+            "[app]\nlabel='Lunar Bench'\n[app.artwork]\napplication='icons/icon.png'\n[updates]\nmode='disabled'",
+        )
+        .unwrap();
         let loaded = load(&exe).unwrap().unwrap();
         assert_eq!(loaded.appearance.label, "Lunar Bench");
+        assert_eq!(*loaded.icon.unwrap().get_pixel(0, 0), pixel);
         assert_eq!(loaded.updates.unwrap().mode, organization::policy::Mode::Disabled);
         assert!(load(&root.path().join("desktop")).unwrap().is_none());
     }
