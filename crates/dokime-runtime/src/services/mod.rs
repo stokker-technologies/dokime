@@ -19,7 +19,7 @@ pub(crate) mod composition;
 #[cfg(test)]
 mod file_captures;
 #[cfg(test)]
-mod growing_artifacts;
+pub(crate) mod growing_artifacts;
 mod local_access;
 #[cfg(test)]
 mod plot_views;
@@ -75,7 +75,6 @@ use tokio_util::sync::CancellationToken;
 
 // Local Imports
 use crate::host::RootLease;
-use crate::policy::Policy;
 use crate::{Error, Host, HostSettings, Result};
 use composition::Application;
 use dokime_operations::host;
@@ -301,11 +300,7 @@ async fn open(
     let weak_host = Arc::downgrade(&context.host);
     let plugin_context = Arc::downgrade(&context);
     runtime.grpc().register_middleware(assembly.client_watches.clone())?;
-    let policy = Policy::read().unwrap_or_else(|error| {
-        // An Unreadable Policy Fails Closed: the Host Starts, With Everything Policy Can Turn Off Turned Off.
-        tracing::error!(%error, "Organization policy is unreadable; applying the locked policy");
-        Policy::locked()
-    });
+    let policy = &host.policy;
     if let Some(gate) = policy.gate() {
         runtime.grpc().register_middleware(gate)?;
     }

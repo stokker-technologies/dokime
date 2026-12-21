@@ -46,6 +46,7 @@ use uuid::Uuid;
 
 // Local Imports
 use crate::execution_manager::ExecutionManager;
+use crate::policy::Policy;
 use crate::prompts::PromptManager;
 use crate::services::{self, Assembly, ClientSettings};
 use crate::{CaptureSettings, Cycle, Error, ExecutionCapabilities, PlacementSettings, Result, SchedulerClock, await_plugin_ready, process};
@@ -102,6 +103,7 @@ pub struct Host {
     pub(crate) root: PathBuf,
     pub(crate) store: Store,
     pub(crate) settings: HostSettings,
+    pub(crate) policy: Policy,
     pub(crate) plugins: Arc<Mutex<HashMap<String, PluginEntry>>>,
     pub(crate) plugin_admission_failures: Arc<Mutex<Vec<(String, String)>>>,
     pub(crate) executions: ExecutionManager,
@@ -131,7 +133,7 @@ impl Host {
             }
         }
         let started = std::time::Instant::now();
-        let mut host = Self::open_store(root, settings)?;
+        let mut host = Self::open_store(root, settings, Policy::enforced())?;
         let stored = started.elapsed();
         host.assembly = Some(Arc::new(Box::pin(services::assemble(&host, root, &operations)).await?));
         let assembled = started.elapsed();
@@ -145,7 +147,7 @@ impl Host {
         );
         Ok(host)
     }
-    fn open_store(root: &Path, settings: HostSettings) -> Result<Self> {
+    fn open_store(root: &Path, settings: HostSettings, policy: Policy) -> Result<Self> {
         if settings.installation.as_ref().is_some_and(|directory| !directory.is_absolute()) {
             return Err(Error::Invalid("Configure Installation Plugins: Supply an Absolute Installation Folder".into()));
         }
@@ -175,6 +177,7 @@ impl Host {
             root: root.to_owned(),
             store,
             settings,
+            policy,
             plugins,
             plugin_admission_failures: Arc::new(Mutex::new(Vec::new())),
             executions,
@@ -185,12 +188,14 @@ impl Host {
         })
     }
     pub async fn add_remote(&self, name: &str, endpoint: &str) -> Result<String> {
+        self.policy.require_plugin_install()?;
         let placement = PluginPlacement {
             kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: endpoint.into() })),
         };
         self.create_plugin(name.into(), placement, None).await
     }
     pub async fn add_managed(&self, name: &str, executable: &Path, assets: &[PathBuf]) -> Result<String> {
+        self.policy.require_plugin_install()?;
         let identity = Identity {
             name: name.into(),
             version: env!("CARGO_PKG_VERSION").parse().map_err(|source| Error::Invalid(format!("Create Plugin Bundle: {source}")))?,

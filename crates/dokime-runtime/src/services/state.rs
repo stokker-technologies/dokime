@@ -183,6 +183,9 @@ impl host::Host for State {
     async fn record_plugin(&self, edit: host::PluginEdit) -> Result<()> {
         self.host.record_plugin(edit).map_err(convert)
     }
+    fn require_plugin_install(&self) -> Result<()> {
+        self.host.policy.require_plugin_install()
+    }
     async fn install_bundle(&self, staged: std::path::PathBuf, name: &str, enabled: bool) -> Result<PluginEntry> {
         self.host.install_bundle(&staged, name, enabled).await.map_err(convert)
     }

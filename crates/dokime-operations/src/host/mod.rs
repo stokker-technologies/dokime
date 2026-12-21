@@ -232,6 +232,7 @@ pub trait Host: Send + Sync {
     ///
     /// The caller holds [`Context::plugin_folder`] across the edit and this call.
     async fn record_plugin(&self, edit: PluginEdit) -> Result<()>;
+    fn require_plugin_install(&self) -> Result<()>;
     /// Install or Upgrade a Bundle Staged in the Plugins Folder Under Its Plugin Identifier, and Wait Until It Is Ready.
     ///
     /// A nonempty `name` must be that identifier.
