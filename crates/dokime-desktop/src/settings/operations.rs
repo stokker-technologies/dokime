@@ -44,7 +44,10 @@ impl Settings {
     pub(super) fn run(&mut self, work: impl Future<Output = Result<(), Status>> + Send + 'static, cx: &mut Context<Self>) {
         self.notice = None;
         client::unary(cx, work, |this, result, cx| {
-            this.notice = result.err().map(|e| format!("The operation failed ({}). Check permissions and try again.", e.code()));
+            this.notice = result.err().map(|e| match e.message() {
+                super::install::INSTALL_DISABLED => super::install::INSTALL_DISABLED.to_owned(),
+                _ => format!("The operation failed ({}). Check permissions and try again.", e.code()),
+            });
             this.session.update(cx, |s, cx| s.invalidate(Change::Settings, cx));
             cx.notify();
         })

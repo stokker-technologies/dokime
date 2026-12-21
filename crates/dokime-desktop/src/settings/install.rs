@@ -7,17 +7,26 @@
 // ***
 
 use crate::connection::host::Session;
-use dokime_client_internal::{FilesUploadsAppendOptions, FilesUploadsCreateOptions, FilesUploadsDeleteOptions, FilesUploadsPublishOptions};
+use dokime_client_internal::{
+    FilesUploadsAppendOptions, FilesUploadsCreateOptions, FilesUploadsDeleteOptions, FilesUploadsPublishOptions, PluginsCreateOptions,
+};
 use dokime_sdk::{FileMetadata, Upload};
-use harmos_protocol::host::PluginEntry;
+use harmos_protocol::host::{PluginEntry, PluginManaged, PluginPlacement, PluginValue, plugin_placement};
 use sha2::{Digest, Sha256};
 use tonic::Status;
 
+pub(super) const INSTALL_DISABLED: &str = "Your organization's policy turns off plugin installs";
+
 pub(super) async fn install(session: Session, path: std::path::PathBuf) -> Result<(), Status> {
-    if !dokime_runtime::policy::Policy::read().is_ok_and(|p| p.allows_plugin_install()) {
-        return Err(Status::permission_denied("Plugin changes disabled"));
+    let bytes = read_archive(path, crate::organization::plugin_installs_allowed()).await?;
+    upload(session, bytes).await.map(drop).map_err(Status::invalid_argument)
+}
+
+async fn read_archive(path: std::path::PathBuf, allowed: bool) -> Result<Vec<u8>, Status> {
+    if !allowed {
+        return Err(Status::permission_denied(INSTALL_DISABLED));
     }
-    let bytes = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         use std::io::Read;
         let mut bytes = Vec::new();
         let limit = 512 * 1024 * 1024;
@@ -29,8 +38,7 @@ pub(super) async fn install(session: Session, path: std::path::PathBuf) -> Resul
     })
     .await
     .map_err(|_| Status::internal("Open plugin"))?
-    .map_err(|_| Status::invalid_argument("Open plugin"))?;
-    upload(session, bytes).await.map(drop).map_err(Status::invalid_argument)
+    .map_err(|_| Status::invalid_argument("Open plugin"))
 }
 
 fn text(error: impl std::fmt::Display) -> String {
@@ -94,7 +102,18 @@ async fn upload(session: Session, bytes: Vec<u8>) -> Result<PluginEntry, String>
         if file.length != size_bytes || file.sha256 != digest {
             return Err("Install Plugin: Published File Length or SHA-256 Changed".into());
         }
-        session.install_plugin(&plugin, file).await.map_err(text)
+        // Upgrades replace the same managed entry. Allow time to start the new environment.
+        let placement = PluginPlacement {
+            kind: Some(plugin_placement::Kind::Managed(PluginManaged { sha256: file.sha256.clone() })),
+        };
+        let installing = session.with_timeout(std::time::Duration::from_secs(360));
+        let options = PluginsCreateOptions {
+            bundle: Some(file),
+            context: installing.call_options().map_err(text)?,
+            ..Default::default()
+        };
+        let create = installing.client().plugins.create_with(plugin, placement, PluginValue { enabled: true }, options);
+        installing.execute("Plugins.Create", create).await.map_err(text)
     }
     .await;
     if result.is_err() && !published {
@@ -108,4 +127,16 @@ async fn upload(session: Session, bytes: Vec<u8>) -> Result<PluginEntry, String>
             .map_err(|error| format!("Abandon Plugin Upload After {result:?}: {error}"))?;
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn install_refuses_before_opening_the_archive() {
+        let error = read_archive("missing.dokime".into(), false).await.unwrap_err();
+        assert_eq!(error.code(), tonic::Code::PermissionDenied);
+        assert_eq!(error.message(), "Your organization's policy turns off plugin installs");
+    }
 }
