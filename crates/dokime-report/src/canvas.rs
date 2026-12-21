@@ -9,10 +9,10 @@
 //! Paint renderer-neutral scenes at the browser's current pixel density.
 
 use dokime_plots::{
-    Color, Mode, Plot, Theme, Viewport,
+    Color, Plot, Theme, Viewport,
     scene::{self, Align, Cache, Frame, Primitive, Readout, Rect},
 };
-use dokime_presentation::report;
+use dokime_presentation::{plots::window_mode, report};
 use leptos::{html, prelude::*};
 use send_wrapper::SendWrapper;
 use wasm_bindgen::{Clamped, JsCast, prelude::Closure};
@@ -388,8 +388,15 @@ impl Chart {
 
 /// A plot as one card's body: the chart, its playback controls, the description, then the
 /// statistics table that doubles as the legend (swatch, cursor values, whole-run statistics).
-pub fn plot(chart: report::Chart<'_>, theme: Theme, cursor: Cursor, description: Option<String>) -> AnyView {
-    let report::Chart { plot: mut model, statistics, context } = chart;
+pub fn plot(
+    chart: report::Chart<'static>, theme: Theme, cursor: Cursor, window: RwSignal<Option<f64>>, description: Option<String>,
+) -> AnyView {
+    let report::Chart {
+        plot: mut model,
+        statistics,
+        context,
+        x_key,
+    } = chart;
     let detail = dokime_protocol::zoom::Pyramid::read(context).and_then(|p| crate::detail::Detail::new(&mut model, p));
     let readout = RwSignal::new(Readout::default());
     let last = report::samples(&model).saturating_sub(1);
@@ -400,7 +407,6 @@ pub fn plot(chart: report::Chart<'_>, theme: Theme, cursor: Cursor, description:
     let chart = RwSignal::new(Chart {
         detail,
         last,
-        model,
         theme,
         cursor,
         drag: None,
@@ -411,13 +417,27 @@ pub fn plot(chart: report::Chart<'_>, theme: Theme, cursor: Cursor, description:
         area: Rect::default(),
         view: Viewport {
             legend: false,
-            ..Viewport::new(Mode::Fit)
+            ..Viewport::new(window_mode(&model, x_key, window.get_untracked()))
         },
         legend: vec![],
         readout,
         hover: None,
         cache: Cache::default(),
+        model,
     });
+    // Picking a window moves every plot to it, also one the viewer had zoomed.
+    Effect::watch(
+        move || window.get(),
+        move |&window, _, _| {
+            chart.update(|c| {
+                c.view.home = window_mode(&c.model, x_key, window);
+                c.view.reset();
+                c.locked = None;
+                c.hover(None);
+            })
+        },
+        false,
+    );
     let node = NodeRef::<html::Canvas>::new();
     node.on_load(move |el| {
         crate::view::observe(&el, visible);

@@ -60,8 +60,17 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
     let mut scene = Scene::default();
     let x_extent = plot.y.iter().filter_map(|t| cache.extent(&t.x)).reduce(Range::union);
     let y_extent = plot.y.iter().filter_map(|t| cache.extent(&t.y)).reduce(Range::union);
+    // A window onto the end trails playback at its full span, ending at the last point shown.
+    let shown = match (plot.shown_until, viewport.span_x(), x_extent) {
+        (Some(n), Some(span), Some(all)) if !viewport.holds_x() => {
+            let last = plot.y.iter().filter_map(|t| ends(&t.x[..n.min(t.x.len())])).map(|r| r.max).fold(all.min + span, f64::max);
+            Some(Range { max: last.min(all.max), ..all })
+        }
+        _ => x_extent,
+    };
+    viewport.track_x(shown);
     // Fit to visible points while keeping the full extent for raster reuse across pans.
-    let visible_y = if viewport.mode == crate::Mode::HeldX {
+    let visible_y = if viewport.span_x().is_some() && !viewport.holds_y() {
         let x = viewport.x;
         plot.y
             .iter()

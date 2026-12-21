@@ -622,6 +622,27 @@ mod tests {
     }
 
     #[test]
+    fn a_window_keeps_its_span_and_trails_playback() {
+        let start = 1.77e9;
+        let mut plot = Plot::from(Xy {
+            y: vec![Trace {
+                x: (0..100).map(|i| start + f64::from(i)).collect(),
+                y: (0..100).map(f64::from).collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let (theme, mut cache) = (Theme::dark(), Cache::default());
+        let mut viewport = Viewport::new(Mode::Last { span: 10. });
+        for (shown, min) in [(1, 0.), (5, 0.), (51, 40.), (100, 89.)] {
+            let Plot::Xy(xy) = &mut plot else { unreachable!() };
+            xy.shown_until = Some(shown);
+            build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+            assert_eq!((viewport.x.min - start, viewport.x.span()), (min, 10.));
+        }
+    }
+
+    #[test]
     fn appended_trajectory_matches_a_fresh_path_and_preserves_the_old_frame() {
         let path = |values: &[f64]| {
             Plot::Xy(Xy {

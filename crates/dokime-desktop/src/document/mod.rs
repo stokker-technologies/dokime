@@ -649,8 +649,8 @@ impl Document {
 impl Document {
     /// The document's Time Window, one choice for every plot that keeps no window of its own.
     fn time_window(&self, live: bool, cx: &mut Context<Self>) -> AnyElement {
-        use crate::plots::data::{WINDOWS, window_label};
         use component::{Selectable as _, Sizable as _};
+        use dokime_presentation::plots::{WINDOWS, window_label};
         let current = self.panels.window(live).unwrap_or(None);
         let doc = cx.weak_entity();
         component::button::ButtonGroup::new("time-window")

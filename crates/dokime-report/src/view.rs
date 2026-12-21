@@ -11,7 +11,9 @@ use dokime_presentation::{
     artifacts,
     cycle::Section,
     document::Node,
-    format, records,
+    format,
+    plots::{WINDOWS, window_label},
+    records,
     report::{self, Report, Subject},
 };
 use dokime_protocol::host::{DocumentCardKind, document_binding_result::Kind as Binding, document_card_body::Kind as Body};
@@ -103,11 +105,35 @@ fn lazy(build: impl FnOnce() -> AnyView + Send + Sync + 'static) -> AnyView {
 }
 
 fn section(title: &'static str, subtitle: &'static str, body: impl FnOnce() -> AnyView + Send + Sync + 'static) -> (&'static str, AnyView) {
+    section_with(title, subtitle, (), body)
+}
+
+/// A section with its own actions on the heading row.
+fn section_with(
+    title: &'static str, subtitle: &'static str, actions: impl IntoView + 'static, body: impl FnOnce() -> AnyView + Send + Sync + 'static,
+) -> (&'static str, AnyView) {
     (
         title,
-        view! {<section id=title.replace(' ', "-") data-execution-section=title><h2>{title}</h2><p>{subtitle}</p>{lazy(body)}</section>}
-            .into_any(),
+        view! {<section id=title.replace(' ', "-") data-execution-section=title>
+            <div class="section-heading"><div><h2>{title}</h2><p>{subtitle}</p></div>{actions}</div>{lazy(body)}
+        </section>}
+        .into_any(),
     )
+}
+
+/// The document's Time Window, one choice for every plot with a time axis.
+fn time_window(window: RwSignal<Option<f64>>) -> impl IntoView {
+    let choices = WINDOWS
+        .into_iter()
+        .map(|w| {
+            let on = move || window.get() == w;
+            view! {<button class:active=on aria-pressed=move||on().to_string() on:click=move|_|window.set(w)>{window_label(w)}</button>}
+        })
+        .collect_view();
+    view! {
+        <div class="windows" role="group" aria-label="Time Window">{choices}</div>
+        <p class="printed">{move||window.get().map(|w|format!("Time Window: Last {}", window_label(Some(w))))}</p>
+    }
 }
 
 fn page(r: Saved, index: usize) -> AnyView {
@@ -144,10 +170,12 @@ fn page(r: Saved, index: usize) -> AnyView {
             content.push(section("Artifacts", "Files and media saved with this report.", move || files(r, s, None, false)));
         }
         if sections.contains(&Section::Report) {
-            content.push(section("Report", "Measurements and plots at the time of capture.", move || match s.document() {
+            let window = RwSignal::new(None);
+            let subtitle = "Measurements and plots at the time of capture.";
+            content.push(section_with("Report", subtitle, time_window(window), move || match s.document() {
                 Ok(Some(doc)) => view! {
                     {doc.warnings.iter().map(|w|view!{<aside>{w.message.as_str()}</aside>}).collect_view()}
-                    {nodes(r,s,doc.nodes,&[])}
+                    {nodes(r,s,window,doc.nodes,&[])}
                 }
                 .into_any(),
                 Err(e) => view! {<aside>{e}</aside>}.into_any(),
@@ -344,7 +372,7 @@ fn file(r: Saved, files: Files, id: &'static str, filename: Option<String>) -> A
     })
 }
 
-fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyView {
+fn nodes(r: Saved, s: Page, window: RwSignal<Option<f64>>, items: Vec<Node<'static>>, widths: &[u32]) -> AnyView {
     let cursor = RwSignal::new(None);
     let tracks = if widths.is_empty() { 12 } else { widths.len() as u32 };
     let grid = report::grid(widths);
@@ -353,10 +381,10 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
         let body=match node {
             Node::Section{metadata,loading,unavailable,children,..}=>{
                 let message=unavailable.or(loading.then_some("Section Unavailable"));
-                let inner=nodes(r,s,children,&[]);
+                let inner=nodes(r,s,window,children,&[]);
                 view!{<details class="group"><summary><h3>{metadata.label.as_str()}</h3><small>{metadata.description.as_str()}</small></summary>{message}{inner}</details>}.into_any()
             }
-            Node::Grid{layout,children}=>nodes(r,s,children,&layout.widths),
+            Node::Grid{layout,children}=>nodes(r,s,window,children,&layout.widths),
             Node::Card{source,binding,rows,groups,..}=>{
                 let kind=source.body.as_ref()?.kind.as_ref()?;
                 let result=binding.result.as_ref()?.kind.as_ref()?;
@@ -390,7 +418,7 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
                         let def=match result{Binding::Plot(p)=>Some(p),_=>owner.plot.as_ref()};
                         match def.ok_or_else(||"Plot Unavailable".to_string()).and_then(|d|report::chart(s.notes(r),s.execution,r.capture.plots.as_ref(),d,owner.plot_id.as_deref(),&theme)){
                             Ok(chart)=>{
-                                canvas::plot(chart,theme,cursor,plot_description.clone())
+                                canvas::plot(chart,theme,cursor,window,plot_description.clone())
                             }
                             Err(e)=>{
                                 // The same states as the app's plot placeholder; a sealed run never waits.
