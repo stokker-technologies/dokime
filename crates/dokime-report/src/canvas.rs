@@ -511,15 +511,15 @@ pub fn plot(chart: report::Chart<'_>, theme: Theme, cursor: Cursor, description:
     }.into_any()
 }
 
-fn legend(chart: RwSignal<Chart>, readout: RwSignal<Readout>, statistics: Vec<Vec<String>>) -> impl IntoView {
+fn legend(chart: RwSignal<Chart>, readout: RwSignal<Readout>, statistics: dokime_plots::legend::Statistics) -> impl IntoView {
     move || {
         let r = readout.get();
-        if r.entries.is_empty() {
+        if r.entries.is_empty() && statistics.rows.is_empty() {
             return None;
         }
         // The app's table: columns for this plot kind and every value with its unit.
         let table = chart.with(|c| dokime_plots::legend::table(&c.model, &r, &statistics));
-        let head = std::iter::once("Trace").chain(table.columns.iter().copied()).map(|h| view! {<th>{h}</th>}).collect_view();
+        let head = std::iter::once("Trace".to_owned()).chain(table.columns).map(|h| view! {<th>{h}</th>}).collect_view();
         let rows = table
             .rows
             .into_iter()

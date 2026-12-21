@@ -449,7 +449,7 @@ pub fn trace(executions: &[ReportExecution]) -> Vec<TraceGroup> {
 pub struct Chart<'a> {
     pub context: Option<&'a dokime_protocol::model::Value>,
     pub plot: dokime_plots::Plot,
-    pub statistics: Vec<Vec<String>>,
+    pub statistics: dokime_plots::legend::Statistics,
 }
 
 pub fn chart<'a>(
@@ -500,7 +500,7 @@ pub fn chart<'a>(
         }
     }
     plots::add_markers(&mut plot, &markers);
-    let statistics = plots::statistics(&descriptor, data).into_iter().map(|s| std::iter::once(s.label).chain(s.cells).collect()).collect();
+    let statistics = plots::statistics(&descriptor, data);
     Ok(Chart {
         plot,
         statistics,
@@ -721,11 +721,19 @@ mod tests {
                 key: "reading".into(),
                 ..Default::default()
             }],
-            summaries: vec![PlotSeriesSummary {
-                series_id: "reading".into(),
-                min: Some(Value { kind: Some(Kind::UnsignedInteger(exact)) }),
-                ..Default::default()
-            }],
+            statistics: Some(PlotStatistics {
+                columns: vec![PlotStatisticColumn {
+                    id: "min".into(),
+                    name: "Min".into(),
+                    unit: "V".into(),
+                }],
+                rows: vec![PlotStatisticRow {
+                    cells: vec![PlotStatisticCell {
+                        value: Some(Value { kind: Some(Kind::UnsignedInteger(exact)) }),
+                        unit: Some("mV".into()),
+                    }],
+                }],
+            }),
             frame: Some(PlotFrame {
                 mode: Some(PlotCartesianMode::Faceted as i32),
                 series: vec![PlotColumn {
@@ -775,8 +783,10 @@ mod tests {
                 ..Default::default()
             }];
             let chart = chart(std::iter::empty(), Some(&execution), &def, None, &theme).unwrap();
-            assert_eq!(chart.statistics[0][2], exact.to_string());
-            assert_eq!(format::compact_decimal(&chart.statistics[0][2]), "1.15292e+18");
+            assert_eq!(chart.statistics, crate::plots::statistics(&crate::plots::descriptor(&def).unwrap(), &data));
+            assert_eq!(chart.statistics.rows[0].cells[0].unit, "mV");
+            assert_eq!(chart.statistics.rows[0].cells[0].text, exact.to_string());
+            assert_eq!(format::compact_decimal(&chart.statistics.rows[0].cells[0].text), "1.15292e+18");
             match chart.plot {
                 Plot::Bar(b) => assert_eq!(b.categories, ["Category"]),
                 Plot::Pie(p) => assert_eq!(p.slices[0].label, "Category"),

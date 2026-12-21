@@ -17,7 +17,7 @@ import { nativeValueToJson } from "@/lib/host/values";
 
 import { required, type Wire } from "@/lib/rpc/canonical";
 
-import type { StatisticValue } from "@/lib/statistics";
+import { SERIES_STATISTICS, type StatisticValue, type StatsSummary } from "@/lib/statistics";
 
 import type {
   DocumentPlotType,
@@ -116,6 +116,18 @@ export function plotType(value?: DocumentPlotType | null): PlotType {
 
 export function mapNativePlotPayload(payload: NativePlotPayload, plotType?: DocumentPlotType | null): PlotPayload {
   const points = plotType === "trajectory" || plotType === "bar" || plotType === "pie" || plotType === "heat_strip";
+  const table = payload.statistics;
+  const summaries = table?.rows.flatMap((row, i) => {
+    const cell = (id: string) => row.cells[table.columns.findIndex((column) => column.id === id)]?.value;
+    const count = cell("count")?.kind;
+    if (count?.case !== "unsignedInteger") return [];
+    const fields: StatsSummary = Object.fromEntries(SERIES_STATISTICS.map(([id]) => [id, statisticValue(cell(id))]));
+    return {
+      ...fields,
+      series_id: payload.series[i].key,
+      count: safeNumber(count.value, "plot summary count"),
+    };
+  });
   return {
     stream: payload.stream,
     x_key: payload.xKey,
@@ -142,7 +154,7 @@ export function mapNativePlotPayload(payload: NativePlotPayload, plotType?: Docu
         })),
       };
     }),
-    analysis: mapNativePlotAnalysis(payload.analysis),
+    analysis: mapNativePlotAnalysis(payload.analysis, summaries),
     cartesian: points ? null : mapNativeCartesianFrame(payload.frame),
     markers: payload.markers.map(mapNativePlotMarker),
     max_points: safeNumber(payload.maxPoints, "Plots payload max_points"),
@@ -151,17 +163,7 @@ export function mapNativePlotPayload(payload: NativePlotPayload, plotType?: Docu
     x_format: payload.xFormat ?? null,
     run_started_at: payload.runStartedAt ?? null,
     cycle_started_at: payload.cycleStartedAt ?? null,
-    summaries: payload.summaries.map((summary) => ({
-      series_id: summary.seriesId,
-      count: safeNumber(summary.count, "plot summary count"),
-      min: statisticValue(summary.min) ?? null,
-      max: statisticValue(summary.max) ?? null,
-      mean: statisticValue(summary.mean) ?? null,
-      median: statisticValue(summary.median) ?? null,
-      std: summary.std ?? null,
-      rms: summary.rms ?? null,
-      window: summary.window ? { from: summary.window.from, to: summary.window.to } : null,
-    })),
+    summaries,
   };
 }
 
@@ -202,7 +204,7 @@ function categoryValue(value: NativePlotFrame["series"][number]["x"][number]): s
   }
 }
 
-function mapNativePlotAnalysis(analysis?: NativePlotAnalysis): PlotAnalysis | null {
+function mapNativePlotAnalysis(analysis?: NativePlotAnalysis, summaries?: StatsSummary[]): PlotAnalysis | null {
   const result = analysis?.result?.kind;
   if (!result?.case) {
     return null;
@@ -223,21 +225,10 @@ function mapNativePlotAnalysis(analysis?: NativePlotAnalysis): PlotAnalysis | nu
       }
       return {
         kind: "histogram",
-        series: result.value.series.map((series) => ({
+        series: result.value.series.map((series, index) => ({
           key: series.key,
           count: safeNumber(series.count, "histogram count"),
-          ...(series.statistics
-            ? {
-                statistics: {
-                  mean: statisticValue(series.statistics.mean),
-                  median: statisticValue(series.statistics.median),
-                  std: series.statistics.std,
-                  rms: series.statistics.rms,
-                  min: statisticValue(series.statistics.min),
-                  max: statisticValue(series.statistics.max),
-                },
-              }
-            : {}),
+          statistics: summaries?.[index],
           bins: series.bins.map((bin) => ({
             lower: bin.lower,
             upper: bin.upper,

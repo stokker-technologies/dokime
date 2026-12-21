@@ -88,7 +88,12 @@ class Snapshots final : public dokime::host::v1::plots::Snapshots::Service {
     auto *total = payload->mutable_frame()->add_series()->add_totals()->mutable_exact();
     total->set_numerator("36893488147419103229");
     total->set_denominator("1");
-    auto *mean = payload->add_summaries()->mutable_mean()->mutable_exact();
+    auto *stats = payload->mutable_statistics();
+    stats->add_columns()->set_id("mean");
+    stats->add_columns()->set_id("std");
+    auto *row = stats->add_rows();
+    auto *mean = row->add_cells()->mutable_value()->mutable_exact();
+    row->add_cells();
     mean->set_numerator("36893488147419103229");
     mean->set_denominator("2");
     return Status::OK;
@@ -224,8 +229,8 @@ TEST_CASE("Transport Reads the Backend") {
   const auto plots = client.plots.snapshots.list({plot_request});
   const auto &payload = plots.envelopes(0).payload();
   check(payload.frame().series(0).totals(0).exact().numerator() == statistics.sum().exact().numerator(), "Category Total Was Coerced");
-  check(payload.summaries(0).mean().has_exact() && payload.summaries(0).mean().exact().denominator() == "2" &&
-            !payload.summaries(0).has_std(),
+  const auto &row = payload.statistics().rows(0);
+  check(row.cells(0).value().has_exact() && row.cells(0).value().exact().denominator() == "2" && !row.cells(1).has_value(),
         "Typed Plot Summary Presence Was Lost");
 
   // Fetch Complete Descriptor Pages, Then Reuse Them for Another Execution.

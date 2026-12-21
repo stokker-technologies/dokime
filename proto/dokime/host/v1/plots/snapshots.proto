@@ -215,17 +215,6 @@ message PlotHistogramSeries {
   string key = 1;
   repeated .dokime.host.v1.plots.PlotHistogramBin bins = 2;
   uint64 count = 3;
-  .dokime.host.v1.plots.PlotHistogramStatistics statistics = 4;
-}
-
-// PlotHistogramStatistics value owned by this resource.
-message PlotHistogramStatistics {
-  .dokime.model.v1.Value mean = 1;
-  .dokime.model.v1.Value median = 2;
-  double std = 3;
-  double rms = 4;
-  .dokime.model.v1.Value min = 5;
-  .dokime.model.v1.Value max = 6;
 }
 
 // PlotMarker value owned by this resource.
@@ -253,7 +242,7 @@ message PlotPayload {
   optional string run_started_at = 12;
   optional string cycle_started_at = 13;
   .dokime.host.v1.plots.PlotAnalysis analysis = 14;
-  repeated .dokime.host.v1.plots.PlotSeriesSummary summaries = 16;
+  .dokime.host.v1.plots.PlotStatistics statistics = 16;
   optional double bucket_width_s = 17;
   .dokime.host.v1.plots.PlotWindow bucket_window = 18;
   repeated double replaced_buckets = 19;
@@ -282,17 +271,27 @@ message PlotSeries {
   .dokime.host.v1.ValueFormat format = 6;
 }
 
-// PlotSeriesSummary value owned by this resource.
-message PlotSeriesSummary {
-  string series_id = 1;
-  uint64 count = 2;
-  .dokime.model.v1.Value min = 3;
-  .dokime.model.v1.Value max = 4;
-  .dokime.model.v1.Value mean = 5;
-  .dokime.model.v1.Value median = 6;
-  optional double std = 7;
-  optional double rms = 8;
-  .dokime.host.v1.plots.PlotWindow window = 9;
+// Rows follow PlotPayload.series. Cells follow columns, including absent values.
+message PlotStatistics {
+  repeated PlotStatisticColumn columns = 1;
+  repeated PlotStatisticRow rows = 2;
+}
+
+message PlotStatisticColumn {
+  string id = 1;
+  string name = 2;
+  string unit = 3;
+}
+
+message PlotStatisticRow {
+  repeated PlotStatisticCell cells = 1;
+}
+
+message PlotStatisticCell {
+  // A number (including exact values), text, or absent when undefined.
+  .dokime.model.v1.Value value = 1;
+  // Overrides the column unit only where this trace differs.
+  optional string unit = 2;
 }
 
 // PlotSigmaBin value owned by this resource.
