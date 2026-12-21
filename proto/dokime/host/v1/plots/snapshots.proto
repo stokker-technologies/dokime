@@ -277,16 +277,19 @@ message PlotStatistics {
   repeated PlotStatisticRow rows = 2;
 }
 
+// One statistic a plot kind reports, such as RMS or THD, with its display name and unit.
 message PlotStatisticColumn {
   string id = 1;
   string name = 2;
   string unit = 3;
 }
 
+// One trace's statistics, one cell per column.
 message PlotStatisticRow {
   repeated PlotStatisticCell cells = 1;
 }
 
+// One statistic of one trace.
 message PlotStatisticCell {
   // A number (including exact values), text, or absent when undefined.
   .dokime.model.v1.Value value = 1;
