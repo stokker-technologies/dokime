@@ -157,15 +157,11 @@ impl Render for Progress {
                 (status.label(), status.tone())
             };
             row = row.child(crate::components::tone_pill(label, tone, cx));
-            let mut parts = vec![model::progress(e, &[], Some(&std::time::SystemTime::now().into()))];
-            if let Some(p) = self.frame.as_ref().and_then(|f| f.value.as_ref()).or(e.progress.as_ref())
-                && e.finished_at.is_none()
-                && p.total > 0
-            {
-                parts.push(format!("{}/{}", p.completed, p.total))
+            // The Progress Bar Already Shows the Completed Count; the Header Keeps Only the Elapsed Time.
+            let elapsed = model::progress(e, &[], Some(&std::time::SystemTime::now().into()));
+            if !elapsed.is_empty() {
+                row = row.child(elapsed);
             }
-            parts.retain(|p| !p.is_empty());
-            row = row.child(parts.join(" · "));
         }
         row
     }
