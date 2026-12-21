@@ -61,6 +61,8 @@ class ProductCompilerRecordTests(unittest.TestCase):
             extension = ".exe" if os.name == "nt" else ""
             cli = compiled / f"dokime{extension}"
             cli.write_bytes(b"command-line fixture")
+            desktop = compiled / f"dokime-desktop{extension}"
+            desktop.write_bytes(b"GPUI fixture")
             plugins = {"plugin-host": compiled / f"plugin-host{extension}"}
             for name, plugin in plugins.items():
                 plugin.write_bytes(f"{name} fixture".encode())
@@ -83,7 +85,7 @@ class ProductCompilerRecordTests(unittest.TestCase):
                 patch.object(dokime_tools.build.rust.__main__.configuration, "ROOT", root),
                 patch.object(dokime_tools.build.rust.__main__.subprocess, "run", side_effect=compile_product),
                 patch.object(
-                    dokime_tools.build.rust.__main__.outputs, "executables", return_value={"dokime": cli, **plugins}
+                    dokime_tools.build.rust.__main__.outputs, "executables", return_value={"dokime": cli, "dokime-desktop": desktop, **plugins}
                 ) as executables,
                 patch.object(dokime_tools.build.rust.__main__.cargo, "record_target"),
             ):
@@ -97,7 +99,8 @@ class ProductCompilerRecordTests(unittest.TestCase):
                 # Publish the Completed Replacement Only After Cargo Succeeds, with One Bundle per Shipped Plugin
                 fail = False
                 dokime_tools.build.rust.__main__.build("dev")
-                executables.assert_called_once_with(messages, ("dokime", "dokime-host", "dokime-gui", *plugins))
+                executables.assert_called_once_with(messages, ("dokime", "dokime-host", "dokime-desktop", *plugins))
+                self.assertEqual((root / f"bin/dokime-gui{extension}").read_bytes(), b"GPUI fixture")
                 self.assertEqual(messages.read_text(encoding="utf-8"), "replacement build")
                 self.assertFalse(pending.exists())
                 for name in plugins:

@@ -41,7 +41,7 @@ from ...process import spawn_flags
 def build(profile: str) -> list[str]:
     """Build Shipping Native Host and Command-Line Bytes."""
     plugins = [plugin["package"] for plugin in policy.config(configuration.ROOT).get("release", {}).get("plugins", [])]
-    executables = ("dokime", "dokime-host", "dokime-gui", *plugins)
+    executables = ("dokime", "dokime-host", "dokime-desktop", *plugins)
     output = paths.output(configuration.ROOT, "build", profile)
     messages = output / "product/compiler.json"
     messages.parent.mkdir(parents=True, exist_ok=True)
@@ -65,9 +65,11 @@ def build(profile: str) -> list[str]:
     binaries = output / "bin"
     clear_output(binaries)
     staged = []
-    for path in outputs.executables(messages, executables).values():
-        stage_file(path, binaries / path.name)
-        staged.append(binaries / path.name)
+    for name, path in outputs.executables(messages, executables).items():
+        # Signing, the installer and existing firewall rules use a stable executable path.
+        destination = binaries / (f"dokime-gui{path.suffix}" if name == "dokime-desktop" else path.name)
+        stage_file(path, destination)
+        staged.append(destination)
 
     # Bundle Each Shipped Plugin With the Command-Line Tool Built Beside It
     extension = ".exe" if os.name == "nt" else ""
