@@ -127,7 +127,8 @@ impl Form {
                     context: context(&host)?,
                     ..Default::default()
                 };
-                let created = host.client().cycles.create_with(vec![], metadata, automatic, "", "", options).await?;
+                let created =
+                    host.client().cycles.create_with(vec![], metadata, automatic, "", crate::settings::operator(), options).await?;
                 created.cycle.map(|c| c.cycle_id).ok_or_else(|| tonic::Status::internal("Missing cycle."))
             },
             move |this, result, cx| {

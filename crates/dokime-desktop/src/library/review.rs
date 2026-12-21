@@ -193,7 +193,7 @@ pub(super) async fn add(host: host::Session, id: String, selection: api::Registe
         context: context(&host)?,
         ..Default::default()
     };
-    host.client().executions.create_with(id, executions, "", options).await?;
+    host.client().executions.create_with(id, executions, crate::settings::operator(), options).await?;
     Ok(count)
 }
 

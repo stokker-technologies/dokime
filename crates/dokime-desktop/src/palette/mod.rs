@@ -54,9 +54,7 @@ impl Shell {
         use Command::*;
         let connected = self.session.read(cx).client.is_some();
         match command {
-            Settings(Some(
-                Section::Identity | Section::Sharing | Section::Reports | Section::Sync | Section::Plugins | Section::Secrets,
-            )) => connected,
+            Settings(Some(Section::Sharing | Section::Reports | Section::Sync | Section::Plugins | Section::Secrets)) => connected,
             ToggleFocus => connected && matches!(self.history.current, Route::Cycle { .. }),
             Back | Forward => connected && self.history.can_travel(command == Forward),
             ToggleSidebar | ToggleConsole | OpenCycles | OpenLibrary | OpenNotifications => connected,
