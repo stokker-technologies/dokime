@@ -36,7 +36,8 @@ impl Layout {
             .map(|[x, y, w, h]| Bounds::new(point(px(x), px(y)), size(px(w), px(h))))
             .filter(|bounds| cx.displays().iter().any(|display| display.bounds().intersects(bounds)))
             .unwrap_or_else(|| Bounds::centered(None, size(px(1200.), px(800.)), cx));
-        if self.maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }
+        // The app always opens maximized; the saved bounds are where it restores to.
+        WindowBounds::Maximized(bounds)
     }
 
     pub fn save(&mut self, paths: &ApplicationPaths, window: &Window) {

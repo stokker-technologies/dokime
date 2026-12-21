@@ -463,29 +463,79 @@ impl Document {
                             let mut columns: Vec<(usize, Div)> = (0..count).map(|_| (0, v_flex().flex_1().min_w_0().gap_3())).collect();
                             for (i, group) in groups.into_iter().enumerate() {
                                 let height = group.rows.len() + 2;
-                                let table = CompactTable {
-                                    id: format!("traceability-{i}").into(),
-                                    selected: None,
-                                    columns: vec![
-                                        Column {
-                                            label: group.title.to_owned().into(),
-                                            width: Width::Part(0.45),
-                                        },
-                                        Column {
-                                            label: "Value".into(),
-                                            width: Width::Rest,
-                                        },
-                                    ],
-                                    rows: group
-                                        .rows
-                                        .into_iter()
-                                        .map(|row| Row {
-                                            cells: vec![Cell::Unit(row.label.into(), row.unit.into()), Cell::Text(row.text.into())],
-                                            open: None,
+                                // Each section is its own small card of Parameter / Value rows; the
+                                // text is a size down, as context rather than results.
+                                use gpui_kit::component::{Sizable as _, button::ButtonVariants as _};
+                                let theme = cx.theme();
+                                let muted = theme.muted_foreground;
+                                let mono = theme.mono_font_family.clone();
+                                let rows = group.rows.into_iter().enumerate().map(|(r, row)| {
+                                    let copy = row.text.clone();
+                                    h_flex()
+                                        .w_full()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            h_flex()
+                                                .w(relative(0.4))
+                                                .flex_none()
+                                                .min_w_0()
+                                                .gap_1()
+                                                .child({
+                                                    // One line each; a cut-off name or value shows in full on hover.
+                                                    let full = SharedString::from(row.label.clone());
+                                                    div()
+                                                        .id(SharedString::from(format!("trace-label-{i}-{r}")))
+                                                        .min_w_0()
+                                                        .truncate()
+                                                        .tooltip(move |w, cx| {
+                                                            gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(w, cx)
+                                                        })
+                                                        .child(row.label)
+                                                })
+                                                .children(
+                                                    (!row.unit.is_empty()).then(|| div().flex_none().text_color(muted).child(row.unit)),
+                                                ),
+                                        )
+                                        .child({
+                                            let full = SharedString::from(row.text.clone());
+                                            div()
+                                                .id(SharedString::from(format!("trace-value-{i}-{r}")))
+                                                .flex_1()
+                                                .min_w_0()
+                                                .font_family(mono.clone())
+                                                .truncate()
+                                                .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(w, cx))
+                                                .child(row.text)
                                         })
-                                        .collect(),
-                                }
-                                .render(cx);
+                                        .child(
+                                            gpui_kit::component::button::Button::new(SharedString::from(format!("copy-{i}-{r}")))
+                                                .ghost()
+                                                .xsmall()
+                                                .icon(gpui_kit::assets::IconName::Copy)
+                                                .tooltip("Copy Value")
+                                                .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))),
+                                        )
+                                });
+                                let table = v_flex()
+                                    .id(SharedString::from(format!("traceability-{i}")))
+                                    .w_full()
+                                    .min_w_0()
+                                    .p_3()
+                                    .gap_1()
+                                    .text_xs()
+                                    .rounded(theme.radius)
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .child(
+                                        div()
+                                            .pb_1()
+                                            .text_sm()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .whitespace_normal()
+                                            .child(group.title.to_owned()),
+                                    )
+                                    .children(rows);
                                 let shortest = columns.iter_mut().min_by_key(|(h, _)| *h).expect("one column at least");
                                 shortest.0 += height;
                                 shortest.1 = std::mem::replace(&mut shortest.1, div()).child(table);

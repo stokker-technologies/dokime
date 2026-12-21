@@ -241,12 +241,17 @@ impl Shell {
     }
 
     fn title(&self, window: &mut Window, cx: &App) {
+        // An installed organization pack names the app through its title template.
+        let app = crate::organization::installed_appearance()
+            .map(|a| a.title_template.replace("{app}", &a.label))
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| "Dokime".into());
         if self.session.read(cx).client.is_none() && !matches!(self.history.current, Route::Settings(_) | Route::Plugin { .. }) {
-            window.set_window_title("Connection — Dokime");
+            window.set_window_title(&format!("Connection — {app}"));
             return;
         }
         let running = if self.running(cx) > 0 { "Running · " } else { "" };
-        window.set_window_title(&format!("{running}{} — Dokime", self.header.title));
+        window.set_window_title(&format!("{running}{} — {app}", self.header.title));
     }
 
     fn running(&self, cx: &App) -> u64 {

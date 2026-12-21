@@ -67,6 +67,48 @@ pub fn install(cx: &mut App) {
         c.chart_3 = crate::plots::hsla(plot.trace(2));
         c.chart_4 = crate::plots::hsla(plot.trace(3));
         c.chart_5 = crate::plots::hsla(plot.trace(4));
+        // An installed organization pack restyles the app with its own theme tokens.
+        if let Some(pack) = crate::organization::installed_appearance() {
+            let tokens = tokens(&pack.css, dark);
+            let set = |name: &str, slot: &mut Hsla| {
+                if let Some(color) = tokens.get(name).and_then(|v| parse(v, &tokens)) {
+                    *slot = color
+                }
+            };
+            set("background", &mut c.background);
+            set("foreground", &mut c.foreground);
+            set("primary", &mut c.primary);
+            set("primary-foreground", &mut c.primary_foreground);
+            set("secondary", &mut c.secondary);
+            set("muted-foreground", &mut c.muted_foreground);
+            set("border", &mut c.border);
+            set("input", &mut c.input);
+            set("ring", &mut c.ring);
+            set("link", &mut c.link);
+            set("destructive", &mut c.danger);
+            set("success", &mut c.success);
+            set("warning", &mut c.warning);
+            set("info", &mut c.info);
+            set("chart-1", &mut c.chart_1);
+            set("chart-2", &mut c.chart_2);
+            set("chart-3", &mut c.chart_3);
+            set("chart-4", &mut c.chart_4);
+            set("chart-5", &mut c.chart_5);
+            c.primary_hover = c.primary.opacity(0.88);
+            c.primary_active = c.primary.opacity(0.8);
+            c.secondary_foreground = c.foreground;
+            c.secondary_hover = c.secondary.opacity(0.8);
+            c.secondary_active = c.secondary;
+            c.muted = c.secondary;
+            c.accent = c.secondary;
+            c.accent_foreground = c.foreground;
+            c.caret = c.foreground;
+            if let Some(radius) = tokens.get("brand-radius").and_then(|v| v.strip_suffix("px")).and_then(|v| v.trim().parse::<f32>().ok()) {
+                theme.radius = px(radius);
+                theme.radius_lg = px(radius);
+            }
+        }
+        let c = &mut theme.colors;
         c.accordion = card;
         c.table = card;
         c.table_even = card;
@@ -120,4 +162,85 @@ pub fn install(cx: &mut App) {
         c.sidebar_accent = c.accent;
         c.sidebar_accent_foreground = c.foreground;
     });
+}
+
+/// The custom properties a stylesheet sets for one theme: `:root` for light, then `.dark` over it
+/// for dark, later declarations winning, as a browser resolves them for the report.
+fn tokens(css: &str, dark: bool) -> std::collections::HashMap<String, String> {
+    let mut tokens = std::collections::HashMap::new();
+    let mut rest = css;
+    let mut blocks = Vec::new();
+    while let Some(open) = rest.find('{') {
+        let Some(close) = rest[open..].find('}') else { break };
+        let selector = rest[..open].rsplit(['}', ';']).next().unwrap_or_default().trim().to_owned();
+        blocks.push((selector, &rest[open + 1..open + close]));
+        rest = &rest[open + close + 1..];
+    }
+    let is_dark = |selector: &str| selector.contains(".dark") || selector.contains("data-theme=\"dark\"");
+    for pass in [false, true] {
+        if pass && !dark {
+            break;
+        }
+        for (selector, body) in &blocks {
+            if (pass && !is_dark(selector)) || (!pass && !selector.contains(":root")) {
+                continue;
+            }
+            for declaration in body.split(';') {
+                if let Some((name, value)) = declaration.trim().split_once(':')
+                    && let Some(name) = name.trim().strip_prefix("--")
+                {
+                    tokens.insert(name.to_owned(), value.trim().to_owned());
+                }
+            }
+        }
+    }
+    tokens
+}
+
+/// A token's colour: `#rgb`, `#rrggbb`, `transparent`, `var(--x)` or `color-mix(in srgb, a p%, b)`.
+fn parse(value: &str, tokens: &std::collections::HashMap<String, String>) -> Option<Hsla> {
+    let value = value.trim();
+    if value == "transparent" {
+        return Some(gpui_kit::transparent_black());
+    }
+    if let Some(name) = value.strip_prefix("var(--").and_then(|v| v.strip_suffix(')')) {
+        return parse(tokens.get(name.trim())?, tokens);
+    }
+    if let Some(hex) = value.strip_prefix('#') {
+        let hex = match hex.len() {
+            3 => hex.chars().flat_map(|c| [c, c]).collect(),
+            6 => hex.to_owned(),
+            _ => return None,
+        };
+        return u32::from_str_radix(&hex, 16).ok().map(|v| Hsla::from(rgb(v)));
+    }
+    let inner = value.strip_prefix("color-mix(in srgb,")?.strip_suffix(')')?;
+    let (first, second) = inner.split_once(',')?;
+    let (first, share) = first.trim().rsplit_once(' ')?;
+    let share = share.strip_suffix('%')?.parse::<f32>().ok()? / 100.;
+    let (a, b) = (parse(first, tokens)?.to_rgb(), parse(second, tokens)?.to_rgb());
+    let mix = |x: f32, y: f32| x * share + y * (1. - share);
+    Some(Hsla::from(gpui_kit::Rgba {
+        r: mix(a.r, b.r),
+        g: mix(a.g, b.g),
+        b: mix(a.b, b.b),
+        a: mix(a.a, b.a),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pack_tokens_resolve_per_theme_with_mixes() {
+        let css = ":root{--background:#ffffff;--border:color-mix(in srgb, #000000 50%, transparent)}\n.dark,[data-theme=\"dark\"]{--background:#000}";
+        let light = tokens(css, false);
+        assert_eq!(parse(&light["background"], &light), Some(Hsla::from(rgb(0xffffff))));
+        let border = parse(&light["border"], &light).unwrap().to_rgb();
+        assert!((border.a - 0.5).abs() < 0.01 && border.r < 0.01);
+        let dark = tokens(css, true);
+        assert_eq!(parse(&dark["background"], &dark), Some(Hsla::from(rgb(0x000000))));
+        assert!(dark.contains_key("border"));
+    }
 }

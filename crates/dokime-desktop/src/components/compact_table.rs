@@ -118,31 +118,19 @@ impl CompactTable {
     }
 }
 
-/// Shows a row's full text in a dialog, so text a narrow column cuts off is readable by tap.
-fn details(labels: &Rc<[SharedString]>, cells: &[Cell]) -> Option<Open> {
-    let mut pairs: Vec<(SharedString, SharedString)> = labels
-        .iter()
-        .zip(cells)
-        .filter_map(|(label, cell)| Some((label.clone(), cell.text()?.clone())))
-        .filter(|(_, v)| !v.is_empty())
-        .collect();
-    // A unit shown muted beside a name keeps its own field, so the dialog does not lose it.
-    let units = cells.iter().filter_map(|cell| match cell {
-        Cell::Unit(_, unit) if !unit.is_empty() => Some(("Unit".into(), unit.clone())),
-        _ => None,
-    });
-    pairs.extend(units);
-    if pairs.is_empty() {
-        return None;
-    }
-    Some(Rc::new(move |window: &mut Window, cx: &mut App| {
-        // The first cell names the row, so it heads the dialog once rather than repeating as a field.
-        let title = pairs[0].1.clone();
-        let rest = pairs[1..].to_vec();
-        window.open_dialog(cx, move |dialog, w, cx| {
-            dialog.centered().width(detail_width(w)).title(title.clone()).child(fields("row-details", &rest, cx))
-        });
-    }))
+/// A click on a row copies its value: the last cell with text, the first when that is all
+/// there is, with a short note that it was copied.
+fn details(_: &Rc<[SharedString]>, cells: &[Cell]) -> Option<Open> {
+    let value = cells.iter().rev().find_map(|cell| cell.text().filter(|text| !text.is_empty()))?.clone();
+    Some(copy(value))
+}
+
+/// Copies `value` to the clipboard and says so briefly.
+pub fn copy(value: SharedString) -> Open {
+    Rc::new(move |window: &mut Window, cx: &mut App| {
+        cx.write_to_clipboard(ClipboardItem::new_string(value.to_string()));
+        window.push_notification(gpui_kit::component::notification::Notification::new().message("Copied to Clipboard").autohide(true), cx);
+    })
 }
 
 /// Label and value pairs, each value selectable and preformatted, for detail dialogs.

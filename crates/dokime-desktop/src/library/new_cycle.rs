@@ -21,6 +21,7 @@ use crate::{
 use component::{
     ActiveTheme, Disableable, WindowExt,
     button::{Button, ButtonVariants},
+    input::{Textarea, TextareaState},
     v_flex,
 };
 use dokime_client_internal as api;
@@ -45,6 +46,8 @@ pub(super) struct Form {
     session: Entity<Session>,
     picker: Option<Entity<Picker>>,
     editor: Editor,
+    /// A full-width text area under the other settings.
+    description: Entity<TextareaState>,
     error: Option<String>,
     busy: bool,
     disconnected: bool,
@@ -70,7 +73,6 @@ fn settings() -> Vec<Parameter> {
     };
     vec![
         field("name", "Name", ValueType::Text, Some(Kind::Text(now)), true),
-        field("description", "Description", ValueType::Text, None, false),
         field("continue_automatically", "Continue Automatically", ValueType::Boolean, Some(Kind::Boolean(true)), false),
     ]
 }
@@ -88,10 +90,12 @@ impl Form {
         for input in editor.inputs() {
             cx.observe(input, |_, _, cx| cx.notify()).detach();
         }
+        let description = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 8).placeholder("Optional"));
         Self {
             session,
             picker,
             editor,
+            description,
             error: None,
             busy: false,
             disconnected: false,
@@ -112,10 +116,10 @@ impl Form {
         let Some(host) = self.session.read(cx).client.clone() else { return };
         let metadata = Metadata {
             label,
-            description: self.editor.raw(1, cx),
+            description: self.description.read(cx).value().trim().to_owned(),
             ..Default::default()
         };
-        let automatic = self.editor.raw(2, cx) != "false";
+        let automatic = self.editor.raw(1, cx) != "false";
         self.busy = true;
         self.error = None;
         cx.notify();
@@ -173,7 +177,13 @@ impl Render for Form {
         if self.disconnected {
             return body.child("The backend changed. Reopen the dialog to continue.");
         }
-        body.child(self.editor.render(None, self.busy, 2, &[0, 1, 2], cx))
+        body.child(self.editor.render(None, self.busy, 2, &[0, 1], cx))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(div().text_sm().child("Description"))
+                    .child(Textarea::new(&self.description).w_full().readonly(self.busy)),
+            )
             .children(self.error.clone().map(|e| div().text_color(cx.theme().danger).child(e)))
             .child(
                 div().flex().justify_end().child(
