@@ -121,7 +121,10 @@ impl Command {
 pub(crate) async fn run(command: Command, endpoint: Option<String>, mut settings: Settings) -> Result<()> {
     let local = match &command {
         Command::Installer(_) | Command::Server(_) | Command::Doctor(_) | Command::Proto(_) => true,
-        Command::Plugin(command) => command.local(),
+        Command::Plugin(command) => {
+            command.admit(&dokime_runtime::policy::Policy::enforced())?;
+            command.local()
+        }
         _ => false,
     };
     if !local {

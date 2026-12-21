@@ -95,6 +95,13 @@ impl Command {
         }
     }
 
+    pub(super) fn admit(&self, policy: &dokime_runtime::policy::Policy) -> Result<()> {
+        if matches!(self, Self::Install(_) | Self::Register(_) | Self::Dev(_) | Self::Remove(_)) {
+            policy.require_plugin_install().map_err(dokime_runtime::Error::from)?;
+        }
+        Ok(())
+    }
+
     /// Commands That Work on a Local Project Folder and Never Reach a Paired Host.
     pub(super) fn local(&self) -> bool {
         matches!(self, Self::New(_) | Self::Dev(_) | Self::Check(_) | Self::Schema | Self::Bundle(_))
@@ -196,6 +203,18 @@ mod tests {
         let cli = Cli::try_parse_from(["dokime", "plugin", "install", "plugin.dokime"]).unwrap();
         assert!(matches!(cli.command, Some(commands::Command::Plugin(super::Command::Install(_)))));
         assert!(Cli::try_parse_from(["dokime", "plugin", "add", "http://127.0.0.1:7001"]).is_err());
+    }
+
+    #[test]
+    fn policy_refuses_install_before_upload_or_launch() {
+        use dokime_runtime::policy::{INSTALL_DISABLED, Policy};
+
+        for (action, input) in [("install", "sample.dokime"), ("register", "http://127.0.0.1:7001"), ("dev", "sample.dokime")] {
+            let cli = Cli::try_parse_from(["dokime", "plugin", action, input]).unwrap();
+            let Some(commands::Command::Plugin(command)) = cli.command else { panic!() };
+            assert_eq!(command.admit(&Policy::locked()).unwrap_err().to_string(), INSTALL_DISABLED);
+            command.admit(&Policy::default()).unwrap();
+        }
     }
 
     #[test]
