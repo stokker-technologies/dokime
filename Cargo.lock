@@ -2972,6 +2972,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tar",
+ "tauri-winres",
  "tempfile",
  "thiserror 2.0.21",
  "time",

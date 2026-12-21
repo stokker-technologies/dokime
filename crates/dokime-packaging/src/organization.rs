@@ -34,6 +34,13 @@ use crate::installation;
 
 /* === Constants === */
 
+/// GPUI loads the window class icon from group 1.
+#[cfg(feature = "icons")]
+pub const APPLICATION_ICON_ID: u16 = 1;
+
+#[cfg(feature = "icons")]
+pub(crate) const ICON_SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
+
 const DEFAULT_INSTALLER_SIDEBAR_COLOR: [u8; 3] = [0x1b, 0x19, 0x15];
 const THEME_FILES: [&str; 4] = ["theme/typography.css", "theme/base.css", "theme/light.css", "theme/dark.css"];
 const LOGO_VARIANTS: [(&str, &str, &str); 4] = [
@@ -120,6 +127,12 @@ impl ResolvedPack {
     pub fn asset(&self, role: &str) -> Option<(&str, &[u8])> {
         let path = self.manifest.get("app")?.get("artwork")?.get(role)?.as_str()?;
         Some((path, self.files.get(path)?.as_slice()))
+    }
+
+    #[cfg(feature = "icons")]
+    pub fn application_image(&self) -> Result<image::DynamicImage, String> {
+        let (_, bytes) = self.asset("application").ok_or("organization application artwork is required")?;
+        image::load_from_memory(bytes).map_err(|error| error.to_string())
     }
 
     pub fn installer_sidebar_color(&self) -> Result<[u8; 3], String> {
@@ -230,6 +243,22 @@ impl ResolvedPack {
 }
 
 /* === Public Functions === */
+
+#[cfg(feature = "icons")]
+pub fn write_ico(image: &image::DynamicImage, path: &Path) -> image::ImageResult<()> {
+    use image::{
+        codecs::ico::{IcoEncoder, IcoFrame},
+        imageops::FilterType,
+    };
+    let mut frames = Vec::new();
+    for size in ICON_SIZES {
+        let pixels = image.resize_exact(size, size, FilterType::Lanczos3).to_rgba8();
+        let frame = IcoFrame::as_png(pixels.as_raw(), size, size, image::ExtendedColorType::Rgba8)?;
+        frames.push(frame);
+    }
+    let file = fs::File::create(path)?;
+    IcoEncoder::new(file).encode_images(&frames)
+}
 
 /// The Organization Pack Folder of an Installation, When It Holds a Manifest.
 pub fn installed(installation: &Path) -> Option<PathBuf> {

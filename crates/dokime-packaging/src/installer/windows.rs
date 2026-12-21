@@ -22,7 +22,6 @@ use std::{io, os::windows::ffi::OsStrExt, path::Path, ptr};
 
 // Third Party Imports
 use image::{DynamicImage, ImageFormat, imageops::FilterType};
-use tauri_utils::platform::WINDOWS_APP_ICON_RESOURCE_ID;
 use windows_sys::Win32::{
     Foundation::{FreeLibrary, HANDLE, HMODULE},
     System::LibraryLoader::{
@@ -33,15 +32,12 @@ use windows_sys::Win32::{
 
 // Local Imports
 use super::Error;
-use super::artwork::ICON_SIZES;
+use crate::organization::{APPLICATION_ICON_ID, ICON_SIZES};
 
 /* === Constants === */
 
 const ICON: u16 = 3;
 const GROUP_ICON: u16 = 14;
-
-// Tauri Loads Its Default Window Icon From This Application Resource.
-const APPLICATION_ICON_ID: u16 = WINDOWS_APP_ICON_RESOURCE_ID;
 
 /* === Macros === */
 

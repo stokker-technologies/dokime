@@ -73,49 +73,10 @@ pub fn run() {
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
-            #[cfg(windows)]
-            window.on_next_frame(|_, _| set_icon());
             crate::touch::install(window, cx);
             cx.new(|cx| Shell::new(session, connection, paths, layout, window, cx))
         })
         .detach();
         cx.on_window_closed(|cx, _| cx.quit()).detach();
     });
-}
-
-#[cfg(windows)]
-fn set_icon() {
-    use windows::{
-        Win32::{
-            Foundation::{HWND, LPARAM, WPARAM},
-            UI::WindowsAndMessaging::*,
-        },
-        core::BOOL,
-    };
-    unsafe extern "system" fn apply(hwnd: HWND, _: LPARAM) -> BOOL {
-        let mut pid = 0;
-        // Only this process's visible top-level window owns the lifetime of these icons.
-        unsafe {
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if pid == std::process::id() && IsWindowVisible(hwnd).as_bool() {
-                for (kind, size) in [(ICON_SMALL, 16), (ICON_BIG, 32)] {
-                    if let Ok(icon) = CreateIconFromResourceEx(
-                        include_bytes!("../../../dokime-gui/src-tauri/icons/64x64.png"),
-                        true,
-                        0x30000,
-                        size,
-                        size,
-                        LR_DEFAULTCOLOR,
-                    ) {
-                        SendMessageW(hwnd, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize)));
-                    }
-                }
-            }
-        }
-        BOOL(1)
-    }
-    // EnumWindows calls apply synchronously without retaining a pointer.
-    unsafe {
-        let _ = EnumWindows(Some(apply), LPARAM(0));
-    }
 }
