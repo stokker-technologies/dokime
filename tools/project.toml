@@ -1,14 +1,6 @@
 [conventions.testing]
 # Expected Lanes Are Independent of Task Names.
-expected_lanes = [
-  "python:unit",
-  "python:integration",
-  "python:system",
-  "rust:unit",
-  "rust:integration",
-  "rust:system",
-  "rust:acceptance",
-]
+expected_lanes = ["python:unit", "python:integration", "python:system", "rust:unit", "rust:integration", "rust:system", "rust:acceptance"]
 
 [conventions.testing.deadlines]
 acceptance = 1800
@@ -178,11 +170,7 @@ linux-x86_64 = "x86_64-unknown-linux-gnu"
 windows-x86_64 = "x86_64-pc-windows-msvc"
 
 [version]
-files = [
-  "Cargo.toml",
-  "pyproject.toml",
-  "sdk/python/pyproject.toml",
-]
+files = ["Cargo.toml", "pyproject.toml", "sdk/python/pyproject.toml"]
 value = "0.1.26"
 
 # Starters Require the Released SDK, so Their Requirements Move With the Version.
