@@ -261,7 +261,7 @@ impl Render for Artifacts {
             } else if items.is_empty() {
                 body = body.child(crate::components::notice_with(
                     crate::components::Notice::Empty("No Files".into()),
-                    Some(if writable { "Drop files here to upload them." } else { "No files were attached to this execution." }.into()),
+                    writable.then(|| "Drop files here to upload them.".into()),
                     cx,
                 ));
             } else {

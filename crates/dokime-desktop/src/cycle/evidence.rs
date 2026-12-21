@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::components::{Cell, Column, CompactTable, Row, Width};
-use crate::document::{Document, DocumentSection, Section, Source};
+use crate::document::Document;
 use crate::parameters::files::{Source as Input, download};
 use data::{Lines, StepLine};
 use dokime_presentation::format;
@@ -18,7 +18,7 @@ use gpui_kit::component::{WindowExt as _, notification::Notification};
 pub(super) struct Evidence {
     session: Entity<Session>,
     pub key: String,
-    document: Vec<Entity<DocumentSection>>,
+    document: Entity<Document>,
     pub(super) notes: Entity<notes::Notes>,
     parameters: Entity<Projection<Lines>>,
     steps: Option<Entity<Projection<Vec<StepLine>>>>,
@@ -32,15 +32,12 @@ impl Evidence {
         let template = case.template_id;
         let case = case.case_id;
         let key = id.clone().unwrap_or_else(|| case.clone());
-        let document = id.clone().map(|execution| cx.new(|cx| Document::new(session.clone(), Source { execution }, window, cx)));
-        let document = document
-            .map(|doc| {
-                [Section::Artifacts, Section::Report, Section::Records, Section::Traceability]
-                    .into_iter()
-                    .map(|s| Document::section(&doc, s, cx))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let scope = api::DocumentScope {
+            cycle_id: cycle.clone(),
+            execution_id: id.clone().unwrap_or_default(),
+            case_id: if id.is_none() { case.clone() } else { String::new() },
+        };
+        let document = cx.new(|cx| Document::new(session.clone(), scope, window, cx));
         let notes = cx.new(|cx| notes::Notes::new(session.clone(), cycle.clone(), case.clone(), id.clone(), cx));
         let steps = id.clone().map(|id| Projection::load(session, &[Change::Runtime], move |h| data::steps(h, id.clone()), cx));
         let definitions = std::sync::Arc::new(tokio::sync::OnceCell::new());
@@ -212,17 +209,6 @@ impl Render for Evidence {
                     .map(|p| Self::section("Steps & Criteria", "Execution order, status and elapsed time.", p, Self::steps, cx)),
             )
             .child(self.notes.clone())
-            .when(!self.document.is_empty(), |v| {
-                v.child(
-                    v_flex()
-                        .gap_6()
-                        .id("inline-report")
-                        .aria_label("Report")
-                        .w_full()
-                        .flex_none()
-                        .children(self.document.clone())
-                        .test_support(),
-                )
-            })
+            .child(self.document.clone())
     }
 }

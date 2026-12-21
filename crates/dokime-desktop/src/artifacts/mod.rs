@@ -18,7 +18,7 @@ use crate::{
 };
 use component::scroll::ScrollableElement as _;
 use dokime_presentation::artifacts::{self, Folder};
-use dokime_sdk::ArtifactMetadata;
+use dokime_sdk::{ArtifactMetadata, EvidenceScope};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     assets::IconName,
@@ -41,7 +41,7 @@ struct Listing {
 
 pub struct Artifacts {
     pub session: Entity<Session>,
-    execution: String,
+    execution: Option<String>,
     files: Entity<Projection<Arc<Listing>>>,
     media: bool,
     closed: HashSet<String>,
@@ -54,22 +54,25 @@ pub struct Artifacts {
 }
 
 impl Artifacts {
-    pub fn new(session: Entity<Session>, execution: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let id = execution.clone();
+    pub fn new(session: Entity<Session>, scope: EvidenceScope, window: AnyWindowHandle, cx: &mut Context<Self>) -> Self {
+        let execution = scope.execution_id.clone();
         let files = Projection::load(
             &session,
             &[Change::Runtime],
             move |host| {
-                let id = id.clone();
+                let scope = scope.clone();
                 async move {
                     use dokime_client_internal::{ExecutionState, ExecutionsGetOptions};
-                    let options = ExecutionsGetOptions {
-                        context: crate::document::context(&host)?,
-                        ..Default::default()
+                    let writable = async {
+                        let id = scope.execution_id.as_ref()?;
+                        let options = ExecutionsGetOptions {
+                            context: crate::document::context(&host).ok()?,
+                            ..Default::default()
+                        };
+                        host.client().executions.get_with(id, options).await.ok()?.execution?.summary
                     };
-                    let (files, detail) =
-                        tokio::join!(transfer::list(host.clone(), id.clone()), host.client().executions.get_with(id, options));
-                    let writable = detail.ok().and_then(|d| d.execution?.summary).is_some_and(|s| s.state() == ExecutionState::Open);
+                    let (files, detail) = tokio::join!(transfer::list(&host, &scope), writable);
+                    let writable = detail.is_some_and(|s| s.state() == ExecutionState::Open);
                     Ok(Arc::new(Listing { files: files?, writable }))
                 }
             },
@@ -85,7 +88,7 @@ impl Artifacts {
             selected: None,
             focus: cx.focus_handle().tab_stop(true),
             scroll: Default::default(),
-            window: window.window_handle(),
+            window,
             opened: vec![],
             thumbnails: Default::default(),
         }
@@ -104,7 +107,7 @@ impl Artifacts {
     }
 
     fn upload(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let execution = &self.execution;
+        let Some(execution) = &self.execution else { return };
         let Some(host) = self.session.read(cx).client.clone() else { return };
         for path in paths {
             let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
