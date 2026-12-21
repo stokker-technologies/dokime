@@ -37,8 +37,8 @@ pub const REGISTRY_KEY: &str = r"SOFTWARE\Policies\Stokker\Dokime";
 /// The Machine Policy File on Linux, Writable Only by Root.
 pub const POLICY_FILE: &str = "/etc/dokime/policy.toml";
 
-// Host Operations a Policy Can Turn Off, by gRPC Path.
-const PLUGIN_INSTALLS: [&str; 2] = ["/dokime.host.v1.Plugins/Create", "/dokime.host.v1.Plugins/Delete"];
+pub const INSTALL_DISABLED: &str = "Your organization's policy turns off plugin installs";
+
 const REMOTE_ACCESS: [&str; 2] = ["/dokime.host.v1.access.Listener/Set", "/dokime.host.v1.access.Pairings/Create"];
 
 /* === Macros === */
@@ -68,9 +68,7 @@ pub struct Policy {
     pub plugin_install: Option<bool>,
 }
 
-struct Gate {
-    refused: Vec<&'static str>,
-}
+struct Gate;
 
 /* === Enums === */
 
@@ -84,6 +82,15 @@ impl Policy {
         let policy = Self::read_source().map_err(|error| Error::Invalid(format!("Read Organization Policy: {error}")))?;
         policy.validate()?;
         Ok(policy)
+    }
+
+    pub fn enforced() -> Self {
+        Self::read().unwrap_or_else(Self::unreadable)
+    }
+
+    fn unreadable(error: Error) -> Self {
+        tracing::error!(%error, "Organization policy is unreadable, applying the locked policy");
+        Self::locked()
     }
 
     /// What Applies When the Policy Cannot Be Read: Updates Off, No Remote Access, No Plugin Changes.
@@ -104,6 +111,10 @@ impl Policy {
         self.plugin_install != Some(false)
     }
 
+    pub fn require_plugin_install(&self) -> dokime_operations::Result<()> {
+        self.allows_plugin_install().then_some(()).ok_or_else(|| dokime_operations::Error::Permission(INSTALL_DISABLED.into()))
+    }
+
     fn validate(&self) -> Result<()> {
         if let Some(manifest) = &self.update_manifest {
             dokime_packaging::organization::policy::https_url(manifest)
@@ -112,16 +123,9 @@ impl Policy {
         Ok(())
     }
 
-    /// The Middleware That Refuses What This Policy Turns Off, Whoever Calls the Host.
+    /// Plugin Changes Are Checked in the Operations Themselves, Including In-Process Calls.
     pub(crate) fn gate(&self) -> Option<Arc<dyn Middleware>> {
-        let mut refused = Vec::new();
-        if !self.allows_plugin_install() {
-            refused.extend(PLUGIN_INSTALLS);
-        }
-        if !self.allows_remote_access() {
-            refused.extend(REMOTE_ACCESS);
-        }
-        (!refused.is_empty()).then(|| Arc::new(Gate { refused }) as Arc<dyn Middleware>)
+        (!self.allows_remote_access()).then(|| Arc::new(Gate) as Arc<dyn Middleware>)
     }
 
     #[cfg(windows)]
@@ -155,7 +159,7 @@ impl Policy {
 
 impl Middleware for Gate {
     fn enter<'a>(&'a self, call: &'a mut Invocation) -> Enter<'a> {
-        let refused = self.refused.contains(&call.path());
+        let refused = REMOTE_ACCESS.contains(&call.path());
         Box::pin(async move { if refused { Err(harmos_runtime::Error::PermissionDenied) } else { Ok(()) } })
     }
 }
@@ -257,7 +261,12 @@ mod tests {
         };
         assert!(!policy.allows_plugin_install());
         assert!(policy.allows_remote_access());
-        assert!(policy.gate().is_some());
+        assert!(policy.gate().is_none());
+        assert!(Policy::locked().gate().is_some());
+        assert!(Policy::default().require_plugin_install().is_ok());
+        assert_eq!(policy.require_plugin_install().unwrap_err().to_string(), INSTALL_DISABLED);
+        let unreadable = Policy::unreadable(Error::Invalid("unreadable".into()));
+        assert_eq!(unreadable.require_plugin_install().unwrap_err().to_string(), INSTALL_DISABLED);
     }
 
     #[test]

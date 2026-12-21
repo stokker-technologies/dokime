@@ -97,10 +97,7 @@ pub(super) fn prepare(
     let identity = manifest.identity(&distribution.identity)?;
     // Verified Plugin Bundles Have One Installed Location Outside The Organization Pack.
     pack.files.retain(|name, _| !name.starts_with("plugins/"));
-    let Some((_, application_bytes)) = pack.asset("application") else {
-        return Err(Error::Invalid("organization application artwork is required".into()));
-    };
-    let application_image = image::load_from_memory(application_bytes).map_err(|error| Error::Invalid(error.to_string()))?;
+    let application_image = pack.application_image().map_err(Error::Invalid)?;
     let pack_dir = scratch.join("organization");
     pack.write_to(&pack_dir)?;
     let label = pack.label().to_owned();
@@ -217,7 +214,7 @@ pub(super) fn prepare(
         let message = error.to_string();
         Error::Invalid(message)
     })?;
-    artwork::write_ico(&installer_image, &ico_path)?;
+    crate::organization::write_ico(&installer_image, &ico_path).map_err(|error| Error::Invalid(error.to_string()))?;
     let hooks = scratch.join("installer-hooks.nsh");
     let sidebar = scratch.join("installer-sidebar.bmp");
     if windows {
@@ -764,7 +761,12 @@ mod tests {
         );
         // Supply a Complete Pack and Additional Terms; No Default Asset Survives.
         let organization = tempfile::tempdir()?;
-        fixtures::organization(organization.path(), "Example Test Hub")?;
+        fixtures::organization(organization.path(), "Lunar Bench")?;
+        let icons = organization.path().join("icons");
+        fs::create_dir(&icons)?;
+        image::RgbImage::from_pixel(2, 2, image::Rgb([90u8, 80, 70])).save(icons.join("icon.png")).unwrap();
+        let file = organization.path().join("organization.toml");
+        fs::write(&file, fs::read_to_string(&file)?.replace("application='icon.png'", "application='icons/icon.png'"))?;
         manifest.installer.organization = Some(organization.path().to_owned());
         let terms = organization.path().join("terms.txt");
         fs::write(&terms, b"example terms")?;
@@ -773,15 +775,20 @@ mod tests {
             file: Some(terms),
         });
         let staging = scratch()?;
-        prepare(
-            &manifest,
-            &kit,
-            &BTreeMap::new(),
-            staging.path(),
-            &fixtures::options(),
-            false,
-            resolve_organization(&manifest, source.path())?,
-        )?;
+        let replacement = resolve_organization(&manifest, source.path())?;
+        let icon = replacement.application_image().unwrap();
+        assert_eq!(icon.to_rgb8().get_pixel(0, 0).0, [90, 80, 70]);
+        let settings = prepare(&manifest, &kit, &BTreeMap::new(), staging.path(), &fixtures::options(), false, replacement)?;
+        assert_eq!(settings.main_binary_name().unwrap(), "dokime-gui");
+        #[cfg(windows)]
+        {
+            use crate::installer::windows;
+            assert_eq!(settings.product_name(), "Lunar Bench");
+            windows::verify(&staging.path().join("build/dokime-gui.exe"), &windows::icon(&icon)?)?;
+            assert_eq!(fs::read(staging.path().join("build/dokime.exe"))?, original);
+        }
+        #[cfg(not(windows))]
+        assert!(fs::read_to_string(staging.path().join("application.desktop"))?.contains("Name=Lunar Bench\n"));
         assert!(!staging.path().join("organization/default-only.css").exists());
         assert_eq!(fs::read(staging.path().join("terms/EULA.txt"))?, b"example terms");
         let appearance: toml::Value = toml::from_str(&fs::read_to_string(staging.path().join("organization/organization.toml"))?).unwrap();
@@ -818,6 +825,10 @@ mod tests {
         assert!(hooks.contains("StrCpy $0 \"User\""));
         assert!(script.contains("InstallDir \"$LOCALAPPDATA\\${BUNDLEID}\""));
         assert!(script.contains("WriteRegStr HKCU"));
+        assert!(script.contains(r#"!define PRODUCTNAME "Example Test Hub""#));
+        for folder in ["$SMPROGRAMS", "$DESKTOP"] {
+            assert!(script.contains(&format!(r#"CreateShortcut "{folder}\${{PRODUCTNAME}}.lnk" "$INSTDIR\${{MAINBINARYNAME}}.exe""#)));
+        }
     }
 
     #[test]

@@ -6,7 +6,10 @@
 //
 // ***
 
-use crate::{connection::host::Session, document::context};
+use crate::{
+    connection::host::{Session, Watch},
+    document::context,
+};
 use dokime_client_internal as api;
 use dokime_sdk::{ArtifactMetadata, ArtifactScope};
 use harmos_protocol::model::FileReference;
@@ -147,36 +150,35 @@ pub(super) async fn follow(host: &Session, id: String, mut append: impl FnMut(&[
             },
         )
         .await?;
-    let mut stream = host
-        .client()
-        .files
-        .watch_with(
-            0,
-            api::FilesWatchOptions {
-                file: artifact.file,
-                upload: artifact.upload,
-                context: context(host)?,
-                ..Default::default()
-            },
-        )
-        .await?;
+    let options = api::FilesWatchOptions {
+        file: artifact.file,
+        upload: artifact.upload,
+        context: context(host)?,
+        ..Default::default()
+    };
     let mut offset = 0;
-    while let Some(page) = stream.next().await? {
-        if let Some(data) = page.data {
-            if offset != data.offset {
-                return Err(Status::data_loss("Missing file data"));
+    loop {
+        let mut stream = Watch::open(host.client().files.watch_with(offset, options.clone())).await?;
+        loop {
+            let page = match stream.next().await {
+                Err(error) if error.code() == tonic::Code::DeadlineExceeded => break,
+                other => other?,
+            };
+            if let Some(data) = page.data {
+                if offset != data.offset {
+                    return Err(Status::data_loss("Missing file data"));
+                }
+                append(&data.bytes)?;
+                offset += data.bytes.len() as u64;
             }
-            append(&data.bytes)?;
-            offset += data.bytes.len() as u64;
-        }
-        if let Some(done) = page.completion {
-            if done.bytes != offset {
-                return Err(Status::data_loss("Incomplete file"));
+            if let Some(done) = page.completion {
+                if done.bytes != offset {
+                    return Err(Status::data_loss("Incomplete file"));
+                }
+                return Ok(());
             }
-            return Ok(());
         }
     }
-    Err(Status::unavailable("File stream ended"))
 }
 
 pub(super) async fn download(host: Session, id: String, path: &Path) -> Result<(), Status> {

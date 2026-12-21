@@ -31,12 +31,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     *,
 };
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 use tokio::sync::mpsc;
 use tonic::Status;
 
@@ -85,22 +80,19 @@ fn theme(cx: &App) -> Theme {
 
 async fn stream(host: host::Session, definition: DocumentPlotDefinition, theme: Theme, tx: &mpsc::Sender<Frame>) -> Result<(), Status> {
     let Some(descriptor) = plots::descriptor(&definition) else { return Err(Status::invalid_argument("Plot Unavailable")) };
-    let mut watch = host
-        .client()
-        .plots
-        .snapshots
-        .watch_with(
-            definition.request.into_iter().collect(),
-            PlotsSnapshotsWatchOptions {
-                context: context(&host)?,
-                ..Default::default()
-            },
-        )
-        .await?;
+    let open = host.client().plots.snapshots.watch_with(
+        definition.request.into_iter().collect(),
+        PlotsSnapshotsWatchOptions {
+            context: context(&host)?,
+            ..Default::default()
+        },
+    );
+    let mut watch = host::Watch::open(open).await?;
     let mut live = LivePlot::default();
     let format = definition.presentation.as_ref().and_then(|p| p.x_format.as_ref());
-    let start = Instant::now();
-    while let Some(update) = watch.next().await? {
+    let start = tokio::time::Instant::now();
+    loop {
+        let update = watch.next().await?;
         if update.resync_required.is_some() {
             return Err(Status::aborted("Plot Data Changed"));
         }
@@ -140,7 +132,6 @@ async fn stream(host: host::Session, definition: DocumentPlotDefinition, theme: 
             }
         }
     }
-    Ok(())
 }
 
 impl Card {
@@ -259,10 +250,8 @@ impl Panels {
                 cx,
                 async move {
                     loop {
-                        let opened = Instant::now();
                         match stream(host.clone(), definition.clone(), theme.clone(), &tx).await {
-                            // The host ends a watch at its deadline; reopen it rather than going stale.
-                            Err(_) if crate::connection::host::expired(opened) => continue,
+                            Err(e) if e.code() == tonic::Code::DeadlineExceeded => continue,
                             Err(e) => {
                                 let _ = tx
                                     .send(Frame {

@@ -61,7 +61,12 @@ windows = { workspace = true, features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(windows)'.build-dependencies]
+dokime-packaging = { workspace = true, features = ["icons"] }
+tauri-winres.workspace = true
+
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 dokime-test-support = { workspace = true }
 prost.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }

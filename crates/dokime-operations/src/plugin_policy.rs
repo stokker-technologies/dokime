@@ -137,6 +137,7 @@ impl ProtobufOperation for Create {
     async fn run(execution: ExecutionContext, request: Self::Request, _: &()) -> Result<Self::Response, ServingError> {
         let host = execution.resource::<HostContext>().map_err(|_| ServingError::Catalog)?;
         let context = bound(&execution)?;
+        context.host.require_plugin_install().map_err(crate::native::failure)?;
         let _edit = context.plugin_folder.clone().lock_owned().await;
         if let Some(bundle) = request.bundle {
             let enabled = request.value.is_none_or(|value| value.enabled);
@@ -256,6 +257,7 @@ impl ProtobufOperation for Delete {
     async fn run(execution: ExecutionContext, request: Self::Request, _: &()) -> Result<Self::Response, ServingError> {
         let host = execution.resource::<HostContext>().map_err(|_| ServingError::Catalog)?;
         let context = bound(&execution)?;
+        context.host.require_plugin_install().map_err(crate::native::failure)?;
         let _edit = context.plugin_folder.clone().lock_owned().await;
         let edit = PluginEdit::Removed { name: request.name.clone() };
         context.host.record_plugin(edit).await.map_err(crate::native::failure)?;

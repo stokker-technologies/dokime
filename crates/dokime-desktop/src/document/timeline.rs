@@ -99,27 +99,17 @@ async fn follow(host: host::Session, id: String, tx: tokio::sync::mpsc::Sender<V
         }),
         ..Default::default()
     };
-    let mut watch = client
-        .evidence
-        .records
-        .watch_with(
-            "",
-            api::EvidenceRecordsWatchOptions {
-                selection: Some(selection),
-                context: context(&host)?,
-                ..Default::default()
-            },
-        )
-        .await?;
-    let opened = std::time::Instant::now();
+    let open = client.evidence.records.watch_with(
+        "",
+        api::EvidenceRecordsWatchOptions {
+            selection: Some(selection),
+            context: context(&host)?,
+            ..Default::default()
+        },
+    );
+    let mut watch = host::Watch::open(open).await?;
     loop {
-        let update = match watch.next().await {
-            Ok(Some(update)) => update,
-            Ok(None) => break,
-            // The host ends a watch at its deadline; the timeline reopens it.
-            Err(status) if crate::connection::host::expired(opened) => return Err(Status::deadline_exceeded(status.message().to_owned())),
-            Err(status) => return Err(status),
-        };
+        let update = watch.next().await?;
         if update.resync_required.is_some() {
             return Err(Status::aborted("Record History Changed"));
         }

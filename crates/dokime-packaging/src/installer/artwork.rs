@@ -14,22 +14,15 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::fs;
 use std::path::Path;
 
 // Third Party Imports
-use image::{
-    DynamicImage, ImageFormat, Rgb, RgbImage,
-    codecs::ico::{IcoEncoder, IcoFrame},
-    imageops::FilterType,
-};
+use image::{DynamicImage, ImageFormat, Rgb, RgbImage, imageops::FilterType};
 
 // Local Imports
 use super::Error;
 
 /* === Constants === */
-
-pub(super) const ICON_SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
 
 /* === Macros === */
 
@@ -44,17 +37,6 @@ pub(super) const ICON_SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
 /* === Implementations === */
 
 /* === Public Functions === */
-
-pub(super) fn write_ico(image: &DynamicImage, path: &Path) -> Result<(), Error> {
-    let mut frames = Vec::new();
-    for size in ICON_SIZES {
-        let pixels = image.resize_exact(size, size, FilterType::Lanczos3).to_rgba8();
-        let frame = IcoFrame::as_png(pixels.as_raw(), size, size, image::ExtendedColorType::Rgba8).map_err(image_error)?;
-        frames.push(frame);
-    }
-    let file = fs::File::create(path)?;
-    IcoEncoder::new(file).encode_images(&frames).map_err(image_error)
-}
 
 pub(super) fn sidebar(pack: &super::pack::ResolvedPack, path: &Path) -> Result<(), Error> {
     let color = pack.installer_sidebar_color().map_err(Error::Invalid)?;
@@ -84,6 +66,7 @@ fn image_error(error: image::ImageError) -> Error {
 mod tests {
     use super::*;
     use crate::installer::windows::icon;
+    use crate::organization::ICON_SIZES;
 
     #[test]
     fn application_icon_sizes() {
