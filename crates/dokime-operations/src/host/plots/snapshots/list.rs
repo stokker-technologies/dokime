@@ -79,6 +79,8 @@ pub const ID: &str = "dokime.host.v1.plots.Snapshots/List";
 
 // M4 Keeps Four Points per Pixel Column; a 4K-Wide Plot Needs 4 x 3840 to Draw Every Sample Exactly.
 const DEFAULT_POINTS: u64 = 15_360;
+/// The transform window stays the same across readers regardless of response pagination.
+const SPECTRUM_SAMPLES: usize = 1024;
 
 /* === Macros === */
 
@@ -881,7 +883,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     z: None,
                     color: None,
                     group: None,
-                    limit: maximum,
+                    limit: SPECTRUM_SAMPLES,
                 },
                 &options,
             )?;
