@@ -123,13 +123,13 @@ impl Overlay {
             overlay.labels.push(label);
         }
         let count = overlay.labels.len() as u64;
-        if count > 0 {
+        if let Some(share) = points.checked_div(count) {
             let minimum = if request.plot_type() == PlotKind::Xy { 1 } else { 4 };
-            if points / count < minimum {
+            if share < minimum {
                 return Err(Error::Bound(format!("Query Plot: Allow at Least {minimum} Points per Run or Select Fewer Runs")));
             }
             for (index, run) in work[start..].iter_mut().enumerate() {
-                run.max_points = Some(points / count + u64::from((index as u64) < points % count));
+                run.max_points = Some(share + u64::from((index as u64) < points % count));
             }
         }
         Ok(overlay)

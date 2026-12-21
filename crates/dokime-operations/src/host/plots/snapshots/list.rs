@@ -89,6 +89,13 @@ const SPECTRUM_SAMPLES: usize = 1024;
 
 /* === Structs === */
 
+pub(crate) struct Bounds<'a> {
+    pub maximum: usize,
+    pub now_ns: i64,
+    pub epoch: &'a str,
+    pub message_bytes: Option<usize>,
+}
+
 struct PlotSource {
     cut: ExecutionCut,
     catalog: Arc<FrozenCatalog>,
@@ -182,22 +189,29 @@ pub async fn snapshots(
         let _span = tracing::debug_span!("plot.session").entered();
         store.read_session()?
     };
-    batch(context, &store, requests, None, maximum, now_ns, epoch, message_bytes).await
+    let bounds = Bounds { maximum, now_ns, epoch, message_bytes };
+    batch(context, &store, requests, None, bounds).await
 }
 
 /// Capture Complete Plot Responses at a Fixed Cut Without Live Reply Coarsening.
 pub async fn snapshots_at(
     store: &Store, cut: &ExecutionCut, requests: Vec<PlotRequest>, maximum: usize, now_ns: i64, epoch: &str,
 ) -> Result<Vec<PlotEnvelope>> {
-    batch(None, store, requests, Some(cut), maximum, now_ns, epoch, None).await
+    let bounds = Bounds {
+        maximum,
+        now_ns,
+        epoch,
+        message_bytes: None,
+    };
+    batch(None, store, requests, Some(cut), bounds).await
 }
 
 /* === Private Functions === */
 
 pub(crate) async fn batch(
-    context: Option<&Context>, store: &Store, requests: Vec<PlotRequest>, fixed: Option<&ExecutionCut>, maximum: usize, now_ns: i64,
-    epoch: &str, message_bytes: Option<usize>,
+    context: Option<&Context>, store: &Store, requests: Vec<PlotRequest>, fixed: Option<&ExecutionCut>, bounds: Bounds<'_>,
 ) -> Result<Vec<PlotEnvelope>> {
+    let Bounds { maximum, now_ns, epoch, message_bytes } = bounds;
     let mut cycles = BTreeMap::new();
     let mut pending =
         requests.iter().enumerate().map(|(index, request)| (index, request.max_points.unwrap_or(DEFAULT_POINTS))).collect::<Vec<_>>();
@@ -1301,7 +1315,9 @@ mod tests {
     use prost_types::{DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet, field_descriptor_proto::Type};
     use tempfile::TempDir;
 
-    use super::{DEFAULT_POINTS, PlotColumn, PlotPayload, Value, batch, order_categories, plot_analysis_result, snapshots_at, value};
+    use super::{
+        Bounds, DEFAULT_POINTS, PlotColumn, PlotPayload, Value, batch, order_categories, plot_analysis_result, snapshots_at, value,
+    };
     use dokime_protocol::host::evidence::RecordsAppendRequest;
     use dokime_protocol::host::plots::NullableNumber;
     use dokime_protocol::host::plots::{PlotRequest, PlotWindow, SnapshotsListResponse};
@@ -1642,7 +1658,13 @@ mod tests {
                     max_points: Some(budget),
                     ..Default::default()
                 };
-                let envelopes = batch(None, &reader, vec![request.clone()], None, 1000, 0, "epoch", Some(4 * 1024 * 1024)).await.unwrap();
+                let bounds = Bounds {
+                    maximum: 1000,
+                    now_ns: 0,
+                    epoch: "epoch",
+                    message_bytes: Some(4 * 1024 * 1024),
+                };
+                let envelopes = batch(None, &reader, vec![request.clone()], None, bounds).await.unwrap();
                 let payload = envelopes[0].payload.as_ref().unwrap();
                 let columns = &payload.frame.as_ref().unwrap().series;
                 assert_eq!(columns[0].y.len(), budget.min(samples.len() as u64) as usize);
@@ -1728,7 +1750,13 @@ mod tests {
                     response.encoded_len()
                 );
                 if budget == 2000 && technique == Downsample::Auto {
-                    let exact = batch(None, &reader, vec![request], None, 1000, 0, "epoch", Some(response.encoded_len())).await.unwrap();
+                    let bounds = Bounds {
+                        maximum: 1000,
+                        now_ns: 0,
+                        epoch: "epoch",
+                        message_bytes: Some(response.encoded_len()),
+                    };
+                    let exact = batch(None, &reader, vec![request], None, bounds).await.unwrap();
                     assert_eq!(exact, response.envelopes);
                 }
             }
