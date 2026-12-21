@@ -87,7 +87,7 @@ fn native_archive_preserves_file_bytes_and_history() -> Result<(), Box<dyn Error
             let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
             let entry = host.add_managed("content", &super::support::content_fixture()?, &[]).await?;
             let origin = host.materialize(&entry, "content.capture", HashMap::new()).await?;
-            let cycle = host.start_cycle(vec![origin]).await?;
+            let cycle = host.start_cycle(vec![origin], "").await?;
             let execution = cycle.executions[0].clone();
             cycle.wait().await?;
             host.shutdown().await?;

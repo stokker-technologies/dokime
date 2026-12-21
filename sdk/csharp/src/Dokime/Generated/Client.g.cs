@@ -766,7 +766,7 @@ internal sealed class CyclesResource
       yield return response;
     }
   }
-  public async Task<global::Dokime.Clients.CyclesCreateResponse> Create(IReadOnlyList<global::Dokime.Origin> origins, global::Dokime.Metadata metadata, bool continueAutomatically, string sourceCycle, string? requestId = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.CyclesCreateResponse> Create(IReadOnlyList<global::Dokime.Origin> origins, global::Dokime.Metadata metadata, bool continueAutomatically, string sourceCycle, string @operator, string? requestId = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.CyclesCreateRequest
     {
@@ -774,6 +774,7 @@ internal sealed class CyclesResource
       ContinueAutomatically = continueAutomatically,
       SourceCycle = sourceCycle,
       RequestId = requestId ?? Guid.NewGuid().ToString("N"),
+      Operator = @operator,
     };
     request.Origins.Add(origins);
     var method = new Method<global::Dokime.Clients.CyclesCreateRequest, global::Dokime.Clients.CyclesCreateResponse>(MethodType.Unary, "dokime.host.v1.Cycles", "Create",
@@ -1580,12 +1581,13 @@ internal sealed class ExecutionsResource
       yield return response;
     }
   }
-  public async Task<global::Dokime.Clients.ExecutionsCreateResponse> Create(string parent, IReadOnlyList<global::Dokime.Clients.ExecutionBinding> executions, string? requestId = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.ExecutionsCreateResponse> Create(string parent, IReadOnlyList<global::Dokime.Clients.ExecutionBinding> executions, string @operator, string? requestId = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.ExecutionsCreateRequest
     {
       Parent = parent,
       RequestId = requestId ?? Guid.NewGuid().ToString("N"),
+      Operator = @operator,
     };
     request.Executions.Add(executions);
     var method = new Method<global::Dokime.Clients.ExecutionsCreateRequest, global::Dokime.Clients.ExecutionsCreateResponse>(MethodType.Unary, "dokime.host.v1.Executions", "Create",
@@ -1603,13 +1605,14 @@ internal sealed class ExecutionsResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.ExecutionsStartResponse> Start(string name, global::Dokime.Clients.ExecutionMode mode, string? requestId = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.ExecutionsStartResponse> Start(string name, global::Dokime.Clients.ExecutionMode mode, string @operator, string? requestId = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.ExecutionsStartRequest
     {
       Name = name,
       RequestId = requestId ?? Guid.NewGuid().ToString("N"),
       Mode = mode,
+      Operator = @operator,
     };
     var method = new Method<global::Dokime.Clients.ExecutionsStartRequest, global::Dokime.Clients.ExecutionsStartResponse>(MethodType.Unary, "dokime.host.v1.Executions", "Start",
         Marshallers.Create<global::Dokime.Clients.ExecutionsStartRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ExecutionsStartRequest.Parser.ParseFrom(bytes)),

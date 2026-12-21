@@ -258,7 +258,7 @@ fn peer_stream_rows_decode_after_seal_and_bindings_release_after_cancellation() 
         // Complete and Stop Runs; Every Peer Demand Must End Before the Run Seals.
         for cancelled in [false, true] {
             let origin = host.materialize(&entries[0], "capture_fixture.capture.check", Default::default()).await?;
-            let cycle = host.start_cycle(vec![origin]).await?;
+            let cycle = host.start_cycle(vec![origin], "").await?;
             sampled.notified().await;
             entered.notified().await;
             if cancelled {
@@ -283,7 +283,7 @@ fn peer_stream_rows_decode_after_seal_and_bindings_release_after_cancellation() 
         let mut origin = host.materialize(&entries[0], "capture_fixture.capture.check", Default::default()).await?;
         let Some(origin::Kind::PluginRun(run)) = origin.kind.as_mut() else { unreachable!() };
         run.test_case.as_mut().unwrap().streams = vec!["missing_fixture.system".into()];
-        let refusal = match host.start_cycle(vec![origin]).await {
+        let refusal = match host.start_cycle(vec![origin], "").await {
             Ok(_) => panic!("Refuse an Undeclared Stream"),
             Err(error) => error,
         };

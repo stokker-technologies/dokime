@@ -192,7 +192,7 @@ pub async fn admit(client: &Client, cases: Vec<PlannedCase>) -> Result<Vec<Strin
         label: "Story Cycle".into(),
         ..Default::default()
     };
-    let admitted = client.cycles.create(origins, metadata, true, String::new()).await?;
+    let admitted = client.cycles.create(origins, metadata, true, String::new(), "").await?;
     let parent = admitted.cycle.ok_or("Admit Story Cases: Missing Cycle")?.cycle_id;
     let executions = client.executions.list(parent, Default::default(), Default::default(), Default::default()).await?;
     executions

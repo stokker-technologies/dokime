@@ -106,7 +106,7 @@ fn execution_shutdown_joins_runs_after_observer_loss() -> Result<(), Box<dyn Err
                     HashMap::from([("limit".into(), Value { kind: Some(value::Kind::Number(85.0)) })]),
                 )
                 .await?;
-            let cycle = host.start_cycle(vec![origin.clone(), origin.clone()]).await?;
+            let cycle = host.start_cycle(vec![origin.clone(), origin.clone()], "").await?;
             let executions = cycle.executions.clone();
             host.next_prompt(&executions[0]).await?;
             host.next_prompt(&executions[1]).await?;
@@ -117,7 +117,7 @@ fn execution_shutdown_joins_runs_after_observer_loss() -> Result<(), Box<dyn Err
             drop(cycle);
             host.shutdown().await?;
             assert!(host.pending_prompts()?.is_empty());
-            assert!(host.start_cycle(vec![origin]).await.is_err());
+            assert!(host.start_cycle(vec![origin], "").await.is_err());
             let mut saved = Vec::new();
             for (execution, reason) in executions.iter().zip(["Stopped by the Operator", "Stopped: Dokime Closed"]) {
                 let snapshot = host.execution(execution)?;
@@ -160,7 +160,7 @@ fn prompts_settle_answers_and_shutdown_waiters() -> Result<(), Box<dyn Error>> {
                     HashMap::from([("limit".into(), Value { kind: Some(value::Kind::Number(85.0)) })]),
                 )
                 .await?;
-            let cycle = host.start_cycle(vec![origin.clone()]).await?;
+            let cycle = host.start_cycle(vec![origin.clone()], "").await?;
             let execution = cycle.executions[0].clone();
             assert!(!host.capabilities(&execution)?.running);
 
@@ -173,7 +173,7 @@ fn prompts_settle_answers_and_shutdown_waiters() -> Result<(), Box<dyn Error>> {
             assert_stopped(&host.execution(&execution)?.execution, "Stopped by the Operator");
 
             // Shutdown Settles an Unanswered Question and Refuses Late Answers
-            let cycle = host.start_cycle(vec![origin]).await?;
+            let cycle = host.start_cycle(vec![origin], "").await?;
             let execution = cycle.executions[0].clone();
             let question = host.next_prompt(&execution).await?;
             host.shutdown().await?;
@@ -203,7 +203,7 @@ fn sealing_freezes_the_report_download_and_export_deliver() -> Result<(), Box<dy
             {
                 let origin =
                     host.materialize(&entry, "execution.execution.capture", super::support::parameters(17.0, failures, true)).await?;
-                let cycle = host.start_cycle(vec![origin]).await?;
+                let cycle = host.start_cycle(vec![origin], "").await?;
                 let execution = cycle.executions[0].clone();
                 let prompt = host.next_prompt(&execution).await?;
                 if stop {

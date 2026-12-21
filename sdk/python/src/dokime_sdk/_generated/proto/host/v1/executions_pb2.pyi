@@ -266,10 +266,12 @@ class ExecutionsCreateRequest(_message.Message, metaclass=GeneratedProtocolMessa
     PARENT_FIELD_NUMBER: _ClassVar[int]
     EXECUTIONS_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
+    OPERATOR_FIELD_NUMBER: _ClassVar[int]
     parent: str
     executions: _containers.RepeatedCompositeFieldContainer[ExecutionBinding]
     request_id: str
-    def __init__(self, parent: _Optional[str] = ..., executions: _Optional[_Iterable[_Union[ExecutionBinding, _Mapping]]] = ..., request_id: _Optional[str] = ...) -> None: ...
+    operator: str
+    def __init__(self, parent: _Optional[str] = ..., executions: _Optional[_Iterable[_Union[ExecutionBinding, _Mapping]]] = ..., request_id: _Optional[str] = ..., operator: _Optional[str] = ...) -> None: ...
 
 @final
 class ExecutionsCreateResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -286,10 +288,12 @@ class ExecutionsStartRequest(_message.Message, metaclass=GeneratedProtocolMessag
     NAME_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     MODE_FIELD_NUMBER: _ClassVar[int]
+    OPERATOR_FIELD_NUMBER: _ClassVar[int]
     name: str
     request_id: str
     mode: ExecutionMode
-    def __init__(self, name: _Optional[str] = ..., request_id: _Optional[str] = ..., mode: _Optional[_Union[ExecutionMode, str]] = ...) -> None: ...
+    operator: str
+    def __init__(self, name: _Optional[str] = ..., request_id: _Optional[str] = ..., mode: _Optional[_Union[ExecutionMode, str]] = ..., operator: _Optional[str] = ...) -> None: ...
 
 @final
 class ExecutionsStartResponse(_message.Message, metaclass=GeneratedProtocolMessageType):

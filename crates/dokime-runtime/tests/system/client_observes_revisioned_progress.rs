@@ -97,6 +97,7 @@ fn client_observes_revisioned_progress() -> Result<(), Box<dyn Error>> {
                     },
                     false,
                     String::new(),
+                    "",
                     CyclesCreateOptions {
                         request_id: Some(uuid::Uuid::now_v7().to_string()),
                         ..Default::default()
@@ -116,7 +117,7 @@ fn client_observes_revisioned_progress() -> Result<(), Box<dyn Error>> {
             assert!(!error.message().contains(&name));
             assert!(error.message().contains("Start the Execution"));
             assert!(client.executions.get(name.clone()).await?.execution.unwrap().outcome.is_none());
-            client.executions.start(name.clone(), Default::default()).await?;
+            client.executions.start(name.clone(), Default::default(), "").await?;
 
             // Open the Descriptor-Derived Hierarchy and Retain a Durable Read
             let mut watch = client

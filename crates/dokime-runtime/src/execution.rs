@@ -233,7 +233,10 @@ impl Drop for Release {
 /* === Public Functions === */
 
 /// Launch Unstarted Executions of One Cycle Together; Each Is Checked Before Any Starts.
-pub(crate) async fn start_existing_mode(host: ExecutionManager, executions: &[String], mode: ExecutionMode) -> Result<Cycle> {
+pub(crate) async fn start_existing_mode(
+    host: ExecutionManager, executions: &[String], mode: ExecutionMode, operator: &str,
+) -> Result<Cycle> {
+    let operator = dokime_operations::host::executions::create::operator(operator)?;
     let context = host.context("Start Execution")?;
     let mut cycle: Option<String> = None;
     let mut prepared = Vec::with_capacity(executions.len());
@@ -269,15 +272,20 @@ pub(crate) async fn start_existing_mode(host: ExecutionManager, executions: &[St
     }
     let cycle = cycle.ok_or_else(|| Error::Invalid("Start Executions: Select at Least One Execution".into()))?;
     host.register_cycle(&cycle).await?;
+    // Admission serializes starts. Keep the active map available to readers during storage writes.
+    for execution in executions {
+        let cut = host.inner.store.cut(execution)?;
+        if !can_start(&cut, host.is_active(execution)?) {
+            return Err(Error::Invalid(
+                "Start Execution: Reload Controls and Select Unstarted Open PluginRun Evidence Without an Active Run".into(),
+            ));
+        }
+        if cut.execution.operator != operator {
+            host.inner.store.record_operator(execution, &operator)?;
+        }
+    }
     {
         let mut active = lock(&host.inner.active)?;
-        for execution in executions {
-            if !can_start(&host.inner.store.cut(execution)?, active.contains_key(execution)) {
-                return Err(Error::Invalid(
-                    "Start Execution: Reload Controls and Select Unstarted Open PluginRun Evidence Without an Active Run".into(),
-                ));
-            }
-        }
         for (execution, origin, _) in &prepared {
             let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else { unreachable!() };
             active.insert(

@@ -39,6 +39,9 @@ pub(crate) struct Args {
     #[arg(long, help = "Reuse This Identity When Retrying the Same Mutation")]
     request_id: Option<String>,
 
+    #[arg(long, default_value = "", help = "Operator Name Recorded on the Execution")]
+    operator: String,
+
     #[arg(long, help = "Registered Cases File Written by plan register")]
     cases: PathBuf,
 
@@ -74,7 +77,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
         request_id: Some(settings.request_id(args.request_id)?),
     };
     let metadata = Metadata { label: args.label, ..Default::default() };
-    let value = client.cycles.create_with(origins, metadata, true, "", options).await?;
+    let value = client.cycles.create_with(origins, metadata, true, "", args.operator, options).await?;
     if let Some(file) = id_file {
         file.write(value.cycle.iter().map(|cycle| &cycle.cycle_id))?;
     }

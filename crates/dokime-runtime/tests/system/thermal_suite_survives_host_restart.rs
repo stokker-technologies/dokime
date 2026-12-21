@@ -87,7 +87,7 @@ fn thermal_suite_survives_host_restart() -> Result<(), Box<dyn Error>> {
                 let start_ns = host.now_ns();
 
                 // Run the Cycle and Answer the Door Prompt During Hold
-                let cycle = host.start_cycle(vec![origin]).await?;
+                let cycle = host.start_cycle(vec![origin], "").await?;
                 let execution = cycle.executions[0].clone();
                 let prompt = host.next_prompt(&execution).await?;
                 host.answer(

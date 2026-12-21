@@ -248,6 +248,7 @@ impl Client {
                 },
                 false,
                 "",
+                &self.operator,
                 CyclesCreateOptions {
                     request_id: Some(mutations::request_id(options.request_id)?),
                     context: self.context.clone(),
@@ -786,6 +787,7 @@ impl Cycle {
                     case_id: case.identifier.clone(),
                     execution_id,
                 }],
+                &self.client.operator,
                 ExecutionsCreateOptions {
                     request_id: Some(request_id),
                     context: self.client.context.clone(),
@@ -1008,6 +1010,7 @@ impl Execution {
             .start_with(
                 &self.identifier,
                 ExecutionMode::Automatic,
+                &self.client.operator,
                 ExecutionsStartOptions {
                     request_id: Some(mutations::request_id(options.request_id)?),
                     context: self.client.context.clone(),

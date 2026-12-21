@@ -145,6 +145,7 @@ public:
   bool refuse_start = false;
   dokime::host::v1::ExecutionDetail value;
   dokime::host::v1::ExecutionsCreateRequest created;
+  string started_by;
   Status Create(ServerContext *, const dokime::host::v1::ExecutionsCreateRequest *request,
                 dokime::host::v1::ExecutionsCreateResponse *response) override {
     created = *request;
@@ -167,6 +168,7 @@ public:
       return {StatusCode::FAILED_PRECONDITION, "Resolve Execution Admission Before Starting"};
     if (request->mode() != dokime::host::v1::EXECUTION_MODE_AUTOMATIC)
       return {StatusCode::INVALID_ARGUMENT, "Select Automatic Mode"};
+    started_by = request->operator_();
     ++starts;
     *response->mutable_execution() = value;
     return Status::OK;
@@ -416,6 +418,7 @@ TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
   Host host;
   dokime::ConnectionSettings settings;
   settings.remote = host.endpoint;
+  settings.operator_name = "Ada";
   auto client = dokime::connect(settings);
   auto cycle = client.cycle("Capture", "cycle-request");
   harmos::FileReference reference;
@@ -426,6 +429,7 @@ TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
       client.cases().materialize("example.capture.confirmation", "example", "example.capture",
                                  {{"limit", {dokime::Scalar{UINT64_MAX}}}, {"project", {dokime::Scalar{project}}}}, "case-request");
   REQUIRE(cases.size() == 1);
+  REQUIRE(host.cycles.created.operator_() == "Ada");
   REQUIRE(host.cycles.created.origins().empty());
   REQUIRE_FALSE(host.cycles.created.continue_automatically());
   REQUIRE(host.cases.created.plan().selections(0).parameters(0).value().values(0).unsigned_integer() == UINT64_MAX);
@@ -435,6 +439,7 @@ TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
   auto test_case = client.cases().get(cases.front().identifier());
   REQUIRE(std::get<std::uint64_t>(test_case.parameters().at("limit").value) == UINT64_MAX);
   auto execution = cycle.execution(test_case, "execution-request");
+  REQUIRE(host.executions.created.operator_() == "Ada");
   const auto first_id = execution.identifier();
   REQUIRE(cycle.execution(test_case, "execution-request").identifier() == first_id);
   REQUIRE(cycle.execution(test_case, "another-request").identifier() != first_id);
@@ -445,6 +450,7 @@ TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
   REQUIRE(host.executions.starts == 0);
   REQUIRE_FALSE(progress.next()->sealed);
   REQUIRE(host.executions.starts == 1);
+  REQUIRE(host.executions.started_by == "Ada");
   REQUIRE(progress.next()->sealed);
   REQUIRE_FALSE(progress.next());
   REQUIRE(execution.seal().status == dokime::ResultStatus::Passed);

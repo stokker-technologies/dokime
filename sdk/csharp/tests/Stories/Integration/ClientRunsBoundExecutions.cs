@@ -21,6 +21,9 @@ public sealed class ClientRunsBoundExecutions
     var progress = new List<Progress>();
     await foreach (var frame in execution.RunAsync())
       progress.Add(frame);
+    Assert.Equal("Ada", backend.Requests.OfType<Dokime.Clients.CyclesCreateRequest>().Single().Operator);
+    Assert.Equal("Ada", backend.Requests.OfType<Dokime.Clients.ExecutionsCreateRequest>().Single().Operator);
+    Assert.Equal("Ada", backend.Requests.OfType<Dokime.Clients.ExecutionsStartRequest>().Single().Operator);
     Assert.Equal(2, progress.Count);
     Assert.False(progress[0].Sealed);
     Assert.True(progress[1].Sealed);
@@ -133,5 +136,5 @@ public sealed class ClientRunsBoundExecutions
     await client.CloseAsync();
   }
 
-  private static Client Connect(FakeBackend backend) => new(backend, headers: new Grpc.Core.Metadata { { "authorization", "Bearer test-token" } });
+  private static Client Connect(FakeBackend backend) => new(backend, headers: new Grpc.Core.Metadata { { "authorization", "Bearer test-token" } }) { Operator = "Ada" };
 }

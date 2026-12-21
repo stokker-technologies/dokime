@@ -114,6 +114,7 @@ class _StreamMetadata(UnaryStreamClientInterceptor):
 async def connect(
     target: str | Path | None = None,
     *,
+    operator: str = "",
     connect_timeout: float = _CONNECT_TIMEOUT_S,
     reconnect_timeout: float = _RECONNECT_TIMEOUT_S,
     certificate_pem: str | None = None,
@@ -143,7 +144,9 @@ async def connect(
     failures: list[Failure] = []
     for selected in endpoints:
         try:
-            return await _connect_endpoint(selected, connect_timeout, reconnect_timeout, certificate_pem, access_key, expected_backend_id)
+            return await _connect_endpoint(
+                selected, connect_timeout, reconnect_timeout, certificate_pem, access_key, expected_backend_id, operator
+            )
         except AioRpcError as error:
             failure = transport_error("connect", error).value
             failure.details["connection_endpoint"] = selected
@@ -185,6 +188,7 @@ async def _connect_endpoint(
     certificate_pem: str | None,
     access_key: str | None,
     expected_backend_id: str | None,
+    operator: str,
 ) -> Client:
     endpoint = _endpoint(selected)
     metadata = (("authorization", f"Bearer {access_key}"),) if access_key else ()
@@ -199,7 +203,7 @@ async def _connect_endpoint(
         channel = insecure_channel(endpoint.netloc, interceptors=interceptors)
     wire = dokime_sdk._generated.client.Client(channel)
     wire._owned_channel = channel
-    client = Client._bind(wire, selected, reconnect_timeout)
+    client = Client._bind(wire, selected, reconnect_timeout, operator)
     try:
         await wait_for(_ready(channel, wire, expected_backend_id), connect_timeout)
         return client

@@ -22,6 +22,7 @@ public sealed record ConnectionSettings
   {
     get; init;
   }
+  public string Operator { get; init; } = "";
   public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(30);
 }
 

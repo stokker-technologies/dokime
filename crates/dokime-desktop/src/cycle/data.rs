@@ -219,7 +219,7 @@ pub(super) async fn control(h: host::Session, name: String, label: &str) -> Resu
     match label {
         "Start" => {
             executions
-                .start_with(name, api::ExecutionMode::Automatic, api::ExecutionsStartOptions { context, ..Default::default() })
+                .start_with(name, api::ExecutionMode::Automatic, "", api::ExecutionsStartOptions { context, ..Default::default() })
                 .await?;
         }
         "Stop" => {

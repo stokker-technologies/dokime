@@ -42,6 +42,7 @@ pub(super) const RECONNECT_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub struct ConnectionSettings {
     pub target: Option<String>,
+    pub operator: String,
     pub connect_timeout: Duration,
 
     /// Watches, Follows and Closing Calls Keep Reopening Until the Host Stays Unreachable This Long.
@@ -62,6 +63,7 @@ impl Default for ConnectionSettings {
     fn default() -> Self {
         Self {
             target: None,
+            operator: String::new(),
             connect_timeout: Duration::from_secs(30),
             reconnect_timeout: RECONNECT_TIMEOUT,
             certificate_pem: None,
@@ -131,6 +133,7 @@ pub async fn connect_with(settings: ConnectionSettings) -> Result<Client> {
             )?;
             let mut client = Client::from_channel(channel, bounds)?;
             client.context = context.clone();
+            client.operator = settings.operator.clone();
             client.reconnect_timeout = settings.reconnect_timeout;
             if let Some(expected) = &identity {
                 let reply = client.resources.status.get_with(StatusGetOptions { context: context.clone() }).await?;

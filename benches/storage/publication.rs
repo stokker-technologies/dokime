@@ -178,7 +178,7 @@ impl Fixture {
             },
         )]);
         let origin = host.materialize(&plugin, template, parameters).await.unwrap();
-        let cycle = host.start_cycle(vec![origin]).await.unwrap();
+        let cycle = host.start_cycle(vec![origin], "").await.unwrap();
         let execution = cycle.executions[0].clone();
         Self {
             host,

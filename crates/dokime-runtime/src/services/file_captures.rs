@@ -633,7 +633,7 @@ fn sealing_stops_a_running_stream_after_its_final_pass() -> Proof {
         let cases = client.cases().materialize::<()>().await?;
         let cycle = client.cycle("Capture").await?;
         let execution = cycle.execution(&cases[0]).await?.identifier().to_owned();
-        let run = host.start_execution(&execution).await?;
+        let run = host.start_execution(&execution, "").await?;
         gate.running.notified().await;
 
         // Start a Stream Nothing Stops, Then Write to the Log

@@ -214,7 +214,7 @@ pub trait Host: Send + Sync {
     fn running(&self) -> bool;
     fn signal_change(&self);
     fn spawn_work(&self, work: Pin<Box<dyn Future<Output = ()> + Send>>) -> Result<()>;
-    async fn start_existing(&self, execution: &str, mode: ExecutionMode) -> Result<StartedCycle>;
+    async fn start_existing(&self, execution: &str, mode: ExecutionMode, operator: &str) -> Result<StartedCycle>;
     fn control_execution(&self, execution: &str, action: RunAction) -> Result<()>;
     async fn submit_command(&self, request: CommandsCreateRequest) -> Result<ExecutionCommandReceipt>;
     fn now_ns(&self) -> i64;

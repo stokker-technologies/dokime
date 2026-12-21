@@ -895,7 +895,6 @@ using ::dokime::host::v1::SettingsSectionOwner;
 using ::dokime::host::v1::SyncSettings;
 using ::dokime::host::v1::TelemetryPreferences;
 using ::dokime::host::v1::ThemeMode;
-using ::dokime::host::v1::WorkstationSettings;
 inline constexpr auto DENSITY_UNSPECIFIED = static_cast<::dokime::host::v1::Density>(0);
 inline constexpr auto DENSITY_COMFORTABLE = static_cast<::dokime::host::v1::Density>(1);
 inline constexpr auto DENSITY_COMPACT = static_cast<::dokime::host::v1::Density>(2);

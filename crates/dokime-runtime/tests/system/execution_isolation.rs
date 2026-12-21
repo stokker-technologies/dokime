@@ -568,6 +568,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
                     },
                     false,
                     String::new(),
+                    "",
                 )
                 .await?
                 .cycle
@@ -577,7 +578,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
             let executions = entries.into_iter().map(|entry| entry.summary.unwrap().execution_id).collect::<Vec<_>>();
             let reference = support::native_file(&client, "scope-probe-file", &executions[0], &[1, 2, 3]).await?;
             *file.lock().unwrap() = Some(reference);
-            client.executions.start(executions[0].clone(), ExecutionMode::Automatic).await?;
+            client.executions.start(executions[0].clone(), ExecutionMode::Automatic, "").await?;
             let mut watch = client.executions.progress.watch(executions[0].clone()).await?;
             while watch.next().await?.is_some() {}
             let completed = client.executions.get(executions[0].clone()).await?.execution.unwrap();
@@ -612,8 +613,8 @@ fn execution_isolation() -> Result<(), Box<dyn Error>> {
             let first = host.materialize(&entry, "execution.execution.capture", support::parameters(11.0, 0, true)).await?;
             let second = host.materialize(&entry, "execution.execution.capture", support::parameters(22.0, 0, true)).await?;
             let third = host.materialize(&entry, "execution.execution.capture", support::parameters(33.0, 0, true)).await?;
-            let cycle = host.start_cycle(vec![first, second]).await?;
-            let other = host.start_cycle(vec![third]).await?;
+            let cycle = host.start_cycle(vec![first, second], "").await?;
+            let other = host.start_cycle(vec![third], "").await?;
             let executions = [&cycle.executions[0], &cycle.executions[1], &other.executions[0]];
             let mut prompts = Vec::new();
             for execution in executions {
@@ -681,8 +682,8 @@ fn concurrent_execution_clocks_advance_independently() -> Result<(), Box<dyn Err
             let entry = host.add_managed("execution", &support::execution_fixture()?, &[]).await?;
             let first = host.materialize(&entry, "execution.execution.capture", support::parameters(11.0, 0, true)).await?;
             let second = host.materialize(&entry, "execution.execution.capture", support::parameters(22.0, 0, true)).await?;
-            let left = host.start_cycle(vec![first]).await?;
-            let right = host.start_cycle(vec![second]).await?;
+            let left = host.start_cycle(vec![first], "").await?;
+            let right = host.start_cycle(vec![second], "").await?;
             let left_id = left.executions[0].clone();
             let right_id = right.executions[0].clone();
             let left_prompt = host.next_prompt(&left_id).await?;

@@ -60,7 +60,7 @@ fn step_failure_and_retries() -> Result<(), Box<dyn Error>> {
             for failures in [1, 2] {
                 let origin =
                     host.materialize(&entry, "execution.execution.capture", super::support::parameters(17.0, failures, true)).await?;
-                let cycle = host.start_cycle(vec![origin]).await?;
+                let cycle = host.start_cycle(vec![origin], "").await?;
                 let execution = &cycle.executions[0];
                 let prompt = host.next_prompt(execution).await?;
                 super::support::answer(&host, execution, prompt)?;
