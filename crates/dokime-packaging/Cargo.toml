@@ -16,11 +16,12 @@ version = { workspace = true }
 
 [features]
 default = []
+icons = ["image/ico"]
 installer = [
   "dep:flate2",
   "dep:handlebars",
   "image/bmp",
-  "image/ico",
+  "icons",
   "dep:rustls",
   "dep:tar",
   "dep:tauri-bundler",

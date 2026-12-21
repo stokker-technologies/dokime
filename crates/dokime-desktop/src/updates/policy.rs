@@ -6,10 +6,7 @@
 //
 // ***
 
-use dokime_packaging::organization::{
-    self,
-    policy::{Mode, Source, UpdatePolicy},
-};
+use dokime_packaging::organization::policy::{Mode, Source, UpdatePolicy};
 use dokime_runtime::policy::Policy;
 use serde::{Deserialize, Serialize};
 
@@ -43,15 +40,7 @@ pub(crate) struct PolicySource {
 
 pub(crate) fn organization() -> Result<Option<UpdatePolicy>, String> {
     let enforced = Policy::read().map_err(|_| "Cannot read organization policy")?;
-    let installed =
-        std::env::current_exe().ok().and_then(|exe| dokime_packaging::installation::directory(&exe).ok().and_then(organization::installed));
-    let mut pack = installed
-        .as_deref()
-        .map(organization::read)
-        .transpose()?
-        .and_then(|pack| pack.manifest.get("updates").cloned())
-        .map(|value| value.try_into().map_err(|_| "Invalid organization update settings"))
-        .transpose()?;
+    let mut pack = crate::organization::installed_updates()?;
     if enforced.update_manifest.is_some() || enforced.update_mode.is_some() {
         let policy = pack.get_or_insert_with(|| UpdatePolicy { mode: Mode::Manual, ..Default::default() });
         if let Some(manifest) = enforced.update_manifest {

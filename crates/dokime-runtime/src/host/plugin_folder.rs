@@ -17,7 +17,7 @@
 
 // Standard Library Imports
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt::Display,
     fs, io,
     path::{Path, PathBuf},
@@ -97,6 +97,7 @@ struct Wanted {
 #[derive(Default)]
 pub(crate) struct Folders {
     files: HashMap<PathBuf, Scanned>,
+    refused: BTreeSet<PathBuf>,
     /// Entry Names the Folders Backed at the Last Scan, With Their Bundle Digests.
     backed: BTreeMap<String, Vec<u8>>,
 }
@@ -250,7 +251,7 @@ impl Host {
         }
         let installed = installing.join_all().await.into_iter().flatten().collect::<Vec<_>>();
         // Remote Entries Have No File; They Return at Start From Their Saved Address.
-        if starting {
+        if starting && self.policy.allows_plugin_install() {
             for (name, entry) in &saved {
                 let Some(address) = &entry.address else { continue };
                 if entries.contains_key(name) || wanted.contains_key(name) {
@@ -316,12 +317,23 @@ impl Host {
                     self.report_plugin_admission_failure(&directory, error);
                     Vec::new()
                 });
+                // Refuse user files once per path before they can shadow a shipped plugin.
+                if origin.is_empty()
+                    && let Err(error) = self.policy.require_plugin_install()
+                {
+                    let refused = paths.into_iter().collect::<BTreeSet<_>>();
+                    for path in refused.difference(&folders.refused) {
+                        self.report_plugin_failure(path, error.to_string());
+                    }
+                    folders.refused = refused;
+                    return (origin, Vec::new());
+                }
                 (origin, paths)
             })
             .collect();
         let mut read = self.read_bundles(folders, listed.iter().flat_map(|(_, paths)| paths));
         let mut wanted = BTreeMap::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         for (origin, paths) in listed {
             let mut named = BTreeMap::new();
             for path in paths {
@@ -569,7 +581,10 @@ impl Host {
     }
 
     pub(super) fn report_plugin_admission_failure(&self, path: &Path, reason: impl Display) {
-        let message = format!("Install Plugin {}: {reason}; Repair or Remove This Bundle", path.display());
+        self.report_plugin_failure(path, format!("Install Plugin {}: {reason}; Repair or Remove This Bundle", path.display()));
+    }
+
+    fn report_plugin_failure(&self, path: &Path, message: String) {
         tracing::error!(file = %path.display(), %message, "Plugin Admission Failed");
         if let Ok(mut failures) = super::lock(&self.plugin_admission_failures) {
             let name = format!("plugins/{}", path.display());
@@ -722,6 +737,86 @@ fn remove(path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::policy::{INSTALL_DISABLED, Policy};
+    use crate::services::{self, growing_artifacts};
+    use dokime_test_support::credentials;
+
+    #[test]
+    fn only_shipped_plugins_start_when_installs_are_disabled() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        credentials::run(Box::pin(async {
+            crate::process::own_descendants()?;
+            let profile = std::env::var("TEST_PROFILE").unwrap_or_else(|_| "dev".into());
+            let target = if cfg!(windows) { "windows-x86_64" } else { "linux-x86_64" };
+            let fixtures =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/build").join(profile).join(target).join("fixtures/host");
+            let bundle = |name: &str, fixture: &str| {
+                let executable = fixtures.join(format!("dokime-rust-{fixture}{}", std::env::consts::EXE_SUFFIX));
+                let identity = harmos_runtime::bundle::Identity {
+                    name: name.into(),
+                    version: "1.0.0".parse().unwrap(),
+                    description: String::new(),
+                    package: Default::default(),
+                };
+                bundle::create(&executable, &[], identity, None).unwrap()
+            };
+            let installation = credentials::tempdir()?;
+            let shipped = installation.path().join(installation::PLUGINS);
+            fs::create_dir(&shipped)?;
+            fs::write(shipped.join("shipped.dokime"), bundle("shipped", "plugin"))?;
+            let user = bundle("added", "thermal");
+            for allowed in [false, true] {
+                let root = credentials::tempdir()?;
+                let mut settings = growing_artifacts::settings();
+                settings.installation = Some(installation.path().into());
+                let policy = Policy {
+                    plugin_install: Some(allowed),
+                    ..Default::default()
+                };
+                let mut host = Host::open_store(root.path(), settings, policy)?;
+                host.assembly = Some(Arc::new(Box::pin(services::assemble(&host, root.path(), &growing_artifacts::operations())).await?));
+                // Drive the watcher's scans directly, without a timer or a competing background scan.
+                let mut folders = Folders::default();
+                host.scan_plugin_folders(&mut folders, true).await?;
+                host.await_plugin_ready("shipped").await?;
+                fs::create_dir_all(host.plugins_folder())?;
+                fs::write(host.plugins_folder().join("added.dokime"), &user)?;
+                let added = host.scan_plugin_folders(&mut folders, false).await?;
+                if allowed {
+                    assert_eq!(added[0].0, "added");
+                    host.await_plugin_ready("added").await?;
+                } else {
+                    assert!(added.is_empty());
+                    assert_eq!(lock(&host.plugin_admission_failures)?.pop().unwrap().1, INSTALL_DISABLED);
+                    host.scan_plugin_folders(&mut folders, false).await?;
+                    let context = host.plugin_context("Test Plugin Policy")?;
+                    assert!(!context.host.plugins().await?.iter().any(|entry| entry.name == "added"));
+                    assert_eq!(host.add_managed("added", Path::new("missing"), &[]).await.unwrap_err().to_string(), INSTALL_DISABLED);
+                    assert_eq!(host.add_remote("remote", "invalid").await.unwrap_err().to_string(), INSTALL_DISABLED);
+                    // A caller-supplied origin cannot claim the installation directory's exemption.
+                    let transport = harmos_runtime::grpc::Settings {
+                        address: "127.0.0.1:0".parse()?,
+                        ..Default::default()
+                    };
+                    let listener = host.assembly.as_ref().unwrap().runtime.grpc().attach(transport).await?;
+                    let endpoint = format!("http://{}", listener.local_addr());
+                    let mut client = dokime_protocol::host::plugins_client::PluginsClient::connect(endpoint).await?;
+                    let request = dokime_protocol::host::PluginsCreateRequest {
+                        origin: Some(INSTALLATION_ORIGIN.into()),
+                        bundle: Some(Default::default()),
+                        ..Default::default()
+                    };
+                    let error = client.create(request).await.unwrap_err();
+                    assert_eq!(error.code(), tonic::Code::PermissionDenied, "{error}");
+                    assert_eq!(error.message(), INSTALL_DISABLED);
+                    drop(client);
+                    listener.detach().await?;
+                }
+                assert!(lock(&host.plugin_admission_failures)?.is_empty());
+                host.shutdown().await?;
+            }
+            Ok(())
+        }))
+    }
 
     #[test]
     fn saved_entries_keep_settings_and_default_to_enabled() {

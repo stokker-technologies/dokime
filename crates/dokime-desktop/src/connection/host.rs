@@ -42,14 +42,11 @@ use dokime_client_internal::BackendOverviewGetOptions;
 use dokime_client_internal::OperationsListOptions;
 use dokime_client_internal::StatusGetOptions;
 use dokime_sdk::StorageTransferSettings;
-use harmos_protocol::host::plugin_placement;
 
 use super::ConnectionTarget;
-use dokime_client_internal::{CallOptions, PluginsCreateOptions, PluginsWatchOptions};
+use dokime_client_internal::{CallOptions, PluginsWatchOptions};
 use dokime_runtime::{failure_text, status_failure};
-use dokime_sdk::FileReference;
 use harmos_protocol::host::PluginEntry;
-use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginValue};
 
 use dokime_runtime::services::LocalCredential;
 use dokime_runtime::{HostSettings, services};
@@ -64,9 +61,6 @@ use dokime_client_internal::host::StatusGetResponse;
 use dokime_client_internal::{Client, ClientSettings};
 
 /* === Constants === */
-
-/// How Long an Install May Take: the Host Answers Once the Plugin Is Ready, and a First Start May Build Its Environment.
-const INSTALL_TIMEOUT: Duration = Duration::from_secs(360);
 
 /* === Macros === */
 
@@ -184,28 +178,6 @@ impl Session {
                 Err(failure.expect("validated pairing endpoints"))
             }
         }
-    }
-
-    /// Install a managed bundle, or upgrade the plugin it declares in place.
-    ///
-    /// The host stops the running bundle, starts the new one and answers once it is ready; when the new
-    /// bundle fails it brings the previous one back and answers with the failure.
-    pub async fn install_plugin(&self, plugin: &str, file: FileReference) -> Result<PluginEntry, Error> {
-        let placement = PluginPlacement {
-            kind: Some(plugin_placement::Kind::Managed(PluginManaged { sha256: file.sha256.clone() })),
-        };
-        let installing = self.with_timeout(INSTALL_TIMEOUT);
-        let options = PluginsCreateOptions {
-            bundle: Some(file),
-            context: installing.call_options()?,
-            ..Default::default()
-        };
-        installing
-            .execute(
-                "Plugins.Create",
-                installing.client.plugins.create_with(plugin.to_owned(), placement, PluginValue { enabled: true }, options),
-            )
-            .await
     }
 
     pub fn call_options(&self) -> Result<CallOptions, Error> {
