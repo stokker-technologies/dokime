@@ -73,69 +73,61 @@ pub(crate) trait Followed: Send + 'static {
 /// Send the List, Then Read It Again After Each Change. The First Change After a Quiet Spell Is Read at Once; Changes
 /// Arriving Within the Refresh Interval of the Last Pass Join One Pass, So a Burst of Logs or Samples Costs One Read.
 pub(crate) async fn follow<F: Followed>(context: &Context, mut followed: F) -> Result<Output<F::Frame>> {
-    crate::host::complete(F::ID, context.settings.watch_timeout, async {
-        let mut storage = match F::WAKES {
-            Wakes::Runtime => None,
-            Wakes::Evidence => Some(context.host.store().subscribe_evidence()),
-        };
-        let mut runtime = context.host.changes();
-        let first = followed.read(context).await?;
-        let interval = context.host.store().storage_settings().previews.refresh_interval;
-        let context = context.clone();
-        let (sender, output) = mpsc::channel(context.settings.stream_buffer);
-        tokio::spawn(async move {
-            let work = async {
-                let mut page = first;
-                let mut opening = true;
-                let mut started = Instant::now();
-                loop {
-                    let (frame, more) = followed.frame(page, opening);
-                    if sender.send(Ok(frame)).await.is_err() {
-                        return;
-                    }
-                    if !more {
-                        if context.host.shutting_down() || followed.finished(&context) {
-                            return;
-                        }
-                        tokio::select! {
-                            _ = sender.closed() => return,
-                            changed = changed(storage.as_mut()) => if changed.is_err() { return },
-                            changed = runtime.changed() => if changed.is_err() { return },
-                        }
-                        tokio::select! {
-                            _ = sender.closed() => return,
-                            () = time::sleep_until(started + interval) => {},
-                        }
-                        // The Pass Below Reads Every Change Seen So Far.
-                        if let Some(storage) = storage.as_mut() {
-                            storage.borrow_and_update();
-                        }
-                        runtime.borrow_and_update();
-                        opening = false;
-                        followed.restart();
-                        started = Instant::now();
-                    }
-                    page = match followed.read(&context).await {
-                        Ok(page) => page,
-                        Err(error) => {
-                            let failure = Failure {
-                                code: "resync_required".into(),
-                                message: format!("{}: {error}", F::ID),
-                                ..Default::default()
-                            };
-                            let _ = sender.send(Ok(F::resync(failure))).await;
-                            return;
-                        }
+    let mut storage = match F::WAKES {
+        Wakes::Runtime => None,
+        Wakes::Evidence => Some(context.host.store().subscribe_evidence()),
+    };
+    let mut runtime = context.host.changes();
+    let first = followed.read(context).await?;
+    let interval = context.host.store().storage_settings().previews.refresh_interval;
+    let context = context.clone();
+    let (sender, output) = mpsc::channel(context.settings.stream_buffer);
+    tokio::spawn(async move {
+        let mut page = first;
+        let mut opening = true;
+        let mut started = Instant::now();
+        loop {
+            let (frame, more) = followed.frame(page, opening);
+            if sender.send(Ok(frame)).await.is_err() {
+                return;
+            }
+            if !more {
+                if context.host.shutting_down() || followed.finished(&context) {
+                    return;
+                }
+                tokio::select! {
+                    _ = sender.closed() => return,
+                    changed = changed(storage.as_mut()) => if changed.is_err() { return },
+                    changed = runtime.changed() => if changed.is_err() { return },
+                }
+                tokio::select! {
+                    _ = sender.closed() => return,
+                    () = time::sleep_until(started + interval) => {},
+                }
+                // The Pass Below Reads Every Change Seen So Far.
+                if let Some(storage) = storage.as_mut() {
+                    storage.borrow_and_update();
+                }
+                runtime.borrow_and_update();
+                opening = false;
+                followed.restart();
+                started = Instant::now();
+            }
+            page = match followed.read(&context).await {
+                Ok(page) => page,
+                Err(error) => {
+                    let failure = Failure {
+                        code: "resync_required".into(),
+                        message: format!("{}: {error}", F::ID),
+                        ..Default::default()
                     };
+                    let _ = sender.send(Ok(F::resync(failure))).await;
+                    return;
                 }
             };
-            if time::timeout(context.settings.watch_timeout, work).await.is_err() {
-                let _ = sender.try_send(Err(crate::host::reopen(F::ID)));
-            }
-        });
-        Ok(ReceiverStream::new(output))
-    })
-    .await
+        }
+    });
+    Ok(ReceiverStream::new(output))
 }
 
 /* === Private Functions === */
