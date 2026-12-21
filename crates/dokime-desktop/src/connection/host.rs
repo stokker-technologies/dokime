@@ -277,7 +277,8 @@ impl Session {
                         event = watch.next() => event,
                     };
                     let event = match event {
-                        Ok(event) => event.event,
+                        Ok(Some(event)) => event.event,
+                        Ok(None) => return,
                         Err(status) if status.code() == Code::DeadlineExceeded => break,
                         Err(status) => {
                             log_failure("Plugins.Watch", status.code(), &status_failure(&status), "");
@@ -532,6 +533,10 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
 /// The longest a host watch runs before the host ends it; watchers reopen at that point.
 pub(crate) const WATCH_TIMEOUT: Duration = Duration::from_secs(3600);
 
+pub(crate) fn reopen<T>(live: bool, reply: &Result<T, Status>) -> bool {
+    live && matches!(reply, Err(status) if status.code() == Code::DeadlineExceeded)
+}
+
 pub(crate) struct Watch<T> {
     opened: Instant,
     stream: Watching<T>,
@@ -540,32 +545,30 @@ pub(crate) struct Watch<T> {
 impl<T: Send + 'static> Watch<T> {
     pub(crate) async fn open(open: impl Future<Output = Result<Watching<T>, Status>>) -> Result<Self, Status> {
         let opened = Instant::now();
-        let stream = watch_reply(opened, open.await.map(Some)).await?;
+        let stream = throttle(opened, open.await).await?;
         Ok(Self { opened, stream })
     }
 
-    pub(crate) async fn next(&mut self) -> Result<T, Status> {
+    pub(crate) async fn next(&mut self) -> Result<Option<T>, Status> {
         watch_reply(self.opened, self.stream.next().await).await
     }
 }
 
-/// Desktop readers already reopen on DeadlineExceeded. Hosts may finish cleanly or
-/// send a transport error near the hourly deadline. Limit rapid reopens to one per second.
-async fn watch_reply<T>(opened: Instant, reply: Result<Option<T>, Status>) -> Result<T, Status> {
-    match reply {
-        Ok(Some(value)) => return Ok(value),
-        Err(status) if status.code() != Code::DeadlineExceeded && !expired(opened) => return Err(status),
-        Ok(None) | Err(_) => {}
+/// Hosts may finish cleanly or send a transport error near the hourly deadline; both reopen.
+async fn watch_reply<T>(opened: Instant, reply: Result<Option<T>, Status>) -> Result<Option<T>, Status> {
+    let ended = matches!(&reply, Ok(None) | Err(_)) && opened.elapsed() + Duration::from_secs(60) >= WATCH_TIMEOUT;
+    if ended {
+        return Err(Status::deadline_exceeded("Watch ended"));
     }
-    let retry = opened + Duration::from_secs(1);
-    if retry > Instant::now() {
-        tokio::time::sleep_until(retry).await;
-    }
-    Err(Status::deadline_exceeded("Watch ended"))
+    throttle(opened, reply).await
 }
 
-fn expired(opened: Instant) -> bool {
-    opened.elapsed() + Duration::from_secs(60) >= WATCH_TIMEOUT
+/// Limit rapid deadline retries to one per second.
+async fn throttle<T>(opened: Instant, reply: Result<T, Status>) -> Result<T, Status> {
+    if matches!(&reply, Err(status) if status.code() == Code::DeadlineExceeded) && opened.elapsed() < Duration::from_secs(1) {
+        tokio::time::sleep_until(opened + Duration::from_secs(1)).await;
+    }
+    reply
 }
 
 /* === Private Functions === */
@@ -640,30 +643,41 @@ mod tests {
     use super::{log_failure, log_plugin_failure};
 
     #[tokio::test(start_paused = true)]
-    async fn clean_watch_ends_reopen_at_the_deadline_and_throttle_immediate_repeats() {
+    async fn watch_deadlines_reopen_and_throttle_immediate_repeats() {
         use tokio::time::{Duration, Instant, advance};
 
         let opened = Instant::now();
         advance(super::WATCH_TIMEOUT).await;
         let deadline = Instant::now();
-        assert_eq!(super::watch_reply::<()>(opened, Ok(None)).await.unwrap_err().code(), Code::DeadlineExceeded);
+        let reply = super::watch_reply::<()>(opened, Ok(None)).await;
+        assert!(super::reopen(true, &reply));
+        assert!(!super::reopen(false, &reply));
+        assert_eq!(reply.unwrap_err().code(), Code::DeadlineExceeded);
         assert_eq!(Instant::now(), deadline);
         for _ in 0..2 {
             let opened = Instant::now();
-            assert_eq!(super::watch_reply(opened, Ok(Some(7))).await.unwrap(), 7);
-            assert_eq!(super::watch_reply::<()>(opened, Ok(None)).await.unwrap_err().code(), Code::DeadlineExceeded);
+            assert_eq!(super::watch_reply(opened, Ok(Some(7))).await.unwrap(), Some(7));
+            let deadline = tonic::Status::deadline_exceeded("Watch ended");
+            let reply = super::watch_reply::<()>(opened, Err(deadline)).await;
+            assert!(super::reopen(true, &reply));
+            assert_eq!(reply.unwrap_err().code(), Code::DeadlineExceeded);
             assert!(opened.elapsed() >= Duration::from_secs(1));
         }
         let refusal = tonic::Status::permission_denied("denied");
         assert_eq!(super::watch_reply::<()>(Instant::now(), Err(refusal)).await.unwrap_err().code(), Code::PermissionDenied);
     }
 
-    #[test]
-    fn a_watch_expires_only_near_its_deadline() {
-        let now = tokio::time::Instant::now();
-        assert!(!super::expired(now));
-        let near = now.checked_sub(super::WATCH_TIMEOUT - std::time::Duration::from_secs(30)).expect("an hour back");
-        assert!(super::expired(near));
+    #[tokio::test(start_paused = true)]
+    async fn sealed_watches_stop_on_clean_close_and_live_ones_reopen_near_the_deadline() {
+        let opened = tokio::time::Instant::now();
+        let reply = super::watch_reply::<()>(opened, Ok(None)).await;
+        assert!(!super::reopen(false, &reply));
+        assert!(!super::reopen(true, &reply));
+        assert_eq!(reply.unwrap(), None);
+        tokio::time::advance(super::WATCH_TIMEOUT - std::time::Duration::from_secs(30)).await;
+        let near = super::watch_reply::<()>(opened, Ok(None)).await;
+        assert!(!super::reopen(false, &near));
+        assert!(super::reopen(true, &near));
     }
     use harmos_protocol::host::PluginEntry;
     use harmos_protocol::model::Failure;

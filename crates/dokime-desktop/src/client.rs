@@ -36,7 +36,7 @@ pub fn unary<T: 'static, R: Send + 'static>(
 
 pub fn follow<T: 'static, R: Send + 'static>(
     cx: &Context<T>, open: impl Future<Output = Result<Watching<R>, Status>> + Send + 'static,
-    mut deliver: impl FnMut(&mut T, Result<R, Status>, &mut Context<T>) + 'static,
+    mut deliver: impl FnMut(&mut T, Result<Option<R>, Status>, &mut Context<T>) + 'static,
 ) -> Task<()> {
     let mut replies = forward(cx.global::<HostRuntime>().0.handle(), move |tx| async move {
         let mut watch = match crate::connection::host::Watch::open(open).await {
@@ -48,8 +48,8 @@ pub fn follow<T: 'static, R: Send + 'static>(
         };
         loop {
             let reply = watch.next().await;
-            let failed = reply.is_err();
-            if tx.send(reply).await.is_err() || failed {
+            let finished = !matches!(reply, Ok(Some(_)));
+            if tx.send(reply).await.is_err() || finished {
                 break;
             }
         }

@@ -107,7 +107,7 @@ impl Session {
             },
             |this, result, cx| {
                 let frame = match result {
-                    Ok(frame) if frame.resync_required.is_none() => frame,
+                    Ok(Some(frame)) if frame.resync_required.is_none() => frame,
                     other => {
                         let immediate = matches!(other,Err(ref e) if e.code()==tonic::Code::DeadlineExceeded);
                         if !immediate {

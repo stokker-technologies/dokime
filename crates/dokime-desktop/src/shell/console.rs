@@ -234,8 +234,9 @@ impl Console {
                         .await
                 },
                 |this, result, cx| match result {
-                    Ok(batch) if batch.events.is_empty() => {}
-                    Ok(batch) => {
+                    Ok(None) => this.retry(tonic::Status::unavailable("Console disconnected. Reconnecting…"), cx),
+                    Ok(Some(batch)) if batch.events.is_empty() => {}
+                    Ok(Some(batch)) => {
                         if !this.visible {
                             this.unseen += batch.events.len();
                         }

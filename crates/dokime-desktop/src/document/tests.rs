@@ -274,13 +274,40 @@ fn cycle_evidence_uses_each_owner_scope_after_completion(cx: &mut TestAppContext
     act(window, cx, |w, _| assert_eq!(w.find("document-notice").label(), Some("Loading Document")));
     doc.update(cx, |d, cx| {
         d.receive(completion, cx);
-        assert_eq!(d.scopes, [(Records, records), (Artifacts, files), (Traceability, trace)]);
+        let scopes: Vec<_> = d.sections.iter().map(|(key, _)| key.clone()).collect();
+        assert_eq!(scopes, [(Records, records), (Artifacts, files), (Traceability, trace)]);
         cx.notify();
     });
     act(window, cx, |w, _| {
         for title in ["Cycle Document", "Records", "Artifacts", "Traceability"] {
             assert_eq!(w.find_all(title).len(), 1);
         }
+    });
+}
+
+#[gpui_kit::test]
+fn adding_a_template_keeps_the_existing_records_view(cx: &mut TestAppContext) {
+    use api::DocumentCardKind::Records;
+    let scope = api::DocumentScope {
+        cycle_id: "cycle".into(),
+        ..Default::default()
+    };
+    let (_window, doc) = scoped(cx, scope.clone(), 1200.);
+    let records = |template: Option<&'static str>| {
+        let scope = dokime_sdk::EvidenceScope {
+            cycle_id: Some("cycle".into()),
+            template_id: template.map(str::to_owned),
+            ..Default::default()
+        };
+        (template.unwrap_or("all"), owner(Records), super::Binding::Literal(true), scope)
+    };
+    doc.update(cx, |d, cx| {
+        d.capture.update(cx, |c, _| c.value = Some(super::Capture { scope, live: true, ..Default::default() }.into()));
+        d.receive(page(vec![records(None)], vec![]), cx);
+        let Section::Records(original) = d.sections[0].1.clone() else { panic!() };
+        d.receive(page(vec![records(Some("sample")), records(None)], vec![]), cx);
+        assert!(matches!(&d.sections[0].1, Section::Records(new) if new != &original));
+        assert!(matches!(&d.sections[1].1, Section::Records(kept) if kept == &original));
     });
 }
 
@@ -323,7 +350,9 @@ fn execution_document(cx: &mut TestAppContext) {
         }
     };
     until(cx, &|w, _| w.try_find("Execution Document").is_some());
-    until(cx, &|_, cx| doc.read(cx).sections.iter().any(|s| matches!(s, Section::Traceability(trace) if trace.read(cx).value.is_some())));
+    until(cx, &|_, cx| {
+        doc.read(cx).sections.iter().any(|(_, s)| matches!(s, Section::Traceability(trace) if trace.read(cx).value.is_some()))
+    });
     act(window, cx, |w, _| {
         assert!(w.find("Execution Document").bounds().top() < w.find("Records").bounds().top());
         assert!(w.find("Traceability").bounds().top() > w.find("Records").bounds().top());

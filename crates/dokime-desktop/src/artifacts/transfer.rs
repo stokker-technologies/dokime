@@ -166,7 +166,7 @@ pub(super) async fn follow(host: &Session, id: String, mut append: impl FnMut(&[
         loop {
             let page = match stream.next().await {
                 Err(error) if error.code() == tonic::Code::DeadlineExceeded => break,
-                other => other?,
+                other => other?.ok_or_else(|| Status::data_loss("File transfer ended early. Retry the download."))?,
             };
             if let Some(data) = page.data {
                 if offset != data.offset {

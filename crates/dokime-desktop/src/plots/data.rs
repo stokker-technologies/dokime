@@ -91,8 +91,7 @@ async fn stream(host: host::Session, definition: DocumentPlotDefinition, theme: 
     let mut live = LivePlot::default();
     let format = definition.presentation.as_ref().and_then(|p| p.x_format.as_ref());
     let start = tokio::time::Instant::now();
-    loop {
-        let update = watch.next().await?;
+    while let Some(update) = watch.next().await? {
         if update.resync_required.is_some() {
             return Err(Status::aborted("Plot Data Changed"));
         }
@@ -132,6 +131,7 @@ async fn stream(host: host::Session, definition: DocumentPlotDefinition, theme: 
             }
         }
     }
+    Ok(())
 }
 
 impl Card {
@@ -246,7 +246,7 @@ impl Panels {
         self.markers = markers;
     }
 
-    pub(crate) fn begin(&mut self, host: Option<host::Session>, window: &mut Window, cx: &mut Context<Document>) {
+    pub(crate) fn begin(&mut self, host: Option<host::Session>, live: bool, window: &mut Window, cx: &mut Context<Document>) {
         let Some(host) = host else { return };
         self.track(window, cx, move |definition, tx, cx| {
             let host = host.clone();
@@ -256,7 +256,7 @@ impl Panels {
                 async move {
                     loop {
                         match stream(host.clone(), definition.clone(), theme.clone(), &tx).await {
-                            Err(e) if e.code() == tonic::Code::DeadlineExceeded => continue,
+                            ref reply if host::reopen(live, reply) => continue,
                             Err(e) => {
                                 let _ = tx
                                     .send(Frame {
