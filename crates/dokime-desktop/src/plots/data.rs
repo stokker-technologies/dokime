@@ -258,13 +258,22 @@ impl Panels {
             client::unary(
                 cx,
                 async move {
-                    if let Err(e) = stream(host, definition, theme, &tx).await {
-                        let _ = tx
-                            .send(Frame {
-                                label: Some(format!("Stale · {}", e.message())),
-                                ..Default::default()
-                            })
-                            .await;
+                    loop {
+                        let opened = Instant::now();
+                        match stream(host.clone(), definition.clone(), theme.clone(), &tx).await {
+                            // The host ends a watch at its deadline; reopen it rather than going stale.
+                            Err(_) if crate::connection::host::expired(opened) => continue,
+                            Err(e) => {
+                                let _ = tx
+                                    .send(Frame {
+                                        label: Some(format!("Stale · {}", e.message())),
+                                        ..Default::default()
+                                    })
+                                    .await;
+                            }
+                            Ok(()) => {}
+                        }
+                        break;
                     }
                 },
                 |_, _, _| {},

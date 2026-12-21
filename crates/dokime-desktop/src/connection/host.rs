@@ -293,16 +293,42 @@ impl Session {
                 Ok(watch) => watch,
                 Err(_) => return,
             };
+            let mut opened = std::time::Instant::now();
             let mut failures = HashMap::new();
             loop {
                 let event = tokio::select! {
                     biased;
                     _ = observer.cancellation.cancelled() => break,
-                    event = observer.execute("Plugins.Watch", watch.next()) => event,
+                    event = watch.next() => event,
                 };
                 let event = match event {
                     Ok(Some(event)) => event.event,
-                    Ok(None) | Err(_) => break,
+                    // A watch that reaches its deadline is reopened quietly; any other end is logged once.
+                    other => {
+                        if let Err(status) = &other
+                            && !expired(opened)
+                        {
+                            log_failure("Plugins.Watch", status.code(), &status_failure(status), "");
+                        }
+                        let options = PluginsWatchOptions {
+                            context: match observer.call_options() {
+                                Ok(options) => options,
+                                Err(_) => break,
+                            },
+                            ..Default::default()
+                        };
+                        tokio::select! {
+                            biased;
+                            _ = observer.cancellation.cancelled() => break,
+                            _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                        }
+                        watch = match observer.execute("Plugins.Watch", observer.client.plugins.watch_with(options)).await {
+                            Ok(watch) => watch,
+                            Err(_) => break,
+                        };
+                        opened = std::time::Instant::now();
+                        continue;
+                    }
                 };
                 let entries = match event {
                     Some(plugins_watch_response::Event::Snapshot(snapshot)) => {
@@ -541,7 +567,7 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
         services: services::ClientSettings {
             read_timeout: Duration::from_secs(30),
             mutation_timeout: Duration::from_secs(30),
-            watch_timeout: Duration::from_secs(3600),
+            watch_timeout: WATCH_TIMEOUT,
             max_cases: 1000,
             page_items: 1000,
             message_bytes: message_bytes.get(),
@@ -556,6 +582,15 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
         },
         connect_timeout: Duration::from_secs(30),
     }
+}
+
+/// The longest a host watch runs before the host ends it; watchers reopen at that point.
+pub(crate) const WATCH_TIMEOUT: Duration = Duration::from_secs(3600);
+
+/// Whether a watch opened at `opened` ended because it reached its deadline, whatever code the
+/// host reports for it, rather than because something failed.
+pub(crate) fn expired(opened: std::time::Instant) -> bool {
+    opened.elapsed() + Duration::from_secs(60) >= WATCH_TIMEOUT
 }
 
 /* === Private Functions === */
@@ -631,6 +666,14 @@ pub(super) fn validate_local(endpoint: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::{log_failure, log_plugin_failure};
+
+    #[test]
+    fn a_watch_expires_only_near_its_deadline() {
+        let now = std::time::Instant::now();
+        assert!(!super::expired(now));
+        let near = now.checked_sub(super::WATCH_TIMEOUT - std::time::Duration::from_secs(30)).expect("an hour back");
+        assert!(super::expired(near));
+    }
     use harmos_protocol::host::PluginEntry;
     use harmos_protocol::model::Failure;
     use std::collections::HashMap;

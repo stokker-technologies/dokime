@@ -178,6 +178,7 @@ impl Document {
     }
 
     fn follow(&mut self, host: host::Session, scope: api::DocumentScope, cx: &mut Context<Self>) {
+        let reopen = (host.clone(), scope.clone());
         self.watch = Some(crate::client::follow(
             cx,
             async move {
@@ -193,8 +194,17 @@ impl Document {
                     )
                     .await
             },
-            |this, result, cx| {
+            move |this, result, cx| {
                 match result {
+                    // The host ends a watch at its deadline; reopen it and keep showing the pages.
+                    Err(e) if e.code() == tonic::Code::DeadlineExceeded => {
+                        let (host, scope) = reopen.clone();
+                        this.pending.clear();
+                        this.watch = Some(cx.spawn(async move |this, cx| {
+                            let _ = this.update(cx, |this, cx| this.follow(host, scope, cx));
+                        }));
+                        return;
+                    }
                     Ok(page) if page.resync_required.is_none() => {
                         let complete = page.frames.iter().any(|f| {
                             matches!(f.frame.as_ref().and_then(|f| f.kind.as_ref()), Some(api::document_frame_frame::Kind::Completion(_)))
