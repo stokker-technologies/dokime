@@ -1591,9 +1591,9 @@ mod tests {
                         ..request.clone()
                     };
                     let mut saved = snapshots_at(&reader, &cut, vec![detailed], 1000, 0, "epoch").await.unwrap();
-                    dokime_report::zoom::index(std::slice::from_ref(&request), &mut saved);
+                    dokime_protocol::zoom::index(std::slice::from_ref(&request), &mut saved);
                     let saved = saved[0].payload.as_ref().unwrap();
-                    assert!(dokime_report::zoom::Pyramid::read(saved.context.as_ref()).is_some());
+                    assert!(dokime_protocol::zoom::Pyramid::read(saved.context.as_ref()).is_some());
                     assert_eq!(saved.statistics, payload.statistics);
                     let colored = PlotRequest {
                         y_keys: Vec::new(),

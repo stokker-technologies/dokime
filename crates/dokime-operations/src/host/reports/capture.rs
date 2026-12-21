@@ -35,7 +35,7 @@ use crate::host::{Context, documents};
 use crate::{Error, Result};
 use dokime_protocol::host::{self, evidence, executions, plots};
 use dokime_protocol::model::{ArtifactScope, Downsample, EvidenceScope, PlotKind, Suites};
-use dokime_report::zoom;
+use dokime_protocol::zoom;
 use dokime_storage::ExecutionState;
 
 /* === Constants === */

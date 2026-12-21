@@ -28,7 +28,6 @@ publish.workspace = true
 [dependencies]
 # Local
 dokime-protocol = { workspace = true }
-dokime-report = { path = "../dokime-report" }
 dokime-storage = { workspace = true }
 
 # Git

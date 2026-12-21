@@ -17,7 +17,6 @@ mod canvas;
 mod detail;
 #[cfg(target_arch = "wasm32")]
 mod view;
-pub mod zoom;
 
 pub fn decode(bytes: &[u8]) -> Result<ReportCapture, &'static str> {
     ReportCapture::decode(bytes).map_err(|_| "Invalid Report Capture")
