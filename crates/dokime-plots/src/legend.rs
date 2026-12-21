@@ -5,13 +5,23 @@ use crate::Color;
 use crate::model::{AxisKind, Plot, TraceAxis};
 use crate::scene::Readout;
 
-/// The whole-run statistics the host sends per trace, after the trace's name.
-pub const STATISTICS: [&str; 7] = ["Count", "Min", "Max", "Mean", "Median", "Std Dev", "RMS"];
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Statistics {
+    pub columns: Vec<String>,
+    pub rows: Vec<Trace>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trace {
+    pub label: String,
+    pub unit: String,
+    pub cells: Vec<Value>,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     /// Column titles after the trace column.
-    pub columns: Vec<&'static str>,
+    pub columns: Vec<String>,
     pub rows: Vec<Row>,
 }
 
@@ -29,41 +39,28 @@ pub struct Value {
     pub unit: String,
 }
 
-/// The legend for `plot` with the cursor's `readout` and the host's `statistics` rows
-/// (`[label, count, min, max, mean, median, std dev, rms]`, matched by label). Cursor columns
-/// appear only for plots read at a position along x, and a statistic that no trace has is
-/// left out rather than shown as a column of dashes.
-pub fn table(plot: &Plot, readout: &Readout, statistics: &[Vec<String>]) -> Table {
+/// Host rows and cursor entries both follow trace order. Grids have no cursor entries.
+pub fn table(plot: &Plot, readout: &Readout, statistics: &Statistics) -> Table {
     let (cursor, x_unit, y_units) = units(plot, readout.entries.len());
-    let found: Vec<Option<&Vec<String>>> =
-        readout.entries.iter().map(|entry| statistics.iter().find(|row| row.first() == Some(&entry.label))).collect();
-    let kept: Vec<usize> = (1..=STATISTICS.len())
-        .filter(|&i| found.iter().flatten().any(|row| row.get(i).is_some_and(|v| !v.is_empty() && v != "–")))
-        .collect();
-    let mut columns = if cursor { vec!["X", "Y"] } else { vec![] };
-    columns.extend(kept.iter().map(|&i| STATISTICS[i - 1]));
-    let rows = readout
-        .entries
-        .iter()
-        .zip(&found)
-        .enumerate()
-        .map(|(index, (entry, stats))| {
-            let y_unit = y_units.get(index).cloned().unwrap_or_default();
-            let stat_unit = if matches!(plot, Plot::Histogram(_)) { x_unit.clone() } else { y_unit.clone() };
-            let mut cells = vec![];
+    let mut columns = if cursor { vec!["X".into(), "Y".into()] } else { vec![] };
+    columns.extend_from_slice(&statistics.columns);
+    let rows = (0..readout.entries.len().max(statistics.rows.len()))
+        .map(|i| {
+            let entry = readout.entries.get(i);
+            let trace = statistics.rows.get(i);
+            let mut cells = Vec::new();
             if cursor {
-                let at = entry.value.is_some();
-                cells.push(value(if at { readout.x.clone() } else { None }, &x_unit));
-                cells.push(value(entry.value.clone(), &y_unit));
+                let y = entry.and_then(|e| e.value.clone());
+                let unit = trace.map(|t| &t.unit).filter(|u| !u.is_empty()).or_else(|| y_units.get(i));
+                cells.push(value(y.as_ref().and(readout.x.clone()), &x_unit));
+                cells.push(value(y, unit.map_or("", String::as_str)));
             }
-            cells.extend(kept.iter().map(|&i| {
-                let text = stats.and_then(|row| row.get(i).cloned()).filter(|v| !v.is_empty());
-                // A count has no unit.
-                value(text, if i == 1 { "" } else { &stat_unit })
-            }));
+            if let Some(t) = trace {
+                cells.extend_from_slice(&t.cells);
+            }
             Row {
-                label: entry.label.clone(),
-                color: entry.color,
+                label: entry.map(|e| e.label.clone()).or_else(|| trace.map(|t| t.label.clone())).unwrap_or_default(),
+                color: entry.map_or(Color::hex(0x808080), |e| e.color),
                 cells,
             }
         })
@@ -104,11 +101,7 @@ fn units(plot: &Plot, entries: usize) -> (bool, String, Vec<String>) {
         }
         Plot::Xy(p) => (true, p.axes.x_unit.clone(), same(&p.axes.y_unit)),
         Plot::XyInterval(p) => (true, p.axes.x_unit.clone(), same(&p.axes.y_unit)),
-        Plot::Histogram(p) => (false, p.axes.x_unit.clone(), same("")),
-        Plot::Bar(p) => (false, String::new(), same(&p.axes.y_unit)),
-        Plot::BoxPlot(p) => (false, String::new(), same(&p.axes.y_unit)),
-        Plot::Contour(p) => (false, p.axes.x_unit.clone(), same(&p.axes.y_unit)),
-        Plot::GridChart(_) | Plot::HeatStrip(_) | Plot::Pie(_) => (false, String::new(), same("")),
+        _ => (false, String::new(), Vec::new()),
     }
 }
 
@@ -138,11 +131,50 @@ mod tests {
             axes: Axes { x_unit: "m".into(), ..Default::default() },
             ..Default::default()
         });
-        let stats = vec![vec!["Distance".into(), "12".into(), "1".into(), "9".into(), "4".into(), "–".into(), "–".into(), "–".into()]];
+        let stats = Statistics {
+            columns: vec!["Count".into(), "Mean".into()],
+            rows: vec![Trace {
+                cells: vec![value(Some("12".into()), ""), value(Some("1".into()), "m")],
+                ..Default::default()
+            }],
+        };
         let table = table(&plot, &readout(&["Distance"]), &stats);
-        assert_eq!(table.columns, vec!["Count", "Min", "Max", "Mean"]);
+        assert_eq!(table.columns, vec!["Count", "Mean"]);
         assert_eq!(table.rows[0].cells[0], Value { text: "12".into(), unit: String::new() });
         assert_eq!(table.rows[0].cells[1], Value { text: "1".into(), unit: "m".into() });
+    }
+
+    #[test]
+    fn grids_show_the_host_table_without_cursor_entries() {
+        let stats = Statistics {
+            columns: vec!["Cell Count".into()],
+            rows: vec![Trace {
+                label: "Pressure".into(),
+                cells: vec![value(Some("4".into()), "")],
+                ..Default::default()
+            }],
+        };
+        let table = table(&Plot::GridChart(Default::default()), &readout(&[]), &stats);
+        assert_eq!(table.columns, ["Cell Count"]);
+        assert_eq!(table.rows[0].label, "Pressure");
+        assert_eq!(table.rows[0].cells[0].text, "4");
+    }
+
+    #[test]
+    fn duplicate_labels_keep_their_own_readings_and_units() {
+        let stats = Statistics {
+            columns: vec!["Mean".into()],
+            rows: [("3", "V"), ("7", "A")]
+                .map(|(n, u)| Trace {
+                    label: "Supply".into(),
+                    unit: u.into(),
+                    cells: vec![value(Some(n.into()), u)],
+                })
+                .into(),
+        };
+        let table = table(&Plot::TimeSeries(Default::default()), &readout(&["Supply", "Supply"]), &stats);
+        assert_eq!(table.rows[1].cells[1].unit, "A");
+        assert_eq!(table.rows[1].cells[2], value(Some("7".into()), "A"));
     }
 
     #[test]
@@ -152,7 +184,7 @@ mod tests {
             axes: Axes { y_unit: "V".into(), ..Default::default() },
             ..Default::default()
         });
-        let table = table(&plot, &readout(&["Rail"]), &[]);
+        let table = table(&plot, &readout(&["Rail"]), &Statistics::default());
         assert_eq!(table.columns, vec!["X", "Y"]);
         assert_eq!(table.rows[0].cells[0].unit, "s");
         assert_eq!(table.rows[0].cells[1], Value { text: "2".into(), unit: "V".into() });

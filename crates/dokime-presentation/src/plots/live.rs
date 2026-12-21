@@ -84,12 +84,15 @@ impl LivePlot {
             return Ok(());
         }
         let data = next.payload.as_mut().ok_or("Missing plot payload")?;
-        let pending = data.summaries.is_empty();
+        let pending = data.statistics.is_none();
         let replaced = matches!(kind, Snapshot | Replace) || !data.replaced_buckets.is_empty();
         match kind {
             Snapshot | Replace => {
-                if pending && let Some(old) = previous.and_then(|e| e.payload.as_mut()) {
-                    data.summaries = std::mem::take(&mut old.summaries)
+                if pending
+                    && let Some(old) = previous.and_then(|e| e.payload.as_mut())
+                    && data.series.iter().map(|s| &s.key).eq(old.series.iter().map(|s| &s.key))
+                {
+                    data.statistics = std::mem::take(&mut old.statistics)
                 }
                 self.buckets.clear();
                 self.held = Some(next)
@@ -138,7 +141,7 @@ impl LivePlot {
                     base.generated_at = std::mem::take(&mut data.generated_at);
                 }
                 if !pending || kind == Statistics {
-                    base.summaries = std::mem::take(&mut data.summaries)
+                    base.statistics = std::mem::take(&mut data.statistics)
                 }
                 held.revision = next.revision;
                 held.warnings = next.warnings;

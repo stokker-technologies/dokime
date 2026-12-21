@@ -383,7 +383,9 @@ impl Chart {
 
 /// A plot as one card's body: the chart, its playback controls, the description, then the
 /// statistics table that doubles as the legend (swatch, cursor values, whole-run statistics).
-pub fn plot(model: Plot, theme: Theme, cursor: Cursor, description: Option<String>, statistics: Vec<Vec<String>>) -> AnyView {
+pub fn plot(
+    model: Plot, theme: Theme, cursor: Cursor, description: Option<String>, statistics: dokime_plots::legend::Statistics,
+) -> AnyView {
     let readout = RwSignal::new(Readout::default());
     let last = report::samples(&model).saturating_sub(1);
     let index = RwSignal::new(last);
@@ -502,15 +504,15 @@ pub fn plot(model: Plot, theme: Theme, cursor: Cursor, description: Option<Strin
     }.into_any()
 }
 
-fn legend(chart: RwSignal<Chart>, readout: RwSignal<Readout>, statistics: Vec<Vec<String>>) -> impl IntoView {
+fn legend(chart: RwSignal<Chart>, readout: RwSignal<Readout>, statistics: dokime_plots::legend::Statistics) -> impl IntoView {
     move || {
         let r = readout.get();
-        if r.entries.is_empty() {
+        if r.entries.is_empty() && statistics.rows.is_empty() {
             return None;
         }
         // The app's table: columns for this plot kind and every value with its unit.
         let table = chart.with(|c| dokime_plots::legend::table(&c.model, &r, &statistics));
-        let head = std::iter::once("Trace").chain(table.columns.iter().copied()).map(|h| view! {<th>{h}</th>}).collect_view();
+        let head = std::iter::once("Trace".to_owned()).chain(table.columns).map(|h| view! {<th>{h}</th>}).collect_view();
         let rows = table
             .rows
             .into_iter()
