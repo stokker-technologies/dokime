@@ -285,6 +285,7 @@ async fn soak(options: Options) -> Result<bool> {
     let scope = DocumentScope {
         cycle_id: cycle,
         execution_id: execution.clone(),
+        ..Default::default()
     };
     let live = requests(&execution, &soak::document().into(), Some(WINDOW_S));
     let all = requests(&execution, &soak::document().into(), None);

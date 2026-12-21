@@ -50,7 +50,7 @@ impl Followed for DocumentsGetRequest {
     type Page = DocumentsGetResponse;
     type Frame = DocumentsWatchResponse;
     const ID: &'static str = ID;
-    const WAKES: Wakes = Wakes::Evidence;
+    const WAKES: Wakes = Wakes::Samples;
 
     fn read(&self, context: &Context) -> impl Future<Output = Result<Self::Page>> + Send {
         crate::host::documents::get::handle(context, self.clone())
@@ -83,11 +83,13 @@ impl Followed for DocumentsGetRequest {
         }
     }
 
-    fn finished(&self, context: &Context) -> bool {
-        self.scope.as_ref().is_some_and(|scope| {
-            !scope.execution_id.is_empty()
-                && context.host.store().metadata(&scope.execution_id).is_ok_and(|cut| cut.state != ExecutionState::Open)
-        })
+    async fn finished(&self, context: &Context) -> bool {
+        let Some(scope) = &self.scope else { return false };
+        if scope.execution_id.is_empty() {
+            crate::host::execution_state::sealed(context, &scope.cycle_id).await.unwrap_or(false)
+        } else {
+            context.host.store().metadata(&scope.execution_id).is_ok_and(|cut| cut.state != ExecutionState::Open)
+        }
     }
 }
 
@@ -98,7 +100,6 @@ pub async fn handle(context: &Context, request: DocumentsWatchRequest) -> Result
         context,
         DocumentsGetRequest {
             scope: request.scope,
-            document_id: request.document_id,
             structure_only: request.structure_only,
             card_ids: request.card_ids,
             page_token: request.page_token,

@@ -213,7 +213,7 @@ fn main() -> Result<()> {
         }],
         cleanup: Some(Handler::new(cleanup)),
         streams: vec![TemplateStream::observer::<TemperatureObserver>(), TemplateStream::window_observer::<CounterObserver>()],
-        documents: vec![report.into()],
+        execution_document: Some(report.into()),
         ..Template::of::<CycleTestTemplate>()
     };
     let channels = (0..128).map(|index| {

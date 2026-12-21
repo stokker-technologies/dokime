@@ -189,6 +189,7 @@ impl Delivery {
                     scope: Some(DocumentScope {
                         cycle_id: "cycle".into(),
                         execution_id: "execution".into(),
+                        ..Default::default()
                     }),
                     at,
                     page_token,
@@ -677,7 +678,7 @@ pub(super) fn definition(
                     identifier: "delivery.capture".into(),
                     ..Default::default()
                 }),
-                documents: vec![document],
+                execution_document: Some(document),
                 ..Default::default()
             }],
             ..Default::default()

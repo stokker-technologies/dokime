@@ -15,7 +15,7 @@ import logging
 
 # Third Party Imports
 from dokime_sdk import operations
-from dokime_sdk.templates import Context, Observer, Record, TestTemplate, criterion, step
+from dokime_sdk.templates import Context, Document, Observer, Record, Records, Section, TestTemplate, criterion, step
 
 # Local Imports
 from starter_project.plugin.operations.echo import Echo
@@ -28,6 +28,9 @@ from starter_project.plugin.operations.echo import Echo
 
 log = logging.getLogger(__name__)
 CONFIRMATION = Record(bool, identifier="confirmation", label="Confirmation")
+
+CONFIRMATION_SECTION = Section("Confirmation", cards=[Records()])
+REPORT = Document("Confirmation Report", sections=[CONFIRMATION_SECTION])
 
 # === Types === #
 
@@ -47,6 +50,8 @@ class Temperature(Observer[float]):
 class ConfirmationTestTemplate(TestTemplate):
     streams = (Temperature,)
     records = (CONFIRMATION,)
+    execution_document = REPORT
+    cycle_document = REPORT
 
     @step("Confirm")
     async def confirm(self, ctx: Context) -> None:

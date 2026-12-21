@@ -49,7 +49,7 @@ pub const ID: &str = "dokime.host.v1.plots.Settings/Get";
 pub async fn handle(context: &Context, request: SettingsGetRequest) -> Result<SettingsGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
         let scope = request.scope.as_ref().ok_or_else(|| Error::Invalid("Get Plot Settings: Select Its Document Scope".into()))?;
-        let key = format!("plot-settings:{}/{}/{}", scope.execution_id, request.document_id, request.plot_id);
+        let key = super::key(scope, &request.plot_id);
         let initial = PlotSettingsValue {
             display_points: None,
             downsample: Downsample::Auto as i32,

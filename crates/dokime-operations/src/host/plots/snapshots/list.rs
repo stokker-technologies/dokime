@@ -35,6 +35,7 @@ use tokio::task::JoinSet;
 use tracing::dispatcher;
 
 // Local Imports
+use super::overlay;
 use crate::{
     Error, Result,
     host::{self, Context, evidence::selection, paging, projection, views},
@@ -129,22 +130,25 @@ pub(super) async fn read(context: &Context, request: SnapshotsListRequest) -> Re
             ..Default::default()
         }))
     );
-    let executions =
-        request.requests.iter().map(|request| projection::execution_scope(request.scope.as_ref())).collect::<Result<BTreeSet<_>>>()?;
-    let scope = if executions.len() == 1 {
+    let executions = request.requests.iter().filter_map(|request| request.scope.as_ref()?.execution_id.as_deref()).collect::<BTreeSet<_>>();
+    let scope = if executions.len() == 1
+        && request.requests.iter().all(|request| request.scope.as_ref().is_some_and(|scope| scope.execution_id.is_some()))
+    {
         Scope::Execution(executions.first().unwrap()).identifier()?
     } else {
         Scope::Root(&context.host.identity().backend_id).identifier()?
     };
-    let (saved, cut, view) = views::resolve(context, scope, &key, request.at.as_ref(), async {
+    let page = request.page.as_ref();
+    let (saved, cut, view) = views::resolve(context, scope, &key, request.at.as_ref(), |cut_bytes| async move {
         let reply = SnapshotsListResponse {
             envelopes: snapshots(
+                Some(context),
                 &context.host.store(),
                 request.requests,
                 context.settings.page_items,
                 context.host.now_ns(),
                 &context.host.identity().epoch,
-                Some(context.settings.message_bytes),
+                Some(views::page_bytes(page, context.settings.message_bytes, cut_bytes).saturating_sub(12)),
             )
             .await?,
             ..Default::default()
@@ -153,7 +157,7 @@ pub(super) async fn read(context: &Context, request: SnapshotsListRequest) -> Re
     })
     .await?;
     let (envelopes, next_page_token) =
-        views::page(saved.envelopes, &cut, request.page.as_ref(), context.settings.page_items, context.settings.message_bytes)?;
+        views::page(saved.envelopes, &cut, page, context.settings.page_items, context.settings.message_bytes)?;
     if let Some(view) = view
         && !next_page_token.is_empty()
     {
@@ -171,34 +175,108 @@ pub(super) async fn read(context: &Context, request: SnapshotsListRequest) -> Re
 
 /// Serve Plot Responses at Their Cut, or at the Accepted Frontier While Their Execution Takes Data.
 pub async fn snapshots(
-    store: &Store, requests: Vec<PlotRequest>, maximum: usize, now_ns: i64, epoch: &str, message_bytes: Option<usize>,
+    context: Option<&Context>, store: &Store, requests: Vec<PlotRequest>, maximum: usize, now_ns: i64, epoch: &str,
+    message_bytes: Option<usize>,
 ) -> Result<Vec<PlotEnvelope>> {
     let (store, _cancellation) = {
         let _span = tracing::debug_span!("plot.session").entered();
         store.read_session()?
     };
-    batch(&store, requests, None, maximum, now_ns, epoch, message_bytes).await
+    batch(context, &store, requests, None, maximum, now_ns, epoch, message_bytes).await
 }
 
 /// Capture Complete Plot Responses at a Fixed Cut Without Live Reply Coarsening.
 pub async fn snapshots_at(
     store: &Store, cut: &ExecutionCut, requests: Vec<PlotRequest>, maximum: usize, now_ns: i64, epoch: &str,
 ) -> Result<Vec<PlotEnvelope>> {
-    batch(store, requests, Some(cut), maximum, now_ns, epoch, None).await
+    batch(None, store, requests, Some(cut), maximum, now_ns, epoch, None).await
 }
 
 /* === Private Functions === */
 
-async fn batch(
+pub(crate) async fn batch(
+    context: Option<&Context>, store: &Store, requests: Vec<PlotRequest>, fixed: Option<&ExecutionCut>, maximum: usize, now_ns: i64,
+    epoch: &str, message_bytes: Option<usize>,
+) -> Result<Vec<PlotEnvelope>> {
+    let mut cycles = BTreeMap::new();
+    let mut pending =
+        requests.iter().enumerate().map(|(index, request)| (index, request.max_points.unwrap_or(DEFAULT_POINTS))).collect::<Vec<_>>();
+    let mut replies = vec![PlotEnvelope::default(); requests.len()];
+    while !pending.is_empty() {
+        let mut work = Vec::new();
+        let mut groups = Vec::new();
+        for (index, points) in pending.drain(..) {
+            let request = &requests[index];
+            let group = if let Some(scope) = request.scope.as_ref().filter(|scope| scope.execution_id.is_none()) {
+                let cycle = scope
+                    .cycle_id
+                    .as_ref()
+                    .filter(|cycle| !cycle.is_empty())
+                    .ok_or_else(|| Error::Invalid("Query Plot: Select a Cycle".into()))?;
+                if fixed.is_some()
+                    || scope.template_id.as_deref().is_none_or(str::is_empty)
+                    || scope.origin.is_some()
+                    || scope.session_id.is_some()
+                    || scope.criterion_id.is_some()
+                    || scope.suite_id.is_some()
+                    || points == 0
+                {
+                    return Err(Error::Invalid("Query Plot: Select a Template in the Cycle and a Positive Display Resolution".into()));
+                }
+                if !cycles.contains_key(cycle) {
+                    let mut rows = store.cycle_rows(cycle)?;
+                    if let Some(context) = context
+                        && rows.iter().any(|row| row.label.trim().is_empty())
+                    {
+                        crate::host::documents::current::cycle_plan(context, cycle, &mut rows).await?;
+                    }
+                    cycles.insert(cycle, rows);
+                }
+                Some(overlay::Overlay::expand(store, request, &cycles[cycle], points, &mut work)?)
+            } else {
+                projection::execution_scope(request.scope.as_ref())?;
+                let mut run = request.clone();
+                if points != request.max_points.unwrap_or(DEFAULT_POINTS) {
+                    run.max_points = Some(points);
+                }
+                work.push(run);
+                None
+            };
+            groups.push((index, points, group));
+        }
+        let mut output = query(store, work, fixed, maximum, now_ns, epoch).await?.into_iter();
+        for (index, points, group) in groups {
+            let request = &requests[index];
+            let runs = group.as_ref().map_or(1, |group| group.labels.len().max(1)) as u64;
+            let mut envelope = match group {
+                Some(group) => group.merge(request, epoch, &mut output)?,
+                None => output.next().unwrap(),
+            };
+            envelope.selection = Sha256::digest(request.encode_to_vec()).iter().map(|byte| format!("{byte:02x}")).collect();
+            let size = envelope.encoded_len();
+            if message_bytes.is_some_and(|limit| 1 + prost::length_delimiter_len(size) + size > limit) {
+                let minimum = runs * if request.plot_type() == PlotKind::Xy { 1 } else { 4 };
+                if points <= minimum || request.technique == Downsample::Raw as i32 {
+                    return Err(Error::Bound("Query Plot: Narrow the Window or Select Fewer Runs to Fit the Reply Byte Bound".into()));
+                }
+                pending.push((index, (points / 2).max(minimum)));
+            } else {
+                replies[index] = envelope;
+            }
+        }
+    }
+    Ok(replies)
+}
+
+async fn query(
     store: &Store, requests: Vec<PlotRequest>, fixed: Option<&ExecutionCut>, maximum: usize, now_ns: i64, epoch: &str,
-    message_bytes: Option<usize>,
 ) -> Result<Vec<PlotEnvelope>> {
     let mut sources = BTreeMap::new();
     let mut selections = BTreeMap::new();
     let mut work = Vec::new();
     let mut placements = Vec::new();
     for request in &requests {
-        let execution = projection::execution_scope(request.scope.as_ref())?;
+        let execution = request.scope.as_ref().unwrap().execution_id.as_deref().unwrap();
         if !sources.contains_key(execution) {
             let cut = match fixed {
                 Some(cut) if cut.execution.identifier == execution => cut.clone(),
@@ -217,6 +295,9 @@ async fn batch(
             sources.insert(execution.to_owned(), Arc::new(PlotSource { cut, catalog, pool }));
         }
         let source = sources[execution].clone();
+        if request.scope.as_ref().and_then(|scope| scope.cycle_id.as_ref()).is_some_and(|cycle| *cycle != source.cut.execution.cycle) {
+            return Err(Error::Invalid("Query Plot: Select an Execution in Its Own Cycle".into()));
+        }
         if let Some(at) = &request.at {
             let history = History {
                 store: store.identity().into(),
@@ -247,15 +328,16 @@ async fn batch(
     let mut workers = JoinSet::new();
     loop {
         while workers.len() < capacity {
-            let Some((index, (mut request, source))) = pending.next() else {
+            let Some((index, (request, source))) = pending.next() else {
                 break;
             };
-            let reader = store.independent_projection();
+            let store = store.clone();
             let epoch = epoch.to_owned();
             let span = tracing::Span::current();
             let dispatch = dispatcher::get_default(Clone::clone);
             workers.spawn_blocking(move || -> Result<_> {
                 let _dispatch = dispatcher::set_default(&dispatch);
+                let reader = store.independent_projection()?;
                 let _entered = span.enter();
                 let started = Instant::now();
                 let query =
@@ -264,46 +346,31 @@ async fn batch(
                 let mut cut = source.cut.clone();
                 if let Some(at) = &request.at {
                     cut.frontier = at.positions[0].sequence;
-                } else if !capturing {
-                    cut.frontier = reader.accepted_frontier(&cut.execution.identifier)?;
                 }
-                loop {
-                    let envelope = snapshot_prepared(
-                        PlotRead {
-                            store: &reader,
-                            cut: &cut,
-                            maximum,
-                            now_ns,
-                            epoch: &epoch,
-                            catalog: &source.catalog.declarations,
-                            pool: &source.pool,
-                        },
-                        &request,
-                    )?;
-                    let size = envelope.encoded_len();
-                    let reply_bytes = 1 + prost::length_delimiter_len(size) + size;
-                    if message_bytes.is_none_or(|maximum| reply_bytes <= maximum) {
-                        query.record("samples", envelope.diagnostics.as_ref().map_or(0, |value| value.raw_point_count));
-                        if capturing {
-                            tracing::debug!(
-                                elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-                                samples = envelope.diagnostics.as_ref().map_or(0, |value| value.raw_point_count),
-                                stream = request.stream,
-                                kind = request.plot_type,
-                                plot = ?request.plot_id,
-                                "Report Plot"
-                            );
-                        }
-                        return Ok((index, envelope));
-                    }
-                    let points = request.max_points.unwrap_or(DEFAULT_POINTS);
-                    if points <= 4 || request.technique == Downsample::Raw as i32 {
-                        return Err(Error::Invalid(
-                            "Query Plot: Narrow the Raw Window or Split the Batch to Fit Its Irreducible Message Budget".into(),
-                        ));
-                    }
-                    request.max_points = Some((points / 2).max(4));
+                let envelope = snapshot_prepared(
+                    PlotRead {
+                        store: &reader,
+                        cut: &cut,
+                        maximum,
+                        now_ns,
+                        epoch: &epoch,
+                        catalog: &source.catalog.declarations,
+                        pool: &source.pool,
+                    },
+                    &request,
+                )?;
+                query.record("samples", envelope.diagnostics.as_ref().map_or(0, |value| value.raw_point_count));
+                if capturing {
+                    tracing::debug!(
+                        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+                        samples = envelope.diagnostics.as_ref().map_or(0, |value| value.raw_point_count),
+                        stream = request.stream,
+                        kind = request.plot_type,
+                        plot = ?request.plot_id,
+                        "Report Plot"
+                    );
                 }
+                Ok((index, envelope))
             });
         }
         let Some(result) = workers.join_next().await else {
@@ -319,7 +386,6 @@ async fn batch(
         .map(|(request, index)| {
             let mut envelope = output[index].as_ref().unwrap().clone();
             envelope.plot_id = request.plot_id.clone().unwrap_or_else(|| request.stream.clone());
-            envelope.selection = Sha256::digest(request.encode_to_vec()).iter().map(|byte| format!("{byte:02x}")).collect();
             Ok(envelope)
         })
         .collect()
@@ -351,7 +417,6 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let execution = cut.execution.identifier.as_str();
     let original = request;
     request.validate_plot_options().map_err(Error::Invalid)?;
-    let selection_key = Sha256::digest(request.encode_to_vec()).iter().map(|byte| format!("{byte:02x}")).collect();
     let selected = store.plot_selection(cut, request)?;
     let request = &selected.request;
     let stream = request.stream.as_str();
@@ -515,12 +580,14 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             Some(bounds) => Ok::<_, Error>(bounds),
             None => Ok(store.numeric_bounds(execution, stream, field, through)?),
         };
-    let (start_ns, end_ns) = if let Some(viewport) =
-        request.viewport.as_ref().filter(|_| matches!(kind, PlotKind::TimeSeries | PlotKind::Unspecified | PlotKind::HeatStrip))
-    {
+    let overlay = request.scope.as_ref().is_some_and(|scope| scope.template_id.is_some());
+    let elapsed = overlay && matches!(kind, PlotKind::TimeSeries | PlotKind::Unspecified);
+    let viewport = request.viewport.as_ref().filter(|_| matches!(kind, PlotKind::TimeSeries | PlotKind::Unspecified | PlotKind::HeatStrip));
+    let mut origin = 0;
+    let (start_ns, end_ns) = if let Some(viewport) = viewport.filter(|_| !elapsed) {
         (ns(viewport.from)?, ns(viewport.to)?)
     } else {
-        let bounds = if kind == PlotKind::HeatStrip {
+        let bounds = if kind == PlotKind::HeatStrip || (elapsed && !split) {
             store.plot_source_bounds(cut, after, through)?
         } else {
             let mut sources = fields
@@ -551,7 +618,12 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             }
         }
         .unwrap_or((0, 0));
-        if let Some(window_s) = request.window_s {
+        if elapsed {
+            origin = bounds.0;
+        }
+        if let Some(viewport) = viewport {
+            (origin.saturating_add(ns(viewport.from)?), origin.saturating_add(ns(viewport.to)?))
+        } else if let Some(window_s) = request.window_s {
             if !window_s.is_finite() || window_s < 0.0 {
                 return Err(Error::Invalid("Query Plot: Choose a Finite Nonnegative Time Window".into()));
             }
@@ -564,6 +636,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         return Err(Error::Invalid("Query Plot: Choose Increasing Viewport Bounds".into()));
     }
     let resolution = ((i128::from(end_ns) - i128::from(start_ns) + 1 + bins.get() as i128 - 1) / bins.get() as i128).max(1) as u64;
+    let seconds = |at: i64| (at as i128 - origin as i128) as f64 / 1e9;
     let mut payload = PlotPayload {
         stream: stream.to_owned(),
         x_key: x.clone().unwrap_or_else(|| "timestamp".into()),
@@ -577,8 +650,8 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         }),
         bucket_width_s: Some(resolution as f64 / 1e9),
         bucket_window: Some(PlotWindow {
-            from: start_ns as f64 / 1e9,
-            to: end_ns as f64 / 1e9,
+            from: seconds(start_ns),
+            to: seconds(end_ns),
         }),
         ..Default::default()
     };
@@ -640,6 +713,18 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             bins,
         };
 
+        let summarize = |window, mut summary| -> Result<_> {
+            if let Some(bounds) = request.summary_window {
+                let (from, to) = (origin.saturating_add(ns(bounds.from)?), origin.saturating_add(ns(bounds.to)?));
+                if from > to {
+                    return Err(Error::Invalid("Query Plot Summary: Choose Increasing Source-Time Bounds".into()));
+                }
+                if (from, to) != (start_ns, end_ns) {
+                    summary = store.series_summary(&NumericWindow { start_ns: from, end_ns: to, ..window })?;
+                }
+            }
+            Ok(summary)
+        };
         let histogram = |statistics: &mut PlotStatistics, window, limit: usize, live: bool| -> Result<_> {
             let bins = request.histogram.as_ref().map_or(0, |h| h.bins as usize).min(limit);
             let h = match live.then(|| store.live_histogram_window(window, bins)).transpose()?.flatten() {
@@ -684,7 +769,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     count
                 } else {
                     let (column, summary, count) = store.sampled_time_series_window(group_window, technique, group_display)?;
-                    stats::time(&mut statistics, unit, summary);
+                    stats::time(&mut statistics, unit, summarize(group_window, summary)?);
                     frame.point_count += column.y.len() as u64;
                     frame.series.push(column);
                     count
@@ -886,21 +971,12 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             payload.bucket_width_s = None;
             count
         } else {
-            let (column, mut summary, count) =
+            let (column, summary, count) =
                 match live.then(|| store.live_time_series_window(window, technique, display)).transpose()?.flatten() {
                     Some(read) => read,
                     None => store.sampled_time_series_window(window, technique, display)?,
                 };
-            if let Some(bounds) = request.summary_window.filter(|_| group.is_none()) {
-                let (from, to) = (ns(bounds.from)?, ns(bounds.to)?);
-                if from > to {
-                    return Err(Error::Invalid("Query Plot Summary: Choose Increasing Source-Time Bounds".into()));
-                }
-                if (from, to) != (start_ns, end_ns) {
-                    summary = store.series_summary(&NumericWindow { start_ns: from, end_ns: to, ..window })?;
-                }
-            }
-            stats::time(&mut statistics, unit, summary);
+            stats::time(&mut statistics, unit, summarize(window, summary)?);
             frame.point_count += column.y.len() as u64;
             frame.series.push(column);
             count
@@ -966,27 +1042,22 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             }),
         });
     } else if payload.analysis.is_none() {
-        if matches!(kind, PlotKind::TimeSeries | PlotKind::Unspecified)
-            && let Some(first) = frame.series.first()
-            && frame.series.iter().all(|column| column.x == first.x)
-        {
-            frame.time = first
-                .x
-                .iter()
-                .map(|value| match value.kind {
-                    Some(value::Kind::Number(value)) => Ok(value),
-                    _ => Err(Error::Invalid("Read Time Series: Restore Its Numeric Source-Time Axis".into())),
-                })
-                .collect::<Result<Vec<_>>>()?;
-            frame.mode = Some(PlotCartesianMode::Aligned as i32);
+        if elapsed {
             for column in &mut frame.series {
-                column.x.clear();
+                for (x, instant) in column.x.iter_mut().zip(&column.instants) {
+                    let instant = instant
+                        .parse::<prost_types::Timestamp>()
+                        .map_err(|_| Error::Invalid("Read Time Series: Restore Its Source Instants".into()))?;
+                    x.kind = Some(value::Kind::Number(seconds(
+                        instant.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(instant.nanos)),
+                    )));
+                }
             }
         }
+        if !overlay {
+            overlay::finish_frame(&mut frame, request.plot_type)?;
+        }
         payload.frame = Some(frame.clone());
-    }
-    if let Some(frame) = &mut payload.frame {
-        frame.signature = Sha256::digest(frame.encode_to_vec()).iter().map(|byte| format!("{byte:02x}")).collect();
     }
     if !request.marker_record_types.is_empty() {
         let records = dokime_storage::frozen_schemas(&cut.execution.catalog)?.records;
@@ -1014,7 +1085,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     let bucket = ((evidence.source_ns as i128 - start_ns as i128).max(0) as u128 / resolution.max(1) as u128) as u64;
                     let marker = PlotMarker {
                         x: Some(Value {
-                            kind: Some(value::Kind::Number(evidence.source_ns as f64 / 1e9)),
+                            kind: Some(value::Kind::Number(seconds(evidence.source_ns))),
                         }),
                         label: title.into(),
                         record_type: kind.into(),
@@ -1064,35 +1135,10 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         let label = selected.labels.get(field).map_or(field, |label| label.as_str());
         suffix.map_or_else(|| label.to_owned(), |group| format!("{label}/{group}"))
     };
-    for series in &mut payload.series {
-        series.key = label(&series.key);
-        series.label = label(&series.label);
-    }
+    name_series(&mut payload, label, label);
     if !statistics.columns.is_empty() {
         debug_assert_eq!(statistics.rows.len(), payload.series.len());
         payload.statistics = Some(statistics);
-    }
-    if let Some(analysis) = payload.analysis.as_mut().and_then(|analysis| analysis.result.as_mut()).and_then(|result| result.kind.as_mut())
-    {
-        match analysis {
-            plot_analysis_result::Kind::Histogram(histogram) => {
-                for series in &mut histogram.series {
-                    series.key = label(&series.key);
-                }
-            }
-            plot_analysis_result::Kind::BoxPlot(boxes) => {
-                for series in &mut boxes.series {
-                    series.key = label(&series.key);
-                    series.label = label(&series.label);
-                }
-            }
-            plot_analysis_result::Kind::SigmaInterval(interval) => {
-                for series in &mut interval.series {
-                    series.key = label(&series.key);
-                }
-            }
-            _ => (),
-        }
     }
     if selected.projected.contains(&payload.x_key) {
         payload.x_key = original
@@ -1114,7 +1160,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         plot_id: request.plot_id.clone().unwrap_or_else(|| stream.to_owned()),
         revision: cut.frontier,
         epoch: epoch.into(),
-        selection: selection_key,
+        selection: String::new(),
         diagnostics: Some(PlotPayloadDiagnostics {
             series_count: payload.series.len() as u64,
             point_count,
@@ -1131,6 +1177,35 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
 }
 
 /* === Private Functions === */
+
+pub(super) fn name_series(payload: &mut PlotPayload, key: impl Fn(&str) -> String, label: impl Fn(&str) -> String) {
+    for series in &mut payload.series {
+        series.key = key(&series.key);
+        series.label = label(&series.label);
+    }
+    if let Some(analysis) = payload.analysis.as_mut().and_then(|analysis| analysis.result.as_mut()).and_then(|result| result.kind.as_mut())
+    {
+        match analysis {
+            plot_analysis_result::Kind::Histogram(histogram) => {
+                for series in &mut histogram.series {
+                    series.key = key(&series.key);
+                }
+            }
+            plot_analysis_result::Kind::BoxPlot(boxes) => {
+                for series in &mut boxes.series {
+                    series.key = key(&series.key);
+                    series.label = label(&series.label);
+                }
+            }
+            plot_analysis_result::Kind::SigmaInterval(interval) => {
+                for series in &mut interval.series {
+                    series.key = key(&series.key);
+                }
+            }
+            _ => (),
+        }
+    }
+}
 
 fn order_categories(column: &mut PlotColumn) -> Result<()> {
     if column.totals.len() != column.y.len() || column.x.len() != column.y.len() {
@@ -1567,7 +1642,7 @@ mod tests {
                     max_points: Some(budget),
                     ..Default::default()
                 };
-                let envelopes = batch(&reader, vec![request.clone()], None, 1000, 0, "epoch", Some(4 * 1024 * 1024)).await.unwrap();
+                let envelopes = batch(None, &reader, vec![request.clone()], None, 1000, 0, "epoch", Some(4 * 1024 * 1024)).await.unwrap();
                 let payload = envelopes[0].payload.as_ref().unwrap();
                 let columns = &payload.frame.as_ref().unwrap().series;
                 assert_eq!(columns[0].y.len(), budget.min(samples.len() as u64) as usize);
@@ -1653,7 +1728,7 @@ mod tests {
                     response.encoded_len()
                 );
                 if budget == 2000 && technique == Downsample::Auto {
-                    let exact = batch(&reader, vec![request], None, 1000, 0, "epoch", Some(response.encoded_len())).await.unwrap();
+                    let exact = batch(None, &reader, vec![request], None, 1000, 0, "epoch", Some(response.encoded_len())).await.unwrap();
                     assert_eq!(exact, response.envelopes);
                 }
             }
@@ -1788,7 +1863,7 @@ mod tests {
             y_keys: vec![],
             ..requests[5].clone()
         });
-        let live = super::snapshots(&store, requests.clone(), 1000, 0, "epoch", None).await.unwrap();
+        let live = super::snapshots(None, &store, requests.clone(), 1000, 0, "epoch", None).await.unwrap();
         let (reader, _cancel) = store.read_session().unwrap();
         let frozen = snapshots_at(&reader, &cut, requests, 4, 0, "epoch").await.unwrap();
         assert_eq!(live, frozen);

@@ -129,7 +129,7 @@ pub fn template() -> Template {
             ..Criterion::new("Start-Up Trace and Operator Inspection", accepted)
         }],
         cleanup: Some(Handler::new(cleanup)),
-        documents: vec![document().into()],
+        execution_document: Some(document().into()),
         ..Template::of::<()>()
     }
 }

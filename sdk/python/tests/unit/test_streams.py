@@ -34,7 +34,7 @@ LOCAL = Stream("capture_fixture.system")
 
 class Check(TestTemplate):
     streams = (SYSTEM, LOCAL, SYSTEM)
-    documents = (Document("Evidence", sections=[Section("System", cards=[TimeSeries(y=SYSTEM.field("value"))])]),)
+    execution_document = Document("Evidence", sections=[Section("System", cards=[TimeSeries(y=SYSTEM.field("value"))])])
 
 
 class CaptureSuite(Suite):
@@ -54,7 +54,7 @@ class StreamsTests(unittest.TestCase):
         self.assertEqual(template.resolve(LOCAL), "capture_fixture.system")
         self.assertEqual(list(template.build({}).message.streams), ["peer_fixture.system", "capture_fixture.system"])
         self.assertEqual(len(plugin.declarations().streams), 0)
-        plot = template.definition().documents[0].sections[0].cards[0].plot
+        plot = template.definition().execution_document.sections[0].cards[0].plot
         self.assertEqual(plot.traces[0].y.stream.identifier, "peer_fixture.system")
         self.assertEqual(plot.traces[0].y.stream.field, "value")
         self.assertRaises(ValueError, template.resolve, Stream("unlisted.system"))

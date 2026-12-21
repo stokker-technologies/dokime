@@ -20,7 +20,7 @@ use std::{
     cell::Cell,
     collections::BTreeMap,
     num::NonZeroUsize,
-    sync::{Arc, Mutex, atomic::Ordering},
+    sync::{Arc, atomic::Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -102,13 +102,6 @@ impl Store {
             .prepare_cached("SELECT id FROM storage_stream_files WHERE source=?1 AND scope=?2")?
             .query_row(params![source, scope.as_str()], |row| row.get(0))
             .optional()?)
-    }
-
-    /// Isolate Mutable Expression Bindings While Sharing This Request's Cut, Cancellation and Results.
-    pub fn independent_projection(&self) -> Self {
-        let mut reader = self.clone();
-        reader.projection = Arc::new(Mutex::new(None));
-        reader
     }
 
     /// The Last Saved Sample Position of a Stream in `(after, through]`, or 0 Without One.

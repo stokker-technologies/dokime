@@ -426,12 +426,25 @@ impl Store {
         };
         Ok(Reader { connection, _pass: Some(pass) })
     }
-    pub fn read_session(&self) -> Result<(Self, ReadCancellation)> {
-        let pass = Arc::new(self.gate.session());
+    /// Parallel Plot Workers Share Cancellation and Results, Each Reading Through Its Explicit Execution Cut.
+    pub fn independent_projection(&self) -> Result<Self> {
+        let mut reader = self.clone();
+        reader.projection = Arc::new(Mutex::new(None));
+        if self.pass.is_some() {
+            reader.connection = Arc::new(Mutex::new(self.read_connection()?));
+        }
+        Ok(reader)
+    }
+    fn read_connection(&self) -> Result<Connection> {
         let connection = Connection::open_with_flags(self.database.as_path(), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         // A Deferred Transaction Takes Its Snapshot at the First Read, So Read Now to Pin the Session's Cut.
         connection.execute_batch("BEGIN")?;
         connection.query_row("SELECT COUNT(*) FROM sqlite_schema", [], |_| Ok(()))?;
+        Ok(connection)
+    }
+    pub fn read_session(&self) -> Result<(Self, ReadCancellation)> {
+        let pass = Arc::new(self.gate.session());
+        let connection = self.read_connection()?;
         let interrupt = connection.get_interrupt_handle();
         let cancelled = Arc::new(AtomicBool::new(false));
         let session = Self {
@@ -505,13 +518,6 @@ impl Store {
         self.evidence_changed();
         Ok(())
     }
-    pub fn cycle_is_sealed(&self, cycle: &str) -> Result<bool> {
-        Ok(self.reader()?.query_row(
-            "SELECT EXISTS(SELECT 1 FROM executions WHERE cycle=?1) AND NOT EXISTS(SELECT 1 FROM executions WHERE cycle=?1 AND state!=2)",
-            [cycle],
-            |row| row.get(0),
-        )?)
-    }
     pub fn cycle_execution_page(&self, cycle: &str, after: &str, limit: NonZeroUsize) -> Result<Vec<String>> {
         let connection = self.reader()?;
         let mut query = connection.prepare("SELECT id FROM executions WHERE cycle=?1 AND id>?2 ORDER BY id LIMIT ?3")?;
@@ -527,12 +533,14 @@ impl Store {
     pub fn cycle_rows(&self, cycle: &str) -> Result<Vec<CycleRow>> {
         let connection = self.reader()?;
         let mut statement =
-            connection.prepare("SELECT state,payload,seal,case_id,archived FROM executions WHERE cycle=?1 ORDER BY rowid")?;
+            connection.prepare("SELECT state,payload,seal,case_id,archived,label FROM executions WHERE cycle=?1 ORDER BY rowid")?;
         let rows = statement
-            .query_map([cycle], |row| Ok((row.get::<_, i32>(0)?, row.get::<_, Vec<u8>>(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))?
+            .query_map([cycle], |row| {
+                Ok((row.get::<_, i32>(0)?, row.get::<_, Vec<u8>>(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
+            })?
             .collect::<result::Result<Vec<_>, _>>()?;
         rows.into_iter()
-            .map(|(state, payload, seal, case_id, archived)| {
+            .map(|(state, payload, seal, case_id, archived, label)| {
                 Ok(CycleRow {
                     snapshot: ExecutionSnapshot {
                         execution: Execution::decode(payload.as_slice())?,
@@ -542,6 +550,7 @@ impl Store {
                         seal,
                     },
                     case_id,
+                    label,
                     archived,
                 })
             })

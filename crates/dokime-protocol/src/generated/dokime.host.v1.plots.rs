@@ -993,8 +993,6 @@ pub mod snapshots_server {
 pub struct SettingsGetRequest {
     #[prost(message, optional, tag = "1")]
     pub scope: ::core::option::Option<super::DocumentScope>,
-    #[prost(string, tag = "2")]
-    pub document_id: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub plot_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "90")]
@@ -1015,8 +1013,6 @@ pub struct SettingsGetResponse {
 pub struct SettingsSetRequest {
     #[prost(message, optional, tag = "1")]
     pub scope: ::core::option::Option<super::DocumentScope>,
-    #[prost(string, tag = "2")]
-    pub document_id: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub plot_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "20")]

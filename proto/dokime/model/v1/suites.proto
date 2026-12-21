@@ -42,7 +42,7 @@ message Suite {
 message TestCaseTemplate {
   .dokime.model.v1.Metadata metadata = 1;
   repeated .dokime.model.v1.Parameter parameters = 2;
-  repeated .dokime.model.v1.Document documents = 4;
+  .dokime.model.v1.Document execution_document = 4;
   repeated string tags = 5;
 
   string materialize = 6;
@@ -51,6 +51,7 @@ message TestCaseTemplate {
   repeated .dokime.model.v1.Metadata parameter_groups = 9;
   // Declared procedure steps in order; materialization may still reshape a case.
   repeated .dokime.model.v1.Step steps = 10;
+  .dokime.model.v1.Document cycle_document = 11;
 }
 
 // === Enums === //

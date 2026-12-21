@@ -1295,7 +1295,6 @@ class PlotsSettingsResource:
     async def get(
         self,
         scope: DocumentScope,
-        document_id: str,
         plot_id: str,
         *,
         at: ReadCut | None = None,
@@ -1303,9 +1302,7 @@ class PlotsSettingsResource:
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> dokime_sdk._generated.proto.host.v1.plots.settings_pb2.SettingsGetResponse:
-        request = dokime_sdk._generated.proto.host.v1.plots.settings_pb2.SettingsGetRequest(
-            scope=scope, document_id=document_id, plot_id=plot_id, at=at
-        )
+        request = dokime_sdk._generated.proto.host.v1.plots.settings_pb2.SettingsGetRequest(scope=scope, plot_id=plot_id, at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.plots.Settings/Get",
@@ -1321,7 +1318,6 @@ class PlotsSettingsResource:
     async def set(
         self,
         scope: DocumentScope,
-        document_id: str,
         plot_id: str,
         value: PlotSettingsValue,
         expected_revision: bytes,
@@ -1333,7 +1329,6 @@ class PlotsSettingsResource:
     ) -> dokime_sdk._generated.proto.host.v1.plots.settings_pb2.SettingsSetResponse:
         request = dokime_sdk._generated.proto.host.v1.plots.settings_pb2.SettingsSetRequest(
             scope=scope,
-            document_id=document_id,
             plot_id=plot_id,
             value=value,
             expected_revision=expected_revision,
@@ -2138,7 +2133,6 @@ class DocumentsResource:
     async def get(
         self,
         scope: DocumentScope,
-        document_id: str,
         structure_only: bool,
         card_ids: Sequence[str],
         page_token: str,
@@ -2152,7 +2146,6 @@ class DocumentsResource:
     ) -> DocumentsGetResponse:
         request = DocumentsGetRequest(
             scope=scope,
-            document_id=document_id,
             structure_only=structure_only,
             card_ids=card_ids,
             page_token=page_token,
@@ -2175,7 +2168,6 @@ class DocumentsResource:
     async def watch(
         self,
         scope: DocumentScope,
-        document_id: str,
         structure_only: bool,
         card_ids: Sequence[str],
         page_token: str,
@@ -2189,7 +2181,6 @@ class DocumentsResource:
     ) -> AsyncGenerator[DocumentsWatchResponse]:
         request = DocumentsWatchRequest(
             scope=scope,
-            document_id=document_id,
             structure_only=structure_only,
             card_ids=card_ids,
             page_token=page_token,

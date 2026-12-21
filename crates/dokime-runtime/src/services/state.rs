@@ -45,14 +45,12 @@ use dokime_operations::{
 };
 use dokime_protocol::host::AppearanceSnapshot;
 use dokime_protocol::host::BootstrapPaths;
-use dokime_protocol::host::DocumentScope;
 use dokime_protocol::host::ExecutionControls;
 use dokime_protocol::host::ExecutionMode;
 use dokime_protocol::host::PromptsCreateRequest;
 use dokime_protocol::host::PromptsCreateResponse;
 use dokime_protocol::host::executions::CommandsCreateRequest;
 use dokime_protocol::host::executions::ExecutionCommandReceipt;
-use dokime_protocol::model::Document;
 use dokime_protocol::model::Origin;
 use dokime_protocol::model::PluginRun;
 use dokime_protocol::model::Suite;
@@ -149,9 +147,6 @@ impl host::Host for State {
     }
     fn controls(&self, execution: &str) -> Result<ExecutionControls> {
         self.host.execution_controls(execution).map_err(convert)
-    }
-    fn current_document(&self, scope: &DocumentScope, identifier: &str) -> Result<(Document, dokime_storage::ExecutionCut)> {
-        self.host.current_document(scope, identifier).map_err(convert)
     }
     fn report_template(&self) -> Cow<'static, [u8]> {
         macro_rules! template {

@@ -7,7 +7,7 @@
  * ***
  */
 
-// Report Layouts: an Execution's Documents in Terms of the Reporting Tables, for a Store to Draw as Its Own Reports
+// Report Layouts: an Execution's Document in Terms of the Reporting Tables, for a Store to Draw as Its Own Reports
 
 /* === Modules === */
 
@@ -52,7 +52,7 @@ pub struct Layout {
 
 /* === Public Functions === */
 
-/// The Layout of Each Document the Execution's Template Declares.
+/// The Layout of the Template's Execution Document.
 ///
 /// A page per top-level section holds that section's cards and those of its nested sections. Time series become line
 /// visuals and XY plots scatter visuals over the table of the stream or record they plot; step, criterion and record
@@ -74,11 +74,11 @@ pub fn layouts(cut: &ExecutionCut) -> Result<Vec<Layout>> {
             .filter(|declared| declared.metadata.as_ref().is_some_and(|metadata| metadata.identifier == template))
         {
             let owner = template.metadata.unwrap_or_default();
-            for document in template.documents {
+            if let Some(document) = template.execution_document {
                 let metadata = document.metadata.clone().unwrap_or_default();
                 layouts.push(Layout {
                     identifier: format!("{}/{}", owner.identifier, metadata.identifier),
-                    label: if metadata.label.is_empty() { owner.label.clone() } else { metadata.label.clone() },
+                    label: if metadata.label.is_empty() { owner.label } else { metadata.label },
                     layout: layout(&document, &records),
                 });
             }

@@ -46,8 +46,8 @@ DESCRIPTORS = Path("crates/dokime-protocol/src/descriptors.bin")
 # The Library Owns Plugin Time; Native SDKs Keep Its Identities but Omit Its Host Resources.
 EXCLUDED = "harmos.plugin.v1.Time"
 SELECTORS = {
-    "dokime.host.v1.DocumentsGetRequest": ("scope", "document_id"),
-    "dokime.host.v1.DocumentsWatchRequest": ("scope", "document_id"),
+    "dokime.host.v1.DocumentsGetRequest": ("scope",),
+    "dokime.host.v1.DocumentsWatchRequest": ("scope",),
     "dokime.host.v1.EvidenceStatisticsRequest": ("scope", "stream", "field"),
     "dokime.host.v1.evidence.RecordsListRequest": ("record_type",),
     "dokime.host.v1.evidence.RecordsWatchRequest": ("record_type",),

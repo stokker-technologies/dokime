@@ -124,13 +124,13 @@ pub fn template() -> Template {
             ..Criterion::new("Observer Output Captured", captured)
         }],
         cleanup: Some(Handler::new(cleanup)),
-        documents: vec![
+        execution_document: Some(
             Document {
                 id: format!("{TEMPLATE}.report"),
                 ..Document::new("Heavy Observers")
             }
             .into(),
-        ],
+        ),
         ..Template::of::<()>()
     }
 }

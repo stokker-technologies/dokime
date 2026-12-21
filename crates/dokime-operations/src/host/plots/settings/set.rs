@@ -62,7 +62,7 @@ pub async fn handle(context: &Context, request: SettingsSetRequest) -> Result<Se
         if value.display_points == Some(0) || Downsample::try_from(value.downsample).is_err() {
             return Err(Error::Invalid("Set Plot Settings: Select a Positive Resolution and Declared Technique".into()));
         }
-        let (document, _) = context.host.current_document(scope, &request.document_id)?;
+        let document = crate::host::documents::current::current_document(context, scope, &context.host.store(), None).await?.document;
         let mut sections = document.sections.iter().collect::<Vec<_>>();
         let mut found = None;
         while let Some(section) = sections.pop() {
@@ -85,11 +85,12 @@ pub async fn handle(context: &Context, request: SettingsSetRequest) -> Result<Se
         if value.traces.iter().any(|trace| trace.z.is_some()) {
             return Err(Error::Invalid("Set Plot Settings: Remove Z Values from Editable Traces".into()));
         }
-        let key = format!("plot-settings:{}/{}/{}", scope.execution_id, request.document_id, request.plot_id);
+        let key = super::key(scope, &request.plot_id);
         let (saved, receipt) = administration::replace(
             context,
             &key,
-            Scope::Execution(&scope.execution_id).identifier()?,
+            if scope.execution_id.is_empty() { Scope::Cycle(&scope.cycle_id) } else { Scope::Execution(&scope.execution_id) }
+                .identifier()?,
             request.expected_revision,
             &request.request_id,
             value.encode_to_vec(),

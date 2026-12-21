@@ -1213,11 +1213,10 @@ struct FilesUploadsResource {
 struct PlotsSettingsResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit PlotsSettingsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::host::plots::SettingsGetResponse get(const ::dokime::client::DocumentScope &scope, const std::string &document_id,
-                                                         const std::string &plot_id, client::PlotsSettingsGetOptions options = {}) {
+  ::dokime::client::host::plots::SettingsGetResponse get(const ::dokime::client::DocumentScope &scope, const std::string &plot_id,
+                                                         client::PlotsSettingsGetOptions options = {}) {
     detail::packages::dokime::host::plots::SettingsGetRequest request;
     *request.mutable_scope() = scope;
-    request.set_document_id(document_id);
     request.set_plot_id(plot_id);
     if (options.at) {
       *request.mutable_at() = *options.at;
@@ -1230,13 +1229,12 @@ struct PlotsSettingsResource {
     }
     return response;
   }
-  ::dokime::client::host::plots::SettingsSetResponse set(const ::dokime::client::DocumentScope &scope, const std::string &document_id,
-                                                         const std::string &plot_id, const ::dokime::client::PlotSettingsValue &value,
+  ::dokime::client::host::plots::SettingsSetResponse set(const ::dokime::client::DocumentScope &scope, const std::string &plot_id,
+                                                         const ::dokime::client::PlotSettingsValue &value,
                                                          const std::string &expected_revision,
                                                          client::PlotsSettingsSetOptions options = {}) {
     detail::packages::dokime::host::plots::SettingsSetRequest request;
     *request.mutable_scope() = scope;
-    request.set_document_id(document_id);
     request.set_plot_id(plot_id);
     *request.mutable_value() = value;
     request.set_expected_revision(expected_revision);
@@ -1781,13 +1779,12 @@ struct CyclesResource {
 struct DocumentsResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit DocumentsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::DocumentsGetResponse get(const ::dokime::client::DocumentScope &scope, const std::string &document_id,
-                                             const bool &structure_only, const std::vector<std::string> &card_ids,
-                                             const std::string &page_token, const std::uint64_t &max_bytes, const std::uint32_t &max_frames,
+  ::dokime::client::DocumentsGetResponse get(const ::dokime::client::DocumentScope &scope, const bool &structure_only,
+                                             const std::vector<std::string> &card_ids, const std::string &page_token,
+                                             const std::uint64_t &max_bytes, const std::uint32_t &max_frames,
                                              client::DocumentsGetOptions options = {}) {
     detail::packages::dokime::host::DocumentsGetRequest request;
     *request.mutable_scope() = scope;
-    request.set_document_id(document_id);
     request.set_structure_only(structure_only);
     request.mutable_card_ids()->Assign(card_ids.begin(), card_ids.end());
     request.set_page_token(page_token);
@@ -1805,12 +1802,11 @@ struct DocumentsResource {
     return response;
   }
   ::harmos::ClientStream<::dokime::client::DocumentsWatchResponse>
-  watch(const ::dokime::client::DocumentScope &scope, const std::string &document_id, const bool &structure_only,
-        const std::vector<std::string> &card_ids, const std::string &page_token, const std::uint64_t &max_bytes,
-        const std::uint32_t &max_frames, client::DocumentsWatchOptions options = {}) {
+  watch(const ::dokime::client::DocumentScope &scope, const bool &structure_only, const std::vector<std::string> &card_ids,
+        const std::string &page_token, const std::uint64_t &max_bytes, const std::uint32_t &max_frames,
+        client::DocumentsWatchOptions options = {}) {
     detail::packages::dokime::host::DocumentsWatchRequest request;
     *request.mutable_scope() = scope;
-    request.set_document_id(document_id);
     request.set_structure_only(structure_only);
     request.mutable_card_ids()->Assign(card_ids.begin(), card_ids.end());
     request.set_page_token(page_token);

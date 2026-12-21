@@ -5212,8 +5212,6 @@ pub mod cases_server {
 pub struct DocumentsGetRequest {
     #[prost(message, optional, tag = "1")]
     pub scope: ::core::option::Option<DocumentScope>,
-    #[prost(string, tag = "2")]
-    pub document_id: ::prost::alloc::string::String,
     #[prost(bool, tag = "3")]
     pub structure_only: bool,
     #[prost(string, repeated, tag = "4")]
@@ -5242,8 +5240,6 @@ pub struct DocumentsGetResponse {
 pub struct DocumentsWatchRequest {
     #[prost(message, optional, tag = "1")]
     pub scope: ::core::option::Option<DocumentScope>,
-    #[prost(string, tag = "2")]
-    pub document_id: ::prost::alloc::string::String,
     #[prost(bool, tag = "3")]
     pub structure_only: bool,
     #[prost(string, repeated, tag = "4")]
@@ -5274,8 +5270,6 @@ pub struct DocumentsWatchResponse {
 pub struct DocumentsAppendPartsRequest {
     #[prost(string, tag = "1")]
     pub execution: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub document: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub section: ::prost::alloc::string::String,
     #[prost(string, tag = "20")]
@@ -5342,6 +5336,8 @@ pub struct DocumentCard {
     pub filters: ::prost::alloc::vec::Vec<super::super::model::v1::PlotFilter>,
     #[prost(message, optional, tag = "3")]
     pub body: ::core::option::Option<DocumentCardBody>,
+    #[prost(message, optional, tag = "4")]
+    pub scope: ::core::option::Option<super::super::model::v1::EvidenceScope>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -5864,6 +5860,8 @@ pub struct DocumentScope {
     pub cycle_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub execution_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub case_id: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -10941,6 +10939,8 @@ pub struct ReportCapture {
     pub files: ::prost::alloc::vec::Vec<ReportFile>,
     #[prost(message, repeated, tag = "12")]
     pub suites: ::prost::alloc::vec::Vec<SuitesGetResponse>,
+    #[prost(message, optional, tag = "14")]
+    pub plots: ::core::option::Option<plots::SnapshotsListResponse>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

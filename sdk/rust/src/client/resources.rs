@@ -3059,15 +3059,12 @@ impl Documents {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn get(&self, scope: DocumentScope, document_id: impl Into<String>) -> Result<DocumentsGetResponse, tonic::Status> {
-        self.get_with(scope, document_id, DocumentsGetOptions::default()).await
+    pub async fn get(&self, scope: DocumentScope) -> Result<DocumentsGetResponse, tonic::Status> {
+        self.get_with(scope, DocumentsGetOptions::default()).await
     }
-    pub async fn get_with(
-        &self, scope: DocumentScope, document_id: impl Into<String>, options: DocumentsGetOptions,
-    ) -> Result<DocumentsGetResponse, tonic::Status> {
+    pub async fn get_with(&self, scope: DocumentScope, options: DocumentsGetOptions) -> Result<DocumentsGetResponse, tonic::Status> {
         let value = DocumentsGetRequest {
             scope: Some(scope),
-            document_id: document_id.into(),
             structure_only: options.structure_only.unwrap_or_default(),
             card_ids: options.card_ids.unwrap_or_default(),
             page_token: options.page_token.unwrap_or_default(),
@@ -3088,17 +3085,14 @@ impl Documents {
         let response = response.into_inner();
         Ok(response)
     }
-    pub async fn watch(
-        &self, scope: DocumentScope, document_id: impl Into<String>,
-    ) -> Result<Watching<DocumentsWatchResponse>, tonic::Status> {
-        self.watch_with(scope, document_id, DocumentsWatchOptions::default()).await
+    pub async fn watch(&self, scope: DocumentScope) -> Result<Watching<DocumentsWatchResponse>, tonic::Status> {
+        self.watch_with(scope, DocumentsWatchOptions::default()).await
     }
     pub async fn watch_with(
-        &self, scope: DocumentScope, document_id: impl Into<String>, options: DocumentsWatchOptions,
+        &self, scope: DocumentScope, options: DocumentsWatchOptions,
     ) -> Result<Watching<DocumentsWatchResponse>, tonic::Status> {
         let value = DocumentsWatchRequest {
             scope: Some(scope),
-            document_id: document_id.into(),
             structure_only: options.structure_only.unwrap_or_default(),
             card_ids: options.card_ids.unwrap_or_default(),
             page_token: options.page_token.unwrap_or_default(),
@@ -4442,16 +4436,15 @@ impl PlotsSettings {
         Self { client }
     }
     pub async fn get(
-        &self, scope: DocumentScope, document_id: impl Into<String>, plot_id: impl Into<String>,
+        &self, scope: DocumentScope, plot_id: impl Into<String>,
     ) -> Result<dokime_protocol::host::plots::SettingsGetResponse, tonic::Status> {
-        self.get_with(scope, document_id, plot_id, PlotsSettingsGetOptions::default()).await
+        self.get_with(scope, plot_id, PlotsSettingsGetOptions::default()).await
     }
     pub async fn get_with(
-        &self, scope: DocumentScope, document_id: impl Into<String>, plot_id: impl Into<String>, options: PlotsSettingsGetOptions,
+        &self, scope: DocumentScope, plot_id: impl Into<String>, options: PlotsSettingsGetOptions,
     ) -> Result<dokime_protocol::host::plots::SettingsGetResponse, tonic::Status> {
         let value = dokime_protocol::host::plots::SettingsGetRequest {
             scope: Some(scope),
-            document_id: document_id.into(),
             plot_id: plot_id.into(),
             at: options.at,
         };
@@ -4469,18 +4462,16 @@ impl PlotsSettings {
         Ok(response)
     }
     pub async fn set(
-        &self, scope: DocumentScope, document_id: impl Into<String>, plot_id: impl Into<String>, value: PlotSettingsValue,
-        expected_revision: Vec<u8>,
+        &self, scope: DocumentScope, plot_id: impl Into<String>, value: PlotSettingsValue, expected_revision: Vec<u8>,
     ) -> Result<dokime_protocol::host::plots::SettingsSetResponse, tonic::Status> {
-        self.set_with(scope, document_id, plot_id, value, expected_revision, PlotsSettingsSetOptions::default()).await
+        self.set_with(scope, plot_id, value, expected_revision, PlotsSettingsSetOptions::default()).await
     }
     pub async fn set_with(
-        &self, scope: DocumentScope, document_id: impl Into<String>, plot_id: impl Into<String>, value: PlotSettingsValue,
-        expected_revision: Vec<u8>, options: PlotsSettingsSetOptions,
+        &self, scope: DocumentScope, plot_id: impl Into<String>, value: PlotSettingsValue, expected_revision: Vec<u8>,
+        options: PlotsSettingsSetOptions,
     ) -> Result<dokime_protocol::host::plots::SettingsSetResponse, tonic::Status> {
         let value = dokime_protocol::host::plots::SettingsSetRequest {
             scope: Some(scope),
-            document_id: document_id.into(),
             plot_id: plot_id.into(),
             value: Some(value),
             expected_revision,

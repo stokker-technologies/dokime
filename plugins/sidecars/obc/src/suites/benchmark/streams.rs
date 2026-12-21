@@ -204,13 +204,13 @@ pub fn template() -> Template {
             ..Criterion::new("Module Streams Captured", captured)
         }],
         cleanup: Some(Handler::new(cleanup)),
-        documents: vec![
+        execution_document: Some(
             Document {
                 id: format!("{TEMPLATE}.report"),
                 ..Document::new("Stream Capture")
             }
             .into(),
-        ],
+        ),
         ..Template::of::<()>()
     }
 }

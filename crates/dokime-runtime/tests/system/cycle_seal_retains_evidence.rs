@@ -92,21 +92,20 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             let execution_owner = AnnotationOwner { owner: Some(AnnotationOwnerOwner { kind: Some(annotation_owner_owner::Kind::Execution(ExecutionNoteOwner { cycle_id: name.clone(), execution_id: running.clone() })) }) };
             let before = client.evidence.notes.create(execution_owner.clone(), NoteWritable { message: "captured-before-seal".into() }).await?.note.unwrap();
             let suite = client.suites.get("thermal.thermal").await?.value.unwrap();
-            let document = &suite.templates[0].documents[0];
+            let document = suite.templates[0].execution_document.as_ref().unwrap();
             let plot = document.sections.iter().flat_map(|section| &section.cards).find_map(|card| match card.body.as_ref()? {
                 dokime_protocol::model::card::Body::Plot(plot) => Some(plot),
                 _ => None,
             }).unwrap();
-            let plot_scope = dokime_protocol::host::DocumentScope { cycle_id: name.clone(), execution_id: running.clone() };
-            let document_id = &document.metadata.as_ref().unwrap().identifier;
+            let plot_scope = dokime_protocol::host::DocumentScope { cycle_id: name.clone(), execution_id: running.clone(), ..Default::default() };
             let plot_id = &plot.metadata.as_ref().unwrap().identifier;
             let plots = &client.plots.settings;
-            let current = plots.get(plot_scope.clone(), document_id, plot_id).await?;
+            let current = plots.get(plot_scope.clone(), plot_id).await?;
             let mut settings = current.value.unwrap();
             settings.display_points = Some(100);
             settings.traces = plot.traces.clone();
             assert!(!settings.traces.is_empty());
-            let saved = plots.set(plot_scope.clone(), document_id, plot_id, settings.clone(), current.revision).await?;
+            let saved = plots.set(plot_scope.clone(), plot_id, settings.clone(), current.revision).await?;
             let bytes = b"execution-source";
             let file = support::native_file(&client, "source", &running, bytes).await?;
             let scope = ArtifactScope { cycle_id: Some(name.clone()), execution_id: Some(running.clone()), ..Default::default() };
@@ -126,9 +125,9 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             support::assert_execution_sealed("evidence.notes.create", refusal);
             // Even Resetting the Traces Is a Write. The Saved Settings Remain Readable.
             settings.traces.clear();
-            let refusal = plots.set(plot_scope.clone(), document_id, plot_id, settings, saved.revision.clone()).await.unwrap_err();
+            let refusal = plots.set(plot_scope.clone(), plot_id, settings, saved.revision.clone()).await.unwrap_err();
             support::assert_execution_sealed("plots.settings.set", refusal);
-            let retained = plots.get(plot_scope, document_id, plot_id).await?;
+            let retained = plots.get(plot_scope, plot_id).await?;
             assert_eq!(retained.revision, saved.revision);
             assert_eq!(retained.value, saved.value);
             assert!(support::native_file(&client, "late", &running, b"later").await.is_err());

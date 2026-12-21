@@ -150,7 +150,7 @@ pub fn template() -> Template {
             ..Criterion::new("Plot Inputs Captured", captured)
         }],
         cleanup: Some(Handler::new(cleanup)),
-        documents: vec![document().into()],
+        execution_document: Some(document().into()),
         ..Template::of::<()>()
     }
 }

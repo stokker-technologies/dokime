@@ -69,7 +69,6 @@ use tonic::{Code, Status};
 // Local Imports
 use crate::{Error, Result};
 use dokime_protocol::host::BootstrapPaths;
-use dokime_protocol::host::DocumentScope;
 use dokime_protocol::host::ExecutionControls;
 use dokime_protocol::host::ExecutionMode;
 use dokime_protocol::host::HostBuild;
@@ -77,8 +76,7 @@ use dokime_protocol::host::PromptsCreateRequest;
 use dokime_protocol::host::PromptsCreateResponse;
 use dokime_protocol::host::executions::CommandsCreateRequest;
 use dokime_protocol::host::executions::ExecutionCommandReceipt;
-use dokime_protocol::model::{Document, Origin, Suite, Value};
-use dokime_storage::ExecutionCut;
+use dokime_protocol::model::{Origin, Suite, Value};
 use dokime_storage::Store;
 
 /* === Constants === */
@@ -223,7 +221,6 @@ pub trait Host: Send + Sync {
     fn bootstrap_paths(&self) -> BootstrapPaths;
     fn register_sensitive(&self, value: &str) -> Result<()>;
     fn controls(&self, execution: &str) -> Result<ExecutionControls>;
-    fn current_document(&self, scope: &DocumentScope, identifier: &str) -> Result<(Document, ExecutionCut)>;
     fn report_template(&self) -> std::borrow::Cow<'static, [u8]>;
     /// The Appearance the Host Resolved From Its Installation When It Opened.
     fn appearance(&self) -> dokime_protocol::host::AppearanceSnapshot;

@@ -53,6 +53,14 @@ pub(crate) async fn current(context: &Context, scope: Option<&ArtifactScope>) ->
         Some(cycle) => Some(cycle),
         None => execution.map(|execution| context.host.store().metadata(execution)).transpose()?.map(|metadata| metadata.execution.cycle),
     };
+    let mut cases = std::collections::BTreeSet::new();
+    if let (Some(case), Some(cycle)) = (scope.and_then(|scope| scope.case_id.as_ref()), cycle.as_ref()) {
+        for row in context.host.store().cycle_rows(cycle)? {
+            if row.case_id == *case {
+                cases.insert(row.snapshot.execution.identifier);
+            }
+        }
+    }
     Ok(crate::host::content::scoped_records(context, cycle.as_deref(), execution)
         .await?
         .into_iter()
@@ -62,7 +70,10 @@ pub(crate) async fn current(context: &Context, scope: Option<&ArtifactScope>) ->
                 artifact.scope.as_ref().is_some_and(|scope| {
                     selected.cycle_id.as_ref().is_none_or(|id| scope.cycle_id.as_ref() == Some(id))
                         && selected.execution_id.as_ref().is_none_or(|id| scope.execution_id.as_ref() == Some(id))
-                        && selected.case_id.as_ref().is_none_or(|id| scope.case_id.as_ref() == Some(id))
+                        && selected.case_id.as_ref().is_none_or(|id| {
+                            scope.case_id.as_ref() == Some(id)
+                                || scope.execution_id.as_ref().is_some_and(|execution| cases.contains(execution))
+                        })
                 })
             })
         })

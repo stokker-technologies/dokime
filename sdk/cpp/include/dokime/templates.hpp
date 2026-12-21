@@ -182,7 +182,8 @@ private:
 struct TemplateOptions {
   std::optional<std::string> identifier{};
   std::vector<Parameter> parameters{};
-  std::vector<Document> documents{};
+  std::optional<Document> execution_document{};
+  std::optional<Document> cycle_document{};
   std::vector<Step> steps{};
   std::vector<Criterion> criteria{};
   std::vector<TemplateRecord> records{};
@@ -192,7 +193,8 @@ struct TemplateOptions {
 struct Template : Declaration {
   std::type_index type{typeid(void)};
   std::vector<Parameter> parameters;
-  std::vector<Document> documents;
+  std::optional<Document> execution_document;
+  std::optional<Document> cycle_document;
   std::vector<Step> steps;
   std::vector<Criterion> criteria;
   std::vector<TemplateRecord> records;
@@ -208,7 +210,8 @@ struct Template : Declaration {
     Template value(detail::type_name<T>(), std::move(label), std::move(options.identifier));
     value.type = typeid(T);
     value.parameters = std::move(options.parameters);
-    value.documents = std::move(options.documents);
+    value.execution_document = std::move(options.execution_document);
+    value.cycle_document = std::move(options.cycle_document);
     value.steps = std::move(options.steps);
     value.criteria = std::move(options.criteria);
     value.records = std::move(options.records);
@@ -225,4 +228,7 @@ struct Template : Declaration {
     return value;
   }
 };
+namespace detail {
+void bind_documents(Template &value, TestCaseTemplate &definition, const std::unordered_map<std::string, std::string> &streams);
+} // namespace detail
 } // namespace dokime::templates

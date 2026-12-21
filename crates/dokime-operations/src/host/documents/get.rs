@@ -26,7 +26,10 @@ use harmos_protocol::model::ResourceRevision;
 use prost::Message;
 
 // Local Imports
-use crate::host::documents::{append_parts, expansion, plot};
+use crate::host::documents::{
+    current::{self, Run},
+    expansion, plot,
+};
 use crate::host::storage::administration;
 use crate::host::{self, Context, paging, views};
 use crate::{Error, Result};
@@ -71,12 +74,12 @@ use dokime_protocol::model::Document;
 use dokime_protocol::model::Downsample;
 use dokime_protocol::model::EvidenceCard;
 use dokime_protocol::model::EvidenceScope;
-use dokime_protocol::model::PlotFilter;
 use dokime_protocol::model::Section;
 use dokime_protocol::model::card;
 use dokime_protocol::model::duplicate_card;
 use dokime_protocol::model::for_each_leaf_mut;
 use dokime_protocol::model::retain_leaves;
+use dokime_protocol::model::{Metadata, PlotFilter, PlotKind};
 use dokime_storage::persisted::Scope;
 use dokime_storage::{Execution, ExecutionCut, ExecutionState, Store};
 
@@ -91,24 +94,29 @@ pub const ID: &str = "dokime.host.v1.Documents/Get";
 /* === Structs === */
 
 #[derive(Clone, PartialEq, Message)]
+struct SavedRun {
+    #[prost(message, required, tag = "1")]
+    execution: Execution,
+    #[prost(uint32, tag = "2")]
+    state: u32,
+    #[prost(bytes = "vec", tag = "3")]
+    seal: Vec<u8>,
+    #[prost(uint64, tag = "4")]
+    frontier: u64,
+    #[prost(string, tag = "5")]
+    label: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
 struct DocumentRead {
     #[prost(message, optional, tag = "1")]
     document: Option<Document>,
 
-    #[prost(message, optional, tag = "2")]
-    execution: Option<Execution>,
+    #[prost(message, repeated, tag = "2")]
+    runs: Vec<SavedRun>,
 
-    #[prost(uint32, tag = "3")]
-    state: u32,
-
-    #[prost(bytes = "vec", tag = "4")]
-    seal: Vec<u8>,
-
-    #[prost(uint64, tag = "5")]
-    frontier: u64,
-
-    #[prost(message, repeated, tag = "6")]
-    frames: Vec<DocumentFrame>,
+    #[prost(btree_map = "string, message", tag = "3")]
+    scopes: BTreeMap<String, EvidenceScope>,
 
     #[prost(btree_map = "string, message", tag = "7")]
     preferences: BTreeMap<String, PlotSettingsValue>,
@@ -128,6 +136,39 @@ struct DocumentRead {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl From<Run> for SavedRun {
+    fn from(run: Run) -> Self {
+        let ExecutionCut { execution, state, seal, frontier } = run.cut;
+        Self {
+            execution,
+            state: state as u32,
+            seal,
+            frontier,
+            label: run.label,
+        }
+    }
+}
+
+impl SavedRun {
+    fn restore(self) -> Result<Run> {
+        let state = match self.state {
+            0 => ExecutionState::Open,
+            1 => ExecutionState::Closed,
+            2 => ExecutionState::Sealed,
+            _ => return Err(Error::Precondition("Get Document: Resynchronize Its Execution State".into())),
+        };
+        Ok(Run {
+            cut: ExecutionCut {
+                execution: self.execution,
+                state,
+                seal: self.seal,
+                frontier: self.frontier,
+            },
+            label: self.label,
+        })
+    }
+}
 
 /* === Public Functions === */
 
@@ -155,9 +196,8 @@ pub async fn handle(context: &Context, request: DocumentsGetRequest) -> Result<D
                 Scope::Execution(&scope.execution_id).identifier()?
             };
             let (saved, cut) = views::read(context, owner, &key, request.at.as_ref(), async {
-                let (document, fixed) = context.host.current_document(scope, &request.document_id)?;
                 let (reader, _cancellation) = context.host.store().read_session()?;
-                prepare_read(context, document, &fixed, &reader, scope.execution_id.is_empty()).await
+                prepare_read(context, scope, &reader, None).await
             })
             .await?;
             let (reader, _cancellation) = context.host.store().read_session()?;
@@ -212,27 +252,20 @@ pub async fn handle(context: &Context, request: DocumentsGetRequest) -> Result<D
     .await
 }
 
-/// Build Document Frames from a Resolved Declaration and One Evidence Cut.
-pub async fn response_at(
-    context: &Context, request: &DocumentsGetRequest, document: Document, fixed: &ExecutionCut,
+/// Capture the Document at the Report's Sealed Cuts.
+pub(crate) async fn response_at(
+    context: &Context, scope: dokime_protocol::host::DocumentScope, fixed: &[ExecutionCut], reader: &Store,
 ) -> Result<DocumentsGetResponse> {
-    let (reader, _cancellation) = context.host.store().read_session()?;
-    response_at_with_reader(context, request, document, fixed, &reader).await
-}
-
-pub(crate) async fn response_at_with_reader(
-    context: &Context, request: &DocumentsGetRequest, document: Document, fixed: &ExecutionCut, reader: &Store,
-) -> Result<DocumentsGetResponse> {
-    let scope = request.scope.as_ref().ok_or_else(|| Error::Invalid("Get Document: Select Its Execution or Cycle".into()))?;
-    let saved = prepare_read(context, document, fixed, reader, scope.execution_id.is_empty()).await?;
-    response_prepared(request, saved, reader)
+    let saved = prepare_read(context, &scope, reader, Some(fixed)).await?;
+    response_prepared(&DocumentsGetRequest { scope: Some(scope), ..Default::default() }, saved, reader)
 }
 
 /* === Private Functions === */
 
-async fn prepare_read(context: &Context, document: Document, fixed: &ExecutionCut, reader: &Store, cycle: bool) -> Result<DocumentRead> {
-    let expanded = prepare_document(document, fixed, reader, context.settings.page_items)?;
-    let document_id = expanded.document.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str());
+async fn prepare_read(
+    context: &Context, scope: &dokime_protocol::host::DocumentScope, reader: &Store, fixed: Option<&[ExecutionCut]>,
+) -> Result<DocumentRead> {
+    let expanded = current::current_document(context, scope, reader, fixed).await?;
     let mut preferences = BTreeMap::new();
     let mut sections = expanded.document.sections.iter().collect::<Vec<_>>();
     while let Some(section) = sections.pop() {
@@ -242,7 +275,7 @@ async fn prepare_read(context: &Context, document: Document, fixed: &ExecutionCu
             if preferences.contains_key(plot_id) {
                 continue;
             }
-            let key = format!("plot-settings:{}/{}/{}", fixed.execution.identifier, document_id, plot_id);
+            let key = host::plots::settings::key(scope, plot_id);
             let initial = PlotSettingsValue {
                 display_points: None,
                 downsample: Downsample::Auto as i32,
@@ -257,86 +290,73 @@ async fn prepare_read(context: &Context, document: Document, fixed: &ExecutionCu
     let identity = context.host.identity();
     Ok(DocumentRead {
         document: Some(expanded.document),
-        execution: Some(fixed.execution.clone()),
-        state: match fixed.state {
-            ExecutionState::Open => 0,
-            ExecutionState::Closed => 1,
-            ExecutionState::Sealed => 2,
-        },
-        seal: fixed.seal.clone(),
-        frontier: fixed.frontier,
-        frames: expanded.frames.into_iter().map(frame).collect(),
+        runs: expanded.runs.into_iter().map(Into::into).collect(),
+        scopes: expanded.scopes,
         preferences,
         backend_id: identity.backend_id,
         process_epoch: identity.epoch,
-        cacheable: if cycle { reader.cycle_is_sealed(&fixed.execution.cycle)? } else { fixed.state == ExecutionState::Sealed },
+        cacheable: expanded.cacheable,
     })
 }
 
-fn prepare_document(mut document: Document, fixed: &ExecutionCut, reader: &Store, page_items: usize) -> Result<expansion::Expansion> {
-    append_parts::replay(reader, fixed, &mut document)?;
+pub(super) fn prepare_document(
+    document: Document, fixed: &[&ExecutionCut], reader: &Store, page_items: usize,
+) -> Result<expansion::Expansion> {
     let mut expanded = expansion::expand(reader, fixed, &document, 0, page_items)?;
     while let Some(next) = expanded.next {
         let page = expansion::expand(reader, fixed, &document, next, page_items)?;
         merge_sections(&mut expanded.document.sections, page.document.sections)?;
-        for kind in page.frames {
-            if !expanded.frames.contains(&kind) {
-                expanded.frames.push(kind);
-            }
-        }
         expanded.next = page.next;
+    }
+    let mut plots = BTreeSet::new();
+    let mut sections = expanded.document.sections.iter_mut().rev().collect::<Vec<_>>();
+    while let Some(section) = sections.pop() {
+        for_each_leaf_mut(&mut section.cards, &mut |card| {
+            let Some(card::Body::Plot(plot)) = &mut card.body else { return };
+            let id = &mut plot.metadata.get_or_insert_default().identifier;
+            if !plots.insert(id.clone()) {
+                let card_id = &card.metadata.as_ref().unwrap().identifier;
+                *id = (1..).map(|n| format!("{id}/{card_id}-{n}")).find(|candidate| plots.insert(candidate.clone())).unwrap();
+            }
+        });
+        sections.extend(section.sections.iter_mut().rev());
     }
     Ok(expanded)
 }
 
 fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader: &Store) -> Result<DocumentsGetResponse> {
-    let fixed = ExecutionCut {
-        execution: saved.execution.ok_or_else(|| Error::Precondition("Get Document: Resynchronize Its Execution".into()))?,
-        state: match saved.state {
-            0 => ExecutionState::Open,
-            1 => ExecutionState::Closed,
-            2 => ExecutionState::Sealed,
-            _ => return Err(Error::Precondition("Get Document: Resynchronize Its Execution State".into())),
-        },
-        seal: saved.seal,
-        frontier: saved.frontier,
-    };
+    let runs = saved.runs.into_iter().map(SavedRun::restore).collect::<Result<Vec<_>>>()?;
     let scope = request.scope.as_ref().ok_or_else(|| Error::Invalid("Get Document: Select Its Execution or Cycle".into()))?;
-    let cycle_matches = scope.cycle_id == fixed.execution.cycle;
-    let execution_matches = scope.execution_id.is_empty() || scope.execution_id == fixed.execution.identifier;
-    if !cycle_matches || !execution_matches {
+    if runs.iter().any(|run| run.cut.execution.cycle != scope.cycle_id)
+        || !scope.execution_id.is_empty() && (runs.len() != 1 || runs[0].cut.execution.identifier != scope.execution_id)
+    {
         return Err(Error::Invalid("Get Document: Keep the Evidence Cut Within Its Selected Scope".into()));
     }
     let mut document = saved.document.ok_or_else(|| Error::Precondition("Get Document: Resynchronize Its Declaration".into()))?;
-    let mut expansion_frames = saved.frames;
     let duplicates = distinct_cards(&mut document);
     if !request.card_ids.is_empty() {
         select_cards(&mut document, &request.card_ids)?;
-        expansion_frames.clear();
     }
-    let evidence_scope = EvidenceScope {
-        cycle_id: Some(fixed.execution.cycle.clone()),
-        execution_id: (!scope.execution_id.is_empty()).then(|| fixed.execution.identifier.clone()),
-        ..Default::default()
-    };
+    let evidence_scope = current::evidence_scope(scope);
+    let frontier = runs.iter().map(|run| run.cut.frontier).max().unwrap_or_default();
     let telemetry = DocumentTelemetryCut {
         store: saved.backend_id,
-        epoch: if scope.execution_id.is_empty() { format!("cycle:{}", fixed.execution.cycle) } else { fixed.execution.identifier.clone() },
-        position: fixed.frontier,
+        epoch: if scope.execution_id.is_empty() { format!("cycle:{}", scope.cycle_id) } else { scope.execution_id.clone() },
+        position: frontier,
     };
     let document_id = document
         .metadata
         .as_ref()
         .map(|metadata| metadata.identifier.clone())
         .filter(|id| !id.is_empty())
-        .ok_or_else(|| Error::Invalid("Get Document: Select a Document with an Identity".into()))?;
+        .ok_or_else(|| Error::Invalid("Get Document: Give the Document an Identity".into()))?;
     let mut frames = vec![frame(document_frame_frame::Kind::Header(DocumentHeader {
-        document_id: document_id.clone(),
+        document_id,
         metadata: document.metadata.clone(),
         scope: Some(evidence_scope.clone()),
         frontiers: Some(DocumentFrontiers {
             process_epoch: saved.process_epoch,
-            state_revision: fixed.frontier,
+            state_revision: frontier,
             telemetry: Some(telemetry.clone()),
             evidence: Some(telemetry.clone()),
             ..Default::default()
@@ -399,10 +419,18 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
             }
             let metadata = card.metadata.clone().unwrap_or_default();
             let id = metadata.identifier.clone();
+            let card_scope = saved.scopes.get(&id).unwrap_or(&evidence_scope);
+            let selected = runs
+                .iter()
+                .filter(|run| {
+                    card_scope.execution_id.as_ref().is_none_or(|id| *id == run.cut.execution.identifier)
+                        && card_scope.template_id.as_deref().is_none_or(|id| current::template_id(&run.cut.execution) == Some(id))
+                })
+                .collect::<Vec<_>>();
             let body = match card.body.as_ref() {
                 Some(card::Body::Markdown(value)) => document_card_body::Kind::Markdown(value.clone()),
                 Some(card::Body::Table(table)) => document_card_body::Kind::Table(DocumentTable { row_count: table.rows.len() as u64 }),
-                Some(card::Body::Summary(_)) => document_card_body::Kind::Summary(DocumentSummary { group_count: 1 }),
+                Some(card::Body::Summary(_)) => document_card_body::Kind::Summary(DocumentSummary { group_count: selected.len() as u64 }),
                 Some(card::Body::Plot(plot)) => document_card_body::Kind::Owner(DocumentOwnerReference {
                     kind: DocumentCardKind::Plot as i32,
                     plot_id: plot.metadata.as_ref().map(|metadata| metadata.identifier.clone()),
@@ -418,6 +446,7 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
             frames.push(frame(document_frame_frame::Kind::Card(DocumentCard {
                 metadata: Some(metadata.clone()),
                 body: Some(DocumentCardBody { kind: Some(body) }),
+                scope: Some(card_scope.clone()),
                 filters: filters(card),
             })));
             layout.push(frame(document_frame_frame::Kind::LayoutNode(DocumentLayoutNode {
@@ -434,36 +463,39 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                 }),
             })));
             ordinal += 1;
-            cards.push((id, metadata, card));
+            cards.push((id, metadata, card, card_scope, selected));
         }
         sections.extend(section.sections.iter().rev().map(|child| (Some(section_ordinal), child)));
     }
+    let group_metadata = |run: &Run| Metadata::new(&run.cut.execution.identifier, &run.label);
     // Define All Summary Sources Before Binding or Layout.
-    for (id, metadata, card) in &cards {
+    for (id, _, card, _, selected) in &cards {
         if let Some(card::Body::Summary(summary)) = &card.body
             && !duplicates.contains_key(id)
         {
-            frames.push(frame(document_frame_frame::Kind::GroupDefinition(DocumentSummaryGroupDefinition {
-                card_id: id.clone(),
-                ordinal: 0,
-                metadata: Some(metadata.clone()),
-                tile_count: summary.tiles.len() as u64,
-            })));
-            for (ordinal, tile) in summary.tiles.iter().enumerate() {
-                frames.push(frame(document_frame_frame::Kind::TileDefinition(DocumentSummaryTileDefinition {
+            for (group, run) in selected.iter().enumerate() {
+                frames.push(frame(document_frame_frame::Kind::GroupDefinition(DocumentSummaryGroupDefinition {
                     card_id: id.clone(),
-                    group_ordinal: 0,
-                    ordinal: ordinal as u64,
-                    metadata: tile.metadata.clone(),
-                    value: tile.value.clone(),
-                    filters: filters(card),
-                    unit: Some(tile.unit.clone()),
-                    ..Default::default()
+                    ordinal: group as u64,
+                    metadata: Some(group_metadata(run)),
+                    tile_count: summary.tiles.len() as u64,
                 })));
+                for (ordinal, tile) in summary.tiles.iter().enumerate() {
+                    frames.push(frame(document_frame_frame::Kind::TileDefinition(DocumentSummaryTileDefinition {
+                        card_id: id.clone(),
+                        group_ordinal: group as u64,
+                        ordinal: ordinal as u64,
+                        metadata: tile.metadata.clone(),
+                        value: tile.value.clone(),
+                        filters: filters(card),
+                        unit: Some(tile.unit.clone()),
+                        ..Default::default()
+                    })));
+                }
             }
         }
     }
-    for (id, metadata, _) in &cards {
+    for (id, metadata, ..) in &cards {
         let result = document_binding_result::Kind::Pending(true);
         frames.push(frame(document_frame_frame::Kind::Binding(DocumentBinding {
             source_id: id.clone(),
@@ -471,20 +503,12 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
             result: Some(DocumentBindingResult { kind: Some(result) }),
         })));
     }
-    let repeat_count = expansion_frames
-        .iter()
-        .filter(|frame| {
-            matches!(frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()), Some(document_frame_frame::Kind::RepeatSelection(_)))
-        })
-        .count() as u64;
-    frames.extend(expansion_frames);
     frames.extend(layout);
     let mut completion = DocumentCompletion {
         card_count: cards.len() as u64,
         binding_count: cards.len() as u64,
         layout_node_count: ordinal,
         section_count,
-        repeat_count,
         partial: request.structure_only || !request.card_ids.is_empty(),
         ..Default::default()
     };
@@ -496,7 +520,7 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
         cacheable: saved.cacheable,
     })));
     if !request.structure_only {
-        for (id, metadata, card) in cards {
+        for (id, metadata, card, card_scope, selected) in cards {
             if !request.card_ids.is_empty() && !request.card_ids.contains(&id) {
                 continue;
             }
@@ -531,35 +555,37 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                         source_id: id.clone(),
                         metadata: Some(metadata.clone()),
                         result: Some(DocumentBindingResult {
-                            kind: Some(document_binding_result::Kind::Summary(DocumentSummary { group_count: 1 })),
+                            kind: Some(document_binding_result::Kind::Summary(DocumentSummary { group_count: selected.len() as u64 })),
                         }),
                     })));
-                    frames.push(frame(document_frame_frame::Kind::SummaryGroup(DocumentSummaryGroup {
-                        card_id: id.clone(),
-                        ordinal: 0,
-                        metadata: Some(metadata.clone()),
-                        tile_count: summary.tiles.len() as u64,
-                    })));
-                    for (ordinal, tile) in summary.tiles.iter().enumerate() {
-                        let expression = tile
-                            .value
-                            .as_ref()
-                            .ok_or_else(|| Error::Invalid("Get Document Summary: Supply Each Tile's Expression".into()))?;
-                        let result = reader.document_value_filtered(&fixed, expression, &filters(card));
-                        let (value, unavailable) = match result {
-                            Ok(value) => (Some(value), None),
-                            Err(error) => (None, Some(error.to_string())),
-                        };
-                        frames.push(frame(document_frame_frame::Kind::SummaryTile(DocumentSummaryTile {
+                    for (group, run) in selected.iter().enumerate() {
+                        frames.push(frame(document_frame_frame::Kind::SummaryGroup(DocumentSummaryGroup {
                             card_id: id.clone(),
-                            group_ordinal: 0,
-                            ordinal: ordinal as u64,
-                            metadata: tile.metadata.clone(),
-                            value,
-                            unavailable,
-                            unit: Some(tile.unit.clone()),
-                            ..Default::default()
+                            ordinal: group as u64,
+                            metadata: Some(group_metadata(run)),
+                            tile_count: summary.tiles.len() as u64,
                         })));
+                        for (ordinal, tile) in summary.tiles.iter().enumerate() {
+                            let expression = tile
+                                .value
+                                .as_ref()
+                                .ok_or_else(|| Error::Invalid("Get Document Summary: Supply Each Tile's Expression".into()))?;
+                            let result = reader.document_value_filtered(&run.cut, expression, &filters(card));
+                            let (value, unavailable) = match result {
+                                Ok(value) => (Some(value), None),
+                                Err(error) => (None, Some(error.to_string())),
+                            };
+                            frames.push(frame(document_frame_frame::Kind::SummaryTile(DocumentSummaryTile {
+                                card_id: id.clone(),
+                                group_ordinal: group as u64,
+                                ordinal: ordinal as u64,
+                                metadata: tile.metadata.clone(),
+                                value,
+                                unavailable,
+                                unit: Some(tile.unit.clone()),
+                                ..Default::default()
+                            })));
+                        }
                     }
                 }
                 Some(card::Body::Plot(plot)) => {
@@ -575,28 +601,39 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                         if !preferences.traces.is_empty() {
                             plot.traces = preferences.traces.clone();
                         }
-                        let mut selected = plot::request(&plot, evidence_scope.clone())?;
+                        let fixed = &selected.last().ok_or_else(|| Error::Invalid("Get Document Plot: Select a Run".into()))?.cut;
+                        let positions = selected
+                            .iter()
+                            .map(|run| Position {
+                                history: Some(History {
+                                    store: reader.identity().into(),
+                                    epoch: run.cut.execution.identifier.clone(),
+                                }),
+                                sequence: run.cut.frontier,
+                            })
+                            .collect();
+                        let mut selected = plot::request(&plot, card_scope.clone())?;
                         if let Some(points) = preferences.display_points {
                             selected.max_points = Some(u64::from(points));
                         }
                         if preferences.downsample != Downsample::Auto as i32 {
                             selected.technique = preferences.downsample;
                         }
-                        let position = Position {
-                            history: Some(History {
-                                store: reader.identity().into(),
-                                epoch: fixed.execution.identifier.clone(),
-                            }),
-                            sequence: fixed.frontier,
-                        };
-                        selected.at = Some(ReadCut {
-                            positions: vec![position],
-                            revisions: Vec::new(),
-                        });
+                        selected.at = Some(ReadCut { positions, revisions: Vec::new() });
+                        let mut presentation = plot::presentation(reader, fixed, &plot)?;
+                        if card_scope.execution_id.is_none() {
+                            selected.series_by = Some("Run".into());
+                            if plot.kind == PlotKind::TimeSeries as i32 {
+                                presentation.x_axis = dokime_protocol::host::PlotAxisKind::Elapsed as i32;
+                                presentation.x_axis_unit = Some("s".into());
+                            }
+                        } else if plot.kind == PlotKind::TimeSeries as i32 {
+                            presentation.x_axis = dokime_protocol::host::PlotAxisKind::WallTime as i32;
+                        }
                         Ok(DocumentPlotDefinition {
-                            trace_choices: plot::trace_choices(reader, &fixed, &plot)?,
+                            trace_choices: plot::trace_choices(reader, fixed, &plot)?,
                             request: Some(selected),
-                            presentation: Some(plot::presentation(reader, &fixed, &plot)?),
+                            presentation: Some(presentation),
                             metadata: plot.metadata.clone(),
                             traces: plot.traces,
                             document_traces,
@@ -756,7 +793,7 @@ crate::native::unary!(DocumentsGetRequest, DocumentsGetResponse, context, "dokim
 
 #[cfg(test)]
 mod tests {
-    use super::{DocumentRead, frame, prepare_document, response_prepared};
+    use super::{DocumentRead, current, prepare_document, response_prepared};
     use crate::Error;
     use dokime_protocol::host::plots::PlotSettingsValue;
     use dokime_protocol::host::{
@@ -942,12 +979,10 @@ mod tests {
             }],
         };
         let fixed = store.cut("execution").unwrap();
-        let expanded = prepare_document(document, &fixed, &store, 1).unwrap();
+        let expanded = prepare_document(document, &[&fixed], &store, 1).unwrap();
         let saved = DocumentRead {
             document: Some(expanded.document),
-            execution: Some(fixed.execution),
-            frontier: fixed.frontier,
-            frames: expanded.frames.into_iter().map(frame).collect(),
+            runs: vec![super::Run { cut: fixed, label: String::new() }.into()],
             preferences: BTreeMap::from([(
                 "signal".into(),
                 PlotSettingsValue {
@@ -964,8 +999,8 @@ mod tests {
             scope: Some(DocumentScope {
                 cycle_id: "cycle".into(),
                 execution_id: "execution".into(),
+                ..Default::default()
             }),
-            document_id: "report".into(),
             ..Default::default()
         };
         ((root, attached), store, saved, request)
@@ -988,10 +1023,202 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn cycle_document_merges_shared_cards_in_plan_order_at_each_runs_cut() {
+        use document_frame_frame::Kind;
+        use dokime_protocol::host::{PlannedCase, PlotAxisKind, plots::PlotWindow};
+        use dokime_protocol::model::{PluginRun, Suite, Suites, TestCaseTemplate};
+        let (_root, store, saved, _) = fixture().await;
+        let mut shared = saved.document.unwrap();
+        let child = shared.sections.pop().unwrap();
+        shared.sections.push(Section {
+            metadata: Some(Metadata::new("root", "Overview")),
+            sections: vec![child, Section::default()],
+            ..Default::default()
+        });
+        let scope = DocumentScope {
+            cycle_id: "comparison".into(),
+            ..Default::default()
+        };
+        let plan = [("first", "alpha"), ("second", "beta"), ("third", "beta")].map(|(case, template)| PlannedCase {
+            case_id: case.into(),
+            template_id: template.into(),
+            ..Default::default()
+        });
+        let select = |scope: &DocumentScope| {
+            current::cycle_document(scope, &store, &plan, &store.cycle_rows("comparison").unwrap(), None, 1).unwrap()
+        };
+        let fallback = select(&scope);
+        assert_eq!(
+            fallback.document.sections.iter().map(|section| section.metadata.as_ref().unwrap().label.as_str()).collect::<Vec<_>>(),
+            ["Records", "Artifacts", "Media", "Traceability"]
+        );
+        for (index, (case, label)) in [(1, "Before"), (0, "Control"), (2, "After")].into_iter().enumerate() {
+            let template = &plan[case].template_id;
+            let id = format!("run-{index}");
+            let mut catalog = Declarations::decode(saved.runs[0].execution.catalog.as_slice()).unwrap();
+            catalog.sections.push(Default::default());
+            let section = catalog.sections.last_mut().unwrap();
+            section.r#type = "dokime.model.v1.Suites".into();
+            section.payload = Suites {
+                suites: vec![Suite {
+                    templates: vec![TestCaseTemplate {
+                        metadata: Some(Metadata::new(template, "Series")),
+                        cycle_document: (index != 0).then(|| shared.clone()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+            }
+            .encode_to_vec();
+            let execution = Execution {
+                identifier: id.clone(),
+                cycle: scope.cycle_id.clone(),
+                catalog: catalog.encode_to_vec(),
+                origin: Some(Origin {
+                    kind: Some(origin::Kind::PluginRun(PluginRun {
+                        template: template.clone(),
+                        plugin: "source".into(),
+                        digest: vec![1],
+                        started_at: Some(Default::default()),
+                        test_case: Some(Default::default()),
+                    })),
+                }),
+                ..Default::default()
+            };
+            store.bind_executions([(&execution, plan[case].case_id.as_str(), label)]).unwrap();
+            store.open_stream(&id, "readings").unwrap();
+            let samples = [0, 1].map(|sequence| Sample {
+                stream: "readings".into(),
+                sequence,
+                source_ns: (100 * (index as i64 + 1) + sequence as i64) * 1_000_000_000,
+                row: Row {
+                    value: 10 * (index as u64 + 1) + sequence,
+                }
+                .encode_to_vec(),
+                ..Default::default()
+            });
+            store.append_samples(&id, &samples).await.unwrap();
+        }
+        store.flush().await.unwrap();
+        let case = select(&DocumentScope { case_id: "third".into(), ..scope.clone() });
+        assert_eq!(case.runs.len(), 1);
+        assert_eq!(case.runs[0].label, "After #3");
+        assert_eq!(case.scopes["beta/plot"].case_id.as_deref(), Some("third"));
+        let old_case = select(&DocumentScope {
+            case_id: "second".into(),
+            ..scope.clone()
+        });
+        assert_eq!(old_case.document, fallback.document);
+        let selected = select(&scope);
+        let rows = store.cycle_rows("comparison").unwrap();
+        let admitted = current::cycle_document(&scope, &store, &[], &rows, None, 1).unwrap();
+        assert_eq!(admitted.scopes, selected.scopes);
+        let fixed = [store.cut("run-1").unwrap()];
+        let captured = current::cycle_document(&scope, &store, &plan, &rows, Some(&fixed), 1).unwrap();
+        assert_eq!(captured.runs.len(), 1);
+        assert_eq!(captured.runs[0].label, "Control #2");
+        assert!(captured.scopes.keys().all(|id| id.starts_with("alpha/")));
+        let children = &selected.document.sections[0].sections;
+        assert_eq!(children.len(), 3);
+        let ids = children[0].cards.iter().map(|card| card.metadata.as_ref().unwrap().identifier.as_str()).collect::<Vec<_>>();
+        assert_eq!(ids, ["alpha/table", "alpha/summary", "alpha/plot", "beta/table", "beta/summary", "beta/plot"]);
+        let saved = DocumentRead {
+            document: Some(selected.document),
+            runs: selected.runs.into_iter().map(Into::into).collect(),
+            scopes: selected.scopes,
+            preferences: BTreeMap::from([
+                ("alpha/signal".into(), PlotSettingsValue::default()),
+                ("beta/signal".into(), PlotSettingsValue::default()),
+            ]),
+            ..Default::default()
+        };
+        let reply = response_prepared(&DocumentsGetRequest { scope: Some(scope), ..Default::default() }, saved, &store).unwrap();
+        let mut groups = Vec::new();
+        let mut definitions = Vec::new();
+        let mut values = Vec::new();
+        let mut plots = Vec::new();
+        for frame in reply.frames {
+            match frame.frame.unwrap().kind.unwrap() {
+                Kind::SummaryGroup(group) if group.card_id == "beta/summary" => groups.push(group.metadata.unwrap()),
+                Kind::GroupDefinition(group) if group.card_id == "beta/summary" => definitions.push(group.metadata.unwrap()),
+                Kind::SummaryTile(tile) if tile.card_id == "beta/summary" => values.push(tile.value.unwrap().kind.unwrap()),
+                Kind::Binding(binding) => match binding.result.unwrap().kind.unwrap() {
+                    document_binding_result::Kind::Plot(plot) => {
+                        let presentation = plot.presentation.unwrap();
+                        assert_eq!(presentation.x_axis, PlotAxisKind::Elapsed as i32);
+                        assert_eq!(presentation.x_axis_unit.as_deref(), Some("s"));
+                        plots.push(plot.request.unwrap());
+                    }
+                    document_binding_result::Kind::Failure(error) => panic!("{}", error.message),
+                    _ => (),
+                },
+                _ => (),
+            }
+        }
+        assert_eq!(definitions, groups);
+        assert_eq!(groups, [Metadata::new("run-0", "Before #1"), Metadata::new("run-2", "After #3")]);
+        assert_eq!(values, [value::Kind::UnsignedInteger(11), value::Kind::UnsignedInteger(31)]);
+        assert_eq!(plots.len(), 2);
+        assert_eq!(plots[0].plot_id.as_deref(), Some("alpha/signal"));
+        let mut request = plots.pop().unwrap();
+        assert_eq!(request.plot_id.as_deref(), Some("beta/signal"));
+        assert_eq!(request.at.as_ref().unwrap().positions.len(), 2);
+        assert!(request.scope.as_ref().unwrap().execution_id.is_none());
+        use crate::host::plots::snapshots::list::snapshots;
+        let mut foreign = request.clone();
+        foreign.at.as_mut().unwrap().positions[0].history.as_mut().unwrap().epoch = "run-1".into();
+        assert!(matches!(snapshots(None, &store, vec![foreign], 100, 0, "epoch", None).await, Err(Error::Invalid(_))));
+        let mut missing = store.metadata("run-2").unwrap().execution;
+        missing.identifier = "without-readings".into();
+        let mut catalog = Declarations::decode(missing.catalog.as_slice()).unwrap();
+        catalog.streams.clear();
+        missing.catalog = catalog.encode_to_vec();
+        store.bind_executions([(&missing, "third", "Offline")]).unwrap();
+        let mut zoom = request.clone();
+        zoom.at = None;
+        zoom.max_points = Some(11);
+        zoom.viewport = Some(PlotWindow { from: 0.5, to: 1.0 });
+        zoom.summary_window = Some(PlotWindow { from: 0.0, to: 0.25 });
+        request.max_points = Some(20);
+        let envelopes = snapshots(None, &store, vec![request.clone(), zoom], 100, 0, "epoch", None).await.unwrap();
+        let limit = envelopes[0].encoded_len();
+        assert!(matches!(snapshots(None, &store, vec![request], 100, 0, "epoch", Some(limit)).await, Err(Error::Bound(_))));
+        assert_eq!(envelopes.len(), 2);
+        assert!(envelopes[0].warnings.is_empty());
+        assert!(envelopes[1].warnings.iter().any(|warning| warning.contains("Offline #4") && warning.contains("readings")));
+        let full = envelopes[0].payload.as_ref().unwrap();
+        assert_eq!(
+            full.series.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
+            ["ac_voltage_rms_v/Before #1", "ac_voltage_rms_v/After #3"]
+        );
+        assert_eq!(full.frame.as_ref().unwrap().time, [0.0, 1.0]);
+        assert_eq!(full.max_points, 20);
+        assert_eq!(full.x_key, "elapsed_s");
+        assert_eq!(
+            full.series.iter().map(|s| s.label.as_str()).collect::<Vec<_>>(),
+            ["ac_voltage_rms_v · Before #1", "ac_voltage_rms_v · After #3"]
+        );
+        let zoom = envelopes[1].payload.as_ref().unwrap();
+        assert_eq!(zoom.max_points, 11);
+        assert_eq!(zoom.frame.as_ref().unwrap().time, [1.0]);
+        let table = zoom.statistics.as_ref().unwrap();
+        assert_eq!(table.columns[0].id, "count");
+        assert_eq!(table.rows.len(), 2);
+        for (row, first) in table.rows.iter().zip([10, 30]) {
+            assert_eq!(row.cells[0].value.as_ref().unwrap().kind, Some(value::Kind::UnsignedInteger(1)));
+            assert_eq!(row.cells[1].value.as_ref().unwrap().kind, Some(value::Kind::UnsignedInteger(first)));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn retained_card_results() {
         let (_root, store, saved, request) = fixture().await;
         let (reader, _cancellation) = store.read_session().unwrap();
         let full = response_prepared(&request, saved.clone(), &reader).unwrap();
+        assert!(matches!(
+            full.frames[0].frame.as_ref().and_then(|frame| frame.kind.as_ref()),
+            Some(document_frame_frame::Kind::Header(header)) if header.document_id == "report"
+        ));
         store
             .append(
                 "execution",
@@ -1053,6 +1280,27 @@ mod tests {
         };
         assert_eq!(tile.value.as_ref().unwrap().kind, Some(value::Kind::UnsignedInteger(u64::MAX)));
         assert!(full.frames.iter().any(|frame| matches!(frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()), Some(document_frame_frame::Kind::Binding(binding)) if matches!(binding.result.as_ref().and_then(|result| result.kind.as_ref()), Some(document_binding_result::Kind::Plot(_))))));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn repeated_plot_ids_keep_distinct_settings_and_frames() {
+        let (_root, store, saved, _) = fixture().await;
+        let mut document = saved.document.unwrap();
+        let cards = &mut document.sections[0].cards;
+        let mut second = cards[2].clone();
+        second.metadata = Some(Metadata::new("second", "Second"));
+        cards.push(second);
+        let cut = store.cut("execution").unwrap();
+        let expanded = prepare_document(document, &[&cut], &store, 1).unwrap();
+        let ids = expanded.document.sections[0]
+            .leaf_cards()
+            .filter_map(|card| match &card.body {
+                Some(card::Body::Plot(plot)) => Some(plot.metadata.as_ref().unwrap().identifier.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1]);
     }
 
     #[tokio::test(flavor = "multi_thread")]

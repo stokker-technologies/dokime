@@ -736,12 +736,10 @@ impl Context {
             .await?;
         Ok(())
     }
-    pub async fn document(&self, document: impl Into<String>, part: DocumentPart, section: impl Into<String>) -> Result<()> {
-        self.document_with(document, part, section, DocumentAppendOptions::default()).await
+    pub async fn document(&self, part: DocumentPart, section: impl Into<String>) -> Result<()> {
+        self.document_with(part, section, DocumentAppendOptions::default()).await
     }
-    pub async fn document_with(
-        &self, document: impl Into<String>, part: DocumentPart, section: impl Into<String>, mutation: DocumentAppendOptions,
-    ) -> Result<()> {
+    pub async fn document_with(&self, part: DocumentPart, section: impl Into<String>, mutation: DocumentAppendOptions) -> Result<()> {
         let mut options = HostDocumentsAppendPartsOptions {
             request_id: Some(mutations::request_id(mutation.request_id)?),
             ..Default::default()
@@ -750,7 +748,7 @@ impl Context {
             DocumentPart::Section(value) => options.subsection = Some(*value),
             DocumentPart::Card(value) => options.card = Some(*value),
         }
-        self.host().documents.append_parts_with(self.execution_id().into(), document.into(), section.into(), options).await?;
+        self.host().documents.append_parts_with(self.execution_id().into(), section.into(), options).await?;
         Ok(())
     }
     pub(crate) fn end(&self, executions: Executions) -> EndExecution {
@@ -1051,7 +1049,7 @@ mod tests {
             )
             .await?;
         context
-            .document_with("report", DocumentPart::Card(Box::default()), "", DocumentAppendOptions { request_id: Some("document".into()) })
+            .document_with(DocumentPart::Card(Box::default()), "", DocumentAppendOptions { request_id: Some("document".into()) })
             .await?;
         assert_eq!(*host.0.lock().unwrap(), ["record", "progress", "log", "traceability", "document"]);
         Ok(())

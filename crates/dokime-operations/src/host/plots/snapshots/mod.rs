@@ -12,4 +12,5 @@
 /* === Modules === */
 
 pub mod list;
+mod overlay;
 pub mod watch;

@@ -396,13 +396,14 @@ fn workspace_flow(cx: &mut TestAppContext) {
     let scope = dokime_client_internal::DocumentScope {
         cycle_id: plan().cycle_id,
         execution_id: id.clone(),
+        ..Default::default()
     };
     let options = dokime_client_internal::DocumentsGetOptions {
         context: crate::library::context(&host).unwrap(),
         structure_only: Some(true),
         ..Default::default()
     };
-    let report = runtime.block_on(host.client().documents.get_with(scope, "", options)).unwrap();
+    let report = runtime.block_on(host.client().documents.get_with(scope, options)).unwrap();
     assert!(report.frames.iter().any(|f| matches!(f.frame.as_ref().and_then(|f|f.kind.as_ref()),
         Some(dokime_client_internal::document_frame_frame::Kind::Header(h)) if h.metadata.as_ref().is_some_and(|m|m.label=="Plot Families")
     )));

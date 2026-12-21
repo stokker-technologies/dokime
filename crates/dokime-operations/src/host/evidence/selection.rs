@@ -58,9 +58,9 @@ pub(crate) fn validate(selection: &CapturedRecordSelection) -> Result<()> {
         return Err(Error::Invalid("List Records: Select Debug, Info, Warning or Error Severity".into()));
     }
     if let Some(scope) = &selection.scope
-        && (scope.session_id.is_some() || scope.case_id.is_some())
+        && scope.session_id.is_some()
     {
-        return Err(Error::Invalid("Read Evidence: Select an Execution or Cycle Instead of a Retired Session or Planned Case".into()));
+        return Err(Error::Invalid("Read Evidence: Select an Execution or Cycle Instead of a Retired Session".into()));
     }
     if selection
         .scope

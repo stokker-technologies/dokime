@@ -593,12 +593,10 @@ impl HostDocumentsResource {
     fn new(context: Context) -> Self {
         Self { context }
     }
-    pub async fn append_parts(&self, execution: String, document: String, section: String) -> Result<Receipt> {
-        self.append_parts_with(execution, document, section, HostDocumentsAppendPartsOptions::default()).await
+    pub async fn append_parts(&self, execution: String, section: String) -> Result<Receipt> {
+        self.append_parts_with(execution, section, HostDocumentsAppendPartsOptions::default()).await
     }
-    pub async fn append_parts_with(
-        &self, execution: String, document: String, section: String, options: HostDocumentsAppendPartsOptions,
-    ) -> Result<Receipt> {
+    pub async fn append_parts_with(&self, execution: String, section: String, options: HostDocumentsAppendPartsOptions) -> Result<Receipt> {
         let request = DocumentsAppendPartsRequest {
             part: match (options.subsection, options.card) {
                 (Some(value), None) => Some(dokime_protocol::host::documents_append_parts_request::Part::Subsection(value)),
@@ -606,7 +604,6 @@ impl HostDocumentsResource {
                 _ => return Err(Error::Invalid("Choose Exactly One part Variant".into())),
             },
             execution,
-            document,
             section,
             request_id: match options.request_id {
                 Some(value) => value,

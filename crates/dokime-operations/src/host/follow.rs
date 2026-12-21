@@ -44,6 +44,8 @@ pub(crate) enum Wakes {
     Runtime,
     /// Lifecycle Changes and Committed Evidence.
     Evidence,
+    /// Lifecycle, Evidence and Saved Samples Read by Document Expressions.
+    Samples,
 }
 
 /* === Traits === */
@@ -61,8 +63,8 @@ pub(crate) trait Followed: Send + 'static {
     fn restart(&mut self);
     fn resync(failure: Failure) -> Self::Frame;
     /// True Once Nothing Can Change What the Watch Lists, Such as After Its Execution Closed.
-    fn finished(&self, _context: &Context) -> bool {
-        false
+    fn finished(&self, _context: &Context) -> impl Future<Output = bool> + Send {
+        std::future::ready(false)
     }
 }
 
@@ -74,10 +76,13 @@ pub(crate) trait Followed: Send + 'static {
 /// Arriving Within the Refresh Interval of the Last Pass Join One Pass, So a Burst of Logs or Samples Costs One Read.
 pub(crate) async fn follow<F: Followed>(context: &Context, mut followed: F) -> Result<Output<F::Frame>> {
     let mut storage = match F::WAKES {
-        Wakes::Runtime => None,
+        Wakes::Runtime | Wakes::Samples => None,
         Wakes::Evidence => Some(context.host.store().subscribe_evidence()),
     };
+    let mut samples = (F::WAKES == Wakes::Samples).then(|| context.host.store().tally());
     let mut runtime = context.host.changes();
+    // A Seal During a Paged Read Still Needs a Final Pass.
+    let mut finished = followed.finished(context).await;
     let first = followed.read(context).await?;
     let interval = context.host.store().storage_settings().previews.refresh_interval;
     let context = context.clone();
@@ -92,12 +97,13 @@ pub(crate) async fn follow<F: Followed>(context: &Context, mut followed: F) -> R
                 return;
             }
             if !more {
-                if context.host.shutting_down() || followed.finished(&context) {
+                if context.host.shutting_down() || finished {
                     return;
                 }
                 tokio::select! {
                     _ = sender.closed() => return,
                     changed = changed(storage.as_mut()) => if changed.is_err() { return },
+                    changed = changed(samples.as_mut()) => if changed.is_err() { return },
                     changed = runtime.changed() => if changed.is_err() { return },
                 }
                 tokio::select! {
@@ -108,9 +114,13 @@ pub(crate) async fn follow<F: Followed>(context: &Context, mut followed: F) -> R
                 if let Some(storage) = storage.as_mut() {
                     storage.borrow_and_update();
                 }
+                if let Some(samples) = samples.as_mut() {
+                    samples.borrow_and_update();
+                }
                 runtime.borrow_and_update();
                 opening = false;
                 followed.restart();
+                finished = followed.finished(&context).await;
                 started = Instant::now();
             }
             page = match followed.read(&context).await {
@@ -132,7 +142,7 @@ pub(crate) async fn follow<F: Followed>(context: &Context, mut followed: F) -> R
 
 /* === Private Functions === */
 
-async fn changed(storage: Option<&mut watch::Receiver<u64>>) -> std::result::Result<(), watch::error::RecvError> {
+async fn changed<T>(storage: Option<&mut watch::Receiver<T>>) -> std::result::Result<(), watch::error::RecvError> {
     match storage {
         Some(storage) => storage.changed().await,
         None => std::future::pending().await,

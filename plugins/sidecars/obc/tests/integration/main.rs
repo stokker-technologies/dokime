@@ -52,7 +52,7 @@ fn templates(declarations: &Declarations) -> Vec<TestCaseTemplate> {
 
 fn document(templates: &[TestCaseTemplate], id: &str) -> Document {
     let template = templates.iter().find(|template| template.metadata.as_ref().unwrap().identifier == id).unwrap();
-    template.documents[0].clone()
+    template.execution_document.clone().unwrap()
 }
 
 fn plots(document: &Document) -> Vec<(String, dokime::Plot)> {
@@ -132,7 +132,7 @@ fn catalog_binds_every_document_to_declared_rows() {
     // Every Plot Is Described and Every Plot Field Exists in Its Stream's Frozen Row
     let pool = DescriptorPool::from_file_descriptor_set(declarations.types.clone().unwrap()).unwrap();
     for template in &templates {
-        for document in &template.documents {
+        for document in template.execution_document.iter().chain(&template.cycle_document) {
             for (_, plot) in plots(document) {
                 let metadata = plot.metadata.as_ref().unwrap();
                 assert!(!metadata.description.is_empty(), "{} Has No Description", metadata.label);

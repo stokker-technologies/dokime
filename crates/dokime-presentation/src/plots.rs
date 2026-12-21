@@ -153,8 +153,8 @@ fn axis(expr: Option<&DataExpression>, fallback: &str, unit: &str) -> (String, S
     format::field(expr.and_then(trace_key).unwrap_or(fallback), unit)
 }
 
-fn name(plot: &Plot, s: &PlotSeries) -> String {
-    if plot.series_by.is_some() || plot.facet.is_some() || plot.kind() == PlotKind::HeatStrip {
+fn name(plot: &Plot, data: &PlotPayload, s: &PlotSeries) -> String {
+    if data.series_by.is_some() || plot.series_by.is_some() || plot.facet.is_some() || plot.kind() == PlotKind::HeatStrip {
         return s.label.clone();
     }
     if let Some(y) = plot.traces.iter().filter_map(|t| t.y.as_ref()).find(|y| trace_key(y) == Some(&s.key))
@@ -198,7 +198,7 @@ fn categories(plot: &Plot, data: &PlotPayload, frame: &PlotFrame) -> (Vec<String
                 values[keys[&category(x)]] = y.value.unwrap_or(f64::NAN)
             }
             p::CategorySeries {
-                label: name(plot, s),
+                label: name(plot, data, s),
                 values: values.into(),
             }
         })
@@ -379,6 +379,7 @@ pub fn project(
     let field = plot.traces.first().and_then(|t| t.y.as_ref());
     let trace = |i: usize| {
         let key = data.series.get(i).map(|s| s.key.as_str());
+        let i = if data.series_by.as_deref() == Some("Run") { i % plot.traces.len().max(1) } else { i };
         plot.traces.iter().find(|t| t.y.as_ref().and_then(trace_key) == key).or_else(|| plot.traces.get(i)).or_else(|| plot.traces.first())
     };
     let right = |i| trace(i).is_some_and(|t| t.axis() == TraceAxis::Right);
@@ -482,7 +483,8 @@ pub fn project(
     };
     let scale_for = |i| scale(trace(i).map_or(ColorScale::Thermal, Trace::color_scale));
     let scale = scale_for(0);
-    let label = |key: &str| data.series.iter().find(|s| s.key == key).map_or_else(|| format::field(key, &plot.unit).0, |s| name(plot, s));
+    let label =
+        |key: &str| data.series.iter().find(|s| s.key == key).map_or_else(|| format::field(key, &plot.unit).0, |s| name(plot, data, s));
     let frame = || data.frame.as_ref().ok_or("Waiting for Samples".to_owned());
     let traces = || -> Result<Vec<p::Trace>, String> {
         let f = frame()?;
@@ -505,7 +507,7 @@ pub fn project(
                     scale: scale_for(i),
                 });
                 Ok(p::Trace {
-                    label: name(plot, s),
+                    label: name(plot, data, s),
                     x,
                     y: numbers(&c.y),
                     band: None,
@@ -748,7 +750,7 @@ pub fn statistics(plot: &Plot, data: &PlotPayload) -> p::legend::Statistics {
                 })
                 .collect();
             p::legend::Trace {
-                label: name(plot, s),
+                label: name(plot, data, s),
                 unit: s.unit.clone().unwrap_or_default(),
                 cells,
             }

@@ -48,12 +48,11 @@ class-derived label, which cannot be blank. Plugins can also declare
 registration below its identifier: `LayoutSuite` / `TrackingTestTemplate.status`
 in `ExamplePlugin` registers `example.layout.tracking.status`. Explicit local
 identifiers follow the same rule; `example.status` stays `example.status`.
-Template `streams` and qualified document queries
-keep their identifiers as written.
+Qualified stream references and document section and card identifiers stay as written.
 
 ## Declarations
 
-A template declares its inputs and evidence in three slots: `parameters` names one
+On a template, `parameters` names one
 `Parameters` class, `streams` lists observer classes and qualified streams, and
 `records` lists the records its handlers write. Parameter fields are inherited and
 overridden like settings fields. Steps, criteria, `initialize` and `cleanup` read typed
@@ -62,6 +61,8 @@ receives the same instance. Plugin start refuses a `Parameter`, `Record`, `Strea
 observer class declared directly on the template body.
 
 ```python
+from dokime_sdk.templates import Document, Parameter, Parameters, Repeat, Section, TimeSeries, Traceability, field
+
 READING = Record(int, identifier="reading")
 
 
@@ -71,23 +72,32 @@ class ConnectionParameters(Parameters):
     mode = Parameter.text("Mode", choices=("fast", "slow"), default="fast")
 
 
-class ConnectionTestTemplate(TestTemplate):
-    parameters = ConnectionParameters
-    records = (READING,)
-
-    @step("Connect")
-    async def connect(self, ctx):
-        serial = ctx.parameters(ConnectionParameters).serial
-        await ctx.record(READING, 1)
-
-
 samples = TimeSeries(y=field("measurement.samples", "value"), markers=["reading"])
 readings = Section(
     "Readings",
     cards=[samples, Traceability()],
     repeat=Repeat(READING.field(), order_by=READING.field().max()),
 )
+report = Document("Measurements", sections=[readings])
+
+
+class ConnectionTestTemplate(TestTemplate):
+    parameters = ConnectionParameters
+    records = (READING,)
+    execution_document = report
+    cycle_document = report
+
+    @step("Connect")
+    async def connect(self, ctx):
+        serial = ctx.parameters(ConnectionParameters).serial
+        await ctx.record(READING, 1)
 ```
+
+Each template can declare one optional document per scope. The execution document
+shows one run. The cycle document covers all runs of the template in the cycle,
+or just the selected case's runs. Plots draw a trace per run and summaries show
+a row per run. Reuse the same document for both scopes to share the layout.
+Use `await ctx.document(part, section="readings")` to extend the execution document.
 
 Import these authoring values from `dokime_sdk.templates`. The plugin qualifies
 record references and markers. Observer and window payloads preserve proto3 optional field presence, including explicit zero values.

@@ -172,7 +172,8 @@ class _Template:
     parameters: type[Parameters] | None = None
     streams: Sequence[type[Observer[Any]] | Stream[Any]] = ()
     records: Sequence[Record[Any]] = ()
-    documents: Sequence["Document"] = ()
+    execution_document: "Document | None" = None
+    cycle_document: "Document | None" = None
     prompts: Sequence[PromptDeclaration] = field(init=False)
     _methods: dict[str, Any] = field(init=False, repr=False)
     _identifiers: dict[int, str] = field(default_factory=dict, init=False, repr=False)
@@ -244,16 +245,15 @@ class _Template:
             raise ValueError("Build Plugin: Give Every Template Member a Unique Declaration and Identifier")
         if any(name in bound._lifecycle.values() for name in names):
             raise ValueError("Build Plugin: Rename Members That Collide with Lifecycle Operations")
-        bound.documents = tuple(deepcopy(item) for item in self.documents)
-        document_ids: set[str] = set()
-        for declaration, document in zip(self.documents, bound.documents, strict=True):
+
+        def bind_document(declaration: "Document | None") -> "Document | None":
+            if declaration is None:
+                return None
+            document = deepcopy(declaration)
             local = document.message.metadata.identifier
             if not local:
                 raise ValueError("Bind Document: Declare a Nonempty Local Identifier")
             qualified = build_identifier(local, local, prefix=bound.identifier, root=root)
-            if qualified in document_ids or id(declaration) in bound._identifiers:
-                raise ValueError("Bind Document: Give Every Document a Unique Declaration and Identifier")
-            document_ids.add(qualified)
             bound._identifiers[id(declaration)] = qualified
             document.message.metadata.identifier = qualified
             pending: list[Message] = [document.message]
@@ -278,6 +278,10 @@ class _Template:
                         pending.extend(child.values() if descriptor.message_type.GetOptions().map_entry else child)
                     else:
                         pending.append(child)
+            return document
+
+        bound.execution_document = bind_document(self.execution_document)
+        bound.cycle_document = bind_document(self.cycle_document)
         for prompt in self.prompts:
             value = Prompt()
             value.CopyFrom(prompt.value)
@@ -303,7 +307,8 @@ class _Template:
             materialize=self._lifecycle["materialize"],
             cleanup=self._lifecycle["cleanup"],
             parameters=[item._definition() for item in (self.parameters or Parameters)._fields().values()],
-            documents=[item.message for item in self.documents],
+            execution_document=self.execution_document.message if self.execution_document else None,
+            cycle_document=self.cycle_document.message if self.cycle_document else None,
         )
         if self._methods.get("initialize") is not TestTemplate.initialize:
             value.initialize = self._lifecycle["initialize"]
@@ -336,7 +341,8 @@ class _Template:
 class TestTemplate:
     identifier: ClassVar[str | None] = None
     label: ClassVar[str | None] = None
-    documents: ClassVar[Sequence["Document"]] = ()
+    execution_document: ClassVar["Document | None"] = None
+    cycle_document: ClassVar["Document | None"] = None
     parameters: ClassVar[type[Parameters] | None] = None
     streams: ClassVar[Sequence[type[Observer[Any]] | Stream[Any]]] = ()
     records: ClassVar[Sequence[Record[Any]]] = ()
@@ -529,7 +535,8 @@ def bind_suite(declaration: type[Suite], prefix: str, record_ids: Mapping[str, s
             item,
             item.label or build_label(item.__name__),
             item.identifier,
-            documents=tuple(item.documents),
+            execution_document=item.execution_document,
+            cycle_document=item.cycle_document,
             parameters=item.parameters,
             streams=tuple(item.streams),
             records=tuple(item.records),

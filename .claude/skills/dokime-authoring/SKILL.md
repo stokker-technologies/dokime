@@ -124,7 +124,8 @@ let template = Template {
     initialize: Some(Handler::new(initialize)),
     steps: vec![Step { id: "apply".into(), ..Step::new("Apply Load", apply) }],
     criteria: vec![Criterion::new("Within Limit", within_limit)],
-    documents: vec![document.into()],
+    execution_document: Some(document.clone().into()),
+    cycle_document: Some(document.into()),
     ..Template::of::<()>()
 };
 let suite = Suite { id: "obc.load".into(), label: "Load".into(), templates: vec![template], ..Suite::of::<()>() };
@@ -203,6 +204,8 @@ class LoadTestTemplate(TestTemplate):
 cases. A custom `@materialize` handler receives the same `Parameters` instance. List
 every template record in the plugin's `records` too. Plugin start refuses a
 `Parameter`, `Record`, `Stream` or observer class declared on the template body.
+A template can declare one optional `execution_document` and one optional
+`cycle_document`. Assign the same `Document` to both to reuse its sections.
 Documents compose `Trace`, the plot kinds (`TimeSeries`, `Xy`, `Contour`, ...),
 `Summary`, `Records`, `Section` and `Document` from the same module, as in the
 API Style example above; `Section(cards=[...])` takes plots and cards directly.

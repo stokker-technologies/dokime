@@ -137,17 +137,17 @@ void Context::traceability(string identifier, Value value, string label, string 
   replacing.request_id = dokime::detail::mutation_identity(move(request_id));
   host().evidence.traceability.set(entry, current.revision(), identifier, replacing);
 }
-void Context::document(string document, model::Section part, string section, optional<string> request_id) {
+void Context::document(model::Section part, string section, optional<string> request_id) {
   HostDocumentsAppendPartsOptions options;
   options.request_id = dokime::detail::mutation_identity(move(request_id));
   options.subsection = move(part);
-  host().documents.append_parts(execution(), document, section, move(options));
+  host().documents.append_parts(execution(), section, move(options));
 }
-void Context::document(string document, Card part, string section, optional<string> request_id) {
+void Context::document(Card part, string section, optional<string> request_id) {
   HostDocumentsAppendPartsOptions options;
   options.request_id = dokime::detail::mutation_identity(move(request_id));
   options.card = move(part);
-  host().documents.append_parts(execution(), document, section, move(options));
+  host().documents.append_parts(execution(), section, move(options));
 }
 string Context::resolve(const Declaration &declaration) const {
   const auto record = plugin_->records.find(declaration.key);

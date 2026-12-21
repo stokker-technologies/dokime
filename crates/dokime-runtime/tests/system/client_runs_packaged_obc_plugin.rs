@@ -287,7 +287,11 @@ fn client_runs_packaged_obc_plugin() -> Result<(), Box<dyn Error>> {
             }
 
             // Read the Exact Values Document and Its Eleven Tiles at One Cut
-            let scope = DocumentScope { cycle_id: cycle, execution_id: bench };
+            let scope = DocumentScope {
+                cycle_id: cycle,
+                execution_id: bench,
+                ..Default::default()
+            };
             let mut options = DocumentsGetOptions {
                 max_frames: Some(32),
                 ..Default::default()
@@ -295,7 +299,7 @@ fn client_runs_packaged_obc_plugin() -> Result<(), Box<dyn Error>> {
             let mut plots = BTreeSet::new();
             let mut tiles = BTreeMap::new();
             loop {
-                let page = client.documents.get_with(scope.clone(), "obc.benchmark.exact_values.report", options.clone()).await?;
+                let page = client.documents.get_with(scope.clone(), options.clone()).await?;
                 for frame in page.frames.into_iter().filter_map(|frame| frame.frame.and_then(|frame| frame.kind)) {
                     match frame {
                         document_frame_frame::Kind::Binding(binding) => {

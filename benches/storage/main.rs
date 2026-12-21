@@ -288,7 +288,7 @@ impl DocumentFixture {
         // Query Document Values and Batched Plot Payloads Without Rendering or File Output.
         let cut = store.cut("document").unwrap();
         let (reader, _cancellation) = store.read_session().unwrap();
-        let expansion = expansion::expand(&reader, &cut, &self.document, 0, 256).unwrap();
+        let expansion = expansion::expand(&reader, &[&cut], &self.document, 0, 256).unwrap();
         assert!(expansion.next.is_none());
         let scope = EvidenceScope {
             execution_id: Some("document".into()),

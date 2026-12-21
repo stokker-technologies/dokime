@@ -251,8 +251,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         class CaptureTestTemplate(Template):
             streams = (CaptureTestTemplateVoltage,)
             records = (flag,)
-            report = Document("Report")
-            documents = [report]
+            execution_document = Document("Report")
 
         class CaptureSuite(Suite):
             templates = [CaptureTestTemplate]
@@ -301,13 +300,16 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(statistics.median)
         self.requests.clear()
-        await context.document(CaptureTestTemplate.report, Section("Measured"), request_id="part")
-        await context.document("report", Section("Measured"), request_id="part")
-        self.assertEqual(self.requests[0], self.requests[1])
-        assert isinstance(self.requests[0], documents_pb2.DocumentsAppendPartsRequest)
-        self.assertEqual(self.requests[0].document, "capture.capture.capture.report")
-        with self.assertRaises(ValueError):
-            await context.document("unknown", Section("Measured"))
+        measured = Section("Measured")
+        await context.document(measured, section="results", request_id="part")
+        self.assertEqual(
+            self.requests,
+            [
+                documents_pb2.DocumentsAppendPartsRequest(
+                    execution="execution", section="results", subsection=measured.message, request_id="part"
+                )
+            ],
+        )
         self.requests.clear()
         note = await context.note("Operator Note", request_id="note")
         assert isinstance(self.requests[0], notes_pb2.NotesCreateRequest)

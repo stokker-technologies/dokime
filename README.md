@@ -135,13 +135,18 @@ A Python plugin looks like this:
 import asyncio
 
 from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Context, Record, TestTemplate, criterion, step
+from dokime_sdk.templates import Context, Document, Record, Records, Section, TestTemplate, criterion, step
 
 CONFIRMATION = Record(bool, identifier="confirmation", label="Confirmation")
+records = Records()
+section = Section("Confirmation", cards=[records])
+report = Document("Confirmation Report", sections=[section])
 
 
 class ConfirmationTestTemplate(TestTemplate):
     records = (CONFIRMATION,)
+    execution_document = report
+    cycle_document = report
 
     @step("Confirm")
     async def confirm(self, ctx: Context) -> None:

@@ -18,7 +18,6 @@
 // Standard Library Imports
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::io::{Read, Write};
-use std::num::NonZeroUsize;
 use std::time::Instant;
 
 // Third Party Imports
@@ -63,23 +62,15 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
         host::report_subject::Kind::Cycle(id) => (id.clone(), None),
     };
     let mut cuts = Vec::new();
-    let mut after = String::new();
-    loop {
-        let page = reader.cycle_execution_page(&cycle, &after, NonZeroUsize::new(context.settings.page_items).unwrap())?;
-        if page.is_empty() {
-            break;
+    for id in reader.cycle_executions(&cycle)? {
+        if execution.as_ref().is_some_and(|selected| selected != &id) {
+            continue;
         }
-        for id in page {
-            after = id.clone();
-            if execution.as_ref().is_some_and(|selected| selected != &id) {
-                continue;
-            }
-            let cut = reader.cut(&id)?;
-            if cut.state != ExecutionState::Sealed {
-                return Err(Error::Precondition("Create Report: Wait Until the Execution Is Sealed".into()));
-            }
-            cuts.push(cut);
+        let cut = reader.cut(&id)?;
+        if cut.state != ExecutionState::Sealed {
+            return Err(Error::Precondition("Create Report: Wait Until the Execution Is Sealed".into()));
         }
+        cuts.push(cut);
     }
     if cuts.is_empty() && execution.is_some() {
         return Err(Error::Invalid("Create Report: Select an Existing Execution or Cycle with Sealed Executions".into()));
@@ -194,38 +185,15 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
         let scope = host::DocumentScope {
             cycle_id: cycle.clone(),
             execution_id: id.clone(),
+            ..Default::default()
         };
-        let (document, _) = context.host.current_document(&scope, "")?;
         // The Document and Its Plots, the Execution Detail, Its Schemas and Its Traceability Read Concurrently.
         let documented = async {
             let phase = Instant::now();
-            let sections = document.sections.len();
-            let mut document = documents::get::response_at_with_reader(
-                context,
-                &host::DocumentsGetRequest { scope: Some(scope), ..Default::default() },
-                document,
-                cut,
-                &reader,
-            )
-            .await?;
-            tracing::debug!(phase = "documents", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, sections, "Report Stage");
+            let mut document = documents::get::response_at(context, scope, std::slice::from_ref(cut), &reader).await?;
+            tracing::debug!(phase = "documents", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
             let phase = Instant::now();
-            let mut requests = Vec::new();
-            let mut ids = BTreeMap::new();
-            for frame in &mut document.frames {
-                let Some(host::document_frame_frame::Kind::Binding(binding)) = frame.frame.as_mut().and_then(|frame| frame.kind.as_mut())
-                else {
-                    continue;
-                };
-                let Some(host::document_binding_result::Kind::Plot(plot)) = binding.result.as_mut().and_then(|result| result.kind.as_mut())
-                else {
-                    continue;
-                };
-                let plot = plot.request.as_mut().ok_or_else(|| Error::Invalid("Create Report: Restore the Bound Plot Request".into()))?;
-                if unique_plot(plot, &mut ids) {
-                    requests.push(plot.clone());
-                }
-            }
+            let requests = plot_requests(&mut document)?;
             let mut envelopes = crate::host::plots::snapshots::list::snapshots_at(
                 &reader,
                 cut,
@@ -344,25 +312,29 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
         };
         capture.executions.push(captured);
     }
-    if execution.is_none() && !cuts.is_empty() {
+    if execution.is_none() {
         let scope = host::DocumentScope {
             cycle_id: cycle.clone(),
-            execution_id: String::new(),
+            ..Default::default()
         };
-        let (document, fixed) = context.host.current_document(&scope, "default")?;
-        capture.document = Some(
-            documents::get::response_at(
-                context,
-                &host::DocumentsGetRequest {
-                    scope: Some(scope),
-                    document_id: "default".into(),
-                    ..Default::default()
-                },
-                document,
-                &fixed,
-            )
-            .await?,
-        );
+        let mut document = documents::get::response_at(context, scope, &cuts, &reader).await?;
+        let envelopes = crate::host::plots::snapshots::list::batch(
+            Some(context),
+            &reader,
+            plot_requests(&mut document)?,
+            None,
+            context.settings.page_items,
+            context.host.now_ns(),
+            &context.host.identity().epoch,
+            None,
+        )
+        .await?;
+        capture.plots = Some(plots::SnapshotsListResponse {
+            envelopes,
+            resolved_at: Some(resolved_at.clone()),
+            ..Default::default()
+        });
+        capture.document = Some(document);
     }
     let selection = Some(evidence::AnnotationSelection {
         owner: Some(evidence::AnnotationOwner {
@@ -529,6 +501,24 @@ pub fn embedded(html: &[u8]) -> Result<host::ReportCapture> {
 }
 
 /* === Private Functions === */
+
+fn plot_requests(document: &mut host::DocumentsGetResponse) -> Result<Vec<plots::PlotRequest>> {
+    let mut requests = Vec::new();
+    let mut ids = BTreeMap::new();
+    for frame in &mut document.frames {
+        let Some(host::document_frame_frame::Kind::Binding(binding)) = frame.frame.as_mut().and_then(|frame| frame.kind.as_mut()) else {
+            continue;
+        };
+        let Some(host::document_binding_result::Kind::Plot(plot)) = binding.result.as_mut().and_then(|result| result.kind.as_mut()) else {
+            continue;
+        };
+        let plot = plot.request.as_mut().ok_or_else(|| Error::Invalid("Create Report: Restore the Bound Plot Request".into()))?;
+        if unique_plot(plot, &mut ids) {
+            requests.push(plot.clone());
+        }
+    }
+    Ok(requests)
+}
 
 /// The Execution's Frozen Report Capture; Cycle Reports Freeze Their Executions Before Rendering.
 async fn frozen_capture(context: &Context, execution: &str) -> Result<host::ReportCapture> {

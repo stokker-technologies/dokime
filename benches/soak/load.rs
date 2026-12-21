@@ -263,7 +263,7 @@ async fn cycles(client: &Client) -> Result<usize> {
 pub async fn document(client: &Client, scope: &DocumentScope) -> Result<u64> {
     let (mut frames, mut options) = (0, DocumentsGetOptions::default());
     loop {
-        let page = client.documents.get_with(scope.clone(), "", options.clone()).await?;
+        let page = client.documents.get_with(scope.clone(), options.clone()).await?;
         frames += page.frames.len() as u64;
         if page.next_page_token.is_empty() {
             return Ok(frames);
