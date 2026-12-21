@@ -171,7 +171,7 @@ tonic-prost-build = { version = "=0.14.8", default-features = false }
 rusqlite = { version = "0.41.1", features = ["bundled", "limits"] }
 
 # UI
-gpui-kit = "=0.13.0"
+gpui-kit = "=1.0.0"
 # Excludes default image codecs; consumers select their required formats explicitly.
 image = { version = "0.25.10", default-features = false }
 tauri-bundler = { version = "2.11.1" }
