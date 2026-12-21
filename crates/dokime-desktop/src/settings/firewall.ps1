@@ -11,6 +11,7 @@ try {
     try {
         $digest = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($programPath.ToLowerInvariant()))).Replace('-', '')
     } finally { $sha.Dispose() }
+    # Keep the installation rule stable across display name changes.
     $ruleName = "$BundleId.remote.$digest"
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -53,8 +54,8 @@ try {
         # Elevate Only This Explicit Action; Pass Fixed Code And Escaped Native Values.
         $quote = { param($value) "'" + $value.Replace("'", "''") + "'" }
         $profileArguments = ($profiles | ForEach-Object { & $quote $_ }) -join ','
-        $helper = '$ErrorActionPreference="Stop"; try {{ Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Name -EQ {0} | Remove-NetFirewallRule; New-NetFirewallRule -Name {0} -DisplayName {1} -Direction Inbound -Action Allow -Program {2} -Protocol TCP -LocalPort {3} -LocalAddress {4} -RemoteAddress LocalSubnet -Profile {5} -Enabled True | Out-Null; exit 0 }} catch {{ exit 1 }}' -f `
-            (& $quote $ruleName), (& $quote "$Label Remote Access"), (& $quote $programPath), $Port, (& $quote $localAddress), $profileArguments
+        $helper = '$ErrorActionPreference="Stop"; try {{ Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Name -EQ {0} | Remove-NetFirewallRule; New-NetFirewallRule -Name {0} -DisplayName ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(''{1}''))) -Direction Inbound -Action Allow -Program {2} -Protocol TCP -LocalPort {3} -LocalAddress {4} -RemoteAddress LocalSubnet -Profile {5} -Enabled True | Out-Null; exit 0 }} catch {{ exit 1 }}' -f `
+            (& $quote $ruleName), $DisplayName64, (& $quote $programPath), $Port, (& $quote $localAddress), $profileArguments
         $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($helper))
         $child = Start-Process -FilePath "$PSHOME\powershell.exe" -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded) `
             -Verb RunAs -WindowStyle Hidden -Wait -PassThru

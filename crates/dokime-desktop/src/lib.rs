@@ -20,6 +20,7 @@ mod keymap;
 pub mod library;
 pub mod native_session;
 pub mod notifications;
+mod organization;
 pub mod paths;
 pub mod plots;
 pub mod route;

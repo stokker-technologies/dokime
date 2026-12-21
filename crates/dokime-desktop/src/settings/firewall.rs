@@ -6,6 +6,13 @@
 //
 // ***
 
+#[cfg(any(windows, test))]
+fn display_name(label: Option<&str>) -> String {
+    // Only base64 crosses both PowerShell parsers, including the elevated command.
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    STANDARD.encode(format!("{} Remote Access", label.unwrap_or("Dokime")))
+}
+
 #[derive(serde::Deserialize)]
 pub(super) struct FirewallStatus {
     pub required: bool,
@@ -25,14 +32,14 @@ pub(super) async fn run(action: &'static str, port: u16, bind_address: String) -
         let identifier = crate::paths::distribution_identity(&program, crate::paths::DEFAULT_APPLICATION_ID)
             .map_err(|error| error.to_string())?
             .identifier;
-        let label = "Dokime";
+        let appearance = crate::organization::installed_appearance();
         let literal = |value: &str| format!("'{}'", value.replace('\'', "''"));
         let script = format!(
-            "$Action={}; $Program={}; $BundleId={}; $Label={}; $BindAddress={}; $Port={port}\n{}",
+            "$Action={}; $Program={}; $BundleId={}; $DisplayName64='{}'; $BindAddress={}; $Port={port}\n{}",
             literal(action),
             literal(&program.to_string_lossy()),
             literal(&identifier),
-            literal(label),
+            display_name(appearance.as_ref().map(|pack| pack.label.as_str())),
             literal(&bind_address),
             include_str!("firewall.ps1")
         );
@@ -72,5 +79,24 @@ pub(super) async fn run(action: &'static str, port: u16, bind_address: String) -
         }
         let result = String::from_utf8_lossy(&output.stdout);
         serde_json::from_str(result.trim()).map_err(|_| "Windows Firewall returned an unexpected result.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::display_name;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    #[test]
+    fn rule_display_name_is_data_even_in_the_elevated_command() {
+        for (label, expected) in [
+            (None, "Dokime Remote Access"),
+            (Some("Lunar Bench"), "Lunar Bench Remote Access"),
+            (Some("Lab's \u{2019}; $(throw 1) # \x60\"{}\r\n"), "Lab's \u{2019}; $(throw 1) # \x60\"{}\r\n Remote Access"),
+        ] {
+            let encoded = display_name(label);
+            assert!(encoded.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)));
+            assert_eq!(STANDARD.decode(encoded).unwrap(), expected.as_bytes());
+        }
     }
 }
