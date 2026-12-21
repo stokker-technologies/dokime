@@ -21,8 +21,8 @@
 
 // Local Imports
 use crate::{Error, Result, host::Context};
-use dokime_protocol::model::Suite;
-use harmos_protocol::host::PluginState;
+use dokime_protocol::model::{Suite, Suites};
+use harmos_protocol::host::{PluginEntry, PluginState};
 use harmos_protocol::model::Declarations;
 use prost::Message;
 use prost_reflect::{DescriptorPool, FieldDescriptor, Kind, MessageDescriptor};
@@ -37,7 +37,7 @@ use std::collections::BTreeMap;
 /* === Structs === */
 
 pub(crate) struct Inventory {
-    pub suites: Vec<(String, dokime_protocol::model::Suite)>,
+    pub suites: Vec<(String, Suite)>,
     pub records: Vec<dokime_protocol::host::RecordSchema>,
     pub streams: Vec<dokime_protocol::host::TelemetrySchema>,
 }
@@ -50,7 +50,6 @@ pub(crate) struct Inventory {
 
 impl Inventory {
     pub async fn read(context: &Context) -> Result<Self> {
-        context.host.refresh_plugin_states().await?;
         let plugins = context.host.plugins().await?;
         let mut catalogs = Vec::new();
         for plugin in plugins.iter().filter(|plugin| plugin.state == PluginState::Ready as i32) {
@@ -62,7 +61,7 @@ impl Inventory {
                     .ok_or_else(|| Error::Invalid("Browse Declarations: Reconnect the Plugin with Its Declarations".into()))?,
             );
         }
-        Self::from_catalogs(catalogs, context.host.suites()?)
+        Self::from_catalogs(catalogs, suites(&plugins)?)
     }
 
     pub fn captured(context: &Context, parent: &str) -> Result<Self> {
@@ -129,6 +128,30 @@ impl Inventory {
 }
 
 /* === Public Functions === */
+
+/// Decode the same snapshot that supplied plugin readiness. The host's status watch may still be catching up.
+pub fn suites(plugins: &[PluginEntry]) -> Result<Vec<(String, Suite)>> {
+    let mut suites = Vec::new();
+    for plugin in plugins {
+        // An offline plugin keeps its last reported suites until it registers again.
+        let unavailable = match PluginState::try_from(plugin.state) {
+            Ok(PluginState::Ready) => false,
+            Ok(PluginState::Offline) => true,
+            _ => continue,
+        };
+        let Some(catalog) = plugin.description.as_ref().and_then(|description| description.declarations.as_ref()) else {
+            continue;
+        };
+        for section in catalog.sections.iter().filter(|section| section.r#type == "dokime.model.v1.Suites") {
+            let declarations = Suites::decode(section.payload.as_slice())?;
+            suites.extend(declarations.suites.into_iter().map(|suite| (plugin.name.clone(), Suite { unavailable, ..suite })));
+        }
+    }
+    suites.sort_by(|left, right| {
+        left.1.metadata.as_ref().map(|metadata| &metadata.identifier).cmp(&right.1.metadata.as_ref().map(|metadata| &metadata.identifier))
+    });
+    Ok(suites)
+}
 
 /* === Private Functions === */
 

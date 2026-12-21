@@ -60,7 +60,7 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
         }
         let mut identifiers = HashSet::new();
         let plugins = context.host.plugins().await?;
-        let suites = context.host.suites()?;
+        let suites = crate::host::catalog_inventory::suites(&plugins)?;
         let operator = operator(&request.operator)?;
         let machine = context.host.identity().display_name;
         let mut prepared = Vec::new();

@@ -79,7 +79,7 @@ pub(crate) async fn shell(context: &Context) -> Result<RuntimeShellSnapshot> {
         session_id: context.host.identity().epoch,
         revision,
         shutting_down: context.host.shutting_down(),
-        test_suite_count: context.host.suites()?.len() as u64,
+        test_suite_count: context.host.cached_suite_count()? as u64,
         cycle_summaries,
         evidence_counts: Some(evidence_counts),
         observed_cursor: Some(observed_cursor),

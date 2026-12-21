@@ -89,7 +89,7 @@ pub(crate) async fn resolve(context: &Context, plan: &SelectionPlan) -> Result<C
     }
     let catalog = context.host.plugins().await?;
     let catalog_cursor = crate::host::paging::cursor(context, "planning.catalog".into(), catalog.iter().map(crate::host::paging::bytes));
-    let suites = context.host.suites()?;
+    let suites = crate::host::catalog_inventory::suites(&catalog)?;
     let first_ordinal =
         if plan.cycle_id.is_empty() { 0 } else { crate::host::execution_state::case_count(context, &plan.cycle_id).await? };
     let mut cases = Vec::new();

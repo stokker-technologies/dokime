@@ -61,7 +61,7 @@ pub(crate) enum Inputs<'a> {
 /* === Public Functions === */
 
 pub async fn handle(context: &Context, request: FilesDefaultRequest) -> Result<FilesDefaultResponse> {
-    let suites = context.host.suites()?;
+    let suites = crate::host::catalog_inventory::suites(&context.host.plugins().await?)?;
     let mut matches = suites.iter().filter(|(_, suite)| suite.metadata.as_ref().is_some_and(|m| m.identifier == request.suite_id));
     let (plugin, suite) = matches
         .next()

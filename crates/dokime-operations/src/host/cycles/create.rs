@@ -97,7 +97,7 @@ pub async fn handle(context: &Context, request: CyclesCreateRequest) -> Result<C
             ..Default::default()
         };
         if !request.origins.is_empty() {
-            let suites = context.host.suites()?;
+            let suites = crate::host::catalog_inventory::suites(&context.host.plugins().await?)?;
             let mut cases = Vec::with_capacity(request.origins.len());
             for (index, mut origin) in request.origins.into_iter().enumerate() {
                 let Some(Kind::PluginRun(run)) = origin.kind.as_mut() else {
