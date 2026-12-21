@@ -85,7 +85,9 @@ class ProductCompilerRecordTests(unittest.TestCase):
                 patch.object(dokime_tools.build.rust.__main__.configuration, "ROOT", root),
                 patch.object(dokime_tools.build.rust.__main__.subprocess, "run", side_effect=compile_product),
                 patch.object(
-                    dokime_tools.build.rust.__main__.outputs, "executables", return_value={"dokime": cli, "dokime-desktop": desktop, **plugins}
+                    dokime_tools.build.rust.__main__.outputs,
+                    "executables",
+                    return_value={"dokime": cli, "dokime-desktop": desktop, **plugins},
                 ) as executables,
                 patch.object(dokime_tools.build.rust.__main__.cargo, "record_target"),
             ):

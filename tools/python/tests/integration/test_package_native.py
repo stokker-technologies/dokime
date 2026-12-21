@@ -65,6 +65,8 @@ class NativeTests(unittest.TestCase):
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(name.encode())
+        label = "Lunar & Dawn %Lab%"
+        (root / "assets/organization/organization.toml").write_text(f"[app]\nlabel='{label}'\n")
         (root / "tools").mkdir()
         (root / "tools/project.toml").write_text(
             '[version]\nvalue="1.2.3"\n[[release.plugins]]\npackage="bench-package"\n[release.plugins.targets]\nwindows-x86_64="x86_64-pc-windows-msvc"\n'
@@ -91,10 +93,13 @@ class NativeTests(unittest.TestCase):
         archive = zipfile.ZipFile(archive_path)
         try:
             self.assertEqual(set(archive.namelist()), {"distribution.json", *metadata["files"]})
+            self.assertEqual(archive.read(f"Start {label}.cmd"), b'@echo off\r\nstart "" "%~dp0bin\\dokime-gui.exe"\r\n')
+            self.assertEqual(archive.read("bin/organization/organization.toml"), archive.read("organization/organization.toml"))
+            self.assertEqual(archive.read("bin/plugins/bench-package.dokime"), b"bench-package.dokime")
             for entry in archive.infolist():
                 mode = entry.external_attr >> 16
                 self.assertTrue(stat.S_ISREG(mode))
-                self.assertEqual(mode & 0o777, 0o755 if entry.filename.startswith("bin/") else 0o644)
+                self.assertEqual(mode & 0o777, 0o755 if Path(entry.filename).parent == Path("bin") else 0o644)
         finally:
             archive.close()
         (source / "LICENSE").write_bytes(b"changed")
@@ -127,7 +132,6 @@ class NativeTests(unittest.TestCase):
                 "LICENSE",
                 "target/notices/NOTICE",
                 "target/notices/THIRD-PARTY-NOTICES",
-                "assets/organization/organization.toml",
                 "assets/policy/Dokime.admx",
                 "assets/policy/en-US/Dokime.adml",
             ):
@@ -153,6 +157,7 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual(metadata["plugins"], [name.removeprefix("plugin-") for name in plugins])
                 archive = zipfile.ZipFile(distribution.archive(source, root / "output"))
                 try:
+                    self.assertEqual("Start Dokime.cmd" in archive.namelist(), bool(suffix))
                     for name in plugins:
                         entry = f"plugins/{name}.dokime"
                         expected = (build / f"bin/{name}.dokime").read_bytes()
@@ -161,6 +166,14 @@ class NativeTests(unittest.TestCase):
                         self.assertIn(entry, metadata["files"])
                 finally:
                     archive.close()
+
+    def test_launcher_rejects_paths_in_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            for label in ("../outside", "folder\\name", "drive:stream", "C:outside", "  "):
+                (root / "organization.toml").write_text(f"[app]\nlabel='{label}'\n")
+                with self.assertRaises(ValueError):
+                    distribution._launcher(root)
 
     def test_package_calls_only_the_matching_cli_with_local_artifacts(self) -> None:
         scratch = tempfile.TemporaryDirectory()
