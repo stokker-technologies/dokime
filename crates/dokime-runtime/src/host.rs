@@ -121,15 +121,6 @@ impl Host {
     pub async fn open(root: &Path, settings: HostSettings, operations: ClientSettings) -> Result<Self> {
         // Every Host Entry Point Owns Its Descendants Before Any Plugin Starts.
         process::own_descendants()?;
-        if let Some(folder) = settings.credentials.folder() {
-            let message = format!("Credentials in {} are not protected by the operating system", folder.display());
-            if tracing::enabled!(tracing::Level::WARN) {
-                tracing::warn!("{message}");
-            } else {
-                // Some hosts install their logging subscriber only after startup.
-                eprintln!("Warning: {message}");
-            }
-        }
         let started = std::time::Instant::now();
         let mut host = Self::open_store(root, settings)?;
         let stored = started.elapsed();
@@ -145,7 +136,7 @@ impl Host {
         );
         Ok(host)
     }
-    fn open_store(root: &Path, settings: HostSettings) -> Result<Self> {
+    fn open_store(root: &Path, mut settings: HostSettings) -> Result<Self> {
         if settings.installation.as_ref().is_some_and(|directory| !directory.is_absolute()) {
             return Err(Error::Invalid("Configure Installation Plugins: Supply an Absolute Installation Folder".into()));
         }
@@ -165,8 +156,22 @@ impl Host {
         }
         let root_lease: RootLease = Arc::new(Mutex::new(Some(lease)));
         earlier::adopt(root)?;
+        let credentials = services::credential_namespace(root, &settings.credentials)?;
+        // Only a fresh identity may create a claim in an automatically selected folder.
+        let require_claim = credentials != settings.credentials && root.join(dokime_storage::IDENTITY).try_exists().map_err(root_error)?;
+        settings.credentials = credentials;
+        if let Some(folder) = settings.credentials.folder() {
+            let message = format!("Credentials in {} are not protected by the operating system", folder.display());
+            if tracing::enabled!(tracing::Level::WARN) {
+                tracing::warn!("{message}");
+            } else {
+                // Some hosts install their logging subscriber only after startup.
+                eprintln!("Warning: {message}");
+            }
+        }
         let store = Store::open_with(root, settings.storage)?;
         content::validate_store(&store)?;
+        services::root_claim::claim(root, store.identity(), store.host_settings(), &settings.credentials, require_claim)?;
         let changed = watch::channel(0).0;
         let plugins = Arc::new(Mutex::new(HashMap::new()));
         let prompts = Arc::new(PromptManager::new(store.clone(), settings.clock.clone(), changed.clone()));

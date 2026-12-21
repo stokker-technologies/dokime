@@ -138,7 +138,10 @@ pub(crate) async fn run(command: Command, settings: Settings) -> Result<()> {
             // The Copy Never Reads or Removes the Original's Native Credentials
             dokime_runtime::services::detach_credentials(&copy)?;
         }
-        let host = dokime_runtime::Host::open(&copy, settings.host(true)?, settings.services()).await?;
+        // The detached copy has an existing identity but deliberately no claim.
+        let mut diagnostic = settings.host(true)?;
+        diagnostic.credentials = dokime_runtime::services::credential_namespace(&copy, &diagnostic.credentials)?;
+        let host = dokime_runtime::Host::open(&copy, diagnostic, settings.services()).await?;
         host.shutdown().await?;
         drop(host);
         // The Scratch Copy Releases the Claim It Took at Open; Detached, It Holds No Other Credential.

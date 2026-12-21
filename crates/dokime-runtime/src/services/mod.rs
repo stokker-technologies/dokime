@@ -25,7 +25,7 @@ mod local_access;
 mod plot_views;
 #[cfg(test)]
 mod record_fanout;
-mod root_claim;
+pub(crate) mod root_claim;
 #[cfg(test)]
 mod sample_follow;
 mod state;
@@ -37,7 +37,7 @@ mod upload_owners;
 
 /* === Re-Exports === */
 
-pub use root_claim::detach_credentials;
+pub use root_claim::{credential_namespace, detach_credentials};
 
 pub use clock::WallClock;
 pub use dokime_operations::host::ClientSettings;
@@ -238,6 +238,7 @@ pub fn remove_credentials(root: &Path, namespace: &CredentialNamespace) -> Resul
     if !root.join(crate::layout::IDENTITY).is_file() {
         return Ok(());
     }
+    let namespace = &credential_namespace(root, namespace)?;
     let lease = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("local.lock"))?;
     match lease.try_lock() {
         Ok(()) => {}
@@ -380,7 +381,6 @@ pub(crate) struct Assembly {
 }
 
 pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings) -> Result<Assembly> {
-    root_claim::claim(root, host.store.identity(), host.store.host_settings(), &host.settings.credentials)?;
     crate::host::earlier::adopt_credential_slots(host.store.host_settings(), &host.settings.credentials, host.store.identity())?;
     let backend_id = host.store.identity().to_owned();
     let identity = HostIdentity {
