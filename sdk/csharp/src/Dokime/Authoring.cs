@@ -281,7 +281,8 @@ internal sealed class Template(string identifier, string label)
     template.author = typeof(T);
     template.Definition.Metadata.Label = instance.Label;
     template.Definition.Parameters.Add(instance.Parameters.Select(value => value.Clone()));
-    template.Definition.Documents.Add(instance.Documents.Select(value => value.Clone()));
+    template.Definition.ExecutionDocument = instance.ExecutionDocument;
+    template.Definition.CycleDocument = instance.CycleDocument;
     template.InitializeBody = context => ((TestTemplate)context.Instance!).InitializeAsync(context, context.CancellationToken);
     template.CleanupBody = context => ((TestTemplate)context.Instance!).CleanupAsync(context, context.CancellationToken);
     foreach (var field in typeof(T).GetFields(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public))
@@ -396,7 +397,6 @@ internal sealed class Template(string identifier, string label)
       CleanupPolicy = CleanupPolicy
     };
     bound.Definition.Parameters.Add(Definition.Parameters.Select(item => item.Clone()));
-    bound.Definition.Documents.Add(Definition.Documents.Select(item => item.Clone()));
     bound.Steps.AddRange(Steps);
     bound.Criteria.AddRange(Criteria);
     bound.Streams.AddRange(Streams);
@@ -432,7 +432,35 @@ internal sealed class Template(string identifier, string label)
       if (names.TryGetValue(declaration, out var member) && author?.GetMethod(member) is { } method)
         bound.identifiers.Add(method, identity);
     }
+    var streams = Streams.ToDictionary(stream => Identifiers.Build(names.GetValueOrDefault(stream, ""), stream.Identifier), bound.Resolve);
+    bound.Definition.ExecutionDocument = BindDocument(Definition.ExecutionDocument, streams);
+    bound.Definition.CycleDocument = BindDocument(Definition.CycleDocument, streams);
     return bound;
+  }
+
+  private static Document? BindDocument(Document? document, Dictionary<string, string> streams)
+  {
+    var bound = document?.Clone();
+    if (bound is not null && streams.Count > 0)
+      QualifyStreams(bound);
+    return bound;
+
+    void QualifyStreams(IMessage message)
+    {
+      if (message is DataExpression { Stream: { } reference } && streams.TryGetValue(reference.Identifier, out var identifier))
+        reference.Identifier = identifier;
+      foreach (var field in message.Descriptor.Fields.InDeclarationOrder())
+      {
+        if (field.FieldType != Google.Protobuf.Reflection.FieldType.Message)
+          continue;
+        var value = field.Accessor.GetValue(message);
+        if (value is IMessage child)
+          QualifyStreams(child);
+        else if (value is IEnumerable<IMessage> children)
+          foreach (var item in children)
+            QualifyStreams(item);
+      }
+    }
   }
 
   public TestCaseTemplate Definition

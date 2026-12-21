@@ -481,7 +481,8 @@ mod tests {
         let template = Template {
             id: "probe".into(),
             streams: vec![TemplateStream::observer::<HTTPProbeObserver>()],
-            documents: vec![document.into()],
+            execution_document: Some(document.clone().into()),
+            cycle_document: Some(document.into()),
             ..Template::of::<()>()
         };
         // The Template's Own Declaration Registers the Observer; the Plugin Need Not Repeat It.
@@ -498,9 +499,10 @@ mod tests {
         assert!(declarations.streams.iter().any(|stream| stream.id == "probe.http_probe_observer"));
         let section = declarations.sections.iter().find(|section| section.r#type.ends_with(".Suites")).expect("Declared Suites");
         let suites = <crate::Suites as prost::Message>::decode(section.payload.as_slice()).expect("Suites");
-        let Some(card::Body::Plot(plot)) = &suites.suites[0].templates[0].documents[0].sections[0].cards[0].body else {
-            panic!("Plot Card")
-        };
+        let template = &suites.suites[0].templates[0];
+        assert_eq!(template.execution_document, template.cycle_document);
+        let document = template.execution_document.as_ref().unwrap();
+        let Some(card::Body::Plot(plot)) = &document.sections[0].cards[0].body else { panic!("Plot Card") };
         let Some(data_expression::Kind::Stream(reference)) = &plot.traces[0].y.as_ref().unwrap().kind else { panic!("Stream Field") };
         assert_eq!(reference.identifier, "probe.http_probe_observer");
         Ok(())

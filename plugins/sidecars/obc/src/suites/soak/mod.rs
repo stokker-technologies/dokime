@@ -196,6 +196,7 @@ pub fn records() -> [PluginRecord; 2] {
 }
 
 pub fn suite() -> Suite {
+    let document = document();
     let template = Template {
         id: TEMPLATE.into(),
         label: "Soak Run".into(),
@@ -215,7 +216,8 @@ pub fn suite() -> Suite {
             .into_iter()
             .chain(channels().iter().map(TemplateStream::external))
             .collect(),
-        documents: vec![document().into()],
+        execution_document: Some(document.clone().into()),
+        cycle_document: Some(document.into()),
         ..Template::of::<()>()
     };
     Suite {

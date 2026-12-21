@@ -165,8 +165,8 @@ fn read(
         let entries = reader.evidence_entries(owner, scanned, through, batch, request.latest, logs)?;
         more = entries.len() == batch.get();
         for (sequence, execution, evidence) in entries.into_iter().take(limit) {
-            let frozen = metadata(&reader, &mut executions, &execution)?;
-            if let Some(record) = matching(scope, &request, frozen, &evidence)? {
+            let (frozen, case) = metadata(&reader, &mut executions, &execution, scope)?;
+            if let Some(record) = matching(scope, &request, frozen, case, &evidence)? {
                 response.records.push(record);
                 response.next_page_token = format!("{binding}:{sequence}");
                 if response.encoded_len() > maximum {
@@ -203,7 +203,7 @@ fn read(
 /// The Selection's Count, Last Record and Frozen Schema at a Cut.
 fn population(
     reader: &Store, owner: EvidenceOwner<'_>, scope: &EvidenceScope, request: &RecordsListRequest, through: u64, batch: NonZeroUsize,
-    executions: &mut HashMap<String, ExecutionCut>,
+    executions: &mut HashMap<String, (ExecutionCut, String)>,
 ) -> Result<(u64, Option<CapturedRecord>, Option<Schema>)> {
     // Owner and Record-Type Selections Add Each Kind's Stored Count; Any Other Filter Reads the Owner's Records Once.
     let tallied = request.between.is_none()
@@ -230,8 +230,8 @@ fn population(
         }
         for (sequence, weight, execution, evidence) in entries.drain(..) {
             cursor = sequence;
-            let frozen = metadata(reader, executions, &execution)?;
-            let Some(record) = matching(scope, request, frozen, &evidence)? else {
+            let (frozen, case) = metadata(reader, executions, &execution, scope)?;
+            let Some(record) = matching(scope, request, frozen, case, &evidence)? else {
                 continue;
             };
             count += weight;
@@ -261,18 +261,21 @@ fn population(
 
 /// The Record an Evidence Entry Projects When It Matches the Scope and Selection.
 fn matching(
-    scope: &EvidenceScope, request: &RecordsListRequest, cut: &ExecutionCut, evidence: &Evidence,
+    scope: &EvidenceScope, request: &RecordsListRequest, cut: &ExecutionCut, case: &str, evidence: &Evidence,
 ) -> Result<Option<CapturedRecord>> {
-    if !crate::host::evidence::selection::scope_matches(Some(scope), cut, evidence) {
+    if scope.case_id.as_ref().is_some_and(|id| id != case) || !crate::host::evidence::selection::scope_matches(Some(scope), cut, evidence) {
         return Ok(None);
     }
     Ok(crate::host::evidence::selection::project(cut, evidence)?.filter(|record| record_matches(request, record)))
 }
 
 /// Each Execution's Frozen Metadata, Read Once per Page.
-fn metadata<'a>(reader: &Store, executions: &'a mut HashMap<String, ExecutionCut>, execution: &str) -> Result<&'a ExecutionCut> {
+fn metadata<'a>(
+    reader: &Store, executions: &'a mut HashMap<String, (ExecutionCut, String)>, execution: &str, scope: &EvidenceScope,
+) -> Result<&'a (ExecutionCut, String)> {
     if !executions.contains_key(execution) {
-        executions.insert(execution.to_owned(), reader.metadata(execution)?);
+        let case = if scope.case_id.is_some() { reader.execution_presentation(execution)?.0 } else { String::new() };
+        executions.insert(execution.to_owned(), (reader.metadata(execution)?, case));
     }
     Ok(&executions[execution])
 }

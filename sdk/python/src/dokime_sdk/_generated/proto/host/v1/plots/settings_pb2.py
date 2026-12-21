@@ -29,7 +29,7 @@ from harmos._generated.proto.model.v1 import position_pb2 as harmos_dot_model_do
 from harmos._generated.proto.model.v1 import receipt_pb2 as harmos_dot_model_dot_v1_dot_receipt__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n#dokime/host/v1/plots/settings.proto\x12\x14\x64okime.host.v1.plots\x1a\x1e\x64okime/host/v1/documents.proto\x1a\x1b\x64okime/model/v1/plots.proto\x1a\x1dharmos/model/v1/callers.proto\x1a\x1eharmos/model/v1/position.proto\x1a\x1dharmos/model/v1/receipt.proto\"\x9a\x01\n\x12SettingsGetRequest\x12,\n\x05scope\x18\x01 \x01(\x0b\x32\x1d.dokime.host.v1.DocumentScope\x12\x13\n\x0b\x64ocument_id\x18\x02 \x01(\t\x12\x0f\n\x07plot_id\x18\x03 \x01(\t\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"\x8e\x01\n\x13SettingsGetResponse\x12\x36\n\x05value\x18\x01 \x01(\x0b\x32\'.dokime.host.v1.plots.PlotSettingsValue\x12\x10\n\x08revision\x18\x02 \x01(\x0c\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"\xcf\x01\n\x12SettingsSetRequest\x12,\n\x05scope\x18\x01 \x01(\x0b\x32\x1d.dokime.host.v1.DocumentScope\x12\x13\n\x0b\x64ocument_id\x18\x02 \x01(\t\x12\x0f\n\x07plot_id\x18\x03 \x01(\t\x12\x36\n\x05value\x18\x14 \x01(\x0b\x32\'.dokime.host.v1.plots.PlotSettingsValue\x12\x19\n\x11\x65xpected_revision\x18\x15 \x01(\x0c\x12\x12\n\nrequest_id\x18\x16 \x01(\t\"\x8a\x01\n\x13SettingsSetResponse\x12\x36\n\x05value\x18\x01 \x01(\x0b\x32\'.dokime.host.v1.plots.PlotSettingsValue\x12\x10\n\x08revision\x18\x02 \x01(\x0c\x12)\n\x07receipt\x18\x03 \x01(\x0b\x32\x18.harmos.model.v1.Receipt\"\x9c\x01\n\x11PlotSettingsValue\x12\x1b\n\x0e\x64isplay_points\x18\x01 \x01(\rH\x00\x88\x01\x01\x12/\n\ndownsample\x18\x02 \x01(\x0e\x32\x1b.dokime.model.v1.Downsample\x12&\n\x06traces\x18\x03 \x03(\x0b\x32\x16.dokime.model.v1.TraceB\x11\n\x0f_display_points2\xce\x01\n\x08Settings\x12`\n\x03Get\x12(.dokime.host.v1.plots.SettingsGetRequest\x1a).dokime.host.v1.plots.SettingsGetResponse\"\x04\xc8\xf3\x18\x01\x12`\n\x03Set\x12(.dokime.host.v1.plots.SettingsSetRequest\x1a).dokime.host.v1.plots.SettingsSetResponse\"\x04\xc8\xf3\x18\x01\x42 \xaa\x02\x1d\x44okime.Clients.PlotsResourcesb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n#dokime/host/v1/plots/settings.proto\x12\x14\x64okime.host.v1.plots\x1a\x1e\x64okime/host/v1/documents.proto\x1a\x1b\x64okime/model/v1/plots.proto\x1a\x1dharmos/model/v1/callers.proto\x1a\x1eharmos/model/v1/position.proto\x1a\x1dharmos/model/v1/receipt.proto\"\x85\x01\n\x12SettingsGetRequest\x12,\n\x05scope\x18\x01 \x01(\x0b\x32\x1d.dokime.host.v1.DocumentScope\x12\x0f\n\x07plot_id\x18\x03 \x01(\t\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"\x8e\x01\n\x13SettingsGetResponse\x12\x36\n\x05value\x18\x01 \x01(\x0b\x32\'.dokime.host.v1.plots.PlotSettingsValue\x12\x10\n\x08revision\x18\x02 \x01(\x0c\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"\xba\x01\n\x12SettingsSetRequest\x12,\n\x05scope\x18\x01 \x01(\x0b\x32\x1d.dokime.host.v1.DocumentScope\x12\x0f\n\x07plot_id\x18\x03 \x01(\t\x12\x36\n\x05value\x18\x14 \x01(\x0b\x32\'.dokime.host.v1.plots.PlotSettingsValue\x12\x19\n\x11\x65xpected_revision\x18\x15 \x01(\x0c\x12\x12\n\nrequest_id\x18\x16 \x01(\t\"\x8a\x01\n\x13SettingsSetResponse\x12\x36\n\x05value\x18\x01 \x01(\x0b\x32\'.dokime.host.v1.plots.PlotSettingsValue\x12\x10\n\x08revision\x18\x02 \x01(\x0c\x12)\n\x07receipt\x18\x03 \x01(\x0b\x32\x18.harmos.model.v1.Receipt\"\x9c\x01\n\x11PlotSettingsValue\x12\x1b\n\x0e\x64isplay_points\x18\x01 \x01(\rH\x00\x88\x01\x01\x12/\n\ndownsample\x18\x02 \x01(\x0e\x32\x1b.dokime.model.v1.Downsample\x12&\n\x06traces\x18\x03 \x03(\x0b\x32\x16.dokime.model.v1.TraceB\x11\n\x0f_display_points2\xce\x01\n\x08Settings\x12`\n\x03Get\x12(.dokime.host.v1.plots.SettingsGetRequest\x1a).dokime.host.v1.plots.SettingsGetResponse\"\x04\xc8\xf3\x18\x01\x12`\n\x03Set\x12(.dokime.host.v1.plots.SettingsSetRequest\x1a).dokime.host.v1.plots.SettingsSetResponse\"\x04\xc8\xf3\x18\x01\x42 \xaa\x02\x1d\x44okime.Clients.PlotsResourcesb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -42,15 +42,15 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_SETTINGS'].methods_by_name['Set']._loaded_options = None
   _globals['_SETTINGS'].methods_by_name['Set']._serialized_options = b'\310\363\030\001'
   _globals['_SETTINGSGETREQUEST']._serialized_start=217
-  _globals['_SETTINGSGETREQUEST']._serialized_end=371
-  _globals['_SETTINGSGETRESPONSE']._serialized_start=374
-  _globals['_SETTINGSGETRESPONSE']._serialized_end=516
-  _globals['_SETTINGSSETREQUEST']._serialized_start=519
-  _globals['_SETTINGSSETREQUEST']._serialized_end=726
-  _globals['_SETTINGSSETRESPONSE']._serialized_start=729
-  _globals['_SETTINGSSETRESPONSE']._serialized_end=867
-  _globals['_PLOTSETTINGSVALUE']._serialized_start=870
-  _globals['_PLOTSETTINGSVALUE']._serialized_end=1026
-  _globals['_SETTINGS']._serialized_start=1029
-  _globals['_SETTINGS']._serialized_end=1235
+  _globals['_SETTINGSGETREQUEST']._serialized_end=350
+  _globals['_SETTINGSGETRESPONSE']._serialized_start=353
+  _globals['_SETTINGSGETRESPONSE']._serialized_end=495
+  _globals['_SETTINGSSETREQUEST']._serialized_start=498
+  _globals['_SETTINGSSETREQUEST']._serialized_end=684
+  _globals['_SETTINGSSETRESPONSE']._serialized_start=687
+  _globals['_SETTINGSSETRESPONSE']._serialized_end=825
+  _globals['_PLOTSETTINGSVALUE']._serialized_start=828
+  _globals['_PLOTSETTINGSVALUE']._serialized_end=984
+  _globals['_SETTINGS']._serialized_start=987
+  _globals['_SETTINGS']._serialized_end=1193
 # @@protoc_insertion_point(module_scope)

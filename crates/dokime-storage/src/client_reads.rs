@@ -82,14 +82,6 @@ impl Store {
         let state = connection.query_row("SELECT state FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
         Ok((ExecutionState::stored(state)?, self.readable_position(&connection, execution)?))
     }
-    pub fn cycle_evidence_frontier(&self, cycle: &str) -> Result<u64> {
-        let last: Option<i64> = self.reader()?.query_row(
-            "SELECT MAX((SELECT MAX(position) FROM storage_rows INDEXED BY storage_scope_position WHERE kind=2 AND scope='execution/'||x.id)) FROM executions x WHERE cycle=?1",
-            [cycle],
-            |row| row.get(0),
-        )?;
-        Ok(last.unwrap_or(0) as u64)
-    }
     /// Records, and Logs When Selected, Between Two Storage Positions, Oldest or Newest First.
     pub fn evidence_entries(
         &self, owner: EvidenceOwner<'_>, after: u64, through: u64, limit: NonZeroUsize, latest: bool, logs: bool,

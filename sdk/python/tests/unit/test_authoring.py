@@ -120,7 +120,7 @@ class AuthoringStory(unittest.TestCase):
         reading = Record(str, identifier="reading")
 
         class ReadingsTestTemplate(TestTemplate):
-            documents = (document,)
+            execution_document = document
 
         class ReadingsSuite(Suite):
             templates = (ReadingsTestTemplate,)
@@ -130,7 +130,7 @@ class AuthoringStory(unittest.TestCase):
             suites = (ReadingsSuite,)
             records = (reading,)
 
-        bound = ReadingsPlugin()._suites[0].templates[0].documents[0].message.sections[0].cards[0].plot
+        bound = ReadingsPlugin()._suites[0].templates[0].definition().execution_document.sections[0].cards[0].plot
         self.assertEqual(bound.traces[0].y.transform.at.record_type, "readings.reading")
         self.assertEqual(bound.filters[0].expression.transform.input.transform.at.record_type, bound.traces[0].y.transform.at.record_type)
         self.assertEqual(sampled.message.transform.at.record_type, "reading")
@@ -159,7 +159,7 @@ class AuthoringStory(unittest.TestCase):
             records = (reading,)
             identifier = "example.layout.tracking"
             question = prompt("Continue?", identifier="example.question")
-            documents = (Document("Report", id="example.report"),)
+            execution_document = Document("Report", id="example.report")
 
             @step("Read", identifier="example.take")
             async def take(self, ctx: dokime_sdk.templates.Context) -> None:
@@ -197,7 +197,7 @@ class AuthoringStory(unittest.TestCase):
         self.assertEqual(template.resolve(TrackingTestTemplate.question), "example.question")
         self.assertEqual(template.resolve(TrackingTestTemplate.take), "example.take")
         self.assertEqual(template.resolve(TrackingTestTemplateStatus), "example.status")
-        self.assertEqual(template.definition().documents[0].metadata.identifier, "example.report")
+        self.assertEqual(template.definition().execution_document.metadata.identifier, "example.report")
         self.assertEqual(template.build({}).message.steps[0].metadata.identifier, "example.channel")
         declarations = plugin.declarations()
         self.assertEqual({item.id for item in declarations.streams}, {"example.status", "example.system"})
@@ -451,9 +451,19 @@ class AuthoringStory(unittest.TestCase):
         self.assertFalse(operations["evaluate"].replay_safe)
 
     def test_document_declarations_bind_copies_in_each_template_home(self) -> None:
+        class Temperature(Observer[float]):
+            label = "Temperature"
+
+            def sample(self, ctx: dokime_sdk.operations.Context) -> float:
+                return 20.0
+
+        plot = dokime_sdk.templates.TimeSeries("Temperature", y=Temperature.field())
+        report = Document("Report", sections=[Section("Measurements", cards=[plot])])
+
         class ReportTestTemplate(TestTemplate):
-            report = Document("Report", sections=[Section("Measurements")])
-            documents = [report]
+            streams = (Temperature,)
+            execution_document = report
+            cycle_document = report
 
         class FirstSuite(Suite):
             templates = [ReportTestTemplate]
@@ -466,17 +476,24 @@ class AuthoringStory(unittest.TestCase):
 
         plugin = ReportPlugin()
         first, second = [suite.templates[0] for suite in plugin._suites]
-        self.assertEqual(first.resolve(ReportTestTemplate.report), "report.first.report.report")
-        self.assertEqual(second.resolve(ReportTestTemplate.report), "report.second.report.report")
-        first_section = first.documents[0].message.sections[0]
-        declared_section = ReportTestTemplate.report.message.sections[0]
+        self.assertEqual(first.resolve(report), "report.first.report.report")
+        self.assertEqual(second.resolve(report), "report.second.report.report")
+        definition = first.definition()
+        self.assertEqual(definition.execution_document, definition.cycle_document)
+        section = definition.execution_document.sections[0]
+        self.assertEqual(section.metadata.identifier, "measurements")
+        self.assertEqual(section.cards[0].metadata.identifier, "temperature")
+        self.assertEqual(section.cards[0].plot.traces[0].y.stream.identifier, "report.temperature")
+        assert first.execution_document is not None
+        first_section = first.execution_document.message.sections[0]
+        declared_section = report.message.sections[0]
         first_section.metadata.identifier = "changed"
         self.assertNotEqual(first_section.metadata.identifier, declared_section.metadata.identifier)
-        self.assertEqual(second.definition().documents[0].sections[0], declared_section)
-        self.assertEqual(ReportTestTemplate.report.message.metadata.identifier, "report")
+        self.assertEqual(second.definition().execution_document.sections[0], section)
+        self.assertEqual(declared_section.cards[0].plot.traces[0].y.stream.identifier, "temperature")
+        self.assertEqual(report.message.metadata.identifier, "report")
         self.assertRaises(ValueError, first.resolve, Document("Unknown"))
-        ReportTestTemplate.documents = [ReportTestTemplate.report, ReportTestTemplate.report]
-        self.assertRaises(ValueError, ReportPlugin)
+        self.assertEqual(first.definition().cycle_document.sections[0].metadata.identifier, "measurements")
 
 
 class HeatStripTests(unittest.TestCase):

@@ -100,6 +100,7 @@ message ReportCapture {
   repeated .dokime.host.v1.content.ArtifactsGetResponse artifacts = 10;
   repeated .dokime.host.v1.ReportFile files = 11;
   repeated .dokime.host.v1.SuitesGetResponse suites = 12;
+  .dokime.host.v1.plots.SnapshotsListResponse plots = 14;
   reserved 8, 13;
   reserved "health", "overview";
 }

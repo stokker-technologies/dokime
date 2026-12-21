@@ -11,6 +11,7 @@
 
 #include "../src/inputs.hpp"
 #include "dokime/detail/transfers.hpp"
+#include "dokime/documents.hpp"
 #include "dokime/parameters.hpp"
 #include "dokime/plugin.hpp"
 #include <barrier>
@@ -144,6 +145,23 @@ TEST_CASE("Plugin Metadata Requires a Label and Derives It Only When Absent") {
   REQUIRE(Plugin("power_meter", "1.0.0").describe().label == "Power Meter");
   REQUIRE(Plugin::from<ExamplePlugin>("1.0.0", {.label = "Bench Meter"}).describe().label == "Bench Meter");
   REQUIRE_THROWS_WITH(Plugin("meter", "1.0.0", {.label = " "}), "Declare Plugin meter: Give It a Label");
+}
+
+TEST_CASE("Both Template Documents Qualify Streams and Preserve Section and Card Identifiers") {
+  using namespace dokime::documents;
+  const TimeSeries plot{.id = "temperature", .y = {Trace{.y = dokime::authoring::field("outlet_temperature", "value")}}};
+  const Section section{.id = "measurements", .cards = {plot}};
+  const dokime::Document report = Document{.label = "Report", .sections = {section}};
+  auto value = Template::from<HTTPAccuracyTestTemplate>({}, {.execution_document = report, .cycle_document = report});
+  dokime::TestCaseTemplate definition;
+  dokime::templates::detail::bind_documents(value, definition, {{"outlet_temperature", "example.outlet_temperature"}});
+  for (const auto *document : {&definition.execution_document(), &definition.cycle_document()}) {
+    REQUIRE(document->sections_size() == 1);
+    const auto &measurements = document->sections(0);
+    REQUIRE(measurements.metadata().identifier() == "measurements");
+    REQUIRE(measurements.cards(0).metadata().identifier() == "temperature");
+    REQUIRE(measurements.cards(0).plot().traces(0).y().stream().identifier() == "example.outlet_temperature");
+  }
 }
 
 TEST_CASE("Member Spelling Variants Produce the Same Operation Identity") {

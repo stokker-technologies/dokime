@@ -287,7 +287,7 @@ fn check_template(findings: &mut Vec<Finding>, template: &TestCaseTemplate, oper
     }
 
     // Documents Read Only What the Plugin Declares.
-    for document in &template.documents {
+    for document in template.execution_document.iter().chain(&template.cycle_document) {
         let subject = format!("{identifier} / {}", document.metadata.as_ref().map(|metadata| metadata.label.as_str()).unwrap_or_default());
         for source in [document.validate(), document.validate_card_identities()] {
             if let Err(message) = source {
@@ -436,6 +436,10 @@ mod tests {
                 ..Default::default()
             })
             .collect();
+        let document = Document {
+            metadata: metadata("report", "Report"),
+            sections,
+        };
         let template = TestCaseTemplate {
             metadata: metadata("demo.suite.case", "Case"),
             materialize: "demo.suite.case.materialize".into(),
@@ -444,10 +448,8 @@ mod tests {
                 operation: step.into(),
                 ..Default::default()
             }],
-            documents: vec![Document {
-                metadata: metadata("report", "Report"),
-                sections,
-            }],
+            execution_document: Some(document.clone()),
+            cycle_document: Some(document),
             ..Default::default()
         };
         let suites = Suites {

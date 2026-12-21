@@ -35,7 +35,7 @@ from .._payloads import Payload, pack
 from .._transfers import publish_artifact
 from .._values import Artifact, File, Note, Scalar, Statistics, Termination, decode
 from ._captures import Capture, CaptureResult, Environment, Source
-from ._documents import Document, Section
+from ._documents import Section
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -182,17 +182,9 @@ class Context(operations.Context):
         current = await self._host.evidence.traceability.get(entry=identifier)
         await self._host.evidence.traceability.set(entry, current.revision, identifier, request_id=request_id)
 
-    async def document(self, document: str | Document, part: Section | Card, *, section: str = "", request_id: str | None = None) -> None:
-        if isinstance(document, Document):
-            identity = self._resolve(document)
-        else:
-            documents = {item.message.metadata.identifier for item in self._template.documents}
-            identity = document if document in documents else f"{self._template.identifier}.{document}"
-            if identity not in documents:
-                raise ValueError("Append Document: Select a Document Declared by This Template")
+    async def document(self, part: Section | Card, *, section: str = "", request_id: str | None = None) -> None:
         await self._host.documents.append_parts(
             self.execution,
-            identity,
             section,
             subsection=part.message if isinstance(part, Section) else None,
             card=part if isinstance(part, Card) else None,

@@ -23,7 +23,7 @@ use prost::Message;
 // Local Imports
 use crate::{Error, Resources, Result};
 use dokime_protocol::host::documents_append_parts_request::Part;
-use dokime_protocol::host::{DocumentScope, DocumentsAppendPartsRequest, DocumentsAppendPartsResponse};
+use dokime_protocol::host::{DocumentsAppendPartsRequest, DocumentsAppendPartsResponse};
 use dokime_protocol::model::Document;
 
 /* === Constants === */
@@ -53,11 +53,7 @@ pub async fn handle(resources: &Resources, request: DocumentsAppendPartsRequest)
         return Ok(DocumentsAppendPartsResponse { receipt: Some(receipt) });
     }
     let cut = resources.store.metadata(&resources.execution)?;
-    let scope = DocumentScope {
-        execution_id: resources.execution.clone(),
-        cycle_id: cut.execution.cycle.clone(),
-    };
-    let (mut document, cut) = resources.context.host.current_document(&scope, &request.document)?;
+    let mut document = super::current::execution_document(&cut)?;
     replay(&resources.store, &cut, &mut document)?;
     apply(&mut document, &request)?;
     if document.encoded_len() > resources.context.settings.message_bytes {
@@ -69,14 +65,11 @@ pub async fn handle(resources: &Resources, request: DocumentsAppendPartsRequest)
     Ok(DocumentsAppendPartsResponse { receipt: Some(receipt) })
 }
 
-/// Applies the Execution's Appended Parts of `document` Through Its Cut, Read Through the Kind Index So the Cost Follows
-/// the Parts, Not the Execution's Whole Evidence.
+/// Replay Only the Execution's Document Parts Through Its Evidence Cut.
 pub(crate) fn replay(store: &dokime_storage::Store, cut: &dokime_storage::ExecutionCut, document: &mut Document) -> Result<()> {
     for entry in store.evidence_of_kinds(&cut.execution.identifier, &["document:part"], cut.frontier)? {
         let request = DocumentsAppendPartsRequest::decode(entry.payload.as_slice())?;
-        if document.metadata.as_ref().is_some_and(|metadata| metadata.identifier == request.document) {
-            apply(document, &request)?;
-        }
+        apply(document, &request)?;
     }
     Ok(())
 }
@@ -84,9 +77,6 @@ pub(crate) fn replay(store: &dokime_storage::Store, cut: &dokime_storage::Execut
 /* === Private Functions === */
 
 fn apply(document: &mut Document, request: &DocumentsAppendPartsRequest) -> Result<()> {
-    if request.document.is_empty() || document.metadata.as_ref().is_none_or(|metadata| metadata.identifier != request.document) {
-        return Err(Error::Invalid("Append Document Parts: Select the Frozen Document Identity".into()));
-    }
     let part = request.part.as_ref().ok_or_else(|| Error::Invalid("Append Document Parts: Supply a Card or Subsection".into()))?;
     if request.section.is_empty() {
         return Err(Error::Invalid("Append Document Parts: Select a Nonempty Section Identity".into()));
@@ -145,10 +135,9 @@ mod tests {
     }
 
     #[test]
-    fn appends_cards_and_nested_sections_to_the_selected_document() {
+    fn appends_cards_and_nested_sections_to_the_execution_document() {
         let mut document = document();
         let mut request = DocumentsAppendPartsRequest {
-            document: "report".into(),
             section: "results".into(),
             part: Some(Part::Subsection(Section {
                 metadata: Some(Metadata {
@@ -176,17 +165,11 @@ mod tests {
         let before = document.clone();
         for request in [
             DocumentsAppendPartsRequest {
-                document: "other".into(),
-                section: "results".into(),
-                ..Default::default()
-            },
-            DocumentsAppendPartsRequest {
-                document: "report".into(),
                 section: "missing".into(),
+                part: Some(Part::Card(Card::default())),
                 ..Default::default()
             },
             DocumentsAppendPartsRequest {
-                document: "report".into(),
                 section: "results".into(),
                 ..Default::default()
             },

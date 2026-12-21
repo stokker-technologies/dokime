@@ -67,6 +67,7 @@ async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>
     let scope = api::DocumentScope {
         cycle_id: detail.cycle_id.clone(),
         execution_id: id.clone(),
+        ..Default::default()
     };
     let execution = dokime_sdk::ExecutionNoteOwner {
         cycle_id: scope.cycle_id.clone(),
@@ -186,7 +187,6 @@ impl Document {
                     .documents
                     .watch_with(
                         scope,
-                        "",
                         api::DocumentsWatchOptions {
                             context: context(&host)?,
                             ..Default::default()
@@ -235,19 +235,6 @@ impl Document {
                 cx.notify();
             },
         ));
-    }
-
-    /// Where a plot's trace edits are saved: the run's scope and the document's id, while it runs.
-    fn target(&self, data: &Capture) -> Option<crate::plots::data::Target> {
-        // A sealed run's report is frozen, so its traces are no longer editable.
-        if !data.live {
-            return None;
-        }
-        let document_id = self.pages.iter().flat_map(|p| &p.frames).find_map(|f| match f.frame.as_ref()?.kind.as_ref()? {
-            api::document_frame_frame::Kind::Header(h) => Some(h.document_id.clone()),
-            _ => None,
-        })?;
-        Some(crate::plots::data::Target { scope: data.scope.clone(), document_id })
     }
 
     fn grid(&self, nodes: &[Node<'_>], data: &Capture, path: &str, width: f32, cx: &mut Context<Self>) -> Div {
@@ -306,7 +293,7 @@ impl Document {
                             body = body.child(self.panels.panel(
                                 def,
                                 heading.map(|m| (m.label.as_str(), m.description.as_str())),
-                                self.target(data),
+                                data.live.then(|| data.scope.clone()),
                                 data.live,
                                 cx,
                             ))

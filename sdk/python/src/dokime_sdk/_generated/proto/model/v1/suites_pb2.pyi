@@ -40,20 +40,22 @@ class TestCaseTemplate(_message.Message, metaclass=GeneratedProtocolMessageType)
     __slots__: tuple[str, ...]
     METADATA_FIELD_NUMBER: _ClassVar[int]
     PARAMETERS_FIELD_NUMBER: _ClassVar[int]
-    DOCUMENTS_FIELD_NUMBER: _ClassVar[int]
+    EXECUTION_DOCUMENT_FIELD_NUMBER: _ClassVar[int]
     TAGS_FIELD_NUMBER: _ClassVar[int]
     MATERIALIZE_FIELD_NUMBER: _ClassVar[int]
     INITIALIZE_FIELD_NUMBER: _ClassVar[int]
     CLEANUP_FIELD_NUMBER: _ClassVar[int]
     PARAMETER_GROUPS_FIELD_NUMBER: _ClassVar[int]
     STEPS_FIELD_NUMBER: _ClassVar[int]
+    CYCLE_DOCUMENT_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     parameters: _containers.RepeatedCompositeFieldContainer[_parameters_pb2.Parameter]
-    documents: _containers.RepeatedCompositeFieldContainer[_documents_pb2.Document]
+    execution_document: _documents_pb2.Document
     tags: _containers.RepeatedScalarFieldContainer[str]
     materialize: str
     initialize: str
     cleanup: str
     parameter_groups: _containers.RepeatedCompositeFieldContainer[_metadata_pb2.Metadata]
     steps: _containers.RepeatedCompositeFieldContainer[_execution_pb2.Step]
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., parameters: _Optional[_Iterable[_Union[_parameters_pb2.Parameter, _Mapping]]] = ..., documents: _Optional[_Iterable[_Union[_documents_pb2.Document, _Mapping]]] = ..., tags: _Optional[_Iterable[str]] = ..., materialize: _Optional[str] = ..., initialize: _Optional[str] = ..., cleanup: _Optional[str] = ..., parameter_groups: _Optional[_Iterable[_Union[_metadata_pb2.Metadata, _Mapping]]] = ..., steps: _Optional[_Iterable[_Union[_execution_pb2.Step, _Mapping]]] = ...) -> None: ...
+    cycle_document: _documents_pb2.Document
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., parameters: _Optional[_Iterable[_Union[_parameters_pb2.Parameter, _Mapping]]] = ..., execution_document: _Optional[_Union[_documents_pb2.Document, _Mapping]] = ..., tags: _Optional[_Iterable[str]] = ..., materialize: _Optional[str] = ..., initialize: _Optional[str] = ..., cleanup: _Optional[str] = ..., parameter_groups: _Optional[_Iterable[_Union[_metadata_pb2.Metadata, _Mapping]]] = ..., steps: _Optional[_Iterable[_Union[_execution_pb2.Step, _Mapping]]] = ..., cycle_document: _Optional[_Union[_documents_pb2.Document, _Mapping]] = ...) -> None: ...

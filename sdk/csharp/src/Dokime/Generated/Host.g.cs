@@ -211,12 +211,11 @@ internal sealed class HostContentArtifactsResource(Context context)
 }
 internal sealed class HostDocumentsResource(Context context)
 {
-  public async Task<global::Harmos.Receipt> AppendParts(string execution, string document, string section, global::Dokime.Section? subsection = null, global::Dokime.Card? card = null, string? request_id = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  public async Task<global::Harmos.Receipt> AppendParts(string execution, string section, global::Dokime.Section? subsection = null, global::Dokime.Card? card = null, string? request_id = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
   {
     var request = new global::Dokime.Clients.DocumentsAppendPartsRequest
     {
       Execution = execution,
-      Document = document,
       Section = section,
       RequestId = request_id ?? Guid.NewGuid().ToString("N"),
     };

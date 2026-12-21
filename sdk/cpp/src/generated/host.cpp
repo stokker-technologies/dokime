@@ -581,11 +581,9 @@ Receipt HostEvidenceLogsResource::append(const string &execution, const Severity
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
-Receipt HostDocumentsResource::append_parts(const string &execution, const string &document, const string &section,
-                                            HostDocumentsAppendPartsOptions options) {
+Receipt HostDocumentsResource::append_parts(const string &execution, const string &section, HostDocumentsAppendPartsOptions options) {
   DocumentsAppendPartsRequest request;
   request.set_execution(execution);
-  request.set_document(document);
   request.set_section(section);
   if (options.subsection) {
     *request.mutable_subsection() = *options.subsection;

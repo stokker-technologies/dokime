@@ -51,6 +51,11 @@ public sealed class CaptureSuite : Dokime.Suite
 
 public sealed class ConfirmationTestTemplate : TestTemplate
 {
+  private static readonly Dokime.Documents.Section Confirmation = new("Confirmation") { Cards = [new Dokime.Documents.Records()] };
+  private static readonly Dokime.Document Report = new Dokime.Documents.Document("Confirmation Report") { Sections = [Confirmation] };
+  public override Dokime.Document ExecutionDocument => Report;
+  public override Dokime.Document CycleDocument => Report;
+
   [Step("Confirm")]
   public async Task Confirm(Context context)
   {
@@ -63,6 +68,12 @@ public sealed class ConfirmationTestTemplate : TestTemplate
     context.Records(ExamplePlugin.Confirmation, step: Confirm).LastAsync();
 }
 ```
+
+Each template can declare one optional document per scope. The execution document
+shows one run. The cycle document covers all runs of the template in the cycle,
+or just the selected case's runs. Plots draw a trace per run and summaries show
+a row per run. Reuse the same document for both scopes to share the layout.
+Use `await context.DocumentAsync(part, section: "confirmation")` to extend the execution document.
 
 Plugin lifecycle overrides `InitializeAsync` and `FinalizeAsync` receive
 `Dokime.Operations.Context`. The SDK registers protected plugin initialize and

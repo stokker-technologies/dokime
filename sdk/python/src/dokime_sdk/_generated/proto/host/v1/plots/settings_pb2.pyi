@@ -18,14 +18,12 @@ DESCRIPTOR: _descriptor.FileDescriptor
 class SettingsGetRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     SCOPE_FIELD_NUMBER: _ClassVar[int]
-    DOCUMENT_ID_FIELD_NUMBER: _ClassVar[int]
     PLOT_ID_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     scope: _documents_pb2.DocumentScope
-    document_id: str
     plot_id: str
     at: _position_pb2.ReadCut
-    def __init__(self, scope: _Optional[_Union[_documents_pb2.DocumentScope, _Mapping]] = ..., document_id: _Optional[str] = ..., plot_id: _Optional[str] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
+    def __init__(self, scope: _Optional[_Union[_documents_pb2.DocumentScope, _Mapping]] = ..., plot_id: _Optional[str] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
 
 @final
 class SettingsGetResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -42,18 +40,16 @@ class SettingsGetResponse(_message.Message, metaclass=GeneratedProtocolMessageTy
 class SettingsSetRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     SCOPE_FIELD_NUMBER: _ClassVar[int]
-    DOCUMENT_ID_FIELD_NUMBER: _ClassVar[int]
     PLOT_ID_FIELD_NUMBER: _ClassVar[int]
     VALUE_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     scope: _documents_pb2.DocumentScope
-    document_id: str
     plot_id: str
     value: PlotSettingsValue
     expected_revision: bytes
     request_id: str
-    def __init__(self, scope: _Optional[_Union[_documents_pb2.DocumentScope, _Mapping]] = ..., document_id: _Optional[str] = ..., plot_id: _Optional[str] = ..., value: _Optional[_Union[PlotSettingsValue, _Mapping]] = ..., expected_revision: _Optional[bytes] = ..., request_id: _Optional[str] = ...) -> None: ...
+    def __init__(self, scope: _Optional[_Union[_documents_pb2.DocumentScope, _Mapping]] = ..., plot_id: _Optional[str] = ..., value: _Optional[_Union[PlotSettingsValue, _Mapping]] = ..., expected_revision: _Optional[bytes] = ..., request_id: _Optional[str] = ...) -> None: ...
 
 @final
 class SettingsSetResponse(_message.Message, metaclass=GeneratedProtocolMessageType):

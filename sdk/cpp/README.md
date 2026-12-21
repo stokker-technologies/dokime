@@ -65,6 +65,7 @@ The `setting` declaration accepts `choices` and `required`, enforced by the host
 `ctx.secret("api_token")` remain independent of resource and settings classes.
 
 ```cpp
+#include <dokime/documents.hpp>
 #include <dokime/plugin.hpp>
 
 class ConfirmationTestTemplate : public dokime::templates::TestTemplate {
@@ -79,9 +80,12 @@ public:
     return ctx.records<&ConfirmationTestTemplate::confirm>(confirmation).last();
   }
   static dokime::templates::Template definition() {
+    const dokime::documents::Section section{.label = "Confirmation", .cards = {dokime::documents::Records{}}};
+    const dokime::Document report = dokime::documents::Document{.label = "Confirmation Report", .sections = {section}};
     auto confirm = dokime::templates::Step::method<&ConfirmationTestTemplate::confirm>("Confirm");
     auto confirmed = dokime::templates::Criterion::method<&ConfirmationTestTemplate::confirmed>("Confirmed");
-    return dokime::templates::Template::from<ConfirmationTestTemplate>({}, {.steps = {confirm}, .criteria = {confirmed}, .records = {confirmation}});
+    return dokime::templates::Template::from<ConfirmationTestTemplate>(
+        {}, {.execution_document = report, .cycle_document = report, .steps = {confirm}, .criteria = {confirmed}, .records = {confirmation}});
   }
 };
 
@@ -103,6 +107,12 @@ int main() {
   plugin.serve();
 }
 ```
+
+Each template can declare one optional document per scope. The execution document
+shows one run. The cycle document covers all runs of the template in the cycle,
+or just the selected case's runs. Plots draw a trace per run and summaries show
+a row per run. Reuse the same document for both scopes to share the layout.
+Use `ctx.document(part, "confirmation")` to extend the execution document.
 
 The suite is `capture`, the template is `capture.confirmation`, and its record is
 `capture.confirmation.confirmation`. Class names lose their `Plugin`, `Suite` or

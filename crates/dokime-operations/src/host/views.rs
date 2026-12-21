@@ -92,7 +92,7 @@ impl Unretained {
 pub(crate) async fn read<T: Message + Default>(
     context: &Context, scope: Identifier, resource: &str, at: Option<&ReadCut>, current: impl Future<Output = Result<T>>,
 ) -> Result<(T, ReadCut)> {
-    let (value, cut, view) = resolve(context, scope, resource, at, current).await?;
+    let (value, cut, view) = resolve(context, scope, resource, at, |_| current).await?;
     if let Some(view) = view {
         view.retain(context);
     }
@@ -101,8 +101,8 @@ pub(crate) async fn read<T: Message + Default>(
 
 /// The View Held at `at`, or the Current Value With the Cut Naming It and Its View, Not Yet Held; a Cut Whose View
 /// This Host No Longer Holds Asks Its `at` Read to Resynchronize.
-pub(crate) async fn resolve<T: Message + Default>(
-    context: &Context, scope: Identifier, resource: &str, at: Option<&ReadCut>, current: impl Future<Output = Result<T>>,
+pub(crate) async fn resolve<T: Message + Default, F: Future<Output = Result<T>>>(
+    context: &Context, scope: Identifier, resource: &str, at: Option<&ReadCut>, current: impl FnOnce(usize) -> F,
 ) -> Result<(T, ReadCut, Option<Unretained>)> {
     let store = context.host.store();
     let name = format!("{}/{}:{scope}/{resource}", store.identity(), scope.as_str().len());
@@ -121,21 +121,22 @@ pub(crate) async fn resolve<T: Message + Default>(
         };
         return Ok((T::decode(&*saved)?, at.clone(), None));
     }
-    let position = store.evidence_position(None)?;
-    let value = current.await?;
+    // The Revision Has a Fixed Width, So Readers Can Budget the Reply Before Producing It.
+    let mut cut = ReadCut {
+        positions: vec![store.evidence_position(None)?],
+        revisions: vec![ResourceRevision { name, revision: vec![0; 32] }],
+    };
+    let value = current(cut.encoded_len()).await?;
     let payload = {
         let span = if resource.starts_with("plots/") { tracing::debug_span!("plot.encode") } else { tracing::Span::none() };
         let _entered = span.enter();
         value.encode_to_vec()
     };
-    let revision = Sha256::digest(&payload).to_vec();
+    let revision = &mut cut.revisions[0];
+    revision.revision.copy_from_slice(&Sha256::digest(&payload));
     let view = Unretained {
-        key: format!("view:{name}:{}", hex(&revision)),
+        key: format!("view:{}:{}", revision.name, hex(&revision.revision)),
         payload,
-    };
-    let cut = ReadCut {
-        positions: vec![position],
-        revisions: vec![ResourceRevision { name, revision }],
     };
     Ok((value, cut, Some(view)))
 }
@@ -179,6 +180,12 @@ pub(crate) fn token(offset: usize, cut: &ReadCut) -> String {
     format!("{}:{offset}", hex(&Sha256::digest(cut.encode_to_vec())))
 }
 
+/// Reserve the Cut, Continuation and Collection Summary Before Rows.
+pub(crate) fn page_bytes(page: Option<&PageRequest>, maximum: usize, cut_bytes: usize) -> usize {
+    let bytes = page.filter(|page| page.max_bytes != 0).map_or(maximum, |page| (page.max_bytes as usize).min(maximum));
+    bytes.saturating_sub(cut_bytes + 512)
+}
+
 pub(crate) fn page<T: Message>(
     rows: impl IntoIterator<Item = T, IntoIter: ExactSizeIterator>, cut: &ReadCut, page: Option<&PageRequest>, maximum: usize,
     maximum_bytes: usize,
@@ -189,9 +196,8 @@ pub(crate) fn page<T: Message>(
         return Err(Error::Invalid("List Resource: Continue Within the Returned View".into()));
     }
     let limit = projection::limit(page.map_or(0, |page| page.page_size), maximum);
-    let bytes = page.filter(|page| page.max_bytes != 0).map_or(maximum_bytes, |page| (page.max_bytes as usize).min(maximum_bytes));
-    // Reserve the Cut, Continuation and Collection Summary Envelope Before Rows.
-    let mut retained = cut.encoded_len() + 512;
+    let bytes = page_bytes(page, maximum_bytes, cut.encoded_len());
+    let mut retained = 0usize;
     let total = rows.len();
     let mut selected = Vec::new();
     for row in rows.skip(start).take(limit) {

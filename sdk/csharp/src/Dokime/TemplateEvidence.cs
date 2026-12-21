@@ -37,13 +37,13 @@ public sealed partial class Context
     var entry = new TraceabilityEntry { Metadata = new Metadata { Identifier = identifier, Label = label }, Value = Scalars.Encode(value), Source = source, Unit = unit, Section = section };
     await Host.Evidence.Traceability.Set(entry, current.Revision, identifier, request_id: Client.Identity(requestId), cancellationToken: cancellationToken);
   }
-  public async Task DocumentAsync(string document, Section part, string section = "", string? requestId = null, CancellationToken cancellationToken = default)
+  public async Task DocumentAsync(Section part, string section = "", string? requestId = null, CancellationToken cancellationToken = default)
   {
-    await Host.Documents.AppendParts(Execution, document, section, subsection: part.Clone(), request_id: Client.Identity(requestId), cancellationToken: cancellationToken);
+    await Host.Documents.AppendParts(Execution, section, subsection: part.Clone(), request_id: Client.Identity(requestId), cancellationToken: cancellationToken);
   }
-  public async Task DocumentAsync(string document, Card part, string section = "", string? requestId = null, CancellationToken cancellationToken = default)
+  public async Task DocumentAsync(Card part, string section = "", string? requestId = null, CancellationToken cancellationToken = default)
   {
-    await Host.Documents.AppendParts(Execution, document, section, card: part.Clone(), request_id: Client.Identity(requestId), cancellationToken: cancellationToken);
+    await Host.Documents.AppendParts(Execution, section, card: part.Clone(), request_id: Client.Identity(requestId), cancellationToken: cancellationToken);
   }
   public async Task<Environment> EnvironmentAsync(CancellationToken cancellationToken = default)
   {

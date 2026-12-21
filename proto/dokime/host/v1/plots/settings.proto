@@ -41,7 +41,6 @@ service Settings {
 // SettingsGetRequest for Settings.Get.
 message SettingsGetRequest {
   .dokime.host.v1.DocumentScope scope = 1;
-  string document_id = 2;
   string plot_id = 3;
   optional .harmos.model.v1.ReadCut at = 90;
 }
@@ -56,7 +55,6 @@ message SettingsGetResponse {
 // SettingsSetRequest for Settings.Set.
 message SettingsSetRequest {
   .dokime.host.v1.DocumentScope scope = 1;
-  string document_id = 2;
   string plot_id = 3;
   .dokime.host.v1.plots.PlotSettingsValue value = 20;
   bytes expected_revision = 21;

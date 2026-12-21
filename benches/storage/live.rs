@@ -165,7 +165,8 @@ impl Live {
     fn refresh(&self, executor: &Runtime, requests: &[PlotRequest]) -> Duration {
         let message_bytes = publication::settings().placement.message_bytes.get();
         let started = Instant::now();
-        let envelopes = executor.block_on(list::snapshots(&self.store, requests.to_vec(), 1000, 0, "epoch", Some(message_bytes))).unwrap();
+        let envelopes =
+            executor.block_on(list::snapshots(None, &self.store, requests.to_vec(), 1000, 0, "epoch", Some(message_bytes))).unwrap();
         let elapsed = started.elapsed();
         assert_eq!(envelopes.len(), requests.len(), "Refresh Live Plots: Return Every Plot");
         assert!(envelopes.iter().all(|envelope| envelope.payload.is_some()), "Refresh Live Plots: Return Every Payload");
@@ -259,7 +260,7 @@ pub(super) fn large_refresh(executor: &Runtime) {
                 let count = append(250);
                 let before = wait(attached.work()).unwrap();
                 let start = Instant::now();
-                let page = executor.block_on(list::snapshots(&store, vec![request.clone()], 1000, 0, "epoch", Some(budget))).unwrap();
+                let page = executor.block_on(list::snapshots(None, &store, vec![request.clone()], 1000, 0, "epoch", Some(budget))).unwrap();
                 let ms = start.elapsed().as_secs_f64() * 1000.0;
                 let work = wait(attached.work()).unwrap();
                 let expected = window_s.map_or(count, |seconds| (seconds * 1000.0) as usize + 1);

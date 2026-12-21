@@ -28,41 +28,39 @@ namespace Dokime.Clients.PlotsResources;
             "Lmhvc3QudjEucGxvdHMaHmRva2ltZS9ob3N0L3YxL2RvY3VtZW50cy5wcm90",
             "bxobZG9raW1lL21vZGVsL3YxL3Bsb3RzLnByb3RvGh1oYXJtb3MvbW9kZWwv",
             "djEvY2FsbGVycy5wcm90bxoeaGFybW9zL21vZGVsL3YxL3Bvc2l0aW9uLnBy",
-            "b3RvGh1oYXJtb3MvbW9kZWwvdjEvcmVjZWlwdC5wcm90byK5AQoSU2V0dGlu",
+            "b3RvGh1oYXJtb3MvbW9kZWwvdjEvcmVjZWlwdC5wcm90byKYAQoSU2V0dGlu",
             "Z3NHZXRSZXF1ZXN0EjMKBXNjb3BlGAEgASgLMh0uZG9raW1lLmhvc3QudjEu",
-            "RG9jdW1lbnRTY29wZVIFc2NvcGUSHwoLZG9jdW1lbnRfaWQYAiABKAlSCmRv",
-            "Y3VtZW50SWQSFwoHcGxvdF9pZBgDIAEoCVIGcGxvdElkEi0KAmF0GFogASgL",
-            "MhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRIAFICYXSIAQFCBQoDX2F0IqsB",
-            "ChNTZXR0aW5nc0dldFJlc3BvbnNlEj0KBXZhbHVlGAEgASgLMicuZG9raW1l",
-            "Lmhvc3QudjEucGxvdHMuUGxvdFNldHRpbmdzVmFsdWVSBXZhbHVlEhoKCHJl",
-            "dmlzaW9uGAIgASgMUghyZXZpc2lvbhI5CgtyZXNvbHZlZF9hdBhaIAEoCzIY",
-            "Lmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0UgpyZXNvbHZlZEF0Io4CChJTZXR0",
-            "aW5nc1NldFJlcXVlc3QSMwoFc2NvcGUYASABKAsyHS5kb2tpbWUuaG9zdC52",
-            "MS5Eb2N1bWVudFNjb3BlUgVzY29wZRIfCgtkb2N1bWVudF9pZBgCIAEoCVIK",
-            "ZG9jdW1lbnRJZBIXCgdwbG90X2lkGAMgASgJUgZwbG90SWQSPQoFdmFsdWUY",
-            "FCABKAsyJy5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90U2V0dGluZ3NWYWx1",
-            "ZVIFdmFsdWUSKwoRZXhwZWN0ZWRfcmV2aXNpb24YFSABKAxSEGV4cGVjdGVk",
-            "UmV2aXNpb24SHQoKcmVxdWVzdF9pZBgWIAEoCVIJcmVxdWVzdElkIqQBChNT",
-            "ZXR0aW5nc1NldFJlc3BvbnNlEj0KBXZhbHVlGAEgASgLMicuZG9raW1lLmhv",
-            "c3QudjEucGxvdHMuUGxvdFNldHRpbmdzVmFsdWVSBXZhbHVlEhoKCHJldmlz",
-            "aW9uGAIgASgMUghyZXZpc2lvbhIyCgdyZWNlaXB0GAMgASgLMhguaGFybW9z",
-            "Lm1vZGVsLnYxLlJlY2VpcHRSB3JlY2VpcHQivwEKEVBsb3RTZXR0aW5nc1Zh",
-            "bHVlEioKDmRpc3BsYXlfcG9pbnRzGAEgASgNSABSDWRpc3BsYXlQb2ludHOI",
-            "AQESOwoKZG93bnNhbXBsZRgCIAEoDjIbLmRva2ltZS5tb2RlbC52MS5Eb3du",
-            "c2FtcGxlUgpkb3duc2FtcGxlEi4KBnRyYWNlcxgDIAMoCzIWLmRva2ltZS5t",
-            "b2RlbC52MS5UcmFjZVIGdHJhY2VzQhEKD19kaXNwbGF5X3BvaW50czLOAQoI",
-            "U2V0dGluZ3MSYAoDR2V0EiguZG9raW1lLmhvc3QudjEucGxvdHMuU2V0dGlu",
-            "Z3NHZXRSZXF1ZXN0GikuZG9raW1lLmhvc3QudjEucGxvdHMuU2V0dGluZ3NH",
-            "ZXRSZXNwb25zZSIEyPMYARJgCgNTZXQSKC5kb2tpbWUuaG9zdC52MS5wbG90",
-            "cy5TZXR0aW5nc1NldFJlcXVlc3QaKS5kb2tpbWUuaG9zdC52MS5wbG90cy5T",
-            "ZXR0aW5nc1NldFJlc3BvbnNlIgTI8xgBQiCqAh1Eb2tpbWUuQ2xpZW50cy5Q",
-            "bG90c1Jlc291cmNlc2IGcHJvdG8z"));
+            "RG9jdW1lbnRTY29wZVIFc2NvcGUSFwoHcGxvdF9pZBgDIAEoCVIGcGxvdElk",
+            "Ei0KAmF0GFogASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRIAFICYXSI",
+            "AQFCBQoDX2F0IqsBChNTZXR0aW5nc0dldFJlc3BvbnNlEj0KBXZhbHVlGAEg",
+            "ASgLMicuZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdFNldHRpbmdzVmFsdWVS",
+            "BXZhbHVlEhoKCHJldmlzaW9uGAIgASgMUghyZXZpc2lvbhI5CgtyZXNvbHZl",
+            "ZF9hdBhaIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0UgpyZXNvbHZl",
+            "ZEF0Iu0BChJTZXR0aW5nc1NldFJlcXVlc3QSMwoFc2NvcGUYASABKAsyHS5k",
+            "b2tpbWUuaG9zdC52MS5Eb2N1bWVudFNjb3BlUgVzY29wZRIXCgdwbG90X2lk",
+            "GAMgASgJUgZwbG90SWQSPQoFdmFsdWUYFCABKAsyJy5kb2tpbWUuaG9zdC52",
+            "MS5wbG90cy5QbG90U2V0dGluZ3NWYWx1ZVIFdmFsdWUSKwoRZXhwZWN0ZWRf",
+            "cmV2aXNpb24YFSABKAxSEGV4cGVjdGVkUmV2aXNpb24SHQoKcmVxdWVzdF9p",
+            "ZBgWIAEoCVIJcmVxdWVzdElkIqQBChNTZXR0aW5nc1NldFJlc3BvbnNlEj0K",
+            "BXZhbHVlGAEgASgLMicuZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdFNldHRp",
+            "bmdzVmFsdWVSBXZhbHVlEhoKCHJldmlzaW9uGAIgASgMUghyZXZpc2lvbhIy",
+            "CgdyZWNlaXB0GAMgASgLMhguaGFybW9zLm1vZGVsLnYxLlJlY2VpcHRSB3Jl",
+            "Y2VpcHQivwEKEVBsb3RTZXR0aW5nc1ZhbHVlEioKDmRpc3BsYXlfcG9pbnRz",
+            "GAEgASgNSABSDWRpc3BsYXlQb2ludHOIAQESOwoKZG93bnNhbXBsZRgCIAEo",
+            "DjIbLmRva2ltZS5tb2RlbC52MS5Eb3duc2FtcGxlUgpkb3duc2FtcGxlEi4K",
+            "BnRyYWNlcxgDIAMoCzIWLmRva2ltZS5tb2RlbC52MS5UcmFjZVIGdHJhY2Vz",
+            "QhEKD19kaXNwbGF5X3BvaW50czLOAQoIU2V0dGluZ3MSYAoDR2V0EiguZG9r",
+            "aW1lLmhvc3QudjEucGxvdHMuU2V0dGluZ3NHZXRSZXF1ZXN0GikuZG9raW1l",
+            "Lmhvc3QudjEucGxvdHMuU2V0dGluZ3NHZXRSZXNwb25zZSIEyPMYARJgCgNT",
+            "ZXQSKC5kb2tpbWUuaG9zdC52MS5wbG90cy5TZXR0aW5nc1NldFJlcXVlc3Qa",
+            "KS5kb2tpbWUuaG9zdC52MS5wbG90cy5TZXR0aW5nc1NldFJlc3BvbnNlIgTI",
+            "8xgBQiCqAh1Eb2tpbWUuQ2xpZW50cy5QbG90c1Jlc291cmNlc2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.Clients.DocumentsReflection.Descriptor, global::Dokime.PlotsReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, global::Harmos.ReceiptReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.SettingsGetRequest), global::Dokime.Clients.PlotsResources.SettingsGetRequest.Parser, new[]{ "Scope", "DocumentId", "PlotId", "At" }, new[]{ "At" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.SettingsGetRequest), global::Dokime.Clients.PlotsResources.SettingsGetRequest.Parser, new[]{ "Scope", "PlotId", "At" }, new[]{ "At" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.SettingsGetResponse), global::Dokime.Clients.PlotsResources.SettingsGetResponse.Parser, new[]{ "Value", "Revision", "ResolvedAt" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.SettingsSetRequest), global::Dokime.Clients.PlotsResources.SettingsSetRequest.Parser, new[]{ "Scope", "DocumentId", "PlotId", "Value", "ExpectedRevision", "RequestId" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.SettingsSetRequest), global::Dokime.Clients.PlotsResources.SettingsSetRequest.Parser, new[]{ "Scope", "PlotId", "Value", "ExpectedRevision", "RequestId" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.SettingsSetResponse), global::Dokime.Clients.PlotsResources.SettingsSetResponse.Parser, new[]{ "Value", "Revision", "Receipt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSettingsValue), global::Dokime.Clients.PlotsResources.PlotSettingsValue.Parser, new[]{ "DisplayPoints", "Downsample", "Traces" }, new[]{ "DisplayPoints" }, null, null, null)
           }));
@@ -107,7 +105,6 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public SettingsGetRequest(SettingsGetRequest other) : this() {
       scope_ = other.scope_ != null ? other.scope_.Clone() : null;
-      documentId_ = other.documentId_;
       plotId_ = other.plotId_;
       at_ = other.at_ != null ? other.at_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
@@ -128,18 +125,6 @@ namespace Dokime.Clients.PlotsResources;
       get { return scope_; }
       set {
         scope_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "document_id" field.</summary>
-    public const int DocumentIdFieldNumber = 2;
-    private string documentId_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string DocumentId {
-      get { return documentId_; }
-      set {
-        documentId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
       }
     }
 
@@ -183,7 +168,6 @@ namespace Dokime.Clients.PlotsResources;
         return true;
       }
       if (!object.Equals(Scope, other.Scope)) return false;
-      if (DocumentId != other.DocumentId) return false;
       if (PlotId != other.PlotId) return false;
       if (!object.Equals(At, other.At)) return false;
       return Equals(_unknownFields, other._unknownFields);
@@ -194,7 +178,6 @@ namespace Dokime.Clients.PlotsResources;
     public override int GetHashCode() {
       int hash = 1;
       if (scope_ != null) hash ^= Scope.GetHashCode();
-      if (DocumentId.Length != 0) hash ^= DocumentId.GetHashCode();
       if (PlotId.Length != 0) hash ^= PlotId.GetHashCode();
       if (at_ != null) hash ^= At.GetHashCode();
       if (_unknownFields != null) {
@@ -219,10 +202,6 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(10);
         output.WriteMessage(Scope);
       }
-      if (DocumentId.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(DocumentId);
-      }
       if (PlotId.Length != 0) {
         output.WriteRawTag(26);
         output.WriteString(PlotId);
@@ -245,10 +224,6 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(10);
         output.WriteMessage(Scope);
       }
-      if (DocumentId.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(DocumentId);
-      }
       if (PlotId.Length != 0) {
         output.WriteRawTag(26);
         output.WriteString(PlotId);
@@ -269,9 +244,6 @@ namespace Dokime.Clients.PlotsResources;
       int size = 0;
       if (scope_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Scope);
-      }
-      if (DocumentId.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(DocumentId);
       }
       if (PlotId.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(PlotId);
@@ -296,9 +268,6 @@ namespace Dokime.Clients.PlotsResources;
           Scope = new global::Dokime.Clients.DocumentScope();
         }
         Scope.MergeFrom(other.Scope);
-      }
-      if (other.DocumentId.Length != 0) {
-        DocumentId = other.DocumentId;
       }
       if (other.PlotId.Length != 0) {
         PlotId = other.PlotId;
@@ -333,10 +302,6 @@ namespace Dokime.Clients.PlotsResources;
               Scope = new global::Dokime.Clients.DocumentScope();
             }
             input.ReadMessage(Scope);
-            break;
-          }
-          case 18: {
-            DocumentId = input.ReadString();
             break;
           }
           case 26: {
@@ -374,10 +339,6 @@ namespace Dokime.Clients.PlotsResources;
               Scope = new global::Dokime.Clients.DocumentScope();
             }
             input.ReadMessage(Scope);
-            break;
-          }
-          case 18: {
-            DocumentId = input.ReadString();
             break;
           }
           case 26: {
@@ -724,7 +685,6 @@ namespace Dokime.Clients.PlotsResources;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public SettingsSetRequest(SettingsSetRequest other) : this() {
       scope_ = other.scope_ != null ? other.scope_.Clone() : null;
-      documentId_ = other.documentId_;
       plotId_ = other.plotId_;
       value_ = other.value_ != null ? other.value_.Clone() : null;
       expectedRevision_ = other.expectedRevision_;
@@ -747,18 +707,6 @@ namespace Dokime.Clients.PlotsResources;
       get { return scope_; }
       set {
         scope_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "document_id" field.</summary>
-    public const int DocumentIdFieldNumber = 2;
-    private string documentId_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string DocumentId {
-      get { return documentId_; }
-      set {
-        documentId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
       }
     }
 
@@ -826,7 +774,6 @@ namespace Dokime.Clients.PlotsResources;
         return true;
       }
       if (!object.Equals(Scope, other.Scope)) return false;
-      if (DocumentId != other.DocumentId) return false;
       if (PlotId != other.PlotId) return false;
       if (!object.Equals(Value, other.Value)) return false;
       if (ExpectedRevision != other.ExpectedRevision) return false;
@@ -839,7 +786,6 @@ namespace Dokime.Clients.PlotsResources;
     public override int GetHashCode() {
       int hash = 1;
       if (scope_ != null) hash ^= Scope.GetHashCode();
-      if (DocumentId.Length != 0) hash ^= DocumentId.GetHashCode();
       if (PlotId.Length != 0) hash ^= PlotId.GetHashCode();
       if (value_ != null) hash ^= Value.GetHashCode();
       if (ExpectedRevision.Length != 0) hash ^= ExpectedRevision.GetHashCode();
@@ -865,10 +811,6 @@ namespace Dokime.Clients.PlotsResources;
       if (scope_ != null) {
         output.WriteRawTag(10);
         output.WriteMessage(Scope);
-      }
-      if (DocumentId.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(DocumentId);
       }
       if (PlotId.Length != 0) {
         output.WriteRawTag(26);
@@ -900,10 +842,6 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(10);
         output.WriteMessage(Scope);
       }
-      if (DocumentId.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(DocumentId);
-      }
       if (PlotId.Length != 0) {
         output.WriteRawTag(26);
         output.WriteString(PlotId);
@@ -932,9 +870,6 @@ namespace Dokime.Clients.PlotsResources;
       int size = 0;
       if (scope_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Scope);
-      }
-      if (DocumentId.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(DocumentId);
       }
       if (PlotId.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(PlotId);
@@ -965,9 +900,6 @@ namespace Dokime.Clients.PlotsResources;
           Scope = new global::Dokime.Clients.DocumentScope();
         }
         Scope.MergeFrom(other.Scope);
-      }
-      if (other.DocumentId.Length != 0) {
-        DocumentId = other.DocumentId;
       }
       if (other.PlotId.Length != 0) {
         PlotId = other.PlotId;
@@ -1008,10 +940,6 @@ namespace Dokime.Clients.PlotsResources;
               Scope = new global::Dokime.Clients.DocumentScope();
             }
             input.ReadMessage(Scope);
-            break;
-          }
-          case 18: {
-            DocumentId = input.ReadString();
             break;
           }
           case 26: {
@@ -1057,10 +985,6 @@ namespace Dokime.Clients.PlotsResources;
               Scope = new global::Dokime.Clients.DocumentScope();
             }
             input.ReadMessage(Scope);
-            break;
-          }
-          case 18: {
-            DocumentId = input.ReadString();
             break;
           }
           case 26: {

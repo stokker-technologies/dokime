@@ -11,7 +11,7 @@
 use crate::{artifacts, cycle, document, format, records, traceability};
 use dokime_protocol::{
     host::{evidence::CapturedRecord, *},
-    model::{ArtifactMetadata, Metadata},
+    model::{ArtifactMetadata, EvidenceScope, Metadata},
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -185,13 +185,22 @@ impl<'a> Report<'a> {
         cycle::parameter_rows(&values, defs)
     }
 
-    pub fn artifacts(&self, s: Subject) -> Vec<Artifact<'a>> {
+    fn matches_scope(&self, scope: Option<&EvidenceScope>, id: Option<&str>) -> bool {
+        let Some(scope) = scope else { return true };
+        let Some(run) = id.and_then(|id| self.schemas.get(id)).and_then(|(e, _)| detail(e)) else { return false };
+        scope.execution_id.as_deref().is_none_or(|execution| Some(execution) == id)
+            && scope.case_id.as_ref().is_none_or(|case| run.summary.as_ref().is_some_and(|s| &s.case_id == case))
+            && scope.template_id.as_ref().is_none_or(|template| run.admitted_template.as_ref().is_some_and(|t| &t.identifier == template))
+    }
+
+    pub fn artifacts(&self, s: Subject, scope: Option<&EvidenceScope>) -> Vec<Artifact<'a>> {
         self.capture
             .artifacts
             .iter()
             .filter_map(|a| {
                 let m = a.metadata.as_ref()?;
-                if !s.includes(m.scope.as_ref().and_then(|s| s.execution_id.as_deref())) {
+                let id = m.scope.as_ref().and_then(|s| s.execution_id.as_deref());
+                if !s.includes(id) || !self.matches_scope(scope, id) {
                     return None;
                 }
                 let index = a.file.as_ref().and_then(|f| self.files.get(&(f.length, f.sha256.as_slice()))).copied();
@@ -209,12 +218,27 @@ impl<'a> Report<'a> {
             .collect()
     }
 
-    pub fn records(&self, s: Subject) -> Vec<&'a CapturedRecord> {
+    pub fn records(&self, s: Subject, scope: Option<&EvidenceScope>) -> Vec<&'a CapturedRecord> {
         self.capture
             .records
             .iter()
             .flat_map(|p| &p.records)
-            .filter(|r| s.includes(r.scope.as_ref().and_then(|s| s.execution_id.as_deref())))
+            .filter(|r| {
+                let id = r.scope.as_ref().and_then(|s| s.execution_id.as_deref());
+                s.includes(id) && self.matches_scope(scope, id)
+            })
+            .collect()
+    }
+
+    pub fn trace(&self, s: Subject, scope: Option<&EvidenceScope>) -> Vec<TraceGroup> {
+        let executions = s.executions(self).iter().filter(|e| {
+            let id = detail(e).and_then(|d| d.summary.as_ref()).map(|s| s.execution_id.as_str());
+            self.matches_scope(scope, id)
+        });
+        let snapshots: Vec<_> = executions.flat_map(|e| &e.traceability).flat_map(|p| p.snapshots.iter().cloned()).collect();
+        traceability::groups(&snapshots)
+            .into_iter()
+            .map(|g| (g.title.into(), g.rows.into_iter().map(|r| (r.label, r.unit, r.text)).collect()))
             .collect()
     }
 
@@ -288,7 +312,7 @@ impl<'a> Subject<'a> {
         let mut sections = cycle::sections(self.document.into_iter().flat_map(|d| &d.frames).filter_map(|f| {
             Some(match f.frame.as_ref()?.kind.as_ref()? {
                 Frame::Card(card) => match card.body.as_ref()?.kind.as_ref()? {
-                    document_card_body::Kind::Owner(o) => o.kind(),
+                    document_card_body::Kind::Owner(o) if !scoped_evidence(card) => o.kind(),
                     _ => DocumentCardKind::Text,
                 },
                 Frame::Warning(_) => DocumentCardKind::Text,
@@ -386,6 +410,12 @@ impl<'a> Subject<'a> {
     }
 }
 
+fn scoped_evidence(card: &DocumentCard) -> bool {
+    use DocumentCardKind::*;
+    card.scope.as_ref().is_some_and(|s| s.template_id.is_some() || s.case_id.is_some())
+        && matches!(card.body.as_ref().and_then(|b| b.kind.as_ref()), Some(document_card_body::Kind::Owner(o)) if matches!(o.kind(), Records | Artifacts | Media | Traceability))
+}
+
 fn report_node(node: &mut document::Node) -> bool {
     match node {
         document::Node::Section { loading: true, .. } | document::Node::Section { unavailable: Some(_), .. } => true,
@@ -394,7 +424,8 @@ fn report_node(node: &mut document::Node) -> bool {
             !children.is_empty()
         }
         document::Node::Card { source, binding, .. } => {
-            !matches!(source.body.as_ref().and_then(|b|b.kind.as_ref()),Some(document_card_body::Kind::Owner(o)) if o.kind()!=DocumentCardKind::Plot)
+            scoped_evidence(source)
+                || !matches!(source.body.as_ref().and_then(|b|b.kind.as_ref()),Some(document_card_body::Kind::Owner(o)) if o.kind()!=DocumentCardKind::Plot)
                 || matches!(binding.result.as_ref().and_then(|b| b.kind.as_ref()), Some(document_binding_result::Kind::Failure(_)))
         }
     }
@@ -438,14 +469,6 @@ pub fn prompt(p: &PromptView) -> Option<Vec<String>> {
 /// A traceability section's title and its rows of (label, unit, value).
 pub type TraceGroup = (String, Vec<(String, String, String)>);
 
-pub fn trace(executions: &[ReportExecution]) -> Vec<TraceGroup> {
-    let snapshots: Vec<_> = executions.iter().flat_map(|e| &e.traceability).flat_map(|p| p.snapshots.iter().cloned()).collect();
-    traceability::groups(&snapshots)
-        .into_iter()
-        .map(|g| (g.title.into(), g.rows.into_iter().map(|r| (r.label, r.unit, r.text)).collect()))
-        .collect()
-}
-
 pub struct Chart<'a> {
     pub context: Option<&'a dokime_protocol::model::Value>,
     pub plot: dokime_plots::Plot,
@@ -453,14 +476,15 @@ pub struct Chart<'a> {
 }
 
 pub fn chart<'a>(
-    notes: impl Iterator<Item = &'a evidence::OperatorNote>, e: Option<&'a ReportExecution>, definition: &DocumentPlotDefinition,
-    id: Option<&str>, theme: &dokime_plots::Theme,
+    notes: impl Iterator<Item = &'a evidence::OperatorNote>, e: Option<&'a ReportExecution>,
+    cycle_plots: Option<&'a plots::SnapshotsListResponse>, definition: &DocumentPlotDefinition, id: Option<&str>,
+    theme: &dokime_plots::Theme,
 ) -> Result<Chart<'a>, String> {
     use crate::plots;
     let descriptor = plots::descriptor(definition).ok_or("Plot Unavailable · Data was not saved with the report.")?;
     let key = definition.request.as_ref().and_then(|r| r.plot_id.as_deref()).or(id).ok_or("Missing Plot Binding")?;
     let envelope = e
-        .and_then(|e| e.plots.as_ref())
+        .map_or(cycle_plots, |e| e.plots.as_ref())
         .and_then(|p| p.envelopes.iter().find(|v| v.plot_id == key))
         .ok_or("Plot Unavailable · Data was not saved with the report.")?;
     let data = envelope.payload.as_ref().ok_or("Plot Unavailable")?;
@@ -623,7 +647,7 @@ mod tests {
         let capture = fixture();
         let report = Report::open(&capture).unwrap();
         let execution = report.subjects[report.selected];
-        assert!(trace(execution.executions(&report)).is_empty());
+        assert!(report.trace(execution, None).is_empty());
         assert!(execution.sections(&report).contains(&cycle::Section::Traceability));
         assert!(!report.subjects[0].sections(&report).contains(&cycle::Section::Traceability));
     }
@@ -663,7 +687,14 @@ mod tests {
         assert_eq!(r.subjects[1].progress(&r), "Stopped: Dokime Closed");
         assert_eq!(r.brand, "Example Lab");
         assert!(r.logo(false).unwrap().starts_with("data:image/"));
-        let rows = r.records(r.subjects[1]);
+        let rows = r.records(r.subjects[1], None);
+        let mut scope = EvidenceScope {
+            case_id: Some("case".into()),
+            ..Default::default()
+        };
+        assert_eq!(r.records(r.subjects[0], Some(&scope)), rows);
+        scope.template_id = Some("other".into());
+        assert!(r.records(r.subjects[0], Some(&scope)).is_empty());
         assert!(matches_record(rows[0], "saved"));
         assert!(!matches_record(rows[0], "missing"));
         c.report.as_mut().unwrap().test_execution_id = None;
@@ -698,7 +729,7 @@ mod tests {
         file.reads = [vec![1], vec![2, 3]].map(|data| FilesReadResponse { data, ..Default::default() }).into();
         c.files.push(file);
         let r = Report::open(&c).unwrap();
-        let files = r.artifacts(r.subjects[0]);
+        let files = r.artifacts(r.subjects[0], None);
         assert_eq!(files[0].mime, "image/png");
         assert_eq!(files.iter().map(|f| f.index).collect::<Vec<_>>(), [Some(0), Some(0), None]);
         c.files[0].reads[1].data.reverse();
@@ -714,7 +745,7 @@ mod tests {
         def.request.get_or_insert_default().plot_id = Some("sample".into());
         let mut execution = ReportExecution::default();
         let theme = Theme::light();
-        assert!(chart(std::iter::empty(), Some(&execution), &def, None, &theme).is_err());
+        assert!(chart(std::iter::empty(), Some(&execution), None, &def, None, &theme).is_err());
         let exact = 1_152_921_504_606_847_975;
         let mut data = PlotPayload {
             series: vec![PlotSeries {
@@ -766,13 +797,29 @@ mod tests {
         crate::plots::add_markers(&mut live, &expected);
         let Plot::TimeSeries(live) = live else { unreachable!() };
         assert_eq!(live.axes.markers[0].x, 12.5);
-        let Plot::TimeSeries(series) = chart(std::iter::once(&note), Some(&execution), &def, None, &theme).unwrap().plot else { panic!() };
+        let Plot::TimeSeries(series) = chart(std::iter::once(&note), Some(&execution), None, &def, None, &theme).unwrap().plot else {
+            panic!()
+        };
         assert_eq!(series.axes.markers, live.axes.markers);
         execution.detail.get_or_insert_default().execution.get_or_insert_default().started_at =
             Some(prost_types::Timestamp { seconds: 10, nanos: 0 });
         execution.plots.as_mut().unwrap().envelopes[0].payload.as_mut().unwrap().x_key = "elapsed_s".into();
-        let Plot::TimeSeries(elapsed) = chart(std::iter::once(&note), Some(&execution), &def, None, &theme).unwrap().plot else { panic!() };
+        let Plot::TimeSeries(elapsed) = chart(std::iter::once(&note), Some(&execution), None, &def, None, &theme).unwrap().plot else {
+            panic!()
+        };
         assert_eq!(elapsed.axes.markers[0].x, 2.5);
+        let mut cycle = ReportCapture {
+            plots: execution.plots.take(),
+            ..Default::default()
+        };
+        let overlay = cycle.plots.as_mut().unwrap().envelopes[0].payload.as_mut().unwrap();
+        overlay.series_by = Some("Run".into());
+        overlay.series[0].label = "Reading · Before #1".into();
+        let charted = chart(std::iter::empty(), None, cycle.plots.as_ref(), &def, None, &theme).unwrap();
+        let Plot::TimeSeries(series) = charted.plot else { panic!() };
+        assert_eq!(series.y[0].label, "Reading · Before #1");
+        assert_eq!(charted.statistics.rows[0].label, series.y[0].label);
+        assert!(series.axes.time_origin.is_none());
         for kind in [PlotKind::Bar, PlotKind::Pie, PlotKind::HeatStrip, PlotKind::Xy, PlotKind::Trajectory] {
             def.request.as_mut().unwrap().plot_type = kind as i32;
             let x = if matches!(kind, PlotKind::Xy | PlotKind::Trajectory) { Kind::Number(2.) } else { Kind::Text("Category".into()) };
@@ -782,7 +829,7 @@ mod tests {
                 payload: Some(data.clone()),
                 ..Default::default()
             }];
-            let chart = chart(std::iter::empty(), Some(&execution), &def, None, &theme).unwrap();
+            let chart = chart(std::iter::empty(), Some(&execution), None, &def, None, &theme).unwrap();
             assert_eq!(chart.statistics, crate::plots::statistics(&crate::plots::descriptor(&def).unwrap(), &data));
             assert_eq!(chart.statistics.rows[0].cells[0].unit, "mV");
             assert_eq!(chart.statistics.rows[0].cells[0].text, exact.to_string());

@@ -104,7 +104,7 @@ pub fn template() -> Template {
             },
         ],
         cleanup: Some(Handler::new(cleanup)),
-        documents: vec![document().into()],
+        execution_document: Some(document().into()),
         ..Template::of::<()>()
     }
 }

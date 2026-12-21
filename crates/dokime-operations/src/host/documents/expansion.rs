@@ -25,9 +25,6 @@ use dokime_storage::{ExecutionCut, Store};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
-use dokime_protocol::host::DocumentRepeatInstance;
-use dokime_protocol::host::DocumentRepeatSelection;
-use dokime_protocol::host::document_frame_frame;
 use dokime_protocol::model::Document;
 use dokime_protocol::model::DocumentFilter;
 use dokime_protocol::model::FilterOperator;
@@ -48,18 +45,16 @@ use dokime_protocol::model::value;
 
 pub struct Expansion {
     pub document: Document,
-    pub frames: Vec<document_frame_frame::Kind>,
     pub next: Option<usize>,
 }
 struct Reader<'a> {
     store: &'a Store,
-    cut: &'a ExecutionCut,
+    cuts: &'a [&'a ExecutionCut],
     page_size: usize,
     skip: usize,
     remaining: usize,
     visited: usize,
     more: bool,
-    frames: Vec<document_frame_frame::Kind>,
 }
 
 /* === Enums === */
@@ -79,20 +74,11 @@ impl Reader<'_> {
         if let Some(repeat) = &section.repeat {
             let expression =
                 repeat.value.as_ref().ok_or_else(|| Error::Invalid("Expand Document: Supply the Repeat Value Expression".into()))?;
-            let selection = format!("{path}{suffix}");
             let mut offset = 0;
             let mut output = Vec::new();
-            let mut selection_frame = None;
             loop {
-                let (values, total) =
-                    self.store.document_distinct(self.cut, expression, repeat.order_by.as_ref(), filters, offset, self.page_size)?;
-                if offset == 0 {
-                    selection_frame = Some(document_frame_frame::Kind::RepeatSelection(DocumentRepeatSelection {
-                        node_id: selection.clone(),
-                        instance_count: total,
-                        pending: false,
-                    }));
-                }
+                let (values, _) =
+                    self.store.document_distinct(self.cuts, expression, repeat.order_by.as_ref(), filters, offset, self.page_size)?;
                 if values.is_empty() {
                     break;
                 }
@@ -105,7 +91,7 @@ impl Reader<'_> {
                         value: Some(value.clone()),
                     };
                     let mut inherited = filters.to_vec();
-                    inherited.push(filter.clone());
+                    inherited.push(filter);
                     let mut instance = section.clone();
                     instance.repeat = None;
                     let mut metadata = instance.metadata.clone().unwrap_or_default();
@@ -123,32 +109,12 @@ impl Reader<'_> {
                         metadata.label = metadata.label.replace(&format!("{{{field}}}"), &label);
                     }
                     instance.metadata = Some(metadata);
-                    let sections = self.section(&instance, &inherited, path, &next_suffix, depth + 1)?;
-                    if !sections.is_empty() {
-                        self.frames.push(document_frame_frame::Kind::RepeatInstance(DocumentRepeatInstance {
-                            selection_id: selection.clone(),
-                            ordinal: offset as u64,
-                            suffix: next_suffix.trim_start_matches('.').into(),
-                            node_id: format!("{path}{next_suffix}"),
-                            filter: Some(filter),
-                        }));
-                    }
-                    output.extend(sections);
+                    output.extend(self.section(&instance, &inherited, path, &next_suffix, depth + 1)?);
                     offset += 1;
                     if self.more {
-                        if !output.is_empty()
-                            && let Some(frame) = selection_frame.take()
-                        {
-                            self.frames.push(frame);
-                        }
                         return Ok(output);
                     }
                 }
-            }
-            if !output.is_empty()
-                && let Some(frame) = selection_frame
-            {
-                self.frames.push(frame);
             }
             return Ok(output);
         }
@@ -172,6 +138,14 @@ impl Reader<'_> {
                     metadata.identifier = format!("{path}.card-{index}");
                 }
                 metadata.identifier.push_str(suffix);
+                if let Some(dokime_protocol::model::card::Body::Plot(plot)) = &mut card.body {
+                    let plot_id = &mut plot.metadata.get_or_insert_default().identifier;
+                    if plot_id.is_empty() {
+                        plot_id.clone_from(&metadata.identifier);
+                    } else {
+                        plot_id.push_str(suffix);
+                    }
+                }
                 card.filters.extend(filters.iter().map(|filter| DocumentFilter {
                     expression: filter.expression.clone(),
                     operator: filter.operator,
@@ -199,17 +173,16 @@ impl Reader<'_> {
 
 /* === Public Functions === */
 
-pub fn expand(store: &Store, cut: &ExecutionCut, document: &Document, offset: usize, page_size: usize) -> Result<Expansion> {
+pub fn expand(store: &Store, cuts: &[&ExecutionCut], document: &Document, offset: usize, page_size: usize) -> Result<Expansion> {
     document.validate().map_err(Error::Invalid)?;
     let mut reader = Reader {
         store,
-        cut,
+        cuts,
         page_size: page_size.max(1),
         skip: offset,
         remaining: page_size.max(1),
         visited: 0,
         more: false,
-        frames: Vec::new(),
     };
     let mut result = document.clone();
     result.sections.clear();
@@ -226,7 +199,6 @@ pub fn expand(store: &Store, cut: &ExecutionCut, document: &Document, offset: us
     }
     Ok(Expansion {
         document: result,
-        frames: reader.frames,
         next: reader.more.then_some(reader.visited),
     })
 }

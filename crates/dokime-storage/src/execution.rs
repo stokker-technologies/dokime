@@ -136,6 +136,7 @@ pub struct ExecutionSnapshot {
 pub struct CycleRow {
     pub snapshot: ExecutionSnapshot,
     pub case_id: String,
+    pub label: String,
     pub archived: bool,
 }
 

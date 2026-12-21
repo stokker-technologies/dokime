@@ -96,7 +96,7 @@ pub fn template() -> Template {
             ..Criterion::new("Overcurrent Disconnects and Prevents Restart", protected)
         }],
         cleanup: Some(Handler::new(cleanup)),
-        documents: vec![document().into()],
+        execution_document: Some(document().into()),
         ..Template::of::<()>()
     }
 }

@@ -94,7 +94,8 @@ pub struct Template {
     pub tags: Vec<String>,
     pub parameters: TemplateParameters,
     pub parameter_groups: Vec<Metadata>,
-    pub documents: Vec<Document>,
+    pub execution_document: Option<Document>,
+    pub cycle_document: Option<Document>,
     pub steps: Vec<Step>,
     pub criteria: Vec<Criterion>,
     pub streams: Vec<TemplateStream>,
@@ -320,7 +321,8 @@ impl Template {
             tags: Vec::new(),
             parameters: TemplateParameters::default(),
             parameter_groups: Vec::new(),
-            documents: Vec::new(),
+            execution_document: None,
+            cycle_document: None,
             steps: Vec::new(),
             criteria: Vec::new(),
             streams: Vec::new(),
@@ -346,7 +348,8 @@ impl Template {
                 cleanup: Some(build_identifier(&self.id, "cleanup", false)),
                 parameters: self.parameters.0,
                 parameter_groups: self.parameter_groups,
-                documents: self.documents,
+                execution_document: self.execution_document,
+                cycle_document: self.cycle_document,
                 tags: self.tags,
                 ..Default::default()
             },
@@ -459,7 +462,7 @@ impl Composed {
                 qualified.insert(local, stream.clone());
             }
         }
-        for document in &mut self.definition.documents {
+        for document in self.definition.execution_document.iter_mut().chain(&mut self.definition.cycle_document) {
             let mut message = document.transcode_to_dynamic();
             qualify_streams(&mut message, &qualified);
             *document = message.transcode_to().map_err(|error| Error::Invalid(format!("Qualify Document Streams: {error}")))?;

@@ -52,7 +52,6 @@ service Documents {
 // DocumentsGetRequest for Documents.Get.
 message DocumentsGetRequest {
   .dokime.host.v1.DocumentScope scope = 1;
-  string document_id = 2;
   bool structure_only = 3;
   repeated string card_ids = 4;
   string page_token = 5;
@@ -72,7 +71,6 @@ message DocumentsGetResponse {
 // DocumentsWatchRequest for Documents.Watch.
 message DocumentsWatchRequest {
   .dokime.host.v1.DocumentScope scope = 1;
-  string document_id = 2;
   bool structure_only = 3;
   repeated string card_ids = 4;
   string page_token = 5;
@@ -93,7 +91,6 @@ message DocumentsWatchResponse {
 // DocumentsAppendPartsRequest for Documents.AppendParts.
 message DocumentsAppendPartsRequest {
   string execution = 1;
-  string document = 2;
 
   string section = 3;
   oneof part {
@@ -133,6 +130,7 @@ message DocumentCard {
   .dokime.model.v1.Metadata metadata = 1;
   repeated .dokime.model.v1.PlotFilter filters = 2;
   .dokime.host.v1.DocumentCardBody body = 3;
+  .dokime.model.v1.EvidenceScope scope = 4;
 }
 
 // DocumentCardBody value owned by this resource.
@@ -466,10 +464,11 @@ message PlotReferenceValue {
   .dokime.model.v1.DataExpression expression = 2;
 }
 
-// DocumentScope value owned by this resource.
+// cycle_id alone selects the cycle, execution_id selects one execution, and case_id selects one case's executions. execution_id and case_id are mutually exclusive.
 message DocumentScope {
   string cycle_id = 1;
   string execution_id = 2;
+  string case_id = 3;
 }
 
 // === Enums === //

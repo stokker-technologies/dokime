@@ -64,7 +64,7 @@ pub(crate) async fn resolve(
     context: &Context, at: Option<&ReadCut>, current: impl Future<Output = Result<RuntimeShellSnapshot>>,
 ) -> Result<(RuntimeShellSnapshot, ReadCut, Option<Unretained>)> {
     let owner = Scope::Root(&context.host.identity().backend_id).identifier()?;
-    views::resolve(context, owner, &format!("{ID}/{}", context.host.identity().epoch), at, current).await
+    views::resolve(context, owner, &format!("{ID}/{}", context.host.identity().epoch), at, |_| current).await
 }
 
 /// The Current Overview; Its Counts Come From the Store's Running Tally, Never a Pass Over Evidence or Telemetry.

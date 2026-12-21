@@ -64,7 +64,7 @@ class PeerFixturePlugin(Plugin):
 
 class PeerCheck(TestTemplate):
     streams = (SYSTEM,)
-    documents = (Document("Evidence", sections=[Section("System", cards=[TimeSeries(y=SYSTEM.field())])]),)
+    execution_document = Document("Evidence", sections=[Section("System", cards=[TimeSeries(y=SYSTEM.field())])])
 
     @step("Read Peer")
     async def read(self, ctx: Context) -> None:
@@ -139,11 +139,9 @@ class PeerStreamsStory(unittest.IsolatedAsyncioTestCase):
         reopened = await client.executions.get(execution.identifier)
         rows = await reopened.samples("peer_fixture.system").collect()
         self.assertEqual(getattr(rows[0].value, "value"), 42.0)
-        # Resolve the Template's Document and Render Its Peer Stream Plot From Frozen Evidence.
-        template = caller._suites[0].templates[0]
-        document = template.definition().documents[0]
+        # Render the Execution Document's Peer Stream Plot From Frozen Evidence.
         scope = DocumentScope(cycle_id=cycle.identifier, execution_id=execution.identifier)
-        frames = await client._transport.documents.get(scope, document.metadata.identifier, False, [], "", 0, 0)
+        frames = await client._transport.documents.get(scope, False, [], "", 0, 0)
         self.assertFalse(frames.next_page_token)
         plots = [
             frame.frame.binding.result.plot.request

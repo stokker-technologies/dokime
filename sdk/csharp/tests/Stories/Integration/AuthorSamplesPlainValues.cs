@@ -13,6 +13,18 @@ namespace Stories.Integration;
 public sealed class AuthorSamplesPlainValues
 {
   [Fact]
+  public void BothDocumentsQualifyStreamsAndKeepSectionAndCardIdentifiers()
+  {
+    var definition = Template.From<ValueTestTemplate>().Bind("scalar", "scalar.scalar").Definition;
+    Assert.Equal(definition.ExecutionDocument, definition.CycleDocument);
+    var section = Assert.Single(definition.ExecutionDocument.Sections);
+    Assert.Equal("measurements", section.Metadata.Identifier);
+    var card = Assert.Single(section.Cards);
+    Assert.Equal("temperature", card.Metadata.Identifier);
+    Assert.Equal("scalar.reading", Assert.Single(card.Plot.Traces).Y.Stream.Identifier);
+  }
+
+  [Fact]
   public async Task ScalarObserverAnswersTypedColumns()
   {
     await using var server = await PluginServer.StartAsync(new ScalarPlugin());
@@ -43,6 +55,10 @@ public sealed class AuthorSamplesPlainValues
 
   public sealed class ValueTestTemplate : TestTemplate
   {
+    private static readonly Dokime.Documents.TimeSeries Plot = new() { Id = "temperature", Y = [Expressions.Field("reading", "value")] };
+    private static readonly Document Report = new Dokime.Documents.Document("Report") { Sections = [new("Measurements") { Cards = [Plot] }] };
+    public override Document ExecutionDocument => Report;
+    public override Document CycleDocument => Report;
     public static readonly Dokime.Templates.Stream<double> Reading = new(label: "Reading");
     public static readonly Observer<double> Observer = new(Reading, TimeSpan.FromSeconds(1), context => Task.FromResult(42.5));
   }

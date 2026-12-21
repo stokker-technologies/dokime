@@ -475,7 +475,6 @@ class HostDocumentsResource:
     async def append_parts(
         self,
         execution: str,
-        document: str,
         section: str,
         *,
         subsection: Section | None = None,
@@ -485,7 +484,6 @@ class HostDocumentsResource:
     ) -> Receipt:
         request = DocumentsAppendPartsRequest(
             execution=execution,
-            document=document,
             section=section,
             subsection=subsection,
             card=card,

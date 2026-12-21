@@ -375,8 +375,7 @@ struct HostEvidenceResource {
 struct HostDocumentsResource {
   Context context;
   HostDocumentsResource(Context context_value) : context(context_value) {}
-  ::harmos::Receipt append_parts(const std::string &execution, const std::string &document, const std::string &section,
-                                 HostDocumentsAppendPartsOptions options = {});
+  ::harmos::Receipt append_parts(const std::string &execution, const std::string &section, HostDocumentsAppendPartsOptions options = {});
 };
 struct HostContentArtifactsResource {
   Context context;

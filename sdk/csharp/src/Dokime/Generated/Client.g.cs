@@ -822,12 +822,11 @@ internal sealed class DocumentsResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.DocumentsGetResponse> Get(global::Dokime.Clients.DocumentScope scope, string documentId, bool structureOnly, IReadOnlyList<string> cardIds, string pageToken, ulong maxBytes, uint maxFrames, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.DocumentsGetResponse> Get(global::Dokime.Clients.DocumentScope scope, bool structureOnly, IReadOnlyList<string> cardIds, string pageToken, ulong maxBytes, uint maxFrames, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.DocumentsGetRequest
     {
       Scope = scope,
-      DocumentId = documentId,
       StructureOnly = structureOnly,
       PageToken = pageToken,
       MaxBytes = maxBytes,
@@ -853,12 +852,11 @@ internal sealed class DocumentsResource
     }
     return response;
   }
-  public async IAsyncEnumerable<global::Dokime.Clients.DocumentsWatchResponse> Watch(global::Dokime.Clients.DocumentScope scope, string documentId, bool structureOnly, IReadOnlyList<string> cardIds, string pageToken, ulong maxBytes, uint maxFrames, global::Harmos.ReadCut? at = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+  public async IAsyncEnumerable<global::Dokime.Clients.DocumentsWatchResponse> Watch(global::Dokime.Clients.DocumentScope scope, bool structureOnly, IReadOnlyList<string> cardIds, string pageToken, ulong maxBytes, uint maxFrames, global::Harmos.ReadCut? at = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
   {
     var request = new global::Dokime.Clients.DocumentsWatchRequest
     {
       Scope = scope,
-      DocumentId = documentId,
       StructureOnly = structureOnly,
       PageToken = pageToken,
       MaxBytes = maxBytes,
@@ -2331,12 +2329,11 @@ internal sealed class PlotsSettingsResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.PlotsResources.SettingsGetResponse> Get(global::Dokime.Clients.DocumentScope scope, string documentId, string plotId, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.PlotsResources.SettingsGetResponse> Get(global::Dokime.Clients.DocumentScope scope, string plotId, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.PlotsResources.SettingsGetRequest
     {
       Scope = scope,
-      DocumentId = documentId,
       PlotId = plotId,
     };
     if (at is not null)
@@ -2358,12 +2355,11 @@ internal sealed class PlotsSettingsResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.PlotsResources.SettingsSetResponse> Set(global::Dokime.Clients.DocumentScope scope, string documentId, string plotId, global::Dokime.Clients.PlotsResources.PlotSettingsValue value, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.PlotsResources.SettingsSetResponse> Set(global::Dokime.Clients.DocumentScope scope, string plotId, global::Dokime.Clients.PlotsResources.PlotSettingsValue value, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.PlotsResources.SettingsSetRequest
     {
       Scope = scope,
-      DocumentId = documentId,
       PlotId = plotId,
       Value = value,
       ExpectedRevision = expectedRevision,

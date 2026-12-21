@@ -14,7 +14,7 @@ use crate::{
     document::{Document, context},
 };
 use component::scroll::ScrollableElement as _;
-use dokime_client_internal::{DocumentPlotDefinition, PlotWindow, PlotsSnapshotsWatchOptions};
+use dokime_client_internal::{DocumentPlotDefinition, DocumentScope, PlotWindow, PlotsSnapshotsWatchOptions};
 use dokime_plots::{
     color::Theme,
     model::Plot,
@@ -317,7 +317,8 @@ impl Panels {
     }
 
     pub(crate) fn panel(
-        &self, def: &DocumentPlotDefinition, heading: Option<(&str, &str)>, target: Option<Target>, live: bool, cx: &mut Context<Document>,
+        &self, def: &DocumentPlotDefinition, heading: Option<(&str, &str)>, target: Option<DocumentScope>, live: bool,
+        cx: &mut Context<Document>,
     ) -> Div {
         let original = def.clone();
         let mut def = def.clone();
@@ -499,26 +500,21 @@ type Action = Rc<dyn Fn(&mut Window, &mut App)>;
 /// Applies a value picked from a trace row menu.
 type Pick = Rc<dyn Fn(&str, &mut App)>;
 
-/// Where a plot's viewer settings are saved: the document's scope and id on the host.
-#[derive(Clone)]
-pub(crate) struct Target {
-    pub scope: dokime_client_internal::DocumentScope,
-    pub document_id: String,
-}
-
 /// The Plot Settings dialog: it stays open while the viewer picks a window and edits traces.
 /// Trace edits are saved with the document on the host, so the sealed report draws the same.
 struct PlotSettings {
     doc: WeakEntity<Document>,
     key: String,
     def: DocumentPlotDefinition,
-    target: Option<Target>,
+    target: Option<DocumentScope>,
     saving: bool,
     error: Option<String>,
 }
 
 impl PlotSettings {
-    fn new(doc: WeakEntity<Document>, key: String, def: DocumentPlotDefinition, target: Option<Target>, cx: &mut Context<Self>) -> Self {
+    fn new(
+        doc: WeakEntity<Document>, key: String, def: DocumentPlotDefinition, target: Option<DocumentScope>, cx: &mut Context<Self>,
+    ) -> Self {
         if let Some(document) = doc.upgrade() {
             cx.observe(&document, |_, _, cx| cx.notify()).detach();
         }
@@ -587,8 +583,7 @@ impl PlotSettings {
                 let settings = &host.client().plots.settings;
                 let current = settings
                     .get_with(
-                        target.scope.clone(),
-                        target.document_id.clone(),
+                        target.clone(),
                         plot.clone(),
                         dokime_client_internal::PlotsSettingsGetOptions {
                             context: context(&host)?,
@@ -600,8 +595,7 @@ impl PlotSettings {
                 value.traces = traces.unwrap_or_default();
                 settings
                     .set_with(
-                        target.scope,
-                        target.document_id,
+                        target,
                         plot,
                         value,
                         current.revision,

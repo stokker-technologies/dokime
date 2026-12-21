@@ -17,6 +17,11 @@ namespace Example.Plugin.Suites.Capture;
 
 public sealed class ConfirmationTestTemplate : TestTemplate
 {
+  private static readonly Dokime.Documents.Section Confirmation = new("Confirmation") { Cards = [new Dokime.Documents.Records()] };
+  private static readonly Dokime.Document Report = new Dokime.Documents.Document("Confirmation Report") { Sections = [Confirmation] };
+  public override Dokime.Document ExecutionDocument => Report;
+  public override Dokime.Document CycleDocument => Report;
+
   [Step("Confirm")]
   public async Task Confirm(Context context)
   {

@@ -2660,7 +2660,7 @@ async fn arithmetic_combines_rows_with_whole_run_aggregates() -> Result<()> {
     let cut = store.cut("execution")?;
     let value = FieldReference::new("readings").field("value");
     let numbers = |expression: &DataExpression| -> Result<Vec<f64>> {
-        let (values, _) = store.document_distinct(&cut, expression, None, &[], 0, 16)?;
+        let (values, _) = store.document_distinct(&[&cut], expression, None, &[], 0, 16)?;
         let mut numbers = values
             .into_iter()
             .map(|value| match value.kind {

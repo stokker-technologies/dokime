@@ -14,7 +14,8 @@ use dokime_presentation::{
     format, records,
     report::{self, Report, Subject},
 };
-use dokime_protocol::host::{document_binding_result::Kind as Binding, document_card_body::Kind as Body};
+use dokime_protocol::host::{DocumentCardKind, document_binding_result::Kind as Binding, document_card_body::Kind as Body};
+use dokime_protocol::model::EvidenceScope;
 use leptos::{html, prelude::*};
 use send_wrapper::SendWrapper;
 use wasm_bindgen::{JsCast, prelude::Closure};
@@ -140,7 +141,7 @@ fn page(r: Saved, index: usize) -> AnyView {
             }));
         }
         if sections.contains(&Section::Files) || sections.contains(&Section::Media) {
-            content.push(section("Artifacts", "Files and media saved with this report.", move || files(r, s)));
+            content.push(section("Artifacts", "Files and media saved with this report.", move || files(r, s, None, false)));
         }
         if sections.contains(&Section::Report) {
             content.push(section("Report", "Measurements and plots at the time of capture.", move || match s.document() {
@@ -154,35 +155,10 @@ fn page(r: Saved, index: usize) -> AnyView {
             }));
         }
         if sections.contains(&Section::Records) {
-            content.push(section("Records", "Search the event log and expand a record for details.", move || log(r, s)))
+            content.push(section("Records", "Search the event log and expand a record for details.", move || log(r, s, None)))
         }
         if sections.contains(&Section::Traceability) {
-            content.push(section("Traceability", "Execution Context", move || {
-                let groups = report::trace(executions);
-                if groups.is_empty() {
-                    return view! {<div class="card"><p class="state" data-tone="empty">"No Traceability Recorded"</p></div>}.into_any();
-                }
-                // Masonry: each authored section is its own table, flowing into balanced columns.
-                // Each section is its own small card of Parameter / Value rows with a copy button.
-                let cards = groups
-                    .into_iter()
-                    .map(|(name, rows)| {
-                        let body = rows
-                            .into_iter()
-                            .map(|(label, unit, value)| {
-                                let copy = value.clone();
-                                let (name, full) = (label.clone(), value.clone());
-                                view! {<tr><td title=name>{label}" "<small>{unit}</small></td><td><pre title=full>{value}</pre></td>
-                                <td class="copy"><button class="icon" title="Copy Value" aria-label="Copy Value" on:click=move |_| {
-                                    let _ = window().navigator().clipboard().write_text(&copy);
-                                }>"⧉"</button></td></tr>}
-                            })
-                            .collect_view();
-                        view! {<div class="card trace"><h4>{name}</h4><table><tbody>{body}</tbody></table></div>}
-                    })
-                    .collect_view();
-                view! {<div class="masonry">{cards}</div>}.into_any()
-            }));
+            content.push(section("Traceability", "Execution Context", move || trace(r, s, None)));
         }
     }
     let contents = s.execution.map(|_| {
@@ -250,9 +226,36 @@ fn table(head: &[&str], rows: Vec<Vec<String>>) -> AnyView {
     view! {<div class="card"><table><thead><tr>{headings}</tr></thead><tbody>{body}</tbody></table></div>}.into_any()
 }
 
-fn log(r: Saved, s: Page) -> AnyView {
+fn trace(r: Saved, s: Page, scope: Option<&EvidenceScope>) -> AnyView {
+    let groups = r.trace(s, scope);
+    if groups.is_empty() {
+        return view! {<div class="card"><p class="state" data-tone="empty">"No Traceability Recorded"</p></div>}.into_any();
+    }
+    // Masonry: each authored section is its own table, flowing into balanced columns.
+    // Each section is its own small card of Parameter / Value rows with a copy button.
+    let cards = groups
+        .into_iter()
+        .map(|(name, rows)| {
+            let body = rows
+                .into_iter()
+                .map(|(label, unit, value)| {
+                    let copy = value.clone();
+                    let (name, full) = (label.clone(), value.clone());
+                    view! {<tr><td title=name>{label}" "<small>{unit}</small></td><td><pre title=full>{value}</pre></td>
+                    <td class="copy"><button class="icon" title="Copy Value" aria-label="Copy Value" on:click=move |_| {
+                        let _ = window().navigator().clipboard().write_text(&copy);
+                    }>"⧉"</button></td></tr>}
+                })
+                .collect_view();
+            view! {<div class="card trace"><h4>{name}</h4><table><tbody>{body}</tbody></table></div>}
+        })
+        .collect_view();
+    view! {<div class="masonry">{cards}</div>}.into_any()
+}
+
+fn log(r: Saved, s: Page, scope: Option<&EvidenceScope>) -> AnyView {
     let query = RwSignal::new(String::new());
-    let all = r.records(s);
+    let all = r.records(s, scope);
     view!{<input type="search" placeholder="Search Records" on:input=move|ev|query.set(event_target_value(&ev).to_lowercase())/>
     <div class="card">{move||{
         let filter=query.get();
@@ -269,13 +272,13 @@ fn log(r: Saved, s: Page) -> AnyView {
 
 type Files = StoredValue<std::collections::HashMap<&'static str, report::Artifact<'static>>>;
 
-fn files(r: Saved, s: Page) -> AnyView {
-    let items = r.artifacts(s);
+fn files(r: Saved, s: Page, scope: Option<&EvidenceScope>, gallery: bool) -> AnyView {
+    let items = r.artifacts(s, scope);
     let count = items.len();
     let (tree, media) = artifacts::tree(items.iter().map(|a| a.metadata));
     let media_count = media.len();
     let files = StoredValue::new(items.into_iter().map(|a| (a.metadata.artifact_id.as_str(), a)).collect());
-    let gallery = RwSignal::new(false);
+    let gallery = RwSignal::new(gallery);
     view! {
         <div class="card browser">
             <div class="tabs">
@@ -361,7 +364,7 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
                 let title=report::label(&binding.metadata);
                 let description=binding.metadata.as_ref().map(|m|m.description.clone()).filter(|d|!d.is_empty());
                 // A plot's description sits under its chart; other cards keep it under the title.
-                let (description,plot_description)=if matches!(kind,Body::Owner(_)){(None,description)}else{(description,None)};
+                let (description,plot_description)=if matches!(kind,Body::Owner(o) if o.kind()==DocumentCardKind::Plot){(None,description)}else{(description,None)};
                 let body=lazy(move||match (result,kind){
                     (Binding::Failure(f),_)=>view!{<aside>{f.message.as_str()}</aside>}.into_any(),
                     (Binding::Pending(_),_)=>"Data Unavailable".into_any(),
@@ -376,9 +379,16 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
                         }).collect_view()}</div>
                     }).collect_view().into_any(),
                     (_,Body::Owner(owner))=>{
+                        let scope=source.scope.as_ref();
+                        match owner.kind() {
+                            DocumentCardKind::Records=>return log(r,s,scope),
+                            DocumentCardKind::Artifacts|DocumentCardKind::Media=>return files(r,s,scope,owner.kind()==DocumentCardKind::Media),
+                            DocumentCardKind::Traceability=>return trace(r,s,scope),
+                            _=>()
+                        }
                         let theme=canvas::theme();
                         let def=match result{Binding::Plot(p)=>Some(p),_=>owner.plot.as_ref()};
-                        match def.ok_or_else(||"Plot Unavailable".to_string()).and_then(|d|report::chart(s.notes(r),s.execution,d,owner.plot_id.as_deref(),&theme)){
+                        match def.ok_or_else(||"Plot Unavailable".to_string()).and_then(|d|report::chart(s.notes(r),s.execution,r.capture.plots.as_ref(),d,owner.plot_id.as_deref(),&theme)){
                             Ok(chart)=>{
                                 canvas::plot(chart,theme,cursor,plot_description.clone())
                             }

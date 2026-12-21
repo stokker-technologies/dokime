@@ -189,23 +189,27 @@ impl Store {
         })
     }
     pub fn document_distinct(
-        &self, cut: &ExecutionCut, expression: &DataExpression, order: Option<&DataExpression>, filters: &[PlotFilter], offset: usize,
+        &self, cuts: &[&ExecutionCut], expression: &DataExpression, order: Option<&DataExpression>, filters: &[PlotFilter], offset: usize,
         maximum: usize,
     ) -> Result<(Vec<Value>, u64)> {
         let mut values = Vec::<(ScalarValue, ScalarValue)>::new();
-        self.expression_values(cut, expression, order, filters, |_, _, value, ordering| {
-            if matches!(value, ScalarValue::Missing | ScalarValue::Null) {
-                return Ok(());
-            }
-            if !values.iter().any(|(v, _)| v.compare(&value).is_ok_and(|o| o.is_eq())) {
-                if values.len().saturating_mul(256) > self.storage_settings().query_bytes.get() {
-                    return Err(Error::Data("narrow distinct values to fit the configured query budget"));
+        for cut in cuts {
+            self.expression_values(cut, expression, order, filters, |_, _, value, ordering| {
+                if matches!(value, ScalarValue::Missing | ScalarValue::Null) {
+                    return Ok(());
                 }
-                values.push((value.clone(), ordering.unwrap_or(value)));
-            }
-            Ok(())
-        })?;
-        values.sort_by(|a, b| a.1.compare(&b.1).unwrap_or(Ordering::Equal));
+                if !values.iter().any(|(v, _)| v.compare(&value).is_ok_and(|o| o.is_eq())) {
+                    if values.len().saturating_mul(256) > self.storage_settings().query_bytes.get() {
+                        return Err(Error::Data("narrow distinct values to fit the configured query budget"));
+                    }
+                    values.push((value.clone(), ordering.unwrap_or(value)));
+                }
+                Ok(())
+            })?;
+        }
+        if order.is_some() {
+            values.sort_by(|a, b| a.1.compare(&b.1).unwrap_or(Ordering::Equal));
+        }
         let total = values.len() as u64;
         let page = values.into_iter().skip(offset).take(maximum).map(|(v, _)| scalar::wire(&v)).collect::<Result<Vec<_>>>()?;
         Ok((page, total))

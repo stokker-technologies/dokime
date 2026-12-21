@@ -78,7 +78,7 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             };
             let host = Host::open(root.path(), branded.clone(), super::support::service_settings()).await?;
             let entry = host.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
-            let document = host.catalog(&entry)?.suites[0].templates[0].documents[0].clone();
+            let document = host.catalog(&entry)?.suites[0].templates[0].execution_document.clone().unwrap();
             let origin = host.materialize(&entry, "execution.execution.capture", super::support::parameters(23.0, 0, true)).await?;
             let cycle = host.start_cycle(vec![origin], "").await?;
             let execution = cycle.executions[0].clone();
@@ -102,7 +102,6 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             let mut documents = DocumentsClient::connect(endpoint.clone()).await?;
             let mut plots = SnapshotsClient::connect(endpoint).await?;
 
-            let document_id = document.metadata.as_ref().unwrap().identifier.clone();
             let mut sections = document.sections.iter().collect::<Vec<_>>();
             let mut plot_id = None;
             while let Some(section) = sections.pop() {
@@ -121,6 +120,7 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             let scope = DocumentScope {
                 cycle_id: cycle_id.clone(),
                 execution_id: execution.clone(),
+                ..Default::default()
             };
             let plot_request = |frame: &DocumentFrame| -> Option<PlotRequest> {
                 let document_frame_frame::Kind::Binding(binding) = frame.frame.as_ref()?.kind.as_ref()? else {
@@ -139,7 +139,6 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
                 let reply = documents
                     .get(DocumentsGetRequest {
                         scope: Some(scope.clone()),
-                        document_id: document_id.clone(),
                         page_token,
                         at,
                         ..Default::default()
@@ -252,7 +251,7 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             let epoch = &batch.envelopes[0].epoch;
             let mut expected = Vec::new();
             for request in &requests {
-                let reader = reader.independent_projection();
+                let reader = reader.independent_projection()?;
                 expected.extend(
                     list::snapshots_at(&reader, &fixed, vec![request.clone()], super::support::service_settings().page_items, 0, epoch)
                         .await?,

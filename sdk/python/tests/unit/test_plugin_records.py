@@ -51,7 +51,7 @@ class PluginRecordTests(IsolatedAsyncioTestCase):
         elapsed = ended.time_since(began)
 
         class DurationTemplate(TestTemplate):
-            documents = (Document("Durations", sections=[Section("Events", cards=[TimeSeries(y=elapsed)])]),)
+            execution_document = Document("Durations", sections=[Section("Events", cards=[TimeSeries(y=elapsed)])])
 
         class DurationSuite(Suite):
             templates = (DurationTemplate,)
@@ -63,7 +63,7 @@ class PluginRecordTests(IsolatedAsyncioTestCase):
 
         owner = DurationPlugin()
         template = owner._suites[0].templates[0]
-        bound = template.documents[0].message.sections[0].cards[0].plot.traces[0].y
+        bound = template.definition().execution_document.sections[0].cards[0].plot.traces[0].y
         self.assertEqual(bound.transform.time_between, template.resolve(began))
         self.assertEqual(bound.transform.input.record.identifier, template.resolve(ended))
         self.assertEqual(elapsed.message.transform.time_between, "began")

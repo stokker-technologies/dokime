@@ -52,6 +52,7 @@ using std::to_string;
 using std::tolower;
 using std::toupper;
 using std::transform;
+using std::unordered_map;
 using std::vector;
 using std::chrono::duration_cast;
 using std::chrono::nanoseconds;
@@ -253,6 +254,40 @@ void Case::criterion(const Criterion &criterion, string label, optional<string> 
   *value->mutable_metadata() = metadata(identity, move(label));
   value->set_operation(operation);
 }
+namespace {
+void qualify_streams(google::protobuf::Message &message, const unordered_map<string, string> &streams) {
+  if (auto *expression = dynamic_cast<DataExpression *>(&message); expression && expression->has_stream()) {
+    const auto found = streams.find(expression->stream().identifier());
+    if (found != streams.end())
+      expression->mutable_stream()->set_identifier(found->second);
+    return;
+  }
+  const auto *reflection = message.GetReflection();
+  vector<const google::protobuf::FieldDescriptor *> fields;
+  reflection->ListFields(message, &fields);
+  for (const auto *field : fields) {
+    if (field->cpp_type() != google::protobuf::FieldDescriptor::CPPTYPE_MESSAGE)
+      continue;
+    if (field->is_repeated()) {
+      for (int i = 0; i < reflection->FieldSize(message, field); ++i)
+        qualify_streams(*reflection->MutableRepeatedMessage(&message, field, i), streams);
+    } else {
+      qualify_streams(*reflection->MutableMessage(&message, field), streams);
+    }
+  }
+}
+} // namespace
+void detail::bind_documents(Template &value, TestCaseTemplate &definition, const unordered_map<string, string> &streams) {
+  auto bind = [&](Document &document) {
+    if (!streams.empty())
+      qualify_streams(document, streams);
+    return move(document);
+  };
+  if (value.execution_document)
+    *definition.mutable_execution_document() = bind(*value.execution_document);
+  if (value.cycle_document)
+    *definition.mutable_cycle_document() = bind(*value.cycle_document);
+}
 } // namespace dokime::templates
 namespace dokime {
 namespace {
@@ -378,7 +413,6 @@ void Plugin::suite(Suite suite) {
     TestCaseTemplate definition;
     *definition.mutable_metadata() = metadata(id, value.label.empty() ? templates::build_label(value.name) : value.label);
     definition.mutable_parameters()->Assign(value.parameters.begin(), value.parameters.end());
-    definition.mutable_documents()->Assign(value.documents.begin(), value.documents.end());
     for (auto &record : value.records) {
       const auto identity = bindings->identifiers.at(record.declaration.key);
       *record.contract.mutable_metadata() = metadata(identity, record.declaration.label.empty() ? identity : record.declaration.label);
@@ -441,10 +475,15 @@ void Plugin::suite(Suite suite) {
       declare(evaluation, criterion.policy, criterion.replay_safe);
       registrar.add(evaluation);
     }
+    unordered_map<string, string> streams;
     for (const auto &stream : value.streams) {
-      test_case.add_streams(bindings->identifiers.at(stream.declaration.key));
+      const auto &member = stream.declaration;
+      const auto &identity = bindings->identifiers.at(member.key);
+      streams.emplace(build_identifier(member.name, member.identifier), identity);
+      test_case.add_streams(identity);
       stream.register_(registrar, bindings, state, plugin);
     }
+    templates::detail::bind_documents(value, definition, streams);
     definition.set_materialize(build_identifier("materialize", {}, id));
     registrar.add(Operation<TestCasesMaterializeRequest, TestCasesMaterializeResponse>(
         build_identifier("materialize", {}, id), VISIBILITY_PROTECTED,

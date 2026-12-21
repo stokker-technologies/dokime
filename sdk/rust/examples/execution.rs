@@ -175,7 +175,7 @@ fn main() -> Result<()> {
             Ok(case)
         })),
         cleanup: Some(Handler::new(cleanup)),
-        documents: vec![document.into()],
+        execution_document: Some(document.into()),
         streams: vec![TemplateStream::observer::<ReadingObserver>()],
         ..Template::of::<CaptureTestTemplate>()
     };

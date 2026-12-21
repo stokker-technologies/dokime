@@ -134,7 +134,6 @@ PLOT_AXIS_KIND_ELAPSED: PlotAxisKind
 class DocumentsGetRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     SCOPE_FIELD_NUMBER: _ClassVar[int]
-    DOCUMENT_ID_FIELD_NUMBER: _ClassVar[int]
     STRUCTURE_ONLY_FIELD_NUMBER: _ClassVar[int]
     CARD_IDS_FIELD_NUMBER: _ClassVar[int]
     PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
@@ -142,14 +141,13 @@ class DocumentsGetRequest(_message.Message, metaclass=GeneratedProtocolMessageTy
     MAX_FRAMES_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     scope: DocumentScope
-    document_id: str
     structure_only: bool
     card_ids: _containers.RepeatedScalarFieldContainer[str]
     page_token: str
     max_bytes: int
     max_frames: int
     at: _position_pb2.ReadCut
-    def __init__(self, scope: _Optional[_Union[DocumentScope, _Mapping]] = ..., document_id: _Optional[str] = ..., structure_only: _Optional[bool] = ..., card_ids: _Optional[_Iterable[str]] = ..., page_token: _Optional[str] = ..., max_bytes: _Optional[int] = ..., max_frames: _Optional[int] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
+    def __init__(self, scope: _Optional[_Union[DocumentScope, _Mapping]] = ..., structure_only: _Optional[bool] = ..., card_ids: _Optional[_Iterable[str]] = ..., page_token: _Optional[str] = ..., max_bytes: _Optional[int] = ..., max_frames: _Optional[int] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
 
 @final
 class DocumentsGetResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -166,7 +164,6 @@ class DocumentsGetResponse(_message.Message, metaclass=GeneratedProtocolMessageT
 class DocumentsWatchRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     SCOPE_FIELD_NUMBER: _ClassVar[int]
-    DOCUMENT_ID_FIELD_NUMBER: _ClassVar[int]
     STRUCTURE_ONLY_FIELD_NUMBER: _ClassVar[int]
     CARD_IDS_FIELD_NUMBER: _ClassVar[int]
     PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
@@ -174,14 +171,13 @@ class DocumentsWatchRequest(_message.Message, metaclass=GeneratedProtocolMessage
     MAX_FRAMES_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     scope: DocumentScope
-    document_id: str
     structure_only: bool
     card_ids: _containers.RepeatedScalarFieldContainer[str]
     page_token: str
     max_bytes: int
     max_frames: int
     at: _position_pb2.ReadCut
-    def __init__(self, scope: _Optional[_Union[DocumentScope, _Mapping]] = ..., document_id: _Optional[str] = ..., structure_only: _Optional[bool] = ..., card_ids: _Optional[_Iterable[str]] = ..., page_token: _Optional[str] = ..., max_bytes: _Optional[int] = ..., max_frames: _Optional[int] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
+    def __init__(self, scope: _Optional[_Union[DocumentScope, _Mapping]] = ..., structure_only: _Optional[bool] = ..., card_ids: _Optional[_Iterable[str]] = ..., page_token: _Optional[str] = ..., max_bytes: _Optional[int] = ..., max_frames: _Optional[int] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
 
 @final
 class DocumentsWatchResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -200,18 +196,16 @@ class DocumentsWatchResponse(_message.Message, metaclass=GeneratedProtocolMessag
 class DocumentsAppendPartsRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     EXECUTION_FIELD_NUMBER: _ClassVar[int]
-    DOCUMENT_FIELD_NUMBER: _ClassVar[int]
     SECTION_FIELD_NUMBER: _ClassVar[int]
     SUBSECTION_FIELD_NUMBER: _ClassVar[int]
     CARD_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     execution: str
-    document: str
     section: str
     subsection: _documents_pb2.Section
     card: _documents_pb2.Card
     request_id: str
-    def __init__(self, execution: _Optional[str] = ..., document: _Optional[str] = ..., section: _Optional[str] = ..., subsection: _Optional[_Union[_documents_pb2.Section, _Mapping]] = ..., card: _Optional[_Union[_documents_pb2.Card, _Mapping]] = ..., request_id: _Optional[str] = ...) -> None: ...
+    def __init__(self, execution: _Optional[str] = ..., section: _Optional[str] = ..., subsection: _Optional[_Union[_documents_pb2.Section, _Mapping]] = ..., card: _Optional[_Union[_documents_pb2.Card, _Mapping]] = ..., request_id: _Optional[str] = ...) -> None: ...
 
 @final
 class DocumentsAppendPartsResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -252,10 +246,12 @@ class DocumentCard(_message.Message, metaclass=GeneratedProtocolMessageType):
     METADATA_FIELD_NUMBER: _ClassVar[int]
     FILTERS_FIELD_NUMBER: _ClassVar[int]
     BODY_FIELD_NUMBER: _ClassVar[int]
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     filters: _containers.RepeatedCompositeFieldContainer[_plots_pb2.PlotFilter]
     body: DocumentCardBody
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., filters: _Optional[_Iterable[_Union[_plots_pb2.PlotFilter, _Mapping]]] = ..., body: _Optional[_Union[DocumentCardBody, _Mapping]] = ...) -> None: ...
+    scope: _evidence_pb2.EvidenceScope
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., filters: _Optional[_Iterable[_Union[_plots_pb2.PlotFilter, _Mapping]]] = ..., body: _Optional[_Union[DocumentCardBody, _Mapping]] = ..., scope: _Optional[_Union[_evidence_pb2.EvidenceScope, _Mapping]] = ...) -> None: ...
 
 @final
 class DocumentCardBody(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -782,6 +778,8 @@ class DocumentScope(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     CYCLE_ID_FIELD_NUMBER: _ClassVar[int]
     EXECUTION_ID_FIELD_NUMBER: _ClassVar[int]
+    CASE_ID_FIELD_NUMBER: _ClassVar[int]
     cycle_id: str
     execution_id: str
-    def __init__(self, cycle_id: _Optional[str] = ..., execution_id: _Optional[str] = ...) -> None: ...
+    case_id: str
+    def __init__(self, cycle_id: _Optional[str] = ..., execution_id: _Optional[str] = ..., case_id: _Optional[str] = ...) -> None: ...

@@ -34,24 +34,26 @@ namespace Dokime;
             "GAIgAygLMiEuZG9raW1lLm1vZGVsLnYxLlRlc3RDYXNlVGVtcGxhdGVSCXRl",
             "bXBsYXRlcxISCgR0YWdzGAMgAygJUgR0YWdzEkQKEHBhcmFtZXRlcl9ncm91",
             "cHMYBCADKAsyGS5kb2tpbWUubW9kZWwudjEuTWV0YWRhdGFSD3BhcmFtZXRl",
-            "ckdyb3VwcxIgCgt1bmF2YWlsYWJsZRgFIAEoCFILdW5hdmFpbGFibGUixgMK",
+            "ckdyb3VwcxIgCgt1bmF2YWlsYWJsZRgFIAEoCFILdW5hdmFpbGFibGUimQQK",
             "EFRlc3RDYXNlVGVtcGxhdGUSNQoIbWV0YWRhdGEYASABKAsyGS5kb2tpbWUu",
             "bW9kZWwudjEuTWV0YWRhdGFSCG1ldGFkYXRhEjoKCnBhcmFtZXRlcnMYAiAD",
-            "KAsyGi5kb2tpbWUubW9kZWwudjEuUGFyYW1ldGVyUgpwYXJhbWV0ZXJzEjcK",
-            "CWRvY3VtZW50cxgEIAMoCzIZLmRva2ltZS5tb2RlbC52MS5Eb2N1bWVudFIJ",
-            "ZG9jdW1lbnRzEhIKBHRhZ3MYBSADKAlSBHRhZ3MSIAoLbWF0ZXJpYWxpemUY",
-            "BiABKAlSC21hdGVyaWFsaXplEiMKCmluaXRpYWxpemUYByABKAlIAFIKaW5p",
-            "dGlhbGl6ZYgBARIdCgdjbGVhbnVwGAggASgJSAFSB2NsZWFudXCIAQESRAoQ",
-            "cGFyYW1ldGVyX2dyb3VwcxgJIAMoCzIZLmRva2ltZS5tb2RlbC52MS5NZXRh",
-            "ZGF0YVIPcGFyYW1ldGVyR3JvdXBzEisKBXN0ZXBzGAogAygLMhUuZG9raW1l",
-            "Lm1vZGVsLnYxLlN0ZXBSBXN0ZXBzQg0KC19pbml0aWFsaXplQgoKCF9jbGVh",
-            "bnVwQgmqAgZEb2tpbWViBnByb3RvMw=="));
+            "KAsyGi5kb2tpbWUubW9kZWwudjEuUGFyYW1ldGVyUgpwYXJhbWV0ZXJzEkgK",
+            "EmV4ZWN1dGlvbl9kb2N1bWVudBgEIAEoCzIZLmRva2ltZS5tb2RlbC52MS5E",
+            "b2N1bWVudFIRZXhlY3V0aW9uRG9jdW1lbnQSEgoEdGFncxgFIAMoCVIEdGFn",
+            "cxIgCgttYXRlcmlhbGl6ZRgGIAEoCVILbWF0ZXJpYWxpemUSIwoKaW5pdGlh",
+            "bGl6ZRgHIAEoCUgAUgppbml0aWFsaXpliAEBEh0KB2NsZWFudXAYCCABKAlI",
+            "AVIHY2xlYW51cIgBARJEChBwYXJhbWV0ZXJfZ3JvdXBzGAkgAygLMhkuZG9r",
+            "aW1lLm1vZGVsLnYxLk1ldGFkYXRhUg9wYXJhbWV0ZXJHcm91cHMSKwoFc3Rl",
+            "cHMYCiADKAsyFS5kb2tpbWUubW9kZWwudjEuU3RlcFIFc3RlcHMSQAoOY3lj",
+            "bGVfZG9jdW1lbnQYCyABKAsyGS5kb2tpbWUubW9kZWwudjEuRG9jdW1lbnRS",
+            "DWN5Y2xlRG9jdW1lbnRCDQoLX2luaXRpYWxpemVCCgoIX2NsZWFudXBCCaoC",
+            "BkRva2ltZWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.DocumentsReflection.Descriptor, global::Dokime.ExecutionReflection.Descriptor, global::Dokime.MetadataReflection.Descriptor, global::Dokime.ParametersReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Suites), global::Dokime.Suites.Parser, new[]{ "Suites_" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.SuiteDefinition), global::Dokime.SuiteDefinition.Parser, new[]{ "Metadata", "Templates", "Tags", "ParameterGroups", "Unavailable" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.TestCaseTemplate), global::Dokime.TestCaseTemplate.Parser, new[]{ "Metadata", "Parameters", "Documents", "Tags", "Materialize", "Initialize", "Cleanup", "ParameterGroups", "Steps" }, new[]{ "Initialize", "Cleanup" }, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.TestCaseTemplate), global::Dokime.TestCaseTemplate.Parser, new[]{ "Metadata", "Parameters", "ExecutionDocument", "Tags", "Materialize", "Initialize", "Cleanup", "ParameterGroups", "Steps", "CycleDocument" }, new[]{ "Initialize", "Cleanup" }, null, null, null)
           }));
     }
     #endregion
@@ -604,13 +606,14 @@ namespace Dokime;
     public TestCaseTemplate(TestCaseTemplate other) : this() {
       metadata_ = other.metadata_ != null ? other.metadata_.Clone() : null;
       parameters_ = other.parameters_.Clone();
-      documents_ = other.documents_.Clone();
+      executionDocument_ = other.executionDocument_ != null ? other.executionDocument_.Clone() : null;
       tags_ = other.tags_.Clone();
       materialize_ = other.materialize_;
       initialize_ = other.initialize_;
       cleanup_ = other.cleanup_;
       parameterGroups_ = other.parameterGroups_.Clone();
       steps_ = other.steps_.Clone();
+      cycleDocument_ = other.cycleDocument_ != null ? other.cycleDocument_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -643,15 +646,16 @@ namespace Dokime;
       get { return parameters_; }
     }
 
-    /// <summary>Field number for the "documents" field.</summary>
-    public const int DocumentsFieldNumber = 4;
-    private static readonly pb::FieldCodec<global::Dokime.Document> _repeated_documents_codec
-        = pb::FieldCodec.ForMessage(34, global::Dokime.Document.Parser);
-    private readonly pbc::RepeatedField<global::Dokime.Document> documents_ = new pbc::RepeatedField<global::Dokime.Document>();
+    /// <summary>Field number for the "execution_document" field.</summary>
+    public const int ExecutionDocumentFieldNumber = 4;
+    private global::Dokime.Document executionDocument_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<global::Dokime.Document> Documents {
-      get { return documents_; }
+    public global::Dokime.Document ExecutionDocument {
+      get { return executionDocument_; }
+      set {
+        executionDocument_ = value;
+      }
     }
 
     /// <summary>Field number for the "tags" field.</summary>
@@ -751,6 +755,18 @@ namespace Dokime;
       get { return steps_; }
     }
 
+    /// <summary>Field number for the "cycle_document" field.</summary>
+    public const int CycleDocumentFieldNumber = 11;
+    private global::Dokime.Document cycleDocument_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.Document CycleDocument {
+      get { return cycleDocument_; }
+      set {
+        cycleDocument_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -768,13 +784,14 @@ namespace Dokime;
       }
       if (!object.Equals(Metadata, other.Metadata)) return false;
       if(!parameters_.Equals(other.parameters_)) return false;
-      if(!documents_.Equals(other.documents_)) return false;
+      if (!object.Equals(ExecutionDocument, other.ExecutionDocument)) return false;
       if(!tags_.Equals(other.tags_)) return false;
       if (Materialize != other.Materialize) return false;
       if (Initialize != other.Initialize) return false;
       if (Cleanup != other.Cleanup) return false;
       if(!parameterGroups_.Equals(other.parameterGroups_)) return false;
       if(!steps_.Equals(other.steps_)) return false;
+      if (!object.Equals(CycleDocument, other.CycleDocument)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -784,13 +801,14 @@ namespace Dokime;
       int hash = 1;
       if (metadata_ != null) hash ^= Metadata.GetHashCode();
       hash ^= parameters_.GetHashCode();
-      hash ^= documents_.GetHashCode();
+      if (executionDocument_ != null) hash ^= ExecutionDocument.GetHashCode();
       hash ^= tags_.GetHashCode();
       if (Materialize.Length != 0) hash ^= Materialize.GetHashCode();
       if (HasInitialize) hash ^= Initialize.GetHashCode();
       if (HasCleanup) hash ^= Cleanup.GetHashCode();
       hash ^= parameterGroups_.GetHashCode();
       hash ^= steps_.GetHashCode();
+      if (cycleDocument_ != null) hash ^= CycleDocument.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -814,7 +832,10 @@ namespace Dokime;
         output.WriteMessage(Metadata);
       }
       parameters_.WriteTo(output, _repeated_parameters_codec);
-      documents_.WriteTo(output, _repeated_documents_codec);
+      if (executionDocument_ != null) {
+        output.WriteRawTag(34);
+        output.WriteMessage(ExecutionDocument);
+      }
       tags_.WriteTo(output, _repeated_tags_codec);
       if (Materialize.Length != 0) {
         output.WriteRawTag(50);
@@ -830,6 +851,10 @@ namespace Dokime;
       }
       parameterGroups_.WriteTo(output, _repeated_parameterGroups_codec);
       steps_.WriteTo(output, _repeated_steps_codec);
+      if (cycleDocument_ != null) {
+        output.WriteRawTag(90);
+        output.WriteMessage(CycleDocument);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -845,7 +870,10 @@ namespace Dokime;
         output.WriteMessage(Metadata);
       }
       parameters_.WriteTo(ref output, _repeated_parameters_codec);
-      documents_.WriteTo(ref output, _repeated_documents_codec);
+      if (executionDocument_ != null) {
+        output.WriteRawTag(34);
+        output.WriteMessage(ExecutionDocument);
+      }
       tags_.WriteTo(ref output, _repeated_tags_codec);
       if (Materialize.Length != 0) {
         output.WriteRawTag(50);
@@ -861,6 +889,10 @@ namespace Dokime;
       }
       parameterGroups_.WriteTo(ref output, _repeated_parameterGroups_codec);
       steps_.WriteTo(ref output, _repeated_steps_codec);
+      if (cycleDocument_ != null) {
+        output.WriteRawTag(90);
+        output.WriteMessage(CycleDocument);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -875,7 +907,9 @@ namespace Dokime;
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Metadata);
       }
       size += parameters_.CalculateSize(_repeated_parameters_codec);
-      size += documents_.CalculateSize(_repeated_documents_codec);
+      if (executionDocument_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(ExecutionDocument);
+      }
       size += tags_.CalculateSize(_repeated_tags_codec);
       if (Materialize.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Materialize);
@@ -888,6 +922,9 @@ namespace Dokime;
       }
       size += parameterGroups_.CalculateSize(_repeated_parameterGroups_codec);
       size += steps_.CalculateSize(_repeated_steps_codec);
+      if (cycleDocument_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(CycleDocument);
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -907,7 +944,12 @@ namespace Dokime;
         Metadata.MergeFrom(other.Metadata);
       }
       parameters_.Add(other.parameters_);
-      documents_.Add(other.documents_);
+      if (other.executionDocument_ != null) {
+        if (executionDocument_ == null) {
+          ExecutionDocument = new global::Dokime.Document();
+        }
+        ExecutionDocument.MergeFrom(other.ExecutionDocument);
+      }
       tags_.Add(other.tags_);
       if (other.Materialize.Length != 0) {
         Materialize = other.Materialize;
@@ -920,6 +962,12 @@ namespace Dokime;
       }
       parameterGroups_.Add(other.parameterGroups_);
       steps_.Add(other.steps_);
+      if (other.cycleDocument_ != null) {
+        if (cycleDocument_ == null) {
+          CycleDocument = new global::Dokime.Document();
+        }
+        CycleDocument.MergeFrom(other.CycleDocument);
+      }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -951,7 +999,10 @@ namespace Dokime;
             break;
           }
           case 34: {
-            documents_.AddEntriesFrom(input, _repeated_documents_codec);
+            if (executionDocument_ == null) {
+              ExecutionDocument = new global::Dokime.Document();
+            }
+            input.ReadMessage(ExecutionDocument);
             break;
           }
           case 42: {
@@ -976,6 +1027,13 @@ namespace Dokime;
           }
           case 82: {
             steps_.AddEntriesFrom(input, _repeated_steps_codec);
+            break;
+          }
+          case 90: {
+            if (cycleDocument_ == null) {
+              CycleDocument = new global::Dokime.Document();
+            }
+            input.ReadMessage(CycleDocument);
             break;
           }
         }
@@ -1009,7 +1067,10 @@ namespace Dokime;
             break;
           }
           case 34: {
-            documents_.AddEntriesFrom(ref input, _repeated_documents_codec);
+            if (executionDocument_ == null) {
+              ExecutionDocument = new global::Dokime.Document();
+            }
+            input.ReadMessage(ExecutionDocument);
             break;
           }
           case 42: {
@@ -1034,6 +1095,13 @@ namespace Dokime;
           }
           case 82: {
             steps_.AddEntriesFrom(ref input, _repeated_steps_codec);
+            break;
+          }
+          case 90: {
+            if (cycleDocument_ == null) {
+              CycleDocument = new global::Dokime.Document();
+            }
+            input.ReadMessage(CycleDocument);
             break;
           }
         }

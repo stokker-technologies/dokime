@@ -2343,8 +2343,8 @@ pub struct TestCaseTemplate {
     pub metadata: ::core::option::Option<Metadata>,
     #[prost(message, repeated, tag = "2")]
     pub parameters: ::prost::alloc::vec::Vec<Parameter>,
-    #[prost(message, repeated, tag = "4")]
-    pub documents: ::prost::alloc::vec::Vec<Document>,
+    #[prost(message, optional, tag = "4")]
+    pub execution_document: ::core::option::Option<Document>,
     #[prost(string, repeated, tag = "5")]
     pub tags: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, tag = "6")]
@@ -2357,6 +2357,8 @@ pub struct TestCaseTemplate {
     pub parameter_groups: ::prost::alloc::vec::Vec<Metadata>,
     #[prost(message, repeated, tag = "10")]
     pub steps: ::prost::alloc::vec::Vec<Step>,
+    #[prost(message, optional, tag = "11")]
+    pub cycle_document: ::core::option::Option<Document>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
