@@ -139,12 +139,15 @@ macro_rules! download {
                     execution: ExecutionContext, request: Self::Request, output: &Self::Endpoints,
                 ) -> result::Result<Self::Response, ServingError> {
                     let context = context(&execution, Self::ID).map_err(failure)?;
-                    let mut stream = super::handle(&context, request).await.map_err(failure)?;
-                    while let Some(response) = stream.next().await {
-                        let response = response.map_err(|source| ServingError::Native(Arc::new(source)))?;
-                        output.send(response).await.map_err(|source| ServingError::Native(Arc::new(source)))?;
-                    }
-                    Ok(Self::Response::default())
+                    crate::native::watch(context.settings.watch_timeout, async {
+                        let mut stream = super::handle(&context, request).await.map_err(failure)?;
+                        while let Some(response) = stream.next().await {
+                            let response = response.map_err(|source| ServingError::Native(Arc::new(source)))?;
+                            output.send(response).await.map_err(|source| ServingError::Native(Arc::new(source)))?;
+                        }
+                        Ok(Self::Response::default())
+                    })
+                    .await
                 }
             }
         }
@@ -260,8 +263,19 @@ pub fn failure(source: Error) -> ServingError {
     ServingError::Native(Arc::new(crate::host::status(source)))
 }
 
+/// Only the Watch Lifetime Ends Cleanly. A Deadline Reported by the Work Itself Remains a Failure.
+pub(crate) async fn watch<T: Default>(
+    timeout: Duration, work: impl Future<Output = std::result::Result<T, ServingError>>,
+) -> std::result::Result<T, ServingError> {
+    tokio::time::timeout(timeout, work).await.unwrap_or_else(|_| Ok(T::default()))
+}
+
 pub fn factory<O: ProtobufOperation>(timeout: Duration) -> Result<OperationFactory> {
     let factory = OperationFactory::protobuf::<O>().map_err(|source| Error::Invalid(format!("Register {}: {source}", O::ID)))?;
+    // Harmos Treats a Stream Policy Timeout as an Idle Failure. Watches Own Their Lifetime and Finish Successfully.
+    if O::GRPC.is_some_and(|rpc| rpc.method == "Watch") {
+        return Ok(factory);
+    }
     let contract = factory.contract().map_err(|source| Error::Invalid(format!("Register {}: {source}", O::ID)))?;
     let mut policy = contract.operation().policy;
     policy.timeout = timeout;
@@ -451,6 +465,13 @@ mod tests {
     use harmos_runtime::Failure;
     use harmos_runtime::operations::ServingError;
     use std::collections::HashMap;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_read_during_a_watch_keeps_its_failure() {
+        let timeout = std::time::Duration::from_millis(10);
+        let failed = super::watch::<()>(timeout, async { Err(failure(Error::Deadline("Read Overview".into()))) }).await;
+        assert_eq!(classify(&failed.unwrap_err()), harmos_runtime::operations::FailureKind::Permanent);
+    }
 
     #[test]
     fn caller_refusal_preserves_its_structured_details() {

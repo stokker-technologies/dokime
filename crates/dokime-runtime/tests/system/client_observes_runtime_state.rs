@@ -18,6 +18,7 @@
 // Standard Library Imports
 use std::collections::HashMap;
 use std::error::Error;
+use std::time::Duration;
 
 // Third Party Imports
 use harmos_protocol::host::plugin_placement;
@@ -59,6 +60,41 @@ use harmos_protocol::host::PluginValue;
 /* === Private Functions === */
 
 /* === Tests === */
+
+#[test]
+fn watches_end_cleanly_at_their_deadline_without_logging_a_failure() -> Result<(), Box<dyn Error>> {
+    use super::support;
+    use dokime_runtime::services;
+
+    dokime_test_support::credentials::run_paused(Box::pin(async {
+        let root = support::tempdir()?;
+        let timeout = Duration::from_secs(5);
+        let settings = services::ClientSettings {
+            watch_timeout: timeout,
+            ..support::service_settings()
+        };
+        let server = services::serve("127.0.0.1:0".parse()?, root.path(), support::settings(), settings).await?;
+        let channel = Endpoint::from_shared(format!("http://{}", server.endpoint()))?.connect().await?;
+        let client = Client::from_channel(channel, support::client_settings())?;
+        let log = tempfile::tempfile()?;
+        let subscriber = tracing_subscriber::fmt().with_max_level(tracing::Level::WARN).with_writer(log.try_clone()?).finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        // Observe Both a Host Watch and a Forwarded Harmos Watch Through Their Final gRPC Status.
+        let mut overview = client.backend.overview.watch().await?;
+        let mut plugins = client.plugins.watch().await?;
+        assert!(overview.next().await?.unwrap().opening);
+        assert!(plugins.next().await?.is_some());
+        tokio::time::pause();
+        tokio::time::advance(timeout).await;
+        tokio::time::resume();
+        assert!(overview.next().await?.is_none());
+        assert!(plugins.next().await?.is_none());
+        assert_eq!(log.metadata()?.len(), 0);
+        server.close().await?;
+        Ok(())
+    }))
+}
 
 #[test]
 fn client_observes_runtime_state() -> Result<(), Box<dyn Error>> {

@@ -74,96 +74,86 @@ pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<O
     let context = context.clone();
     let (sender, output) = tokio::sync::mpsc::channel(context.settings.stream_buffer);
     tokio::spawn(async move {
-        let work = async {
-            let mut page = first;
-            let mut opening = true;
-            let mut started = tokio::time::Instant::now();
-            loop {
-                let cut = page.resolved_at.clone();
-                let token = page.next_page_token;
-                // Only a Frame Completing Its Cut Names It, So a Client Resumes After Records It Already Holds.
-                let frame = RecordsWatchResponse {
-                    records: page.records,
-                    resolved_at: if token.is_empty() { cut.clone() } else { None },
-                    opening,
-                    resync_required: None,
-                };
-                if sender.send(Ok(frame)).await.is_err() {
-                    return Ok::<(), crate::Error>(());
+        let mut page = first;
+        let mut opening = true;
+        let mut started = tokio::time::Instant::now();
+        loop {
+            let cut = page.resolved_at.clone();
+            let token = page.next_page_token;
+            // Only a Frame Completing Its Cut Names It, So a Client Resumes After Records It Already Holds.
+            let frame = RecordsWatchResponse {
+                records: page.records,
+                resolved_at: if token.is_empty() { cut.clone() } else { None },
+                opening,
+                resync_required: None,
+            };
+            if sender.send(Ok(frame)).await.is_err() {
+                return;
+            }
+            if !token.is_empty() {
+                selection.at = cut;
+                selection.page.get_or_insert_default().page_token = token;
+            } else {
+                let execution = selection
+                    .selection
+                    .as_ref()
+                    .and_then(|selection| selection.scope.as_ref())
+                    .and_then(|scope| scope.execution_id.clone());
+                if execution
+                    .as_deref()
+                    .is_some_and(|id| context.host.store().metadata(id).is_ok_and(|cut| cut.state != dokime_storage::ExecutionState::Open))
+                {
+                    return;
                 }
-                if !token.is_empty() {
-                    selection.at = cut;
-                    selection.page.get_or_insert_default().page_token = token;
-                } else {
-                    let execution = selection
-                        .selection
-                        .as_ref()
-                        .and_then(|selection| selection.scope.as_ref())
-                        .and_then(|scope| scope.execution_id.clone());
-                    if execution.as_deref().is_some_and(|id| {
-                        context.host.store().metadata(id).is_ok_and(|cut| cut.state != dokime_storage::ExecutionState::Open)
-                    }) {
-                        return Ok(());
-                    }
-                    after = cut;
-                    opening = false;
-                    selection.at = None;
-                    selection.page.get_or_insert_default().page_token.clear();
-                    // The Host's Shutdown Ends the Watch Even While Storage Stays Unchanged.
-                    loop {
-                        tokio::select! {
-                            _ = sender.closed() => return Ok(()),
-                            changed = changes.changed() => if changed.is_err() { return Ok(()); },
-                            changed = runtime.changed() => if changed.is_err() || context.host.shutting_down() { return Ok(()); } else { continue },
-                        }
-                        if context.host.shutting_down() {
-                            return Ok(());
-                        }
-                        // While No Evidence Follows the Cut Sent and the Execution Stays Open, No Record Can Appear.
-                        let store = context.host.store();
-                        let sent = after.as_ref().and_then(|cut| cut.positions.first());
-                        if !(store.current_evidence_position().is_ok_and(|position| sent == Some(&position))
-                            && execution
-                                .as_deref()
-                                .is_none_or(|id| store.frontier(id).is_ok_and(|(state, _)| state == dokime_storage::ExecutionState::Open)))
-                        {
-                            break;
-                        }
-                    }
-                    // Changes Within the Refresh Interval of the Last Read Join One Read.
+                after = cut;
+                opening = false;
+                selection.at = None;
+                selection.page.get_or_insert_default().page_token.clear();
+                // The Host's Shutdown Ends the Watch Even While Storage Stays Unchanged.
+                loop {
                     tokio::select! {
-                        _ = sender.closed() => return Ok(()),
-                        () = tokio::time::sleep_until(started + interval) => {},
+                        _ = sender.closed() => return,
+                        changed = changes.changed() => if changed.is_err() { return; },
+                        changed = runtime.changed() => if changed.is_err() || context.host.shutting_down() { return; } else { continue },
                     }
-                    changes.borrow_and_update();
-                    started = tokio::time::Instant::now();
+                    if context.host.shutting_down() {
+                        return;
+                    }
+                    // While No Evidence Follows the Cut Sent and the Execution Stays Open, No Record Can Appear.
+                    let store = context.host.store();
+                    let sent = after.as_ref().and_then(|cut| cut.positions.first());
+                    if !(store.current_evidence_position().is_ok_and(|position| sent == Some(&position))
+                        && execution
+                            .as_deref()
+                            .is_none_or(|id| store.frontier(id).is_ok_and(|(state, _)| state == dokime_storage::ExecutionState::Open)))
+                    {
+                        break;
+                    }
                 }
-                match crate::host::evidence::records::list::read_page(&context, selection.clone(), after.as_ref()) {
-                    Ok(next) => page = next,
-                    Err(error) => {
-                        let _ = sender
-                            .send(Ok(RecordsWatchResponse {
-                                resync_required: Some(Failure {
-                                    code: "resync_required".into(),
-                                    message: format!("Watch Records: {error}"),
-                                    ..Default::default()
-                                }),
+                // Changes Within the Refresh Interval of the Last Read Join One Read.
+                tokio::select! {
+                    _ = sender.closed() => return,
+                    () = tokio::time::sleep_until(started + interval) => {},
+                }
+                changes.borrow_and_update();
+                started = tokio::time::Instant::now();
+            }
+            match crate::host::evidence::records::list::read_page(&context, selection.clone(), after.as_ref()) {
+                Ok(next) => page = next,
+                Err(error) => {
+                    let _ = sender
+                        .send(Ok(RecordsWatchResponse {
+                            resync_required: Some(Failure {
+                                code: "resync_required".into(),
+                                message: format!("Watch Records: {error}"),
                                 ..Default::default()
-                            }))
-                            .await;
-                        return Ok(());
-                    }
+                            }),
+                            ..Default::default()
+                        }))
+                        .await;
+                    return;
                 }
             }
-        };
-        match tokio::time::timeout(context.settings.watch_timeout, work).await {
-            Ok(Err(error)) => {
-                let _ = sender.send(Err(crate::host::status(error))).await;
-            }
-            Err(_) => {
-                let _ = sender.try_send(Err(crate::host::reopen("Watch Records")));
-            }
-            _ => (),
         }
     });
     Ok(tokio_stream::wrappers::ReceiverStream::new(output))
