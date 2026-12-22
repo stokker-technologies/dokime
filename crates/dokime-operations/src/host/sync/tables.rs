@@ -181,6 +181,13 @@ struct Part {
     data: Vec<u8>,
 }
 
+impl Part {
+    /// Publish These Rows; False When the Store Keeps No Tables Now.
+    async fn send(self, transport: &Transport) -> Result<bool> {
+        transport.publish(&self.table, self.keys, self.data, &self.name).await
+    }
+}
+
 /// The Step Each Evidence Position Falls In: Steps Run One After Another, So Their Spans Never Overlap.
 struct Spans(Vec<(u64, u64, String)>);
 
@@ -192,12 +199,13 @@ pub async fn publish(context: &Context, transport: &Transport, execution: &str) 
     if !transport.publishes() {
         return Ok(());
     }
-    let mut parts = project(context, execution).await?;
-    parts.extend(sources(&context.host.store(), execution, transport.chunk() / 2)?);
-    for part in parts {
-        transport.publish(&part.table, part.keys, part.data, &part.name).await?;
+    for part in project(context, execution).await? {
+        // A Store That Keeps No Tables Now Ends the Publication Before Any Stream Is Read.
+        if !part.send(transport).await? {
+            return Ok(());
+        }
     }
-    Ok(())
+    sources(&context.host.store(), execution, transport.chunk() / 2, |part| crate::host::block(part.send(transport)).and_then(|sent| sent))
 }
 
 /// Publish the Executions and Cycles Rows Again After Testers Changed Them Since They Were Sealed, Such as a Label
@@ -222,7 +230,7 @@ pub async fn republish(context: &Context, transport: &Transport, executions: &[S
     for table in [rows, cycle_rows] {
         let name = format!("edit-{edit}-{}", table.name);
         if let Some(part) = table.part(name)? {
-            transport.publish(&part.table, part.keys, part.data, &part.name).await?;
+            part.send(transport).await?;
         }
     }
     Ok(())
@@ -434,11 +442,11 @@ fn stamp() -> DataType {
     DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
 }
 
-/// One Table per Record Type and per Stream, Published in Parts of About `budget` Bytes.
-fn sources(store: &Store, execution: &str, budget: usize) -> Result<Vec<Part>> {
+/// One Table per Record Type and per Stream, in Parts of About `budget` Bytes, Each Sent Once Built So a Long Run's Rows
+/// Never Gather in Memory; `send` Answers False to End.
+fn sources(store: &Store, execution: &str, budget: usize, mut send: impl FnMut(Part) -> Result<bool>) -> Result<()> {
     let cut = store.cut(execution)?;
     let spans = Spans::read(store, &cut)?;
-    let mut parts = Vec::new();
     let records = frozen_schemas(&cut.execution.catalog)?.records.into_iter().map(|record| (true, record.record_type));
     let streams = store.stream_names(execution)?.into_iter().map(|stream| (false, stream));
     for (record, source) in records.chain(streams) {
@@ -449,43 +457,40 @@ fn sources(store: &Store, execution: &str, budget: usize) -> Result<Vec<Part>> {
         };
         let mut pending = Vec::new();
         let mut size = 0;
-        let mut failure = None;
-        let flush = |pending: &mut Vec<RecordBatch>, parts: &mut Vec<Part>| -> Result<()> {
-            if !pending.is_empty() {
-                parts.push(Part {
-                    table: table.clone(),
-                    keys: vec!["execution_id".into(), key.into()],
-                    name: format!("{execution}-{table}-{}", parts.iter().filter(|part| part.table == table).count()),
-                    data: encode(pending)?,
-                });
-                pending.clear();
+        let mut sent = 0;
+        let mut flush = |pending: &mut Vec<RecordBatch>| -> Result<bool> {
+            if pending.is_empty() {
+                return Ok(true);
             }
-            Ok(())
+            let part = Part {
+                table: table.clone(),
+                keys: vec!["execution_id".into(), key.into()],
+                name: format!("{execution}-{table}-{sent}"),
+                data: encode(pending)?,
+            };
+            pending.clear();
+            sent += 1;
+            send(part)
         };
+        // The Read's Own Error Type Carries No Publication Failure, So Its Outcome Is Kept Beside It.
+        let mut outcome = Ok(true);
         store.source_rows(&cut, record, &source, |batch| {
-            let flat = match flatten(&batch, execution, &spans, key).map_err(arrow).and_then(|flat| {
+            outcome = flatten(&batch, execution, &spans, key).map_err(arrow).and_then(|flat| {
                 size += flat.get_array_memory_size();
                 pending.push(flat);
                 if size < budget {
-                    return Ok(());
+                    return Ok(true);
                 }
                 size = 0;
-                flush(&mut pending, &mut parts)
-            }) {
-                Ok(()) => true,
-                Err(error) => {
-                    failure = Some(error);
-                    false
-                }
-            };
-            Ok(flat)
+                flush(&mut pending)
+            });
+            Ok(matches!(outcome, Ok(true)))
         })?;
-        if let Some(failure) = failure {
-            return Err(failure);
+        if !outcome? || !flush(&mut pending)? {
+            return Ok(());
         }
-        flush(&mut pending, &mut parts)?;
     }
-    Ok(parts)
+    Ok(())
 }
 
 /// One Batch of Stored Rows as Report Columns: the Execution, the Step, the Key, the Source Time, Then Each Scalar
