@@ -7,7 +7,7 @@
 // ***
 
 use crate::{
-    client,
+    client, components,
     connection::host,
     settings_page::control_height,
     state::{Change, Session},
@@ -293,11 +293,8 @@ impl Render for Console {
                         range
                             .map(|i| {
                                 // Log lines are read, not tapped, so they stay dense at any density.
-                                div()
-                                    .h(rems(1.25))
-                                    .line_height(rems(1.25))
-                                    .text_xs()
-                                    .font_family(cx.theme().mono_font_family.clone())
+                                components::code(cx)
+                                    .h(components::code_line(cx))
                                     .truncate()
                                     .child(this.lines.rows[this.lines.visible[i] - this.lines.first].0.clone())
                             })

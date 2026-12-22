@@ -423,7 +423,7 @@ mod tests {
         assert!(marked.area.y > plain.area.y + ROW);
         assert_eq!(marked.area.bottom(), plain.area.bottom());
         let mut labels = vec![];
-        for item in &marked.over {
+        for item in marked.data.iter().chain(&marked.over) {
             if let Primitive::Text(t) = item
                 && matches!(t.text.as_str(), "First" | "Adjacent" | "Last" | "Nominal")
             {
@@ -437,6 +437,47 @@ mod tests {
             }
         }
         assert_eq!(labels, ["Nominal", "First", "Last"]);
+    }
+
+    #[test]
+    fn limit_labels_stand_on_a_backing_over_everything_in_the_area() {
+        let theme = Theme::light();
+        let band = |min, max, label: &str| ReferenceBand {
+            min,
+            max,
+            label: label.into(),
+            color: theme.foreground,
+        };
+        let plot = Plot::TimeSeries(TimeSeries {
+            axes: Axes {
+                bands: vec![band(-0.1, 0.1, "Tolerance"), band(5., 6., "Above"), band(-6., -5., "Below"), band(-6., -5.5, "Lowest")],
+                lines: vec![ReferenceLine {
+                    value: 0.1,
+                    label: "Nominal".into(),
+                    color: theme.foreground,
+                }],
+                markers: vec![Marker {
+                    x: 0.1,
+                    label: "Start".into(),
+                    color: theme.foreground,
+                }],
+                ..Default::default()
+            },
+            y: vec![sine(1001)],
+            ..Default::default()
+        });
+        let (mut cache, mut viewport) = (Cache::default(), Viewport::new(Mode::Fit));
+        let scene = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        let first = scene.data.iter().position(|p| matches!(p, Primitive::Text(_))).unwrap() - 1;
+        let mut rows: Vec<Rect> = vec![];
+        for pair in scene.data[first..].chunks(2) {
+            let [Primitive::Rect { rect, .. }, Primitive::Text(label)] = pair else { panic!("a label without its backing: {pair:?}") };
+            assert!(rect.contains(label.at) && rect.right() >= label.at[0] + text_width(&label.text, label.size));
+            assert!(rect.y >= scene.area.y && rect.bottom() <= scene.area.bottom(), "{} leaves the area", label.text);
+            assert!(rows.iter().all(|other| rect.y >= other.bottom() || other.y >= rect.bottom()), "{} covers a label", label.text);
+            rows.push(*rect);
+        }
+        assert_eq!(rows.len(), 5);
     }
 
     #[test]

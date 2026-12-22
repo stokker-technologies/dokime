@@ -2672,6 +2672,7 @@ dependencies = [
  "raw-window-handle",
  "rayon",
  "rcgen",
+ "regex",
  "reqwest 0.13.5",
  "rustls",
  "semver",
@@ -2829,6 +2830,7 @@ dependencies = [
  "prost",
  "send_wrapper",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -4085,6 +4087,11 @@ dependencies = [
  "smallvec",
  "smol",
  "tracing",
+ "tree-sitter",
+ "tree-sitter-html",
+ "tree-sitter-json",
+ "tree-sitter-toml-ng",
+ "tree-sitter-yaml",
  "unicode-bidi",
  "unicode-segmentation",
  "unicode-width",
@@ -5051,9 +5058,9 @@ dependencies = [
 
 [[package]]
 name = "harmos"
-version = "0.1.40"
+version = "0.1.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6b4d6eeaafbaa9da1e8f9ee1db1d3cff4654e303ef012f023354eca75e9e932"
+checksum = "892938503c8886590655b1e2e591452203dbaaf0fc1b88800f7ea893ba9457ab"
 dependencies = [
  "bytes",
  "futures-core",
@@ -5074,9 +5081,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-domain"
-version = "0.1.40"
+version = "0.1.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "155e99e62da9980eb4e007dd8bd363feb56d3db9674d461ae38fa0bb78f2d7dc"
+checksum = "443e5848438a8f88cfa6124a5f2230e3c44951d791a5385a6656d0ecfecd3538"
 dependencies = [
  "harmos-protocol",
  "harmos-sdk-derive",
@@ -5094,9 +5101,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-operations"
-version = "0.1.40"
+version = "0.1.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bfbb141f9949302de5e6dae5632b0ea9e65542ee6c13a304df82ed00c93e2b96"
+checksum = "f5fe826a2977a76478aae76d609e7a24e35c4d52d80c890cd9d92f4d8e580290"
 dependencies = [
  "aws-lc-rs",
  "futures-core",
@@ -5121,9 +5128,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-packaging"
-version = "0.1.40"
+version = "0.1.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59487d629267490a863275013320257c6e3d94032b8a4842da33dbe45bd76693"
+checksum = "f2d6e1d0d30bf9a8e28b6c933f2d84445409eb91a2d3e053348fce417602bb29"
 dependencies = [
  "harmos-domain",
  "harmos-operations",
@@ -5140,9 +5147,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-protocol"
-version = "0.1.40"
+version = "0.1.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f3a7d87d40e24d448ae7f84a4466fb0d6204b994301466e8a489d500854ac86"
+checksum = "f17950a6195c4ddcbe8334c657c38932157cd0251341660f0f46d4e128a5431b"
 dependencies = [
  "globset",
  "prost",
@@ -5158,9 +5165,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-query"
-version = "0.1.40"
+version = "0.1.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ff58b08d98c77cc93f10cca057273c36574e22b0896ecc68774ae45358f0d30"
+checksum = "e52920777303b484498c9da372e91a40c7c2629ed8082f6c8e2eb68ee7e3d9c1"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -5182,9 +5189,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-runtime"
-version = "0.1.40"
+version = "0.1.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f64fe6d85a1453d91680d602a3c74a8731c1a2838d5691e8664a4e6b9e606747"
+checksum = "7f1c5aba76c6d7b9659d3fe799152d260fc009d59170e0e3e970d2bc92190898"
 dependencies = [
  "bytes",
  "futures-core",
@@ -5226,9 +5233,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-sdk-derive"
-version = "0.1.40"
+version = "0.1.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa2d4cdd0ed63f82f4d66a5e3bd7430075df23dea281a4adb83bb32f034f046d"
+checksum = "c6e1dc77a417c8e1cd76d441af9a11a25d1594fa805f4b7c881d47715e162b3d"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -5239,9 +5246,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-storage"
-version = "0.1.40"
+version = "0.1.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f934d5c6e6aad3576acdbe01efbc53b37b92f046028b0fac5c249e600dbda8ce"
+checksum = "192964d2c032c03bc078a5a57ad748a61c6911c3acda27287f49a89bc44b0b5b"
 dependencies = [
  "arrow-array",
  "arrow-data",
@@ -10955,6 +10962,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d08889ec5408683408db66ad89e0e1f93dff55c73a4ccc71c427d5b277ee47e6"
 
 [[package]]
+name = "streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
+
+[[package]]
 name = "strict-num"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12011,6 +12024,64 @@ dependencies = [
  "tracing-core",
  "tracing-log",
  "tracing-serde",
+]
+
+[[package]]
+name = "tree-sitter"
+version = "0.27.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8221f172d73e6d0f86fda99359d832340b3d96fa9e7a16893dd3dba485621efc"
+dependencies = [
+ "cc",
+ "regex",
+ "streaming-iterator",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-html"
+version = "0.23.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "261b708e5d92061ede329babaaa427b819329a9d427a1d710abb0f67bbef63ee"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-json"
+version = "0.24.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d727acca406c0020cffc6cf35516764f36c8e3dc4408e5ebe2cb35a947ec471"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-language"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
+
+[[package]]
+name = "tree-sitter-toml-ng"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9adc2c898ae49730e857d75be403da3f92bb81d8e37a2f918a08dd10de5ebb1"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-yaml"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53c223db85f05e34794f065454843b0668ebc15d240ada63e2b5939f43ce7c97"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
 ]
 
 [[package]]

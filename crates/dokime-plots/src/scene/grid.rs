@@ -70,9 +70,8 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
         levels: plot.levels,
     };
     let image = cache.raster(key, || raster::contour(grid, viewport.x, viewport.y, shading, width, height));
-    let data = vec![Primitive::Image { rect: area, raster: image }];
     // Grid lines go over the fill, which would hide them.
-    over.push(grid_lines(&mapping, &x_ticks, &y_ticks, theme));
+    let data = vec![Primitive::Image { rect: area, raster: image }, grid_lines(&mapping, &x_ticks, &y_ticks, theme)];
     tick_labels(&y_ticks, |value| [area.x - 6.0, mapping.sy(value)], Align::End, Align::Center, theme, &mut over);
     x_labels(&x_ticks, &mapping, theme, &mut over);
     crosshair(area, hover, theme, &mut over);
@@ -94,8 +93,8 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
                     plot.x_label,
                     ticks::cursor(x, viewport.x.span(), kind(plot.axes.log_x), plot.axes.time_origin, &x_ticks, cache.local_time)
                 ),
-                format!("{} {}", plot.y_label, ticks::precision(y, viewport.y.span(), vertical_kind(&plot.axes), &y_ticks)),
-                format!("{} {}", plot.z_label, ticks::readout(value, z.span(), AxisKind::Value)),
+                format!("{} {}", plot.y_label, ticks::cursor(y, viewport.y.span(), vertical_kind(&plot.axes), None, &y_ticks, None)),
+                format!("{} {}", plot.z_label, ticks::reading(value, z.span(), AxisKind::Value, &z_ticks)),
             ];
             tooltip(&lines, cursor, area, theme, &mut over);
         }

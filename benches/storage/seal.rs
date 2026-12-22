@@ -120,7 +120,7 @@ pub(super) fn measure(executor: &Runtime, times: &reports::Times) {
         let samples = executor.block_on(seal(&root, index, seconds));
         executor.block_on(freeze(&root, index, seconds, samples, times));
     }
-    let database = rusqlite::Connection::open(root.path().join("storage.sqlite3")).unwrap();
+    let database = rusqlite::Connection::open(root.path().join(dokime_storage::EVIDENCE).join(dokime_storage::DATABASE)).unwrap();
     let mut query = database.prepare("SELECT item FROM storage_rows WHERE kind=1").unwrap();
     let mut counts = BTreeMap::<String, usize>::new();
     for item in query.query_map([], |row| row.get::<_, String>(0)).unwrap() {

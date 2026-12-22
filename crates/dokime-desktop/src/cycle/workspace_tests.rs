@@ -275,11 +275,11 @@ fn workspace_grouping(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| {
         let row = w.find_by_label("Soak Run");
         w.click(row.path().last().unwrap().clone(), cx);
-        field(w, cx, "Default · 4 h", "bad");
+        field(w, cx, "Default · 14400 (4 h)", "bad");
         w.press("enter", cx);
         assert!(w.find("next").visible());
         w.click(("reset", 0usize), cx);
-        field(w, cx, "Default · 4 h", "20");
+        field(w, cx, "Default · 14400 (4 h)", "20");
         w.press("enter", cx);
     });
     wait(handle, cx, |w, _| w.try_find("empty-cycles").is_some());

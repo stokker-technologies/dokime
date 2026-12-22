@@ -172,7 +172,10 @@ impl Settings {
         };
         cx.set_global(value.density);
         // Root sets the window rem from the component theme every frame.
-        component::Theme::update(cx, |theme| theme.font_size = px(base * f32::from(value.text_size) / 100.));
+        component::Theme::update(cx, |theme| {
+            theme.font_size = px(base * f32::from(value.text_size) / 100.);
+            theme.mono_font_size = theme.font_size * (11. / 15.);
+        });
         if value.updates != self.personal.updates {
             self.updates.update(cx, |u, cx| u.configure(&value.updates, cx));
         }

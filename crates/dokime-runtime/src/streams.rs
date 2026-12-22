@@ -331,21 +331,8 @@ impl Intake {
         let scope = scopes.get_mut(execution).ok_or_else(|| Error::Invalid("Ingest Sample Scope: Retain Its Execution Binding".into()))?;
         let Some(stream) = scope.streams.get_mut(definition.id()) else { return Ok(()) };
         for gap in gaps {
-            let [start_ns, end_ns] = [gap.time.start, gap.time.end].map(|time| {
-                let time = Timestamp::from(time);
-                time.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(time.nanos))
-            });
-            let payload = serde_json::json!({"stream": definition.id(), "missed": gap.missed, "start_ns": start_ns, "end_ns": end_ns});
-            gapped.push((
-                execution.to_owned(),
-                Evidence {
-                    kind: "streams:gap".into(),
-                    source_ns: start_ns,
-                    receipt_ns: publication.published_unix_micros.unwrap_or_default().saturating_mul(1000),
-                    payload: payload.to_string().into_bytes(),
-                    ..Default::default()
-                },
-            ));
+            let receipt_ns = publication.published_unix_micros.unwrap_or_default().saturating_mul(1000);
+            gapped.push((execution.to_owned(), gap_evidence(definition.id(), gap, receipt_ns)));
         }
         let queue = work.entry((execution.to_owned(), definition.id().to_owned())).or_default();
         if stream.interval {
@@ -367,6 +354,22 @@ impl Intake {
 }
 
 /* === Public Functions === */
+
+/// Record a Stream's Skipped Samples With Their Extent.
+pub(crate) fn gap_evidence(stream: &str, gap: &Gap, receipt_ns: i64) -> Evidence {
+    let [start_ns, end_ns] = [gap.time.start, gap.time.end].map(|time| {
+        let time = Timestamp::from(time);
+        time.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(time.nanos))
+    });
+    let payload = serde_json::json!({"stream": stream, "missed": gap.missed, "start_ns": start_ns, "end_ns": end_ns});
+    Evidence {
+        kind: "streams:gap".into(),
+        source_ns: start_ns,
+        receipt_ns,
+        payload: payload.to_string().into_bytes(),
+        ..Default::default()
+    }
+}
 
 /* === Private Functions === */
 

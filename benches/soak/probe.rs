@@ -17,11 +17,12 @@
 
 // Standard Library Imports
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 // Third Party Imports
 
 // Local Imports
+use dokime_storage::{DATABASE, EVIDENCE};
 
 /* === Constants === */
 
@@ -131,10 +132,20 @@ pub fn size(path: &Path) -> u64 {
     fs::metadata(path).map(|metadata| metadata.len()).unwrap_or_default()
 }
 
+/// The Host Root's Database.
+pub fn database(root: &Path) -> PathBuf {
+    root.join(EVIDENCE).join(DATABASE)
+}
+
+/// The Database's Write-Ahead Log.
+pub fn wal(root: &Path) -> PathBuf {
+    root.join(EVIDENCE).join(format!("{DATABASE}-wal"))
+}
+
 /// Retained Read Views Still Stored, Read Beside the Running Host; Zero When the Database Is Busy.
 pub fn views(root: &Path) -> u64 {
     let count = || {
-        let database = rusqlite::Connection::open_with_flags(root.join("storage.sqlite3"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let database = rusqlite::Connection::open_with_flags(database(root), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         database.query_row(
             "SELECT COUNT(*) FROM storage_files WHERE id LIKE 'view/%' AND id NOT IN (SELECT id FROM deleted_files)",
             [],

@@ -41,6 +41,9 @@ pub(crate) struct Panels {
     next: Rc<RefCell<Selection>>,
     cards: HashMap<String, Card>,
     settings: HashMap<String, Settings>,
+    toolbars: RefCell<HashMap<String, Entity<Toolbar>>>,
+    /// Whether assistive technology reads the window, which sees nothing of a view drawn from its cache.
+    read_aloud: bool,
     /// The document's Time Window once the viewer picks one; `None` keeps the default: the last
     /// minute while the run is live, the whole run once it ended. A plot's own window wins.
     pub(crate) window: Option<Option<f64>>,
@@ -48,6 +51,8 @@ pub(crate) struct Panels {
     bound: RefCell<HashMap<String, Vec<dokime_sdk::Trace>>>,
     markers: Vec<dokime_plots::Marker>,
     dark: bool,
+    /// Whether the run still takes samples.
+    live: bool,
 }
 
 #[derive(Default)]
@@ -134,6 +139,11 @@ async fn stream(host: host::Session, definition: DocumentPlotDefinition, theme: 
 }
 
 impl Card {
+    /// The seconds this plot shows of a run that still takes samples.
+    fn window(&self, live: bool) -> Option<f64> {
+        self.watch.as_ref()?.definition.request.as_ref()?.window_s.filter(|_| live)
+    }
+
     fn annotate(&mut self, plot: &mut Plot, markers: &[dokime_plots::Marker], new: bool) {
         let axes = match plot {
             Plot::TimeSeries(p) => &mut p.axes,
@@ -150,7 +160,8 @@ impl Card {
         plots::add_markers(plot, markers);
     }
 
-    fn apply(&mut self, mut frame: Frame, markers: &[dokime_plots::Marker], cx: &mut Context<Document>) {
+    fn apply(&mut self, mut frame: Frame, markers: &[dokime_plots::Marker], live: bool, cx: &mut Context<Document>) {
+        let window = self.window(live);
         if self.view.is_some() && frame.label.as_deref() == Some("Waiting for Samples") {
             frame.label = None
         }
@@ -167,9 +178,14 @@ impl Card {
         if let Some(view) = &self.view {
             view.update(cx, |view, cx| {
                 view.set_behind(behind, cx);
+                if live && view.window != window {
+                    // The viewer asked for another time window, so a locked plot shows it too.
+                    view.unlock(cx);
+                }
                 if let Some(plot) = frame.plot {
                     view.set_plot(plot, cx)
                 }
+                view.set_window(window, cx);
             });
         } else if let Some(plot) = frame.plot {
             let view = cx.new(|cx| {
@@ -178,6 +194,7 @@ impl Card {
                 viewport.legend = false;
                 let mut view = PlotView::new(plot, viewport, theme(cx));
                 view.card = true;
+                view.set_window(window, cx);
                 view
             });
             let legend = view.clone();
@@ -200,7 +217,7 @@ impl Card {
         {
             table.update(cx, |table, cx| {
                 table.data = stats;
-                cx.notify();
+                table.update(cx);
             });
         }
     }
@@ -209,7 +226,7 @@ impl Card {
 impl Panels {
     #[cfg(test)]
     pub(crate) fn sample(&mut self, key: &str, plot: Plot, cx: &mut Context<Document>) {
-        self.cards.entry(key.into()).or_default().apply(Frame { plot: Some(plot), ..Default::default() }, &[], cx);
+        self.cards.entry(key.into()).or_default().apply(Frame { plot: Some(plot), ..Default::default() }, &[], false, cx);
     }
 
     #[cfg(test)]
@@ -235,7 +252,9 @@ impl Panels {
             if let Some(view) = card.view.clone() {
                 view.update(cx, |v, cx| {
                     v.theme = theme.clone();
-                    card.annotate(&mut v.plot, &markers, false);
+                    for plot in std::iter::once(&mut v.plot).chain(&mut v.newest) {
+                        card.annotate(plot, &markers, false);
+                    }
                     v.revision += 1;
                     cx.notify();
                 });
@@ -246,6 +265,14 @@ impl Panels {
     }
 
     pub(crate) fn begin(&mut self, host: Option<host::Session>, live: bool, window: &mut Window, cx: &mut Context<Document>) {
+        if self.live != live {
+            self.live = live;
+            for card in self.cards.values() {
+                if let Some(view) = &card.view {
+                    view.update(cx, |view, cx| view.set_window(card.window(live), cx));
+                }
+            }
+        }
         let Some(host) = host else { return };
         self.track(window, cx, move |definition, tx, cx| {
             let host = host.clone();
@@ -278,6 +305,7 @@ impl Panels {
         &mut self, window: &mut Window, cx: &mut Context<Document>,
         open: impl Fn(DocumentPlotDefinition, mpsc::Sender<Frame>, &Context<Document>) -> Task<()> + 'static,
     ) {
+        self.read_aloud = window.is_a11y_active();
         self.next = Default::default();
         let next = self.next.clone();
         let weak = cx.weak_entity();
@@ -289,6 +317,7 @@ impl Panels {
                 }
                 let selection = next.take();
                 panels.cards.retain(|id, _| selection.contains_key(id));
+                panels.toolbars.borrow_mut().retain(|id, _| selection.contains_key(id));
                 for (id, definition) in selection {
                     let card = panels.cards.entry(id.clone()).or_default();
                     let Some(definition) = definition else {
@@ -298,6 +327,11 @@ impl Panels {
                     if card.watch.as_ref().is_some_and(|w| w.definition == definition) {
                         continue;
                     }
+                    if let Some(view) = &card.view
+                        && card.watch.as_ref().is_none_or(|w| w.definition.traces != definition.traces)
+                    {
+                        view.update(cx, |view, _| view.restart());
+                    }
                     let (tx, mut rx) = mpsc::channel(1);
                     let worker = open(definition.clone(), tx, cx);
                     let delivery = cx.spawn(async move |weak, cx| {
@@ -305,7 +339,7 @@ impl Panels {
                             let _ = weak.update(cx, |doc, cx| {
                                 let panels = &mut doc.panels;
                                 if let Some(card) = panels.cards.get_mut(&id) {
-                                    card.apply(frame, &panels.markers, cx);
+                                    card.apply(frame, &panels.markers, panels.live, cx);
                                 }
                             });
                         }
@@ -324,7 +358,11 @@ impl Panels {
         &self, def: &DocumentPlotDefinition, heading: Option<(&str, &str)>, target: Option<DocumentScope>, live: bool,
         cx: &mut Context<Document>,
     ) -> Div {
-        let original = def.clone();
+        let mut original = def.clone();
+        if let Some(request) = &mut original.request {
+            // It moves on as the run does, which is no change to the card.
+            request.at = None;
+        }
         let mut def = def.clone();
         let Some(request) = def.request.as_mut() else { return div().child("Plot Unavailable") };
         let Some(id) = request.plot_id.clone() else { return div().child("Plot Unavailable") };
@@ -390,79 +428,26 @@ impl Panels {
         if view.is_none() || label.is_some() {
             panel = panel.child(placeholder(label, live, view.is_some(), cx));
         }
-        let stats = card.and_then(|c| c.stats.clone());
-        let legend = stats.clone();
-        let mut actions: Vec<(&'static str, IconName, Action)> = vec![];
-        let (doc, key) = (cx.weak_entity(), id.clone());
-        actions.push((
-            "Plot Settings",
-            IconName::Settings,
-            Rc::new(move |window, cx| {
-                let view = cx.new(|cx| PlotSettings::new(doc.clone(), key.clone(), original.clone(), target.clone(), cx));
-                window.open_dialog(cx, move |d, _, _| d.centered().title("Plot Settings").child(view.clone()));
-            }),
-        ));
-        if let Some(view) = view {
-            if view.read(cx).viewport().mode != Mode::Fit {
-                let view = view.clone();
-                actions.push(("Reset View", IconName::RotateCcw, Rc::new(move |_, cx| view.update(cx, |v, cx| v.reset(cx)))));
-            }
-            for (name, icon, save) in [("Copy Image", IconName::Copy, false), ("Save Image", IconName::Download, true)] {
-                let (view, title) = (view.clone(), title.clone());
-                actions.push((name, icon, Rc::new(move |_, cx| view.update(cx, |v, cx| v.export(save, title.clone(), cx)))));
-            }
+        let toolbar = Toolbar {
+            doc: cx.weak_entity(),
+            zoomed: view.is_some_and(|v| v.read(cx).viewport().mode != Mode::Fit),
+            view: view.cloned(),
+            id: id.clone(),
+            title: title.into(),
+            own,
+            original,
+            target,
+        };
+        let shown = self.toolbars.borrow_mut().entry(id).or_insert_with(|| cx.new(|_| toolbar.clone())).clone();
+        let changed = *shown.read(cx) != toolbar;
+        if changed {
+            shown.update(cx, |shown, _| *shown = toolbar);
         }
-        // Title with its declared description muted beneath, like a section heading, then room
-        // before the plot itself.
-        let heading = div().flex_1().min_w_0().truncate().text_lg().child(title.clone()).test_text(title.clone());
-        let mut toolbar = h_flex().items_center().gap_1().child(heading);
-        if let Some(own) = own {
-            // A plot that keeps its own window says so beside its title.
-            toolbar = toolbar.child(
-                div()
-                    .id(SharedString::from(format!("own-window-{id}")))
-                    .flex_none()
-                    .px_2()
-                    .rounded(cx.theme().radius)
-                    .bg(cx.theme().muted)
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(match own {
-                        Some(seconds) => format!("Last {}", window_label(Some(seconds))),
-                        None => "Whole Run".to_owned(),
-                    })
-                    .tooltip(|w, cx| component::tooltip::Tooltip::new("This plot's own time window, set in Plot Settings").build(w, cx)),
-            );
-        }
-        if matches!(cx.try_global::<Density>(), Some(Density::Touch)) {
-            // Icons explain themselves only on hover, so touch gets one menu of named actions.
-            toolbar = toolbar.child(
-                Button::new(SharedString::from(format!("Plot Actions-{id}")))
-                    .ghost()
-                    .min_h(crate::settings_page::control_height(cx))
-                    .icon(IconName::Ellipsis)
-                    .accessibility_label("Plot Actions")
-                    .dropdown_menu(move |mut menu, _, _| {
-                        for (name, _, act) in &actions {
-                            let act = act.clone();
-                            menu = menu.item(crate::components::menu_item(*name).on_click(move |_, window, cx| act(window, cx)));
-                        }
-                        menu
-                    }),
-            );
-        } else {
-            for (name, icon, act) in actions {
-                toolbar = toolbar.child(
-                    Button::new(SharedString::from(format!("{name}-{id}")))
-                        .small()
-                        .ghost()
-                        .icon(icon)
-                        .tooltip(name)
-                        .accessibility_label(name)
-                        .on_click(move |_, window, cx| act(window, cx)),
-                );
-            }
-        }
+        let toolbar = part(shown, Toolbar::height(cx), !changed && !self.read_aloud);
+        let legend = card.and_then(|c| c.stats.as_ref()).map(|table| {
+            let height = table.read(cx).height(cx);
+            part(table.clone(), height, !self.read_aloud)
+        });
         // One card per plot: title and actions, the chart, its description, then the statistics
         // table that doubles as the legend.
         v_flex()
@@ -806,18 +791,166 @@ struct Edit {
     base: Vec<dokime_sdk::Trace>,
 }
 
+/// A part of a card, `height` tall, drawn from its cache where `cached` says that it still holds.
+fn part<V: Render>(view: Entity<V>, height: Pixels, cached: bool) -> AnyElement {
+    if cached {
+        view.cached(StyleRefinement::default().w_full().h(height)).into_any_element()
+    } else {
+        div().w_full().h(height).child(view).into_any_element()
+    }
+}
+
+/// A plot card's title and actions. A view of its own, so that a plot that moves does not lay the
+/// buttons of every card out again.
+#[derive(Clone, PartialEq)]
+struct Toolbar {
+    doc: WeakEntity<Document>,
+    id: String,
+    title: SharedString,
+    /// The time window the viewer set for this plot alone.
+    own: Option<Option<f64>>,
+    original: DocumentPlotDefinition,
+    target: Option<DocumentScope>,
+    view: Option<Entity<PlotView>>,
+    zoomed: bool,
+}
+
+impl Toolbar {
+    /// The title's line, or the button that touch makes taller.
+    fn height(cx: &App) -> Pixels {
+        match cx.try_global::<Density>() {
+            Some(Density::Touch) => crate::settings_page::control_height(cx),
+            _ => (cx.theme().font_size * 1.125 * std::f32::consts::GOLDEN_RATIO).round(),
+        }
+    }
+}
+
+impl Render for Toolbar {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut actions: Vec<(&'static str, IconName, Action)> = vec![];
+        let Toolbar {
+            doc,
+            id,
+            title,
+            own,
+            original,
+            target,
+            view,
+            zoomed,
+        } = self.clone();
+        let key = id.clone();
+        actions.push((
+            "Plot Settings",
+            IconName::Settings,
+            Rc::new(move |window, cx| {
+                let view = cx.new(|cx| PlotSettings::new(doc.clone(), key.clone(), original.clone(), target.clone(), cx));
+                window.open_dialog(cx, move |d, _, _| d.centered().title("Plot Settings").child(view.clone()));
+            }),
+        ));
+        if let Some(view) = &view {
+            if zoomed {
+                let view = view.clone();
+                actions.push(("Reset View", IconName::RotateCcw, Rc::new(move |_, cx| view.update(cx, |v, cx| v.reset(cx)))));
+            }
+            for (name, icon, save) in [("Copy Image", IconName::Copy, false), ("Save Image", IconName::Download, true)] {
+                let (view, title) = (view.clone(), title.clone());
+                actions.push((name, icon, Rc::new(move |_, cx| view.update(cx, |v, cx| v.export(save, title.to_string(), cx)))));
+            }
+        }
+        // Title with its declared description muted beneath, like a section heading, then room
+        // before the plot itself.
+        let heading = div().flex_1().min_w_0().truncate().text_lg().child(title.clone()).test_text(title.clone());
+        let mut toolbar = h_flex().items_center().gap_1().child(heading);
+        if let Some(own) = own {
+            // A plot that keeps its own window says so beside its title.
+            toolbar = toolbar.child(
+                div()
+                    .id(SharedString::from(format!("own-window-{id}")))
+                    .flex_none()
+                    .px_2()
+                    .rounded(cx.theme().radius)
+                    .bg(cx.theme().muted)
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(match own {
+                        Some(seconds) => format!("Last {}", window_label(Some(seconds))),
+                        None => "Whole Run".to_owned(),
+                    })
+                    .tooltip(|w, cx| component::tooltip::Tooltip::new("This plot's own time window, set in Plot Settings").build(w, cx)),
+            );
+        }
+        if matches!(cx.try_global::<Density>(), Some(Density::Touch)) {
+            // Icons explain themselves only on hover, so touch gets one menu of named actions.
+            toolbar = toolbar.child(
+                Button::new(SharedString::from(format!("Plot Actions-{id}")))
+                    .ghost()
+                    .min_h(crate::settings_page::control_height(cx))
+                    .icon(IconName::Ellipsis)
+                    .accessibility_label("Plot Actions")
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for (name, _, act) in &actions {
+                            let act = act.clone();
+                            menu = menu.item(crate::components::menu_item(*name).on_click(move |_, window, cx| act(window, cx)));
+                        }
+                        menu
+                    }),
+            );
+        } else {
+            for (name, icon, act) in actions {
+                toolbar = toolbar.child(
+                    Button::new(SharedString::from(format!("{name}-{id}")))
+                        .small()
+                        .ghost()
+                        .icon(icon)
+                        .tooltip(name)
+                        .accessibility_label(name)
+                        .on_click(move |_, window, cx| act(window, cx)),
+                );
+            }
+        }
+        toolbar.size_full()
+    }
+}
+
 /// The plot's legend and statistics in one table: a row per trace with its colour, the values
 /// under the cursor (or the locked cursor) and the whole run's statistics, updated live. A click
 /// shows or hides the trace; a double click shows it alone.
 struct Statistics {
     view: Entity<PlotView>,
     data: dokime_plots::legend::Statistics,
+    /// What the table shows, with the hidden traces; a plot that only moves leaves it as it is.
+    shown: Option<(dokime_plots::legend::Table, dokime_plots::view::Hidden)>,
+    /// Whether the table is wider than its card, which gives it a scrollbar below.
+    scrolls: bool,
 }
 
 impl Statistics {
     fn new(view: Entity<PlotView>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&view, |_, _, cx| cx.notify()).detach();
-        Self { view, data: Default::default() }
+        cx.observe(&view, |this, _, cx| this.update(cx)).detach();
+        Self {
+            view,
+            data: Default::default(),
+            shown: None,
+            scrolls: false,
+        }
+    }
+
+    fn update(&mut self, cx: &mut Context<Self>) {
+        let view = self.view.read(cx);
+        let table = view.readout().map(|readout| dokime_plots::legend::table(view.plot(), readout, &self.data));
+        let shown = table.filter(|table| !table.rows.is_empty()).map(|table| (table, view.viewport().hidden));
+        if self.shown != shown {
+            self.shown = shown;
+            cx.notify();
+        }
+    }
+
+    /// The header and rows, with the frame around them and the scrollbar.
+    fn height(&self, cx: &App) -> Pixels {
+        let strip = if self.scrolls { crate::components::STRIP } else { px(0.) };
+        self.shown
+            .as_ref()
+            .map_or(px(0.), |(table, _)| crate::settings_page::row_height(cx) * (table.rows.len() + 1) as f32 + px(2.) + strip)
     }
 }
 
@@ -825,14 +958,8 @@ impl Render for Statistics {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use crate::components::{Cell, Column, CompactTable, Row, Width};
         use dokime_presentation::quantity::Quantity;
-        let view = self.view.read(cx);
-        let hidden = view.viewport().hidden;
-        let Some(readout) = view.readout().cloned() else { return div().into_any_element() };
-        let table = dokime_plots::legend::table(view.plot(), &readout, &self.data);
-        if table.rows.is_empty() {
-            return div().into_any_element();
-        }
-        let mut width = 10.;
+        let Some((table, hidden)) = self.shown.clone() else { return div().into_any_element() };
+        let mut width = 8.;
         let columns = std::iter::once("Trace")
             .chain(table.columns.iter().map(String::as_str))
             .map(|label| {
@@ -872,12 +999,27 @@ impl Render for Statistics {
             columns,
             rows,
         };
-        crate::components::WideTable {
+        let table = crate::components::WideTable {
             id: "statistics".into(),
             width: rems(width),
             table: table.render(cx).into_any_element(),
-        }
-        .into_any_element()
+        };
+        let (this, scrolls) = (cx.weak_entity(), self.scrolls);
+        let measure = canvas(
+            move |bounds, window, cx| {
+                let now = window.rem_size() * width - bounds.size.width > px(0.5);
+                if now != scrolls {
+                    cx.defer(move |cx| {
+                        let _ = this.update(cx, |this, cx| {
+                            this.scrolls = now;
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        );
+        div().w_full().child(measure.absolute().w_full()).child(table).into_any_element()
     }
 }
 
@@ -963,6 +1105,161 @@ mod tests {
         cx.simulate_new_path_selection(|_| Some(path.clone()));
         cx.run_until_parked();
         assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+
+    #[gpui_kit::test]
+    fn a_card_redraws_its_title_and_table_only_when_they_change(cx: &mut TestAppContext) {
+        use crate::{document::tests::open, settings_page::file::Density};
+        use dokime_plots::{TimeSeries, Trace};
+        use gpui_kit::{
+            App, AvailableSpace, ParentElement, SharedString, Styled, WindowHandle,
+            base::{Root, test_support::texts},
+            canvas,
+            component::{Theme as Look, ThemeMode, v_flex},
+            px, size,
+            test::TestWindowExt,
+        };
+        use std::{cell::RefCell, rc::Rc};
+
+        /// The card, and how tall its title and table would be on their own beside how tall they are.
+        struct Panel(Entity<Document>, DocumentPlotDefinition, SharedString, Rc<RefCell<[f32; 4]>>);
+        impl Render for Panel {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let card = self.0.update(cx, |doc, cx| doc.panels.panel(&self.1, Some((&self.2, "")), None, true, cx));
+                let (doc, heights) = (self.0.clone(), self.3.clone());
+                let measure = canvas(
+                    move |bounds, window, cx: &mut App| {
+                        let panels = &doc.read(cx).panels;
+                        let title = panels.toolbars.borrow()["p"].clone();
+                        let Some(table) = panels.cards["p"].stats.clone() else { return };
+                        let set = [super::Toolbar::height(cx), table.read(cx).height(cx)];
+                        let space = size(AvailableSpace::Definite(bounds.size.width), AvailableSpace::MinContent);
+                        let title = title.into_any_element().layout_as_root(space, window, cx).height;
+                        let table = table.into_any_element().layout_as_root(space, window, cx).height;
+                        *heights.borrow_mut() = [title, table, set[0], set[1]].map(f32::from);
+                    },
+                    |_, _, _, _| {},
+                );
+                v_flex().size_full().child(card).child(measure.w_full())
+            }
+        }
+        let plot = |label: &str| {
+            let trace = |label: &str| Trace {
+                label: label.into(),
+                x: vec![0., 1.].into(),
+                y: vec![1., 2.].into(),
+                ..Default::default()
+            };
+            TimeSeries {
+                y: vec![trace(label), trace("Other")],
+                ..Default::default()
+            }
+        };
+        let (document, doc) = open(cx, String::new(), 340.);
+        document.update(cx, |_, w, _| w.remove_window()).unwrap();
+        let mut def = DocumentPlotDefinition::default();
+        def.request.get_or_insert_default().plot_id = Some("p".into());
+        doc.update(cx, |doc, cx| doc.panels.sample("p", plot("Current").into(), cx));
+        let view = doc.read_with(cx, |doc, _| doc.panels.cards["p"].view.clone().unwrap());
+        let heights = Rc::new(RefCell::new([0.; 4]));
+        let mut panel = None;
+        let window = cx.open_window(size(px(2800.), px(840.)), |w, cx| {
+            let card = cx.new(|cx| {
+                cx.observe(&doc, |_, _, cx| cx.notify()).detach();
+                Panel(doc.clone(), def, "Signal".into(), heights.clone())
+            });
+            panel = Some(card.clone());
+            Root::new(card, w, cx)
+        });
+        let panel = panel.unwrap();
+        // The text that the frames after a change draw anew. Unlike `act`, they reuse what they can.
+        let drawn = |cx: &mut TestAppContext, window: WindowHandle<Root>, change: &dyn Fn(&mut Window, &mut App)| {
+            let mut drawn = Vec::new();
+            cx.update_window(window.into(), |_, w, cx| change(w, cx)).unwrap();
+            for _ in 0..4 {
+                cx.run_until_parked();
+                cx.update_window(window.into(), |_, w, cx| {
+                    drawn.extend(texts(w).iter().map(|text| text.text().to_owned()));
+                    w.simulate_next_frame(cx);
+                })
+                .unwrap();
+            }
+            let has = |text: &str| drawn.iter().any(|drawn| drawn == text);
+            (has("Signal") || has("Renamed"), has("Other"), has("Voltage"))
+        };
+        drawn(cx, window, &|_, _| {});
+        assert_eq!(drawn(cx, window, &|_, cx| view.update(cx, |_, cx| cx.notify())), (false, false, false), "at rest");
+
+        let sample = |_: &mut Window, cx: &mut App| doc.update(cx, |doc, cx| doc.panels.sample("p", plot("Voltage").into(), cx));
+        assert_eq!(drawn(cx, window, &sample), (false, true, true), "data");
+        assert_eq!(drawn(cx, window, &|_, cx| view.update(cx, |v, cx| v.toggle_trace(0, cx))), (false, true, true), "selection");
+        let zoom = |_: &mut Window, cx: &mut App| view.update(cx, |v, cx| v.pan(0.1, 0., cx));
+        assert!(drawn(cx, window, &zoom).0, "zoom");
+        let rename = |_: &mut Window, cx: &mut App| {
+            panel.update(cx, |panel, cx| {
+                panel.2 = "Renamed".into();
+                cx.notify();
+            })
+        };
+        assert_eq!(drawn(cx, window, &rename), (true, false, false), "title");
+        // The frame after a change is the one that fills the cache.
+        drawn(cx, window, &|_, cx| view.update(cx, |_, cx| cx.notify()));
+        let advance = |_: &mut Window, cx: &mut App| {
+            panel.update(cx, |panel, cx| {
+                panel.1.request.as_mut().unwrap().at = Some(Default::default());
+                cx.notify();
+            })
+        };
+        assert_eq!(drawn(cx, window, &advance), (false, false, false), "a run that moves on");
+        // The button that opened Plot Settings has the focus again once that has changed the card.
+        for _ in 0..9 {
+            cx.update_window(window.into(), |_, w, cx| w.press("tab", cx)).unwrap();
+            cx.run_until_parked();
+            if cx.update_window(window.into(), |_, w, _| w.find("Plot Settings-p").focused()).unwrap() == Some(true) {
+                break;
+            }
+        }
+        let own = |_: &mut Window, cx: &mut App| {
+            doc.update(cx, |doc, cx| {
+                doc.panels.settings.entry("p".into()).or_default().window = Some(Some(10.));
+                cx.notify();
+            })
+        };
+        assert_eq!(drawn(cx, window, &own), (true, false, false), "own window");
+        assert_eq!(cx.update_window(window.into(), |_, w, _| w.find("Plot Settings-p").focused()).unwrap(), Some(true));
+        let read_aloud = |_: &mut Window, cx: &mut App| {
+            doc.update(cx, |doc, cx| {
+                doc.panels.read_aloud = !doc.panels.read_aloud;
+                cx.notify();
+            })
+        };
+        assert_eq!(drawn(cx, window, &read_aloud), (true, true, true), "assistive technology");
+        drawn(cx, window, &read_aloud);
+        assert_eq!(drawn(cx, window, &|w, cx| Look::change(ThemeMode::Dark, Some(w), cx)), (true, true, true), "theme");
+        for density in [Density::Compact, Density::Touch] {
+            for font in [10.4, 13., 15., 17., 34.] {
+                let resize = |_: &mut Window, cx: &mut App| {
+                    cx.set_global(density);
+                    Look::update(cx, |theme| theme.font_size = px(font));
+                };
+                assert_eq!(drawn(cx, window, &resize), (true, true, true), "text size");
+                let [title, table, title_set, table_set] = *heights.borrow();
+                assert!((title - title_set).abs() < 1. && (table - table_set).abs() < 1., "{density:?} {font}: {:?}", heights.borrow());
+            }
+        }
+        drawn(cx, window, &|_, cx| Look::update(cx, |theme| theme.font_size = px(15.)));
+        cx.simulate_window_resize(window.into(), size(px(2700.), px(840.)));
+        assert_eq!(drawn(cx, window, &|_, _| {}), (true, true, true), "width");
+        // A card too narrow for its table makes room for the scrollbar, and takes it back.
+        let mut tall = Vec::new();
+        for width in [2700., 200., 2700.] {
+            cx.simulate_window_resize(window.into(), size(px(width), px(840.)));
+            drawn(cx, window, &|_, _| {});
+            let [_, table, _, table_set] = *heights.borrow();
+            assert!((table - table_set).abs() < 1., "{width}: {:?}", heights.borrow());
+            tall.push(table_set);
+        }
+        assert!(tall[1] > tall[0] && tall[0] == tall[2], "{tall:?}");
     }
 
     #[gpui_kit::test]

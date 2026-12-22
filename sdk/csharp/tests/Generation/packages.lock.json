@@ -161,7 +161,7 @@
           "Google.Protobuf": "[3.37.0, )",
           "Grpc.AspNetCore": "[2.85.0, )",
           "Grpc.Net.Client": "[2.85.0, )",
-          "Harmos": "[0.1.40, 0.1.40]"
+          "Harmos": "[0.1.41, 0.1.41]"
         }
       },
       "Google.Protobuf": {
@@ -199,9 +199,9 @@
       },
       "Harmos": {
         "type": "CentralTransitive",
-        "requested": "[0.1.40, 0.1.40]",
-        "resolved": "0.1.40",
-        "contentHash": "a4mQbJcd+GRNjoo7SOZSx/M0+mwH2NHcVBH8P+Jg5lmfUQ7n/Ho+j7HuUzGwclANdid0EhY2nVsfkDa933A0/A==",
+        "requested": "[0.1.41, 0.1.41]",
+        "resolved": "0.1.41",
+        "contentHash": "SzSYkPO2WqHs9+JOvWRd3wSdiRGSl+eORPyQfGpCoWCLmuIJUPgD51LclMX1riG2dgqjv3G+zeQajbLp1l8dmw==",
         "dependencies": {
           "Google.Protobuf": "3.37.0",
           "Grpc.AspNetCore": "2.85.0",

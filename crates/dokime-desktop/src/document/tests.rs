@@ -427,7 +427,6 @@ fn execution_document(cx: &mut TestAppContext) {
         act(window, cx, |w, cx| w.click("find", cx));
         until(cx, &|w, _| texts(w).iter().any(|s| s.starts_with("Line ")));
         act(window, cx, |w, cx| {
-            w.click("follow", cx);
             w.press("escape", cx);
         });
     }

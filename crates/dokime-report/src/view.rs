@@ -23,6 +23,7 @@ use leptos::{html, prelude::*};
 use send_wrapper::SendWrapper;
 use std::time::Duration;
 use wasm_bindgen::{JsCast, prelude::Closure};
+use wasm_bindgen_futures::JsFuture;
 use web_sys::{IntersectionObserver, IntersectionObserverEntry};
 
 type Saved = &'static Report<'static>;
@@ -236,9 +237,13 @@ fn copyable((label, value): (String, Quantity)) -> AnyView {
     let spoken = format!("Copy {full}");
     let copied = full.clone();
     let copy = move || {
-        let _ = window().navigator().clipboard().write_text(&copied);
-        said.set(true);
-        set_timeout(move || said.set(false), Duration::from_millis(1200));
+        let written = JsFuture::from(window().navigator().clipboard().write_text(&copied));
+        leptos::task::spawn_local(async move {
+            if written.await.is_ok() {
+                said.set(true);
+                set_timeout(move || said.set(false), Duration::from_millis(1200));
+            }
+        });
     };
     let enter = copy.clone();
     let name = label.clone();
@@ -460,7 +465,7 @@ fn nodes(r: Saved, s: Page, window: RwSignal<Option<f64>>, items: Vec<Node<'stat
                     }
                     (_,Body::Summary(_))=>groups.into_iter().map(|g|view!{
                         <h4>{report::label(&g.group.metadata)}</h4><div class="tiles">{g.tiles.into_iter().map(|t|view!{
-                            <div title=t.detail data-state=i32::from(t.state)><small>{t.label}</small><strong title=t.exact>{quantity(&t.text)}</strong></div>
+                            <div title=t.detail data-state=i32::from(t.state)><small>{t.label}</small><strong title=t.text.to_string()>{quantity(&t.text)}</strong></div>
                         }).collect_view()}</div>
                     }).collect_view().into_any(),
                     (_,Body::Owner(owner))=>{

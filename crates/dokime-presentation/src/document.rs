@@ -39,7 +39,7 @@ pub enum Node<'a> {
         placement: &'a DocumentPlacement,
         source: &'a DocumentCard,
         binding: &'a DocumentBinding,
-        rows: Vec<BTreeMap<&'a str, String>>,
+        rows: Vec<BTreeMap<&'a str, Quantity>>,
         groups: Vec<Group<'a>>,
     },
 }
@@ -51,7 +51,6 @@ pub struct Tile<'a> {
     pub source: &'a DocumentSummaryTile,
     pub label: String,
     pub text: Quantity,
-    pub exact: String,
     pub detail: &'a str,
     pub state: DocumentSummaryState,
 }
@@ -81,11 +80,10 @@ fn spans(span: Option<&DocumentSpan>, tracks: u32) -> [u32; 5] {
         })
     })
 }
-fn cell(v: &Value) -> String {
+fn cell(v: &Value, unit: &str) -> Quantity {
     match v.kind {
-        Some(Kind::Number(x)) if x.is_finite() => format::decimal(x, 3),
-        Some(Kind::Number(_)) => "-".into(),
-        _ => format::value(v, None),
+        Some(Kind::Number(x)) if !x.is_finite() => "-".into(),
+        _ => Quantity::measured(v, unit),
     }
 }
 fn reason(s: Option<&str>) -> Result<Option<&str>, &'static str> {
@@ -102,40 +100,27 @@ pub fn tile(t: &DocumentSummaryTile) -> Result<Tile<'_>, &'static str> {
             source: t,
             label,
             text: "Unavailable".into(),
-            exact: String::new(),
             detail,
             state: DocumentSummaryState::Muted,
         });
     }
-    let mut exact = t.value.as_ref().map_or_else(|| "-".into(), cell);
-    let mut text = exact.clone();
-    let shown;
-    if let Some(v) = &t.value
-        && let Some(n) = format::numeric(v)
-    {
-        let float = matches!(v.kind, Some(Kind::Number(_)));
-        if float && t.format() == DocumentSummaryFormat::Percent {
-            exact = format!("{n:.d$}", d = usize::from(n.abs() < 10.));
-            text = exact.clone();
-        } else if float && text.len() > 12 {
-            text = format::compact_decimal(&n.to_string())
-        }
-        let duration = t.format() == DocumentSummaryFormat::Duration;
-        let unit = match t.unit.as_deref().unwrap_or_default() {
-            _ if t.format() == DocumentSummaryFormat::Percent => "%",
-            "" if duration => "s",
-            unit => unit,
-        };
-        exact = Quantity::new(exact, unit).to_string();
-        shown = duration.then(|| Quantity::time(n, unit)).flatten().unwrap_or_else(|| Quantity::new(text, unit));
-    } else {
-        shown = text.into();
-    }
+    let unit = match (t.format(), t.unit.as_deref().unwrap_or_default()) {
+        (DocumentSummaryFormat::Percent, _) => "%",
+        (DocumentSummaryFormat::Duration, "") => "s",
+        (_, unit) => unit,
+    };
+    let text = t.value.as_ref().map_or_else(
+        || "-".into(),
+        |v| {
+            let time = (t.format() == DocumentSummaryFormat::Duration).then(|| Quantity::time(format::numeric(v)?, unit)).flatten();
+            let unit = if format::numeric(v).is_some() { unit } else { "" };
+            time.unwrap_or_else(|| cell(v, unit))
+        },
+    );
     Ok(Tile {
         source: t,
         label,
-        text: shown,
-        exact,
+        text,
         detail: &m.description,
         state: t.state(),
     })
@@ -389,7 +374,7 @@ impl<'a> Capture<'a> {
                     let rows = table
                         .into_iter()
                         .flatten()
-                        .map(|r| r.values.as_ref().unwrap().cells.iter().map(|(k, v)| (k.as_str(), cell(v))).collect())
+                        .map(|r| r.values.as_ref().unwrap().cells.iter().map(|(k, v)| (k.as_str(), cell(v, ""))).collect())
                         .collect();
                     let groups = self.groups.remove(key).unwrap_or_default();
                     if let Some(Binding::Summary(s)) = result(binding)

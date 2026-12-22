@@ -351,9 +351,7 @@ pub(super) fn marker_height(axes: &Axes) -> f32 {
 pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option<[f32; 2]>, theme: &Theme) {
     let a = map.area;
     let top = if axes.markers.is_empty() { a.y } else { a.y - ROW };
-    // Limit labels stay inside the plot area, away from the axis titles: a band's under its upper
-    // edge, or at the edge of the area nearest to a band out of view. Close ones stack.
-    let mut taken: Vec<f32> = vec![];
+    let mut limits = vec![];
     for band in &axes.bands {
         let y = map.sy(project(band.max, axes.log_y));
         let bottom = map.sy(project(band.min, axes.log_y));
@@ -363,22 +361,13 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
                 color: band.color.with_alpha(0.16),
             });
         }
-        if !band.label.is_empty() && y.is_finite() {
-            let mut at = (y + 2.).clamp(a.y + 2., (a.bottom() - ROW).max(a.y + 2.));
-            while let Some(other) = taken.iter().find(|other| (**other - at).abs() < ROW) {
-                at = other + ROW + 0.5;
-            }
-            taken.push(at);
-            scene.over.push(text([a.x + 4., at], &band.label, FONT, band.color, Align::Start, Align::Start));
-        }
+        limits.push((y, &band.label, band.color));
     }
     for line in &axes.lines {
         let y = map.sy(project(line.value, axes.log_y));
         if y >= a.y && y <= a.bottom() {
             scene.data.push(Primitive::dashed([a.x, y], a.w, false, line.color));
-            // Above its line, or below it where the label would leave the area.
-            let vertical = if y - ROW < a.y { Align::Start } else { Align::End };
-            scene.data.push(text([a.x + 4., y], &line.label, FONT, line.color, Align::Start, vertical));
+            limits.push((y, &line.label, line.color));
         }
     }
     let mut end = a.x;
@@ -391,7 +380,8 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
         }
         // Start below an earlier label when markers are close together.
         let start = if x < end { a.y - 2. } else { top };
-        scene.over.push(Primitive::dashed([x, start], a.bottom() - start, true, marker.color));
+        scene.over.push(Primitive::dashed([x, start], a.y - start, true, marker.color));
+        scene.data.push(Primitive::dashed([x, a.y], a.h, true, marker.color));
         let first = marker.label.lines().next().unwrap_or_default();
         let short;
         let label = if first.chars().count() > 32 {
@@ -416,12 +406,43 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
             }
         }
     }
+    limit_labels(&limits, a, theme, &mut scene.data);
     if let Some(p) = hover
         && !hits.is_empty()
     {
         tooltip(&hits, p, a, theme, &mut scene.over);
     }
 }
+
+/// Labels limits inside the plot area, away from the axis titles: above the limit, or under it
+/// where the label would leave the area, or at the edge nearest to a limit out of view. Each takes
+/// the closest free row, on a backing that keeps it readable over traces, bands and lines.
+fn limit_labels(limits: &[(f32, &String, Color)], area: Rect, theme: &Theme, data: &mut Vec<Primitive>) {
+    let (first, last) = (area.y + 2., (area.bottom() - ROW).max(area.y + 2.));
+    let mut taken: Vec<f32> = vec![];
+    for &(y, label, color) in limits.iter().filter(|(y, label, _)| y.is_finite() && !label.is_empty()) {
+        let wanted = if y - ROW < area.y { y + 2. } else { y - ROW }.clamp(first, last);
+        let row = taken
+            .iter()
+            .flat_map(|other| [other - ROW - 0.5, other + ROW + 0.5])
+            .chain([wanted])
+            .filter(|row| (first..=last).contains(row) && taken.iter().all(|other| (other - row).abs() >= ROW))
+            .min_by(|a, b| (a - wanted).abs().total_cmp(&(b - wanted).abs()))
+            .unwrap_or(wanted);
+        taken.push(row);
+        data.push(Primitive::Rect {
+            rect: Rect {
+                x: area.x + 1.,
+                y: row,
+                w: text_width(label, FONT) + 6.,
+                h: ROW - 1.,
+            },
+            color: theme.background.with_alpha(0.85),
+        });
+        data.push(text([area.x + 4., row], label, FONT, color, Align::Start, Align::Start));
+    }
+}
+
 pub(super) fn entries<'a>(labels: impl Iterator<Item = &'a String>, theme: &Theme) -> Vec<Entry> {
     labels
         .enumerate()

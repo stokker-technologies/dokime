@@ -391,8 +391,7 @@ impl Form {
         }
     }
     fn footer(&self, cx: &Context<Self>) -> Div {
-        // The body keeps a scrollbar gutter, so the footer ends on the same right edge as its rows.
-        let footer = h_flex().justify_end().gap_2().pr(crate::components::SCROLL_GUTTER);
+        let footer = h_flex().justify_end().gap_2();
         if self.disconnected {
             return footer;
         }

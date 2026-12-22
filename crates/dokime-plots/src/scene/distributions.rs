@@ -51,12 +51,10 @@ pub(super) fn histogram(p: &Histogram, f: Frame<'_>) -> Scene {
             }
             if hit {
                 let prefix = if p.series.len() > 1 { format!("{} · ", p.series[i].label) } else { String::new() };
-                let label = p
-                    .labels
-                    .get(i)
-                    .and_then(|labels| labels.get(n))
-                    .cloned()
-                    .unwrap_or_else(|| format!("{} – {}", ticks::number(b.lower), ticks::number(b.upper)));
+                let label = p.labels.get(i).and_then(|labels| labels.get(n)).cloned().unwrap_or_else(|| {
+                    let edge = |v| ticks::readout(v, b.upper - b.lower, AxisKind::Value);
+                    format!("{} – {}", edge(b.lower), edge(b.upper))
+                });
                 readings.push(format!("{prefix}{label}: {}", b.count));
             }
         }

@@ -152,6 +152,24 @@ pub fn install(cx: &mut App) {
         c.sidebar_border = c.border;
         c.sidebar_accent = c.accent;
         c.sidebar_accent_foreground = c.foreground;
+        // Code takes the app's own colours, so files and code blocks sit in either theme.
+        let syntax = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style.syntax;
+        let style = |color: Hsla| serde_json::from_value(serde_json::json!({ "color": color })).ok();
+        for slot in [&mut syntax.property, &mut syntax.tag, &mut syntax.type_, &mut syntax.function, &mut syntax.keyword] {
+            *slot = style(c.ring);
+        }
+        for slot in [&mut syntax.string, &mut syntax.string_escape, &mut syntax.string_special] {
+            *slot = style(c.success);
+        }
+        for slot in [&mut syntax.number, &mut syntax.boolean, &mut syntax.constant, &mut syntax.attribute] {
+            *slot = style(c.link);
+        }
+        for slot in [&mut syntax.comment, &mut syntax.comment_doc, &mut syntax.punctuation, &mut syntax.operator] {
+            *slot = style(c.muted_foreground);
+        }
+        syntax.punctuation_bracket = syntax.punctuation;
+        syntax.punctuation_delimiter = syntax.punctuation;
+        syntax.punctuation_special = syntax.punctuation;
     });
 }
 

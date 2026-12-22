@@ -6,13 +6,18 @@
 //
 // ***
 
-use super::{Arc, ArtifactMetadata, Artifacts, Listing, Picture};
-use crate::testing::{act, connected, open};
+use super::{Arc, ArtifactMetadata, Artifacts, Header, Listing, Picture};
+use crate::testing::{act, connected, open, wait};
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{RenderImage, Task, TestAppContext, Window, px, size};
+use gpui_kit::{RenderImage, Task, TestAppContext, Window, WindowHandle, base::Root, px, size};
 
 pub(super) fn shown(w: &Window, text: &str) -> bool {
     gpui_kit::base::test_support::texts(w).into_iter().any(|s| s.visible() && s.text() == text)
+}
+
+#[track_caller]
+pub(super) fn wait_shown(window: WindowHandle<Root>, cx: &mut TestAppContext, text: &str) {
+    wait(window, cx, text, |w, _| shown(w, text));
 }
 
 #[gpui_kit::test]
@@ -79,6 +84,7 @@ fn file_tree(cx: &mut TestAppContext) {
     });
     act(handle, cx, |w, cx| {
         assert!(w.find("find-text").visible());
+        assert!(w.find("find-text").bounds().top() > w.find("close-view").bounds().bottom());
         w.simulate_next_frame(cx);
         w.render_frame(cx);
         w.press("ctrl-f", cx);
@@ -162,15 +168,7 @@ fn folders(cx: &mut TestAppContext) {
     };
     // The host answers the drag; it does not know this execution's file, which stays where it was.
     act(handle, cx, |w, cx| drag(w, cx, "b.txt", "/logs 2"));
-    let mut notices = 0;
-    for _ in 0..1000 {
-        act(handle, cx, |w, cx| notices = w.notifications(cx).len());
-        if notices == 3 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert_eq!(notices, 3);
+    wait(handle, cx, "third notice", |w, cx| w.notifications(cx).len() == 3);
     // Folders made survive leaving the page, and a read-only execution offers none of this.
     let (handle, view) = open(cx, |w, cx| Artifacts::new(session.clone(), scope(), w.window_handle(), cx));
     load(&view, true, cx);
@@ -184,7 +182,7 @@ fn folders(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn image_controls(cx: &mut TestAppContext) {
     let (window, picture) = open(cx, |_, _| Picture {
-        thumb: false,
+        header: Some(Header::new("a.png", |_| {})),
         zoom: None,
         dark: true,
         error: None,
