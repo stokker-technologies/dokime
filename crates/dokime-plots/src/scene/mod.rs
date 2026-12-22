@@ -398,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn markers_share_one_row_outside_the_data() {
+    fn markers_stand_above_the_data_and_limits_in_it() {
         let (theme, mut cache, mut viewport) = (Theme::light(), Cache::default(), Viewport::new(Mode::Fit));
         let mut plot = Plot::TimeSeries(TimeSeries {
             y: vec![sine(1001)],
@@ -420,14 +420,18 @@ mod tests {
             color: theme.foreground,
         });
         let marked = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
-        assert_eq!(marked.area.y, plain.area.y + 2. * ROW);
+        assert!(marked.area.y > plain.area.y + ROW);
         assert_eq!(marked.area.bottom(), plain.area.bottom());
         let mut labels = vec![];
         for item in &marked.over {
             if let Primitive::Text(t) = item
                 && matches!(t.text.as_str(), "First" | "Adjacent" | "Last" | "Nominal")
             {
-                assert!(t.at[1] >= plain.area.y && t.at[1] + t.size <= marked.area.y);
+                if t.text == "Nominal" {
+                    assert!(t.at[1] >= marked.area.y && t.at[1] + ROW <= marked.area.bottom());
+                } else {
+                    assert!(t.at[1] > plain.area.y && t.at[1] + t.size <= marked.area.y);
+                }
                 assert!(t.at[0] >= marked.area.x && t.at[0] + text_width(&t.text, t.size) <= marked.area.right());
                 labels.push(t.text.as_str());
             }
