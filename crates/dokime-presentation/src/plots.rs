@@ -908,7 +908,6 @@ mod tests {
     }
     #[test]
     fn statistics_show_two_decimals_and_no_rounding_noise() {
-        use dokime_protocol::host::{PlotStatisticCell, PlotStatisticColumn, PlotStatisticRow, PlotStatistics};
         let cells = |row: &[(&str, value::Kind)]| {
             let data = PlotPayload {
                 series: vec![Default::default()],
