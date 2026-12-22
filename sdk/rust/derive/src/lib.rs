@@ -12,6 +12,7 @@
 /* === Modules === */
 
 mod message;
+mod parameters;
 mod rows;
 mod syntax;
 
@@ -65,10 +66,14 @@ pub fn record(input: TokenStream) -> TokenStream {
     expand(&parse_macro_input!(input as DeriveInput), Kind::Record)
 }
 
-/// A Template's Parameters From a Struct.
+/// A Template's Parameters From a Struct: Every Field States Its Label, and What Else Limits or Fills It.
+///
+/// `#[dokime(label = "Nominal Voltage", unit = "V", default = 12.0, min = 0, max = 60)]` also takes `sweep = [12.0, 24.0]`
+/// instead of a default, `choices`, `min_items`, `max_items` and a `File`'s `media_types`. A type of `Option<_>` makes a
+/// parameter optional, and `#[dokime(flatten)]` adds the parameters of another such struct.
 #[proc_macro_derive(Parameters, attributes(dokime))]
 pub fn parameters(input: TokenStream) -> TokenStream {
-    expand(&parse_macro_input!(input as DeriveInput), Kind::Message)
+    parameters::expand(&parse_macro_input!(input as DeriveInput)).unwrap_or_else(syn::Error::into_compile_error).into()
 }
 
 /* === Private Functions === */

@@ -34,10 +34,9 @@ use crate::plugin::{
 };
 use crate::wire::model;
 use crate::{
-    Context, Error, Message, OperationPolicy, Result,
+    Context, Error, OperationPolicy, Parameters, Result,
     authoring::{build_identifier, code_name, plugin_member},
     context::Executions,
-    data,
     message::Wire,
     operation::{self, Action},
     plugin::Prompt,
@@ -111,9 +110,9 @@ pub struct Template {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TemplateKind(TypeId);
 
-/// A template's parameters: explicit values, or the fields of a parameter message with their defaults.
+/// The parameters a template declares, as in `TemplateParameters::of::<SweepParameters>()`.
 #[derive(Default)]
-pub struct TemplateParameters(Vec<Parameter>, Option<String>);
+pub struct TemplateParameters(Vec<Parameter>);
 
 /// A stream a template captures: one it feeds, one its plugin declares, or another plugin's.
 pub struct TemplateStream(Captured);
@@ -230,27 +229,8 @@ impl Criterion {
 }
 
 impl TemplateParameters {
-    /// Each field of `T` becomes a parameter, its value in `defaults` the default.
-    pub fn of<T: Message>(defaults: T) -> Self {
-        match data::parameters(defaults) {
-            Ok(parameters) => Self(parameters, None),
-            Err(error) => Self(Vec::new(), Some(error.to_string())),
-        }
-    }
-}
-
-impl TemplateParameters {
-    pub(crate) fn into_parameters(self) -> Result<Vec<Parameter>> {
-        match self.1 {
-            Some(error) => Err(Error::Invalid(error)),
-            None => Ok(self.0),
-        }
-    }
-}
-
-impl<P: Into<Parameter>> FromIterator<P> for TemplateParameters {
-    fn from_iter<I: IntoIterator<Item = P>>(parameters: I) -> Self {
-        Self(parameters.into_iter().map(Into::into).collect(), None)
+    pub fn of<T: Parameters>() -> Self {
+        Self(T::declare())
     }
 }
 
@@ -326,7 +306,7 @@ impl Template {
             plugin_streams: Vec::new(),
             producers: Vec::new(),
             materialize: self.materialize,
-            errors: self.parameters.1.into_iter().collect(),
+            errors: Vec::new(),
             records: self.records,
             prompts: self.prompts.into_iter().map(Into::into).collect(),
             observers: self.observers,
@@ -744,74 +724,3 @@ fn rename(local: &mut String, names: &HashMap<String, String>) {
 }
 
 /* === Tests === */
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-
-    use super::Template;
-    use crate::parameters::{Count, Flag, Number, Numbers, Sweep};
-    use crate::{Parameter, parameter_expansion, parameter_expression, value};
-
-    #[test]
-    fn parameter_values_preserve_types_expansion_and_bounds() {
-        let parameters: [Parameter; 5] = [
-            Number {
-                unit: "V".into(),
-                default: Some(230.0),
-                min: Some(0.0),
-                max: Some(300.0),
-                ..Number::new("voltage", "Voltage")
-            }
-            .into(),
-            Count {
-                default: Some(u64::MAX),
-                ..Count::new("samples", "Samples")
-            }
-            .into(),
-            Flag {
-                default: Some(true),
-                ..Flag::new("enabled", "Enabled")
-            }
-            .into(),
-            Sweep {
-                values: vec![80.0, 100.0],
-                ..Sweep::new("loads", "Loads")
-            }
-            .into(),
-            Numbers {
-                values: vec![10.0, 20.0],
-                min_items: Some(1),
-                max_items: Some(8),
-                ..Numbers::new("ladder", "Ladder")
-            }
-            .into(),
-        ];
-        let template = Template {
-            id: "builders.test".into(),
-            label: "Builders".into(),
-            parameters: parameters.into_iter().collect(),
-            ..Template::of::<()>()
-        };
-        let parts = template.compose().parts("builders", &HashMap::new()).unwrap();
-        let values = parts.definition.parameters;
-        assert_eq!((values[0].min, values[0].max), (Some(0.0), Some(300.0)));
-        let literal = |index: usize| match values[index].expression.as_ref().unwrap().kind.as_ref().unwrap() {
-            parameter_expression::Kind::Literal(value) => value.kind.clone().unwrap(),
-            _ => panic!("Expected a Literal"),
-        };
-        assert_eq!(literal(0), value::Kind::Number(230.0));
-        assert_eq!(literal(1), value::Kind::UnsignedInteger(u64::MAX));
-        assert_eq!(literal(2), value::Kind::Boolean(true));
-        assert!(matches!(values[3].expansion.as_ref().unwrap().kind, Some(parameter_expansion::Kind::Cartesian(true))));
-        let Some(parameter_expression::Kind::Array(array)) = values[3].expression.as_ref().unwrap().kind.as_ref() else {
-            panic!("Expected a Sweep");
-        };
-        assert_eq!(array.values.len(), 2);
-        let value::Kind::List(list) = literal(4) else {
-            panic!("Expected a List");
-        };
-        assert_eq!(list.values[1].kind, Some(value::Kind::Number(20.0)));
-        assert_eq!((values[4].min_items, values[4].max_items), (Some(1), Some(8)));
-    }
-}

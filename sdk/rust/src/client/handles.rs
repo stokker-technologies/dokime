@@ -37,8 +37,8 @@ use tonic::Code;
 
 // Local Imports
 use super::mutations::{
-    self, ArtifactCreateOptions, CycleCreateOptions, CycleSealOptions, ExecutionCreateOptions, ExecutionSealOptions, ExecutionStartOptions,
-    ExecutionStopOptions, NoteCreateOptions,
+    self, ArtifactCreateOptions, CaseCreateOptions, CycleCreateOptions, CycleSealOptions, ExecutionCreateOptions, ExecutionSealOptions,
+    ExecutionStartOptions, ExecutionStopOptions, NoteCreateOptions,
 };
 use super::{
     CaseSummary, CycleFilter, CycleOrder, CycleSelection, CycleSummary, EvidenceSubject, ExecutionBinding, ExecutionDetail, ExecutionMode,
@@ -63,7 +63,8 @@ use super::{
 };
 use crate::{
     AnnotationOwner, AnnotationOwnerOwner, ArtifactMetadata, ArtifactScope, Classification, Client, Error, ExecutionNoteOwner,
-    FileReference, Message, Metadata, NoteWritable, OperatorNote, PageRequest, Plugin, Result, Termination, Value, annotation_owner_owner,
+    FileReference, Metadata, NoteWritable, OperatorNote, PageRequest, Parameters, Plugin, Result, Termination, Value,
+    annotation_owner_owner,
 };
 use harmos_protocol::host::{PluginEntry, PluginPlacement, PluginRemote, PluginState, PluginValue, plugin_placement};
 
@@ -500,10 +501,15 @@ impl Cases {
             .await?;
         page.cases.into_iter().map(|summary| Case::bind(self.client.clone(), summary, String::new())).collect()
     }
-    pub async fn materialize<T: 'static>(&self) -> Result<Vec<Case>> {
-        self.materialize_with::<T>(super::CaseMaterializeOptions::default()).await
+    /// Create one case per parameters value, as in `create::<LoadSweepTestTemplate>([SweepParameters { .. }])`.
+    ///
+    /// The value `()` states no parameter: the template's own defaults and sweeps decide its cases.
+    pub async fn create<T: 'static>(&self, cases: impl IntoIterator<Item = impl Parameters>) -> Result<Vec<Case>> {
+        self.create_with::<T>(cases, CaseCreateOptions::default()).await
     }
-    pub async fn materialize_with<T: 'static>(&self, options: super::CaseMaterializeOptions) -> Result<Vec<Case>> {
+    pub async fn create_with<T: 'static>(
+        &self, cases: impl IntoIterator<Item = impl Parameters>, options: CaseCreateOptions,
+    ) -> Result<Vec<Case>> {
         self.client.ensure_open()?;
         let mut matches = Vec::new();
         let owned = self.client.lifetime.owned.lock().await;
@@ -516,36 +522,36 @@ impl Cases {
         }
         drop(owned);
         if matches.len() != 1 {
-            return Err(invalid("Materialize Cases", "Register Exactly One Plugin Containing the Selected Template Type"));
+            return Err(invalid("Create Cases", "Register Exactly One Plugin Containing the Selected Template Type"));
         }
         let (suite_id, template_id) = matches.remove(0);
-        self.materialize_selection(suite_id, template_id, options).await
-    }
-    async fn materialize_selection(
-        &self, suite_id: String, template_id: String, options: super::CaseMaterializeOptions,
-    ) -> Result<Vec<Case>> {
-        let mut parameters = options.parameters.into_iter().collect::<Vec<_>>();
-        parameters.sort_by(|left, right| left.0.cmp(&right.0));
-        let selection = RegisteredSelection {
-            suite_id,
-            template_id,
-            parameters: parameters
-                .into_iter()
-                .map(|(key, values)| super::RegisteredSelectionParametersEntry {
-                    key,
-                    value: Some(super::SelectionValues { values }),
-                })
-                .collect(),
+        let selection = |case: _| {
+            let mut values = HashMap::new();
+            Parameters::write(case, &mut values);
+            let mut values = values.into_iter().collect::<Vec<_>>();
+            values.sort_by(|left, right| left.0.cmp(&right.0));
+            RegisteredSelection {
+                suite_id: suite_id.clone(),
+                template_id: template_id.clone(),
+                parameters: values
+                    .into_iter()
+                    .map(|(key, value)| super::RegisteredSelectionParametersEntry {
+                        key,
+                        value: Some(super::SelectionValues { values: vec![value] }),
+                    })
+                    .collect(),
+            }
         };
+        let selections = cases.into_iter().map(selection).collect::<Vec<_>>();
+        if selections.is_empty() {
+            return Err(invalid("Create Cases", "Pass at Least One Parameters Value, or () for the Template's Defaults"));
+        }
         let reply = self
             .client
             .resources
             .cases
             .create_with(
-                SelectionPlan {
-                    selections: vec![selection],
-                    ..Default::default()
-                },
+                SelectionPlan { selections, ..Default::default() },
                 false,
                 CasesCreateOptions {
                     request_id: Some(mutations::request_id(options.request_id)?),
@@ -558,7 +564,7 @@ impl Cases {
             .into_iter()
             .map(|case| {
                 if case.case_id.is_empty() {
-                    return Err(invalid("Materialize Cases", "Return a Case Identity"));
+                    return Err(invalid("Create Cases", "Return a Case Identity"));
                 }
                 Ok(Case {
                     client: self.client.clone(),
@@ -639,7 +645,7 @@ impl Case {
         self.template = value.template;
         Ok(())
     }
-    pub async fn parameters<T: Message>(&self) -> Result<T> {
+    pub async fn parameters<T: Parameters>(&self) -> Result<T> {
         self.client.ensure_open()?;
         let detail = self
             .client
@@ -675,7 +681,7 @@ impl Case {
                 Ok((parameter.name, value))
             })
             .collect::<Result<HashMap<String, Value>>>()?;
-        crate::data::decode(&values)
+        T::read(&values)
     }
 }
 

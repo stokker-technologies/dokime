@@ -34,7 +34,7 @@ use crate::context::{Execution, Local, LocalHost};
 use crate::operation::FutureResult;
 use crate::plugin::Window;
 use crate::stream::Sampler;
-use crate::template::{Parts, TemplateParameters};
+use crate::template::Parts;
 use crate::wire::host::evidence::{
     CapturedRecord, LogsAppendRequest, LogsAppendResponse, RecordsAppendRequest, RecordsAppendResponse, RecordsListRequest,
     RecordsListResponse,
@@ -44,7 +44,7 @@ use crate::wire::host::{
     BackendEnvironmentRequest, BackendEnvironmentResponse, EvidenceStatisticsRequest, EvidenceStatisticsResponse, PromptsCreateRequest,
     PromptsCreateResponse, Statistics,
 };
-use crate::{Classification, Context, Error, ExecutionProgressValue, Origin, PluginRun, Result, Severity, Termination};
+use crate::{Classification, Context, Error, ExecutionProgressValue, Origin, Parameters, PluginRun, Result, Severity, Termination};
 use crate::{Value, origin, plugin::Plugin, value};
 use harmos_protocol::host::{TimeGetRequest, TimeGetResponse, TimeSleepRequest, TimeSleepResponse};
 
@@ -67,8 +67,8 @@ const CANCEL: &str = "cancel";
 pub struct Harness {
     pub plugin: Plugin,
     pub template: String,
-    /// Overrides for declared parameter defaults.
-    pub parameters: TemplateParameters,
+    /// The case's parameters, as in `Case::of(SweepParameters { .. })`; by default every parameter's declared default.
+    pub parameters: Case,
     pub answers: Vec<Answer>,
     pub start: Timestamp,
 }
@@ -112,6 +112,10 @@ pub struct Sample<T> {
     pub at: Timestamp,
     pub value: T,
 }
+
+/// The parameters of the one case a harness runs: `Case::of(SweepParameters { .. })`, or every default.
+#[derive(Default)]
+pub struct Case(HashMap<String, Value>);
 
 pub(crate) struct Selected {
     pub plugin: String,
@@ -194,12 +198,20 @@ impl Answer {
     }
 }
 
+impl Case {
+    pub fn of(parameters: impl Parameters) -> Self {
+        let mut values = HashMap::new();
+        parameters.write(&mut values);
+        Self(values)
+    }
+}
+
 impl Harness {
     pub fn new(plugin: Plugin, template: impl Into<String>) -> Self {
         Self {
             plugin,
             template: template.into(),
-            parameters: TemplateParameters::default(),
+            parameters: Case::default(),
             answers: Vec::new(),
             start: Timestamp::default(),
         }
@@ -216,13 +228,7 @@ impl Harness {
             requirements,
             samplers,
         } = self.plugin.assemble().into_testing(&self.template)?;
-        let mut overrides = HashMap::new();
-        for parameter in self.parameters.into_parameters()? {
-            let name = parameter.metadata.map(|metadata| metadata.identifier).unwrap_or_default();
-            let value =
-                literal(parameter.expression).ok_or_else(|| Error::Invalid(format!("Test Template: Give Parameter {name} a Value")))?;
-            overrides.insert(name, value);
-        }
+        let Case(overrides) = self.parameters;
         let answers = self
             .answers
             .into_iter()
@@ -256,7 +262,7 @@ impl Harness {
             let value = match overrides.get(&name) {
                 Some(value) => value.clone(),
                 None => literal(parameter.expression.clone())
-                    .ok_or_else(|| Error::Invalid(format!("Test Template: Supply Parameter {name} With Harness::parameters")))?,
+                    .ok_or_else(|| Error::Invalid(format!("Test Template: Supply Parameter {name} With Case::of")))?,
             };
             resolved.insert(name, value);
         }
@@ -734,8 +740,7 @@ impl Memory {
         for sample in samples {
             let message = DynamicMessage::decode(descriptor.clone(), sample.payload.as_slice()).map_err(decode)?;
             let value = message.get_field(&member);
-            let number = numeric(value.as_ref()).ok_or_else(|| Error::Invalid(format!("Statistics: Field {field} Is Not Numeric")))?;
-            values.push((number, crate::data::scalar(value.as_ref())?));
+            values.push(numeric(value.as_ref()).ok_or_else(|| Error::Invalid(format!("Statistics: Field {field} Is Not Numeric")))?);
         }
         let sum = values.iter().map(|(number, _)| number).sum::<f64>();
         let number = |number: f64| Value { kind: Some(value::Kind::Number(number)) };
@@ -778,16 +783,18 @@ fn scoped(execution: &str) -> Result<()> {
     Ok(())
 }
 
-fn numeric(value: &prost_reflect::Value) -> Option<f64> {
-    match value {
-        prost_reflect::Value::F64(value) => Some(*value),
-        prost_reflect::Value::F32(value) => Some(f64::from(*value)),
-        prost_reflect::Value::I32(value) => Some(f64::from(*value)),
-        prost_reflect::Value::I64(value) => Some(*value as f64),
-        prost_reflect::Value::U32(value) => Some(f64::from(*value)),
-        prost_reflect::Value::U64(value) => Some(*value as f64),
-        _ => None,
-    }
+/// A Number for the Arithmetic Beside the Value as Its Field Holds It.
+fn numeric(value: &prost_reflect::Value) -> Option<(f64, Value)> {
+    let (number, kind) = match value {
+        prost_reflect::Value::F64(value) => (*value, value::Kind::Number(*value)),
+        prost_reflect::Value::F32(value) => (f64::from(*value), value::Kind::Number(f64::from(*value))),
+        prost_reflect::Value::I32(value) => (f64::from(*value), value::Kind::Integer(i64::from(*value))),
+        prost_reflect::Value::I64(value) => (*value as f64, value::Kind::Integer(*value)),
+        prost_reflect::Value::U32(value) => (f64::from(*value), value::Kind::UnsignedInteger(u64::from(*value))),
+        prost_reflect::Value::U64(value) => (*value as f64, value::Kind::UnsignedInteger(*value)),
+        _ => return None,
+    };
+    Some((number, Value { kind: Some(kind) }))
 }
 
 fn duration_ns(duration: prost_types::Duration) -> i64 {

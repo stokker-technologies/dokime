@@ -59,7 +59,7 @@ use crate::{
     data_expression, payload,
     rows::{Named, Record},
 };
-use crate::{Error, Message, Result, data, requests, requests::Wire};
+use crate::{Error, Parameters, Result, requests, requests::Wire};
 use crate::{
     EvidenceScope, ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, RecordsListResponse, Severity, Statistics,
     TraceabilityEntry, Value,
@@ -394,13 +394,9 @@ impl Context {
             .ok_or_else(|| Error::Invalid(format!("Missing Resource: {}", any::type_name::<T>())))
     }
 
-    pub fn parameters<T: Message>(&self) -> Result<T> {
-        data::decode(&self.test_case()?.parameters)
-    }
-
-    pub fn parameter<T: data::FromValue>(&self, identifier: &str) -> Result<T> {
-        T::from_parameter(self.test_case()?.parameters.get(identifier))
-            .map_err(|error| Error::Invalid(format!("Parameter {identifier}: {error}")))
+    /// This case's parameters, as in `ctx.parameters::<SweepParameters>()?`.
+    pub fn parameters<T: Parameters>(&self) -> Result<T> {
+        T::read(&self.test_case()?.parameters)
     }
 
     pub(crate) async fn operation_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
