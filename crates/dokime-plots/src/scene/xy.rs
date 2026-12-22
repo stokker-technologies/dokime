@@ -231,21 +231,21 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
                 radius: 4.0,
                 color: trace_color(trace, trace_index, theme),
             });
-            scene.readout.x = Some(ticks::cursor(x, viewport.x.span(), x_kind, plot.axes.time_origin, &x_ticks, cache.local_time));
+            let across = match plot.axes.time_origin {
+                None => ticks::reading(x, viewport.x.span(), x_kind, &x_ticks),
+                time => ticks::cursor(x, viewport.x.span(), x_kind, time, &x_ticks, cache.local_time),
+            };
             let mut lines = vec![
                 trace.label.clone(),
-                format!(
-                    "{} {}",
-                    plot.axes.x_label,
-                    ticks::cursor(x, viewport.x.span(), x_kind, plot.axes.time_origin, &x_ticks, cache.local_time)
-                ),
-                format!("{} {}", plot.axes.y_label, ticks::precision(y, viewport.y.span(), y_kind, &y_ticks)),
+                format!("{} {across}", plot.axes.x_label),
+                format!("{} {}", plot.axes.y_label, ticks::reading(y, viewport.y.span(), y_kind, &y_ticks)),
             ];
+            scene.readout.x = Some(across);
             if let (Some(by), Some(coloring)) = (&trace.color_by, &colorings[trace_index]) {
                 lines.push(format!(
                     "{} {}",
                     by.label,
-                    ticks::readout(by.values.get(index).copied().unwrap_or(f64::NAN), coloring.range.span(), AxisKind::Value)
+                    ticks::reading(by.values.get(index).copied().unwrap_or(f64::NAN), coloring.range.span(), AxisKind::Value, &[])
                 ));
             }
             tooltip(&lines, center, area, theme, &mut over);

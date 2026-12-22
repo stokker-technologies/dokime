@@ -620,7 +620,7 @@ pub fn span(node: &document::Node, tracks: u32) -> String {
     format!("--base:{base};--sm:{sm};--md:{md};--lg:{lg};--xl:{xl};grid-row:span {rows}")
 }
 
-pub fn table(rows: &[std::collections::BTreeMap<&str, String>]) -> (Vec<String>, Vec<Vec<String>>) {
+pub fn table(rows: &[std::collections::BTreeMap<&str, Quantity>]) -> (Vec<String>, Vec<Vec<Quantity>>) {
     let columns = rows.iter().flat_map(|r| r.keys().copied()).collect::<std::collections::BTreeSet<_>>();
     let values = rows.iter().map(|r| columns.iter().map(|k| r.get(k).cloned().unwrap_or_default()).collect()).collect();
     (columns.iter().map(|k| format::title(k)).collect(), values)

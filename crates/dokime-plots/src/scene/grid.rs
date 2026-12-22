@@ -94,8 +94,8 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
                     plot.x_label,
                     ticks::cursor(x, viewport.x.span(), kind(plot.axes.log_x), plot.axes.time_origin, &x_ticks, cache.local_time)
                 ),
-                format!("{} {}", plot.y_label, ticks::precision(y, viewport.y.span(), vertical_kind(&plot.axes), &y_ticks)),
-                format!("{} {}", plot.z_label, ticks::readout(value, z.span(), AxisKind::Value)),
+                format!("{} {}", plot.y_label, ticks::cursor(y, viewport.y.span(), vertical_kind(&plot.axes), None, &y_ticks, None)),
+                format!("{} {}", plot.z_label, ticks::reading(value, z.span(), AxisKind::Value, &z_ticks)),
             ];
             tooltip(&lines, cursor, area, theme, &mut over);
         }

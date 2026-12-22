@@ -363,8 +363,8 @@ fn details(key: &str, unit: &str, def: Option<&Parameter>) -> Vec<(String, Strin
     push("Type", kind.map(|t| format::title(&t.as_str_name().to_lowercase().replace("value_type_", ""))).unwrap_or_default());
     push("Unit", unit.to_owned());
     push("Required", if def.required { "Yes".into() } else { String::new() });
-    push("Minimum", def.min.map(|v| format::number(v, None, None)).unwrap_or_default());
-    push("Maximum", def.max.map(|v| format::number(v, None, None)).unwrap_or_default());
+    push("Minimum", def.min.map(format::full).unwrap_or_default());
+    push("Maximum", def.max.map(format::full).unwrap_or_default());
     push(
         "Allowed Values",
         if def.choices.is_empty() {

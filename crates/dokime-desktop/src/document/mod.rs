@@ -450,7 +450,7 @@ impl Document {
                                 rows: rows
                                     .iter()
                                     .map(|row| Row {
-                                        cells: keys.iter().map(|k| Cell::Text(row.get(k).cloned().unwrap_or_default().into())).collect(),
+                                        cells: keys.iter().map(|k| Cell::Value(row.get(k).cloned().unwrap_or_default())).collect(),
                                         open: None,
                                     })
                                     .collect(),
