@@ -233,6 +233,7 @@ pub fn quantity(value: &Quantity) -> AnyView {
 fn copyable((label, value): (String, Quantity)) -> AnyView {
     let full = value.to_string();
     let said = RwSignal::new(false);
+    let spoken = format!("Copy {full}");
     let copied = full.clone();
     let copy = move || {
         let _ = window().navigator().clipboard().write_text(&copied);
@@ -242,7 +243,7 @@ fn copyable((label, value): (String, Quantity)) -> AnyView {
     let enter = copy.clone();
     let name = label.clone();
     view! {
-        <tr class="copyable" tabindex="0" aria-label=format!("Copy {full}") on:click=move|_|copy()
+        <tr class="copyable" tabindex="0" aria-label=spoken on:click=move|_|copy()
             on:keydown=move|ev|if ev.key()=="Enter"{enter()}>
             <td title=name>{label}</td>
             <td title=move||(!said.get()).then(||full.clone())>{quantity(&value)}{move||said.get().then(||view!{<span class="copied" role="status">"Copied"</span>})}</td>
