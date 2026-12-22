@@ -119,7 +119,7 @@ impl CompactTable {
 /// What a click on a row copies: its last cell with text, named by its first.
 fn value(cells: &[Cell]) -> Option<(SharedString, SharedString)> {
     let texts = || cells.iter().map(Cell::text).enumerate().filter(|(_, text)| !text.is_empty());
-    let (last, value) = texts().last()?;
+    let (last, value) = texts().next_back()?;
     let label = texts().next().filter(|(first, _)| *first != last).map(|(_, text)| text).unwrap_or_default();
     Some((label, value))
 }
