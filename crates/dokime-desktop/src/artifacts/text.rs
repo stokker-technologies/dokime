@@ -754,6 +754,7 @@ impl Render for Viewer {
 mod tests {
     use super::{Arc, Cache, HighlightStyle, HighlightTheme, Index, Regex, Seek, SeekFrom, Task, TextSelection, Viewer, Write, overlay};
     use crate::artifacts::Header;
+    use crate::artifacts::tests::wait_shown;
     use crate::testing::{act, open};
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{ScrollDelta, TestAppContext, component::ActiveTheme, point, px, size};
@@ -769,25 +770,14 @@ mod tests {
         let (window, viewer) = open(cx, |w, cx| Viewer::init(Header::new("logs/a.log", |_| {}), Task::ready(()), Task::ready(()), w, cx));
         cx.simulate_window_resize(window.into(), size(px(1300.), px(900.)));
         cx.update(|cx| assert!(cx.theme().highlight_theme.style("property").is_some_and(|style| style.color == Some(cx.theme().ring))));
-        let wait = |cx: &mut TestAppContext, text: &str| {
-            for _ in 0..500 {
-                let mut found = false;
-                act(window, cx, |w, _| found = super::super::tests::shown(w, text));
-                if found {
-                    return;
-                }
-                std::thread::yield_now();
-            }
-            panic!("missing {text}")
-        };
-        wait(cx, "Reading…");
+        wait_shown(window, cx, "Reading…");
         viewer.update(cx, |v, cx| {
             v.cache = Some(cache.clone());
             v.append(index.lines, cx);
             cx.notify()
         });
-        wait(cx, "end match match");
-        wait(cx, "Live · 2050 Lines");
+        wait_shown(window, cx, "end match match");
+        wait_shown(window, cx, "Live · 2050 Lines");
         // One row: the name, the search in the middle, the actions.
         act(window, cx, |w, _| {
             let [name, find, close] = ["file-name", "find-text", "close-view"].map(|id| w.find(id).bounds());
@@ -795,19 +785,19 @@ mod tests {
             assert!((find.center().y - close.center().y).abs() < px(2.));
         });
         act(window, cx, |w, cx| w.scroll("log", ScrollDelta::Pixels(point(px(0.), px(400.))), cx));
-        wait(cx, "Paused · 2050 Lines");
+        wait_shown(window, cx, "Paused · 2050 Lines");
         act(window, cx, |w, cx| {
             w.click("find-text", cx);
             w.input("match", cx);
             w.press("enter", cx);
         });
-        wait(cx, "1 / 3");
-        wait(cx, "begin match");
+        wait_shown(window, cx, "1 / 3");
+        wait_shown(window, cx, "begin match");
         act(window, cx, |w, cx| w.press("shift-enter", cx));
-        wait(cx, "3 / 3");
-        wait(cx, "end match match");
+        wait_shown(window, cx, "3 / 3");
+        wait_shown(window, cx, "end match match");
         act(window, cx, |w, cx| w.click("previous", cx));
-        wait(cx, "2 / 3");
+        wait_shown(window, cx, "2 / 3");
         // The same field takes a regular expression, and says when it is not one.
         act(window, cx, |w, cx| {
             w.click("regex", cx);
@@ -815,16 +805,16 @@ mod tests {
             w.press("ctrl-a", cx);
             w.input("^(begin|end", cx);
         });
-        wait(cx, "Invalid Pattern");
+        wait_shown(window, cx, "Invalid Pattern");
         act(window, cx, |w, cx| w.input(")", cx));
-        wait(cx, "0 / 2");
+        wait_shown(window, cx, "0 / 2");
         act(window, cx, |w, cx| {
             w.press("ctrl-a", cx);
             w.input("END", cx);
         });
-        wait(cx, "0 / 1");
+        wait_shown(window, cx, "0 / 1");
         act(window, cx, |w, cx| w.press("alt-c", cx));
-        wait(cx, "No Matches");
+        wait_shown(window, cx, "No Matches");
         act(window, cx, |w, cx| w.click("follow", cx));
         let mut file = cache.file.reopen().unwrap();
         let mut offsets = cache.index.reopen().unwrap();
@@ -836,7 +826,7 @@ mod tests {
             v.append(index.lines, cx);
             cx.notify()
         });
-        wait(cx, "appended");
+        wait_shown(window, cx, "appended");
         act(window, cx, |w, cx| {
             w.click("wrap", cx);
             let bounds = w.find(("line", 2050usize)).bounds();
