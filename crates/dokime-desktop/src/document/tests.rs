@@ -609,7 +609,7 @@ fn record_details_compare_and_step(cx: &mut TestAppContext) {
     act(window, cx, |w, cx| {
         assert!(shows(w, "1 of 3") && shows(w, "7") && !shows(w, "8"));
         w.press("down", cx);
-        w.click("copy-record", cx);
+        w.click("copy-7", cx);
         let json = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
         assert!(json.contains("\"reading\": 7"), "{json}");
         w.press("up", cx);

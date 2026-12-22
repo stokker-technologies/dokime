@@ -63,9 +63,8 @@ article .description { color: var(--muted-foreground); font-size: 13px; margin: 
 article .card.legend { border: 1px solid var(--border); margin-top: 8px; overflow-x: auto }
 .legend tr { cursor: pointer }
 .legend tr.off { color: var(--muted-foreground) }
-.legend td { font-family: var(--brand-font-mono, monospace); white-space: nowrap }
-.legend td:first-child { font-family: inherit }
-.legend .unit { margin-left: 4px; font-size: 11px; color: var(--muted-foreground) }
+.legend td { white-space: nowrap }
+.unit { color: var(--muted-foreground) }
 .legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 8px; vertical-align: -1px }
 .legend tr.off .swatch { opacity: 0.35 }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px }
@@ -148,7 +147,6 @@ canvas { width: 100%; height: clamp(270px,35vh,460px); display: block; cursor: c
 .record table { font-size: 13px }
 .record :is(td,th) { padding: 5px 10px; min-width: 0; overflow-wrap: anywhere }
 .record td:first-child small { display: block; font-weight: 400 }
-.record td:nth-child(n+2) { font-family: var(--brand-font-mono, monospace) }
 .record td:nth-child(3) { color: var(--muted-foreground) }
 .record tr[data-changed=true] td:nth-child(2) { font-weight: 600 }
 .trace { padding: 10px 12px; font-size: 12px }
@@ -156,8 +154,11 @@ canvas { width: 100%; height: clamp(270px,35vh,460px); display: block; cursor: c
 .trace table { font-size: 12px; table-layout: fixed }
 .trace td { padding: 3px 6px 3px 0; min-width: 0; border-top: 0; overflow-wrap: anywhere }
 .trace td:first-child { width: 40%; font-weight: 400 }
-.trace td small { color: var(--muted-foreground) }
-.trace td:first-child, .trace pre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.trace pre { margin: 0; font: inherit; font-family: var(--brand-font-mono, monospace) }
-.trace td.copy { width: 28px; text-align: right; padding-right: 0 }
-.trace td.copy button { padding: 0 4px; font-size: 12px }
+.trace td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.trace td:last-child { font-family: var(--brand-font-mono, monospace) }
+.copyable { cursor: pointer }
+.copyable:focus-visible { outline: 1px solid var(--muted-foreground); outline-offset: -1px }
+.copyable td:last-child { position: relative }
+.copyable:is(:hover,:focus-visible) td:last-child:not(:has(.copied))::after { content: "⧉"; font-family: var(--brand-font-sans) }
+.copied,.copyable:is(:hover,:focus-visible) td:last-child:not(:has(.copied))::after { position: absolute; inset: 0 4px 0 auto; height: max-content; margin: auto 0; padding: 0 6px; font-size: 12px; background: var(--card); border-radius: var(--brand-radius) }
+.copied { font-family: var(--brand-font-sans); border: 1px solid var(--border) }

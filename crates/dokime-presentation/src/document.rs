@@ -8,7 +8,7 @@
 
 //! Assemble paged captures in declaration order, expanding each repeat in its own scope.
 
-use crate::format;
+use crate::{format, quantity::Quantity};
 use dokime_protocol::{
     host::{
         document_binding_result::Kind as Binding, document_card_body::Kind as Body, document_frame_frame::Kind as Frame,
@@ -50,7 +50,7 @@ pub struct Group<'a> {
 pub struct Tile<'a> {
     pub source: &'a DocumentSummaryTile,
     pub label: String,
-    pub text: String,
+    pub text: Quantity,
     pub exact: String,
     pub detail: &'a str,
     pub state: DocumentSummaryState,
@@ -93,7 +93,7 @@ fn reason(s: Option<&str>) -> Result<Option<&str>, &'static str> {
 }
 pub fn tile(t: &DocumentSummaryTile) -> Result<Tile<'_>, &'static str> {
     let m = t.metadata.as_ref().ok_or("Missing tile metadata")?;
-    let label = format::unit(&m.label, t.unit.as_deref().unwrap_or_default());
+    let label = m.label.clone();
     if let Some(detail) = reason(t.unavailable.as_deref())? {
         if t.value.is_some() || t.state.is_some() {
             return Err("Unavailable tile has a result");
@@ -109,6 +109,7 @@ pub fn tile(t: &DocumentSummaryTile) -> Result<Tile<'_>, &'static str> {
     }
     let mut exact = t.value.as_ref().map_or_else(|| "-".into(), cell);
     let mut text = exact.clone();
+    let shown;
     if let Some(v) = &t.value
         && let Some(n) = format::numeric(v)
     {
@@ -119,18 +120,21 @@ pub fn tile(t: &DocumentSummaryTile) -> Result<Tile<'_>, &'static str> {
         } else if float && text.len() > 12 {
             text = format::compact_decimal(&n.to_string())
         }
-        let suffix = match t.format() {
-            DocumentSummaryFormat::Percent => "%",
-            DocumentSummaryFormat::Duration => t.unit.as_deref().unwrap_or("s"),
-            _ => "",
+        let duration = t.format() == DocumentSummaryFormat::Duration;
+        let unit = match t.unit.as_deref().unwrap_or_default() {
+            _ if t.format() == DocumentSummaryFormat::Percent => "%",
+            "" if duration => "s",
+            unit => unit,
         };
-        text += suffix;
-        exact += suffix;
+        exact = Quantity::new(exact, unit).to_string();
+        shown = duration.then(|| Quantity::time(n, unit)).flatten().unwrap_or_else(|| Quantity::new(text, unit));
+    } else {
+        shown = text.into();
     }
     Ok(Tile {
         source: t,
         label,
-        text,
+        text: shown,
         exact,
         detail: &m.description,
         state: t.state(),
@@ -645,8 +649,8 @@ mod tests {
         let doc = assemble(&pages).unwrap();
         assert_eq!(doc.nodes[0].span(12), ([12; 5], 1));
         let Node::Card { groups, .. } = &doc.nodes[0] else { panic!() };
-        let values = groups[0].tiles.iter().map(|t| (t.label.as_str(), t.text.as_str())).collect::<Vec<_>>();
-        assert_eq!(values, [("Voltage", "12345.625"), ("Attempts", "9007199254740993")]);
+        let values = groups[0].tiles.iter().map(|t| (t.label.as_str(), t.text.to_string())).collect::<Vec<_>>();
+        assert_eq!(values, [("Voltage", "12345.625".to_owned()), ("Attempts", "9007199254740993".to_owned())]);
     }
 
     #[test]
@@ -661,13 +665,13 @@ mod tests {
             ..Default::default()
         };
         let v = tile(&t).unwrap();
-        assert_eq!(v.label, "Current [A]");
-        assert_eq!(v.text, "Unavailable");
+        assert_eq!(v.label, "Current");
+        assert_eq!(v.text.to_string(), "Unavailable");
         t.value = Some(Value {
             kind: Some(Kind::UnsignedInteger(u64::MAX)),
         });
         assert!(tile(&t).is_err());
         t.unavailable = None;
-        assert_eq!(tile(&t).unwrap().text, u64::MAX.to_string())
+        assert_eq!(tile(&t).unwrap().text.to_string(), format!("{} A", u64::MAX))
     }
 }

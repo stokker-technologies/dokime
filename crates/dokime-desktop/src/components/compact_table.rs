@@ -9,9 +9,12 @@
 //! The one compact table style: records, steps, statistics, comparisons and every other list of
 //! rows use these pieces, so headers, row heights and borders read the same everywhere.
 
-use component::{ActiveTheme, WindowExt, h_flex, v_flex};
+use component::{ActiveTheme, h_flex, v_flex};
+use dokime_presentation::quantity::Quantity;
 use gpui_kit::{base::TestSupportExt, prelude::FluentBuilder, *};
 use std::rc::Rc;
+
+use super::quantity;
 
 /// How wide a column is: in rems, so it follows the text size; as a part of the row; or the rest.
 #[derive(Clone, Copy)]
@@ -30,20 +33,21 @@ pub enum Cell {
     Text(SharedString),
     /// Numbers and times, in the monospaced face so columns line up.
     Mono(SharedString),
-    /// Text that stands out, such as a value that differs between compared runs.
-    Marked(SharedString),
-    /// A name with its unit symbol muted beside it.
-    Unit(SharedString, SharedString),
-    /// A measured value in the monospaced face with its unit symbol small and muted after it.
-    Value(SharedString, SharedString),
+    /// A value with its unit muted after it.
+    Value(Quantity),
+    /// A value that stands out, such as one that differs between compared runs.
+    Marked(Quantity),
     Element(AnyElement),
+    /// An element and the text it stands for, which a click on the row copies.
+    Named(AnyElement, SharedString),
 }
 
 impl Cell {
-    fn text(&self) -> Option<&SharedString> {
+    fn text(&self) -> SharedString {
         match self {
-            Cell::Text(text) | Cell::Mono(text) | Cell::Marked(text) | Cell::Unit(text, _) | Cell::Value(text, _) => Some(text),
-            Cell::Element(_) => None,
+            Cell::Text(text) | Cell::Mono(text) | Cell::Named(_, text) => text.clone(),
+            Cell::Value(value) | Cell::Marked(value) => value.to_string().into(),
+            Cell::Element(_) => SharedString::default(),
         }
     }
 }
@@ -52,7 +56,7 @@ pub type Open = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub struct Row {
     pub cells: Vec<Cell>,
-    /// What a click or tap on the row does; without one the row shows its full text.
+    /// What a click or tap on the row does; without one it copies the row's value.
     pub open: Option<Open>,
 }
 
@@ -67,15 +71,14 @@ pub struct CompactTable {
 impl CompactTable {
     pub fn render(self, cx: &App) -> Stateful<Div> {
         let widths: Vec<Width> = self.columns.iter().map(|c| c.width).collect();
-        let labels: Rc<[SharedString]> = self.columns.iter().map(|c| c.label.clone()).collect();
         let header = header_row(cx).children(self.columns.into_iter().map(|c| cell(c.width).child(c.label)));
         let rows = self.rows.into_iter().enumerate().map(|(index, row)| {
-            let open = row.open.or_else(|| details(&labels, &row.cells));
+            let copied = value(&row.cells);
             let chosen = self.selected == Some(index);
             let mut line = body_row(cx)
                 .id(("row", index))
                 .when(self.selected.is_some(), |line| {
-                    let name = row.cells.first().and_then(Cell::text).cloned().unwrap_or_default();
+                    let name = row.cells.first().map(Cell::text).unwrap_or_default();
                     line.aria_selected(chosen).aria_label(name)
                 })
                 .when(chosen, |line| line.bg(cx.theme().accent).font_weight(FontWeight::SEMIBOLD));
@@ -83,49 +86,37 @@ impl CompactTable {
                 line = line.child(match cell_value {
                     Cell::Text(text) => cell(*width).truncate().child(text),
                     Cell::Mono(text) => cell(*width).truncate().font_family(cx.theme().mono_font_family.clone()).child(text),
-                    Cell::Marked(text) => {
-                        cell(*width).truncate().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().warning).child(text)
+                    Cell::Value(value) => cell(*width).child(quantity(&value, cx)),
+                    Cell::Marked(value) => {
+                        cell(*width).font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().warning).child(quantity(&value, cx))
                     }
-                    Cell::Unit(text, unit) => cell(*width).child(
-                        h_flex()
-                            .gap_1()
-                            .min_w_0()
-                            .child(div().min_w_0().truncate().child(text))
-                            .child(div().flex_none().text_color(cx.theme().muted_foreground).child(unit)),
-                    ),
-                    Cell::Value(text, unit) => cell(*width).child(
-                        h_flex()
-                            .gap_1()
-                            .items_baseline()
-                            .min_w_0()
-                            .child(div().min_w_0().truncate().font_family(cx.theme().mono_font_family.clone()).child(text))
-                            .child(div().flex_none().text_xs().text_color(cx.theme().muted_foreground).child(unit)),
-                    ),
-                    Cell::Element(element) => cell(*width).child(element),
+                    Cell::Element(element) | Cell::Named(element, _) => cell(*width).child(element),
                 });
             }
-            line.when_some(open, |line, open| {
-                line.cursor_pointer().hover(|s| s.bg(cx.theme().table_hover)).on_click(move |_, window, cx| open(window, cx))
-            })
-            .test_support()
+            match (row.open, copied) {
+                (Some(open), _) => line
+                    .cursor_pointer()
+                    .hover(|s| s.bg(cx.theme().table_hover))
+                    .on_click(move |_, window, cx| open(window, cx))
+                    .test_support()
+                    .into_any_element(),
+                (None, Some((label, value))) => {
+                    let id = ("row", index).into();
+                    super::Copyable { row: line, id, label, value }.into_any_element()
+                }
+                (None, None) => line.test_support().into_any_element(),
+            }
         });
         frame(cx).id(self.id).child(header).children(rows)
     }
 }
 
-/// A click on a row copies its value: the last cell with text, the first when that is all
-/// there is, with a short note that it was copied.
-fn details(_: &Rc<[SharedString]>, cells: &[Cell]) -> Option<Open> {
-    let value = cells.iter().rev().find_map(|cell| cell.text().filter(|text| !text.is_empty()))?.clone();
-    Some(copy(value))
-}
-
-/// Copies `value` to the clipboard and says so briefly.
-pub fn copy(value: SharedString) -> Open {
-    Rc::new(move |window: &mut Window, cx: &mut App| {
-        cx.write_to_clipboard(ClipboardItem::new_string(value.to_string()));
-        window.push_notification(gpui_kit::component::notification::Notification::new().message("Copied to Clipboard").autohide(true), cx);
-    })
+/// What a click on a row copies: its last cell with text, named by its first.
+fn value(cells: &[Cell]) -> Option<(SharedString, SharedString)> {
+    let texts = || cells.iter().map(Cell::text).enumerate().filter(|(_, text)| !text.is_empty());
+    let (last, value) = texts().next_back()?;
+    let label = texts().next().filter(|(first, _)| *first != last).map(|(_, text)| text).unwrap_or_default();
+    Some((label, value))
 }
 
 /// A detail dialog's width: roomy on a desktop, never wider than the window.

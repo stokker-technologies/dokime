@@ -8,7 +8,7 @@
 
 //! Frozen subjects and evidence shared by saved report readers.
 
-use crate::{artifacts, cycle, document, format, records, traceability};
+use crate::{artifacts, cycle, document, format, quantity::Quantity, records, traceability};
 use dokime_protocol::{
     host::{evidence::CapturedRecord, *},
     model::{ArtifactMetadata, EvidenceScope, Metadata},
@@ -238,7 +238,7 @@ impl<'a> Report<'a> {
         let snapshots: Vec<_> = executions.flat_map(|e| &e.traceability).flat_map(|p| p.snapshots.iter().cloned()).collect();
         traceability::groups(&snapshots)
             .into_iter()
-            .map(|g| (g.title.into(), g.rows.into_iter().map(|r| (r.label, r.unit, r.text)).collect()))
+            .map(|g| (g.title.into(), g.rows.into_iter().map(|r| (r.label, r.value)).collect()))
             .collect()
     }
 
@@ -361,7 +361,7 @@ impl<'a> Subject<'a> {
             .filter(move |n| self.includes(n.scope.as_ref().and_then(|v| v.execution_id.as_deref())))
     }
 
-    pub fn steps(self, r: &Report<'a>) -> Vec<Vec<String>> {
+    pub fn steps(self, r: &Report<'a>) -> Vec<Vec<Quantity>> {
         self.executions(r)
             .iter()
             .filter_map(|e| e.steps.as_ref())
@@ -385,7 +385,7 @@ impl<'a> Subject<'a> {
         if let Some(e) = self.execution.and_then(detail) {
             let steps = self.execution.and_then(|e| e.steps.as_ref()).map_or(&[][..], |p| p.steps.as_slice());
             return [
-                cycle::progress(e, steps, None),
+                cycle::progress(e, steps, None).to_string(),
                 date(e.started_at),
                 e.outcome.as_ref().and_then(cycle::outcome).map_or("", |(_, reason)| reason).into(),
             ]
@@ -472,7 +472,7 @@ pub fn prompt(p: &PromptView) -> Option<Vec<String>> {
 }
 
 /// A traceability section's title and its rows of (label, unit, value).
-pub type TraceGroup = (String, Vec<(String, String, String)>);
+pub type TraceGroup = (String, Vec<(String, Quantity)>);
 
 pub struct Chart<'a> {
     pub context: Option<&'a dokime_protocol::model::Value>,

@@ -13,7 +13,6 @@ use crate::{
     connection::host,
     document::{Document, context},
 };
-use component::scroll::ScrollableElement as _;
 use dokime_client_internal::{DocumentPlotDefinition, DocumentScope, PlotWindow, PlotsSnapshotsWatchOptions};
 use dokime_plots::{
     color::Theme,
@@ -825,6 +824,7 @@ impl Statistics {
 impl Render for Statistics {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use crate::components::{Cell, Column, CompactTable, Row, Width};
+        use dokime_presentation::quantity::Quantity;
         let view = self.view.read(cx);
         let hidden = view.viewport().hidden;
         let Some(readout) = view.readout().cloned() else { return div().into_any_element() };
@@ -858,8 +858,7 @@ impl Render for Statistics {
                     .child(div().size(rems(0.6)).flex_none().rounded(px(2.)).bg(color))
                     .child(div().min_w_0().truncate().when(off, |d| d.text_color(muted)).child(row.label.clone().test_text(row.label)));
                 let mut cells = vec![Cell::Element(name.into_any_element())];
-                cells
-                    .extend(row.cells.into_iter().map(|v| Cell::Value(v.text.into(), dokime_presentation::format::symbol(&v.unit).into())));
+                cells.extend(row.cells.into_iter().map(|v| Cell::Value(Quantity::new(v.text, &v.unit))));
                 let view = self.view.clone();
                 Row {
                     cells,
@@ -867,23 +866,18 @@ impl Render for Statistics {
                 }
             })
             .collect();
-        div()
-            .id("statistics")
-            .w_full()
-            .min_w_0()
-            .overflow_x_scrollbar()
-            .child(
-                div().min_w(rems(width)).child(
-                    CompactTable {
-                        id: "statistics-table".into(),
-                        selected: None,
-                        columns,
-                        rows,
-                    }
-                    .render(cx),
-                ),
-            )
-            .into_any_element()
+        let table = CompactTable {
+            id: "statistics-table".into(),
+            selected: None,
+            columns,
+            rows,
+        };
+        crate::components::WideTable {
+            id: "statistics".into(),
+            width: rems(width),
+            table: table.render(cx).into_any_element(),
+        }
+        .into_any_element()
     }
 }
 

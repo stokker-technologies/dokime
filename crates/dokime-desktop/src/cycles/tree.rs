@@ -811,7 +811,8 @@ impl Shell {
                     s.cycle_id.as_ref() == item.cycle.map(|c| &c.cycle_id) && n.is_none_or(|n| n.id() == s.execution_id.as_deref())
                 });
                 let color = crate::components::tone_color(if waiting { Tone::Warning } else { tone }, cx);
-                let elapsed = detail.map(|e| cycle::progress(e, &[], Some(&std::time::SystemTime::now().into()))).unwrap_or_default();
+                let elapsed =
+                    detail.map(|e| cycle::progress(e, &[], Some(&std::time::SystemTime::now().into())).to_string()).unwrap_or_default();
                 // An execution is named by its place among the case's runs; its outcome is the icon
                 // and the Status column, never part of the name.
                 let name = if execution.is_some() { format!("Execution {}", item.attempt) } else { name };
@@ -830,7 +831,7 @@ impl Shell {
                     .child(Icon::new(if waiting { IconName::CircleAlert } else { icon }).small().text_color(color))
                     .child(div().ml_1().flex_1().min_w_0().truncate().child(name));
                 if n.is_some_and(|n| n.can_create(item.cycle.unwrap())) {
-                    row = row.child(button("new", IconName::Plus).tooltip("Re-Run"));
+                    row = row.child(button("new", IconName::RotateCw).tooltip("Re-Run"));
                 }
                 let suffix = if !full && n.is_none() || item.cycle.is_none() {
                     progress.clone()

@@ -8,7 +8,7 @@
 
 //! Decode evidence using the descriptors captured with the execution.
 
-use crate::format;
+use crate::{format, quantity::Quantity};
 use dokime_protocol::{
     host::{ExecutionDetail, ExecutionStep, RecordSchema, evidence::CapturedRecord, executions::SchemasGetResponse},
     model::{Metadata, Severity},
@@ -95,7 +95,7 @@ fn display_value(value: &Value, offset: UtcOffset, exact: bool) -> String {
             .filter(|(key, _)| visible(key))
             .map(|(key, v)| {
                 let (label, unit) = format::field(&key, "");
-                format!("{} {}", format::unit(&label, &unit), display_value(&v, offset, exact))
+                format!("{label} {}", Quantity::new(display_value(&v, offset, exact), &unit))
             })
             .collect::<Vec<_>>()
             .join(" · "),
@@ -154,12 +154,7 @@ pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, values: Vec<(S
     let mut rows = Vec::new();
     for (name, meta, value) in shown(r, schema, values) {
         let (label, unit) = field(&name, meta);
-        let mut text = display_value(&value, offset, false);
-        if !unit.is_empty() {
-            text.push(' ');
-            text.push_str(&unit);
-        }
-        rows.push((label, text));
+        rows.push((label, Quantity::new(display_value(&value, offset, false), &unit).to_string()));
     }
     if let Some(v) = &r.details {
         rows.push(("Details".into(), format::value(v, None)));
@@ -196,7 +191,7 @@ pub struct Details {
     pub description: String,
     pub message: String,
     /// When and where it was recorded, as label and value.
-    pub context: Vec<(&'static str, String)>,
+    pub context: Vec<(&'static str, Quantity)>,
     pub fields: Vec<DetailField>,
     /// Whether an earlier record of its type was there to compare with.
     pub compared: bool,
@@ -206,12 +201,11 @@ pub struct Details {
 pub struct DetailField {
     pub label: String,
     pub description: String,
-    pub unit: String,
-    pub value: String,
-    pub previous: String,
+    pub value: Quantity,
+    pub previous: Quantity,
     /// What changed since the previous record: a signed difference for numbers, otherwise a word.
     /// Empty when nothing did.
-    pub change: String,
+    pub change: Quantity,
 }
 
 /// One value of a payload. Nested messages are taken apart, so every value has a row of its own.
@@ -237,7 +231,7 @@ fn leaves(path: &str, prefix: &str, name: &str, meta: Option<&Metadata>, value: 
             path,
             label,
             description: meta.map(|m| m.description.clone()).unwrap_or_default(),
-            unit: format::symbol(&unit),
+            unit,
             value,
         }),
     }
@@ -253,31 +247,31 @@ impl Decoded<'_> {
     }
 }
 
-fn change(old: &Value, new: &Value) -> String {
+fn change(old: &Value, new: &Value, unit: &str) -> Quantity {
     let integer = |v: &Value| {
         let signed = v.as_i64().or(v.as_i32().map(i64::from)).map(i128::from);
         signed.or(v.as_u64().or(v.as_u32().map(u64::from)).map(i128::from))
     };
     let float = |v: &Value| v.as_f64().or(v.as_f32().map(f64::from));
     if old == new {
-        return String::new();
+        return Quantity::default();
     }
     if let Some((old, new)) = integer(old).zip(integer(new)) {
-        return format!("{:+}", new - old);
+        return Quantity::new(format!("{:+}", new - old), unit);
     }
     match float(old).zip(float(new)) {
-        Some((old, new)) if old.is_nan() && new.is_nan() => String::new(),
+        Some((old, new)) if old.is_nan() && new.is_nan() => Quantity::default(),
         Some((old, new)) if (new - old).is_finite() => {
-            format!("{}{}", if new > old { "+" } else { "" }, format::number(new - old, None, None))
+            Quantity::new(format!("{}{}", if new > old { "+" } else { "" }, format::number(new - old, None, None)), unit)
         }
         _ => "Changed".into(),
     }
 }
 
-fn elapsed(from: Option<&prost_types::Timestamp>, to: Option<&prost_types::Timestamp>) -> Option<String> {
+fn elapsed(from: Option<&prost_types::Timestamp>, to: Option<&prost_types::Timestamp>) -> Option<Quantity> {
     let (from, to) = (from?, to?);
     // Subtract Whole Seconds First: Epoch Seconds With Nanoseconds Do Not Fit a Double.
-    format::duration((to.seconds - from.seconds) as f64 + f64::from(to.nanos - from.nanos) * 1e-9)
+    Quantity::duration((to.seconds - from.seconds) as f64 + f64::from(to.nanos - from.nanos) * 1e-9)
 }
 
 pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
@@ -288,21 +282,23 @@ pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
     let label = |m: &Option<Metadata>| m.as_ref().map(|m| m.label.clone()).filter(|s| !s.is_empty());
     let test = place.execution.map(|e| [label(&e.admitted_suite), label(&e.admitted_template)].into_iter().flatten().collect::<Vec<_>>());
     let context = [
-        ("Time", at.map(|t| format!("{}.{:03}", format::timestamp(t, None, None, None, place.offset), t.nanos / 1_000_000))),
+        ("Time", at.map(|t| format!("{}.{:03}", format::timestamp(t, None, None, None, place.offset), t.nanos / 1_000_000).into())),
         ("Since Start", elapsed(place.execution.and_then(|e| e.started_at.as_ref()), at)),
         (
             "Step",
-            step.map(|s| format!("{} ({} of {})", label(&s.metadata).unwrap_or_else(|| "Step".into()), s.ordinal + 1, place.steps.len())),
+            step.map(|s| {
+                format!("{} ({} of {})", label(&s.metadata).unwrap_or_else(|| "Step".into()), s.ordinal + 1, place.steps.len()).into()
+            }),
         ),
         ("Since Step Start", step.and_then(|s| elapsed(s.started_at.as_ref(), at))),
-        ("Of This Type", Some(format!("{} of {}", place.number, place.count))),
+        ("Of This Type", Some(format!("{} of {}", place.number, place.count).into())),
         ("Since Previous", place.previous.as_ref().and_then(|p| elapsed(p.record.timestamp.as_ref(), at))),
         ("Received After", elapsed(at, r.received_at.as_ref())),
-        ("Test", test.map(|t| t.join(" · ")).filter(|s| !s.is_empty())),
+        ("Test", test.map(|t| t.join(" · ").into()).filter(|s: &Quantity| !s.is_empty())),
     ];
     let previous = place.previous.as_ref().filter(|p| p.payload.is_some());
     let mut old = previous.map(Decoded::leaves).unwrap_or_default();
-    let text = |leaf: &Leaf| display_value(&leaf.value, place.offset, true);
+    let text = |leaf: &Leaf| Quantity::new(display_value(&leaf.value, place.offset, true), &leaf.unit);
     let mut fields = Vec::new();
     for leaf in source.leaves() {
         let before = old.iter().position(|o| o.path == leaf.path).map(|i| old.remove(i));
@@ -310,13 +306,12 @@ pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
             value: text(&leaf),
             previous: before.as_ref().map(text).unwrap_or_default(),
             change: match &before {
-                Some(before) => change(&before.value, &leaf.value),
+                Some(before) => change(&before.value, &leaf.value, &leaf.unit),
                 None if previous.is_some() => "Added".into(),
-                None => String::new(),
+                None => Quantity::default(),
             },
             label: leaf.label,
             description: leaf.description,
-            unit: leaf.unit,
         });
     }
     if source.payload.is_none() {
@@ -331,7 +326,6 @@ pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
             change: "Removed".into(),
             label: leaf.label,
             description: leaf.description,
-            unit: leaf.unit,
             ..Default::default()
         }));
     }
@@ -555,7 +549,7 @@ mod tests {
                 offset: UtcOffset::UTC,
             },
         );
-        let context: Vec<_> = details.context.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let context: Vec<_> = details.context.iter().map(|(k, v)| (*k, v.to_string())).collect();
         assert_eq!(
             context,
             [
@@ -567,9 +561,10 @@ mod tests {
                 ("Since Previous", "2 s"),
                 ("Received After", "3 ms"),
             ]
+            .map(|(label, value)| (label, value.to_owned()))
         );
-        let rows: Vec<_> = details.fields.iter().map(|f| [&f.label, &f.value, &f.previous, &f.change].map(String::as_str)).collect();
-        assert_eq!(rows, [["Lines", "67", "40", "+27"], ["State", "up", "idle", "Changed"], ["Port · Speed", "", "7", "Removed"]]);
+        let rows: Vec<_> = details.fields.iter().map(|f| [f.label.clone(), f.value.to_string(), f.previous.to_string(), f.change.to_string()]).collect();
+        assert_eq!(rows, [["Lines", "67", "40", "+27"], ["State", "up", "idle", "Changed"], ["Port · Speed", "", "7", "Removed"]].map(|row| row.map(str::to_owned)));
         assert_eq!(details.fields[0].description, "Lines Read So Far");
         let json: serde_json::Value = serde_json::from_str(&json(&source)).unwrap();
         assert_eq!(json["fields"]["lines"], 67);

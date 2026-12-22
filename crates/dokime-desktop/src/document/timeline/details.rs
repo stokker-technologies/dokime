@@ -12,16 +12,17 @@
 use super::{Entry, Timeline, context, level};
 use crate::{
     client,
-    components::{Cell, Column, CompactTable, Row, SCROLL_GUTTER, Width, copy, detail_width},
+    components::{Cell, Column, CompactTable, Copyable, Row, SCROLL_GUTTER, Width, detail_width, whole_quantity},
     connection::host,
 };
 use dokime_client_internal as api;
-use dokime_presentation::records;
+use dokime_presentation::{quantity::Quantity, records};
 use gpui_kit::{
     base::{SelectableText, TestSupportExt, TestTextExt},
     component::{
         ActiveTheme, Disableable, IconName, Sizable, WindowExt,
         button::{Button, ButtonVariants},
+        clipboard::Clipboard,
         h_flex,
         scroll::ScrollableElement,
         v_flex,
@@ -224,20 +225,19 @@ impl Details {
             )
             .child(
                 h_flex().flex_none().gap_1().child(newer).child(older).child(
-                    Button::new("copy-record")
-                        .ghost()
+                    // Named for its record: it stays checked for a moment, and only for the copied one.
+                    Clipboard::new(SharedString::from(format!("copy-{}", entry.record.record_id)))
                         .small()
-                        .icon(IconName::Copy)
                         .tooltip("Copy as JSON")
                         .accessibility_label("Copy as JSON")
-                        .on_click(move |_, window, cx| {
+                        .value_fn(move |_, _| {
                             let payload = entry.payload();
-                            let json = records::json(&records::Decoded {
+                            records::json(&records::Decoded {
                                 record: &entry.record,
                                 schema: entry.schema(),
                                 payload: payload.as_ref(),
-                            });
-                            copy(json.into())(window, cx)
+                            })
+                            .into()
                         }),
                 ),
             )
@@ -245,14 +245,20 @@ impl Details {
 
     fn facts(&self, columns: u16, cx: &App) -> Div {
         let muted = cx.theme().muted_foreground;
-        div().grid().grid_cols(columns).gap_x_6().gap_y_1().children(self.shown.context.iter().enumerate().map(|(i, (label, value))| {
-            h_flex().min_w_0().items_start().gap_2().child(div().flex_none().w(rems(7.5)).text_color(muted).child(*label)).child(
-                div()
-                    .flex_1()
+        div().grid().grid_cols(columns).gap_x_6().gap_y_1().children(self.shown.context.iter().map(|(label, value)| {
+            let text = SharedString::from(value.to_string());
+            Copyable {
+                row: h_flex()
+                    .id(*label)
                     .min_w_0()
-                    .whitespace_normal()
-                    .child(SelectableText::new(("record-fact", i), value.clone()).test_text(value.clone())),
-            )
+                    .items_start()
+                    .gap_2()
+                    .child(div().flex_none().w(rems(7.5)).text_color(muted).child(*label))
+                    .child(whole_quantity(value, cx).flex_1().test_text(text.clone())),
+                id: (*label).into(),
+                label: (*label).into(),
+                value: text,
+            }
         }))
     }
 
@@ -280,42 +286,25 @@ impl Details {
             });
         }
         // Values wrap, so a long one is read in full.
-        let value = |text: &str, unit: &str| {
-            h_flex()
-                .min_w_0()
-                .items_baseline()
-                .gap_1()
-                .py_1()
-                .child(
-                    div()
-                        .min_w_0()
-                        .whitespace_normal()
-                        .font_family(theme.mono_font_family.clone())
-                        .child(text.to_owned())
-                        .test_text(text.to_owned()),
-                )
-                .when(!text.is_empty() && !unit.is_empty(), |el| {
-                    el.child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(unit.to_owned()))
-                })
-        };
+        let value = |value: &Quantity| whole_quantity(value, cx).py_1().whitespace_normal();
         // Without the Previous column, a removed field has nothing to show.
-        let rows = self.shown.fields.iter().filter(|f| compared || f.change != "Removed").map(|field| {
+        let rows = self.shown.fields.iter().filter(|f| compared || f.change != "Removed".into()).map(|field| {
             let label =
                 v_flex().min_w_0().py_1().whitespace_normal().child(field.label.clone()).when(!field.description.is_empty(), |el| {
                     el.child(div().text_xs().text_color(theme.muted_foreground).child(field.description.clone()))
                 });
-            let current = value(&field.value, &field.unit).when(!field.change.is_empty(), |el| el.font_weight(FontWeight::SEMIBOLD));
-            let mut cells = vec![Cell::Element(label.into_any_element()), Cell::Element(current.into_any_element())];
+            let text = SharedString::from(field.value.to_string());
+            let current = value(&field.value)
+                .when(!field.change.is_empty(), |el| el.font_weight(FontWeight::SEMIBOLD))
+                .test_text(text.clone());
+            // Only the label and the value are named: a click on the row copies the value.
+            let mut cells = vec![Cell::Named(label.into_any_element(), field.label.clone().into()), Cell::Named(current.into_any_element(), text)];
             if compared {
-                let previous = value(&field.previous, &field.unit).text_color(theme.muted_foreground);
+                let previous = value(&field.previous).text_color(theme.muted_foreground).test_text(field.previous.to_string());
                 cells.push(Cell::Element(previous.into_any_element()));
-                cells.push(Cell::Mono(field.change.clone().into()));
+                cells.push(Cell::Element(value(&field.change).test_text(field.change.to_string()).into_any_element()));
             }
-            let text = if field.value.is_empty() { &field.previous } else { &field.value };
-            Row {
-                cells,
-                open: Some(copy(text.clone().into())),
-            }
+            Row { cells, open: None }
         });
         CompactTable {
             id: "record-fields".into(),
