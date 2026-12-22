@@ -14,6 +14,8 @@ mod metric;
 pub use metric::*;
 mod status_pill;
 pub use status_pill::*;
+mod code;
+pub use code::*;
 mod path_pill;
 pub use path_pill::*;
 mod markdown;
