@@ -9,9 +9,9 @@
 
 using System.Collections;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Dokime.Plugins;
 using Google.Protobuf;
-using Google.Protobuf.Reflection;
 using Google.Protobuf.WellKnownTypes;
 using Harmos.Plugins;
 
@@ -30,34 +30,77 @@ public abstract class Observer
   public virtual string IntervalSetting => "";
   /// <summary>A plugin Duration setting that replaces the host's window length.</summary>
   public virtual string WindowSetting => "";
+  /// <summary>Ends the execution at the first failed sample, which otherwise stays a gap while sampling goes on.</summary>
+  public virtual bool Strict => false;
   /// <summary>The records it writes with <c>context.RecordAsync</c>.</summary>
   public virtual IReadOnlyList<RecordType> Records => [];
   /// <summary>Releases what this instance holds, once its sampling period ends.</summary>
   public virtual Task CloseAsync() => Task.CompletedTask;
 
-  internal abstract StreamType Observed
+  internal abstract IReadOnlyList<StreamType> Observed
   {
     get;
   }
-  internal abstract void Register(Registrar registrar, string stream, Func<Observer> create, Func<Harmos.Plugins.Context, Dokime.Operations.Context> context);
+  internal abstract void Register(Registrar registrar, IReadOnlyList<string> streams, Func<Observer> create, Func<Harmos.Plugins.Context, Dokime.Operations.Context> context);
+
+  /// <summary>Calls <c>RegisterWire</c> with the row class as a type parameter the library's own can bind to.</summary>
+  private protected void RegisterRow(System.Type owner, params object[] arguments) =>
+    owner.GetMethod("RegisterWire", BindingFlags.Instance | BindingFlags.NonPublic)!.MakeGenericMethod(Observed[0].Shape.Type)
+      .Invoke(this, BindingFlags.DoNotWrapExceptions, null, arguments, null);
 }
 
-/// <summary>Samples one row at a time, as in <c>class RailObserver : Observer&lt;Rail&gt;</c>.</summary>
-public abstract class Observer<T> : Observer where T : Stream<T>
+/// <summary>Samples one tick at a time: one stream, as in <c>class RailObserver : Observer&lt;Rail&gt;</c>, or several read
+/// together, as in <c>Observer&lt;(Rail, Heatsink)&gt;</c>.</summary>
+/// <remarks>In a tuple, a <c>Rail?</c> may answer no row, and an <c>IReadOnlyList&lt;Rail&gt;</c> any number of them.</remarks>
+public abstract class Observer<T> : Observer
 {
-  /// <summary>The stream it feeds; override it with <c>Rail.Named(...)</c> to feed another one with the same fields.</summary>
-  public virtual StreamType<T> Stream => (StreamType<T>)RowShape<T>.Current.Declared;
+  /// <summary>The streams it feeds, in the order of <typeparamref name="T"/>; override it with <c>Rail.Named(...)</c> to feed another
+  /// one with the same fields.</summary>
+  public virtual IReadOnlyList<StreamType> Streams => [.. Parts(typeof(T)).Select(Row)];
   public abstract Task<T> SampleAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default);
 
-  internal override StreamType Observed => Stream;
-  internal override void Register(Registrar registrar, string stream, Func<Observer> create, Func<Harmos.Plugins.Context, Dokime.Operations.Context> context) =>
-    Sampling<Observer<T>>.Register(typeof(Observer<T>), nameof(RegisterWire), registrar, stream, this, create, context);
+  internal override IReadOnlyList<StreamType> Observed
+  {
+    get
+    {
+      var rows = Parts(typeof(T)).Select(part => Row(part).Shape).ToArray();
+      return Streams is var streams && streams.Select(stream => stream.Shape).SequenceEqual(rows) ? streams
+        : throw new ArgumentException($"Declare Observer {GetType().Name}: List in Streams One of {string.Join(", ", rows.Select(row => row.Type.Name))}, in That Order");
+    }
+  }
 
-  private static void RegisterWire<TRow>(Registrar registrar, string stream, Observer declared, Sampling<Observer<T>> sampling,
-    Func<Harmos.Plugins.Context, Dokime.Operations.Context> context) where TRow : T, IMessage<TRow>, new() =>
-    registrar.Register<TRow>(stream, Duration.FromTimeSpan(declared.Interval),
-      raw => sampling.RunAsync(async observer => (TRow)await observer.SampleAsync(context(raw), raw.CancellationToken)), declared.Observed.Label,
-      declared.IntervalSetting, declared.WindowSetting, onStop: _ => sampling.CloseAsync());
+  internal override void Register(Registrar registrar, IReadOnlyList<string> streams, Func<Observer> create, Func<Harmos.Plugins.Context, Dokime.Operations.Context> context)
+  {
+    var sampling = new Sampling<Observer<T>>(create);
+    if (Observed[0].Shape.Type == typeof(T))
+    {
+      RegisterRow(typeof(Observer<T>), registrar, streams[0], sampling, context);
+      return;
+    }
+    registrar.Register([.. streams.Zip(Observed, (stream, declared) => new CollectionStream(stream, declared.Shape.Descriptor, declared.Label))],
+      Duration.FromTimeSpan(Interval), raw => sampling.RunAsync(async observer => Rows(await observer.SampleAsync(context(raw), raw.CancellationToken))),
+      IntervalSetting, WindowSetting, onStop: _ => sampling.CloseAsync(), strict: Strict);
+
+    IReadOnlyList<(string, IMessage)> Rows(T sampled) =>
+      [.. streams.SelectMany((stream, index) => (sampled is ITuple several ? several[index] : sampled) switch
+      {
+        null => [],
+        IMessage row => [(stream, row)],
+        var rows => ((IEnumerable)rows).Cast<IMessage>().Select(row => (stream, row)),
+      })];
+  }
+
+  private void RegisterWire<TRow>(Registrar registrar, string stream, Sampling<Observer<TRow>> sampling, Func<Harmos.Plugins.Context, Dokime.Operations.Context> context)
+    where TRow : IMessage<TRow>, new() =>
+    registrar.Register<TRow>(stream, Duration.FromTimeSpan(Interval),
+      raw => sampling.RunAsync(observer => observer.SampleAsync(context(raw), raw.CancellationToken)), Observed[0].Label,
+      IntervalSetting, WindowSetting, onStop: _ => sampling.CloseAsync(), strict: Strict);
+
+  // The Language Nests a Tuple's Eighth and Later Elements in Another Tuple.
+  private static IEnumerable<System.Type> Parts(System.Type type) => type.IsAssignableTo(typeof(ITuple))
+    ? type.GenericTypeArguments.SelectMany((part, index) => index == 7 ? Parts(part) : [part])
+    : [type];
+  private static StreamType Row(System.Type part) => part.GetInterface("IEnumerable`1")?.GenericTypeArguments[0] ?? part;
 }
 
 /// <summary>Answers a whole host window per call, one row per sample, for streams too fast to sample one at a time.</summary>
@@ -68,17 +111,15 @@ public abstract class WindowObserver<T> : Observer where T : Stream<T>
   public virtual StreamType<T> Stream => (StreamType<T>)RowShape<T>.Current.Declared;
   public abstract Task<IReadOnlyList<T>> SampleAsync(Dokime.Operations.Context context, SampleWindow window, CancellationToken cancellationToken = default);
 
-  internal override StreamType Observed => Stream;
-  internal override void Register(Registrar registrar, string stream, Func<Observer> create, Func<Harmos.Plugins.Context, Dokime.Operations.Context> context) =>
-    Sampling<WindowObserver<T>>.Register(typeof(WindowObserver<T>), nameof(RegisterWire), registrar, stream, this, create, context);
+  internal override IReadOnlyList<StreamType> Observed => [Stream];
+  internal override void Register(Registrar registrar, IReadOnlyList<string> streams, Func<Observer> create, Func<Harmos.Plugins.Context, Dokime.Operations.Context> context) =>
+    RegisterRow(typeof(WindowObserver<T>), registrar, streams[0], new Sampling<WindowObserver<T>>(create), context);
 
-  private static void RegisterWire<TRow>(Registrar registrar, string stream, Observer declared, Sampling<WindowObserver<T>> sampling,
-    Func<Harmos.Plugins.Context, Dokime.Operations.Context> context) where TRow : T, IMessage<TRow>, new() =>
-    registrar.Register<TRow, WindowColumns<T>>(stream, Duration.FromTimeSpan(declared.Interval), (raw, window) => sampling.RunAsync(async observer =>
-    {
-      var selected = new SampleWindow(window.Start.ToDateTimeOffset(), window.Period.ToTimeSpan(), window.Count);
-      return new WindowColumns<T>(await observer.SampleAsync(context(raw), selected, raw.CancellationToken));
-    }), declared.Observed.Label, declared.IntervalSetting, declared.WindowSetting, onStop: _ => sampling.CloseAsync());
+  private void RegisterWire<TRow>(Registrar registrar, string stream, Sampling<WindowObserver<TRow>> sampling,
+    Func<Harmos.Plugins.Context, Dokime.Operations.Context> context) where TRow : Stream<TRow>, IMessage<TRow>, new() =>
+    registrar.Register<TRow>(stream, Duration.FromTimeSpan(Interval), (raw, window) => sampling.RunAsync(observer =>
+      observer.SampleAsync(context(raw), new(window.Start.ToDateTimeOffset(), window.Period.ToTimeSpan(), window.Count), raw.CancellationToken)),
+      Stream.Label, IntervalSetting, WindowSetting, onStop: _ => sampling.CloseAsync(), strict: Strict);
 }
 
 /// <summary>The samples one <see cref="WindowObserver{T}"/> call answers.</summary>
@@ -146,11 +187,6 @@ internal sealed class Sampling<TObserver>(Func<Observer> create) where TObserver
   private readonly SemaphoreSlim gate = new(1);
   private TObserver? current;
 
-  internal static void Register(System.Type owner, string method, Registrar registrar, string stream, TObserver declared, Func<Observer> create,
-    Func<Harmos.Plugins.Context, Dokime.Operations.Context> context) =>
-    owner.GetMethod(method, BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(declared.Observed.Shape.Type)
-      .Invoke(null, BindingFlags.DoNotWrapExceptions, null, [registrar, stream, declared, new Sampling<TObserver>(create), context], null);
-
   internal async Task<TResult> RunAsync<TResult>(Func<TObserver, Task<TResult>> sample)
   {
     await gate.WaitAsync();
@@ -178,47 +214,5 @@ internal sealed class Sampling<TObserver>(Func<Observer> create) where TObserver
     {
       gate.Release();
     }
-  }
-}
-
-/// <summary>A window's rows as the columns message the library asks for; it goes once the library takes rows.</summary>
-internal sealed class WindowColumns<T> : IMessage<WindowColumns<T>> where T : Stream<T>
-{
-  private static readonly MessageDescriptor Columns = Describe();
-  private readonly IReadOnlyList<T> rows;
-  private int next;
-
-  public WindowColumns() : this([])
-  {
-  }
-  internal WindowColumns(IReadOnlyList<T> rows) => this.rows = rows;
-
-  /// <summary>The next field's values: the library reads every column once, in field order.</summary>
-  public IList Next => RowShape<T>.Current.Slots[next++].Column(rows);
-
-  MessageDescriptor IMessage.Descriptor => Columns;
-  void IMessage.MergeFrom(CodedInputStream input) => throw new NotSupportedException();
-  void IMessage<WindowColumns<T>>.MergeFrom(WindowColumns<T> other) => throw new NotSupportedException();
-  void IMessage.WriteTo(CodedOutputStream output) => throw new NotSupportedException();
-  int IMessage.CalculateSize() => throw new NotSupportedException();
-  WindowColumns<T> IDeepCloneable<WindowColumns<T>>.Clone() => throw new NotSupportedException();
-  public bool Equals(WindowColumns<T>? other) => ReferenceEquals(this, other);
-
-  private static MessageDescriptor Describe()
-  {
-    var row = RowShape<T>.Current.Descriptor;
-    var message = row.ToProto();
-    message.Name += "Columns";
-    message.OneofDecl.Clear();
-    foreach (var field in message.Field)
-    {
-      field.Label = FieldDescriptorProto.Types.Label.Repeated;
-      field.ClearOneofIndex();
-      field.ClearProto3Optional();
-    }
-    var file = new FileDescriptorProto { Name = $"{row.File.Package.Replace('.', '/')}/{message.Name}.proto", Package = row.File.Package, Syntax = "proto3", MessageType = { message } };
-    var names = Enumerable.Repeat(nameof(Next), message.Field.Count).ToArray();
-    var generated = new GeneratedClrTypeInfo(typeof(WindowColumns<T>), new MessageParser<WindowColumns<T>>(() => new()), names, null, null, null, null);
-    return FileDescriptor.FromGeneratedCode(file.ToByteArray(), [], new GeneratedClrTypeInfo(null, null, [generated])).MessageTypes[0];
   }
 }

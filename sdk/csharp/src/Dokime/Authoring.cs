@@ -176,7 +176,7 @@ internal sealed class Template
     var instance = Create();
     instance.Load(message, execution: false);
     var chosen = instance.Materialize();
-    var declared = Stored(Observers.Select(observer => (StreamSource)observer.Observed).Concat(Streams));
+    var declared = Stored(Observers.SelectMany(observer => observer.Observed).Select(stream => (StreamSource)stream).Concat(Streams));
     message.Streams.Add(chosen.Streams is null ? declared : Stored(chosen.Streams).Select(stream => declared.Contains(stream) ? stream
       : throw new ArgumentException($"Materialize Stream {stream}: List It on the Template First")));
     var steps = Select("Step", Steps, chosen.Steps?.Select(step => (step.Label, step.Handler, step.Identifier, step.Arguments)));

@@ -273,11 +273,10 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
   {
     foreach (var (index, observer) in template.Observers.Index())
     {
-      var stream = observer.Observed;
-      if (fed.GetValueOrDefault(Names.Stream(stream.Identifier)) != observer.GetType())
+      if (observer.Observed.Any(stream => fed.GetValueOrDefault(Names.Stream(stream.Identifier)) != observer.GetType()))
       {
-        var identity = Feed(stream, observer.GetType());
-        observer.Register(registrar, identity, () => template.Create().Observers[index], Operations);
+        var identities = observer.Observed.Select(stream => Feed(stream, observer.GetType())).ToArray();
+        observer.Register(registrar, identities, () => template.Create().Observers[index], Operations);
       }
       foreach (var record in observer.Records)
         Store(registrar, record);
