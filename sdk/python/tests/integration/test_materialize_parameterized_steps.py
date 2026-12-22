@@ -29,10 +29,12 @@ from dokime_sdk import Client, Plugin, ResultStatus, Suite
 from dokime_sdk.operations import OperationError, OperationPolicy, RetryPolicy
 from dokime_sdk.templates import (
     Context,
+    Field,
     Materialization,
     Observer,
     Parameter,
     Parameters,
+    Stream,
     Termination,
     TestTemplate,
     criterion,
@@ -120,19 +122,20 @@ class MaterializationStory(unittest.IsolatedAsyncioTestCase):
     async def test_plugin_observers_use_the_actual_plugin_without_execution_fields(self) -> None:
         contexts: list[dokime_sdk.operations.Context] = []
 
-        class ObserverPluginReading(Observer[int]):
-            identifier = "reading"
-            label = "Reading"
-            row = int
+        class Reading(Stream):
+            count: Field[int] = Field("Readings")
 
-            async def sample(self, ctx: dokime_sdk.operations.Context) -> int:
+        class ReadingObserver(Observer):
+            streams = (Reading,)
+
+            async def sample(self, ctx: dokime_sdk.operations.Context) -> Reading:
                 contexts.append(ctx)
                 owner = cast(ObserverPlugin, ctx.plugin)
                 owner.reading_count += 1
-                return owner.reading_count
+                return Reading(count=owner.reading_count)
 
         class ObserverPlugin(Plugin):
-            observers = (ObserverPluginReading,)
+            observers = (ReadingObserver,)
             version = "1.0.0"
 
             def __init__(self) -> None:
@@ -148,7 +151,7 @@ class MaterializationStory(unittest.IsolatedAsyncioTestCase):
         await definition.on_start(transport)
         for expected in (1, 2):
             result = await cast(Any, handler)(transport)
-            self.assertEqual(result.value, expected)
+            self.assertEqual(result.count, expected)
         for context in contexts:
             self.assertIs(context.plugin, author)
             self.assertFalse(hasattr(context, "execution"))

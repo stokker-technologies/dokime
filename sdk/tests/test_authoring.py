@@ -164,7 +164,6 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                 contracts = {record.metadata.identifier: record for record in records.records}
                 self.assertIn(f"{expected}.confirmation", contracts, language)
                 record = contracts[f"{expected}.confirmation"]
-                self.assertEqual(record.message, "google.protobuf.BoolValue", language)
 
                 # Register the Fixture and Wait on Host Readiness.
                 created = await client._transport.plugins.create(
@@ -198,15 +197,10 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                     async for progress in execution.run():
                         pass
                     self.assertEqual((await execution.seal()).status, ResultStatus.PASSED, language)
-                    self.assertTrue(
-                        await execution.records(record.metadata.identifier, row_type=bool).last(),
-                        language,
-                    )
-                    self.assertEqual(
-                        await execution.records(record.metadata.identifier, row_type=bool).count(),
-                        1,
-                        language,
-                    )
+                    confirmed = await execution.records(record.metadata.identifier).read()
+                    self.assertEqual(len(confirmed), 1, language)
+                    (field,) = confirmed[0].value.DESCRIPTOR.fields
+                    self.assertTrue(getattr(confirmed[0].value, field.name), language)
                     await cycle.seal()
                     if language == "rust":
                         # Read Frozen History Through the Rust Bound Client.

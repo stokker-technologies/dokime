@@ -43,7 +43,7 @@ from dokime_sdk._generated.proto.host.v1.executions_pb2 import ExecutionDetail
 from dokime_sdk._generated.proto.host.v1.files import uploads_pb2
 from dokime_sdk._generated.proto.host.v1.files.uploads_pb2_grpc import UploadsServicer, add_UploadsServicer_to_server
 from dokime_sdk.operations import OperationError
-from dokime_sdk.templates import Context, Document, Observer, Record, Section, Termination
+from dokime_sdk.templates import Context, Document, Field, Observer, Record, Section, Stream, Termination
 from dokime_sdk.templates import TestTemplate as Template
 
 # Type Checking Imports
@@ -238,29 +238,29 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(artifact.execution)
 
     async def test_client_and_scoped_callers_share_publication_and_record_queries(self) -> None:
-        class CaptureTestTemplateVoltage(Observer[float]):
-            identifier = "voltage"
-            label = "Voltage"
-            row = float
+        class Voltage(Stream):
+            volts: Field[float] = Field("Voltage", unit="V")
 
-            async def sample(self, ctx: operations.Context) -> float:
-                return 0.0
+        class VoltageObserver(Observer):
+            streams = (Voltage,)
 
-        flag = Record(bool, identifier="flag")
+            async def sample(self, ctx: operations.Context) -> Voltage:
+                return Voltage(volts=0.0)
+
+        class Flag(Record):
+            value: Field[bool] = Field("Flag")
 
         class CaptureTestTemplate(Template):
-            streams = (CaptureTestTemplateVoltage,)
-            records = (flag,)
+            observers = (VoltageObserver,)
+            records = (Flag,)
             execution_document = Document("Report")
 
         class CaptureSuite(Suite):
             templates = [CaptureTestTemplate]
 
         class CapturePlugin(Plugin):
-            observers = (CaptureTestTemplateVoltage,)
             version = "1.0.0"
             suites = [CaptureSuite]
-            records = (flag,)
 
         owner = CapturePlugin()
         channel = self.client._transport._owned_channel
@@ -283,18 +283,18 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await context.artifact("trace.json", b"{}", mime="test/json")).mime, "test/json")
 
         self.requests.clear()
-        rows = await execution.records("capture.flag", row_type=bool).read(limit=2)
+        rows = await execution.records("capture.flag", row_type=Flag).read(limit=2)
         client_requests = list(self.requests)
         self.requests.clear()
-        query = context.records(flag)
+        query = context.records(Flag)
         self.assertEqual(await query.read(limit=2), rows)
         self.assertEqual(self.requests, client_requests)
-        self.assertEqual([row.value for row in rows], [False, True])
+        self.assertEqual([row.value for row in rows], [Flag(value=False), Flag(value=True)])
         self.assertEqual(await query.count(), 2)
-        self.assertTrue(await query.last())
+        self.assertEqual(await query.last(), Flag(value=True))
         self.assertIs(context.termination, None)
         self.requests.clear()
-        statistics = await context.statistics(CaptureTestTemplateVoltage)
+        statistics = await context.statistics(Voltage.volts)
         self.assertEqual(
             (statistics.count, statistics.min, statistics.max, statistics.mean, statistics.stddev), (3, 1, 2**64 - 1, Fraction(7, 3), 1.25)
         )

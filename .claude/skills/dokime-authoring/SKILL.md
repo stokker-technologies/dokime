@@ -170,17 +170,35 @@ Benchmark templates isolate streams, plots, heavy observers and exact values.
 
 ## Python
 
-Import authoring values from `dokime_sdk.templates`. A template declares its inputs
-and evidence in three slots: `parameters` names one `Parameters` class, `streams`
-lists observer classes and qualified streams, and `records` lists the records its
-handlers write. Keep execution resources on the template instance and close them
-explicitly in cleanup. Keep unique evidence definitions with the owning template and
-share only definitions used by several templates.
+Import authoring values from `dokime_sdk.templates`. A stream or record is a class
+whose annotated `Field`s state each label and unit once; plots, tiles and tables read
+them, so do not repeat a label or unit there. The class name gives the identifier;
+state `identifier` only to keep a stored name. A template declares its inputs and
+evidence in slots: `parameters` names one `Parameters` class, `observers` lists its
+observers, which bring their own streams and records, `records` lists the records its
+handlers write, and `streams` only streams no listed observer writes. Keep execution
+resources on the template instance and close them explicitly in cleanup. Keep unique
+evidence definitions with the owning template and share only definitions used by
+several templates.
 
 ```python
-from dokime_sdk.templates import Context, Parameter, Parameters, Record, TestTemplate, step
+from dokime_sdk.templates import Context, Field, Observer, Parameter, Parameters, Record, Stream, TestTemplate, step
 
-FAULT = Record(int, identifier="fault", label="Fault")
+
+class Output(Stream):
+    voltage: Field[float] = Field("Output Voltage", unit="V")
+
+
+class Fault(Record):
+    code: Field[int] = Field("Fault Code")
+
+
+class OutputObserver(Observer):
+    streams = (Output,)
+    interval = 0.05
+
+    async def sample(self, ctx) -> Output:
+        return Output(voltage=await self.supply.voltage())
 
 
 class LoadParameters(Parameters):
@@ -190,20 +208,19 @@ class LoadParameters(Parameters):
 
 class LoadTestTemplate(TestTemplate):
     parameters = LoadParameters
-    streams = (Measurement,)
-    records = (FAULT,)
+    observers = (OutputObserver,)
+    records = (Fault,)
 
     @step("Apply Load")
     async def apply(self, ctx: Context) -> None:
         voltage = ctx.parameters(LoadParameters).ac_voltage_v
-        await ctx.record(FAULT, 0)
+        await ctx.record(Fault(code=0))
 ```
 
 `Parameter.unsigned_integer`, `flag` and `list` have the roles of Rust's `count`,
 `flag` and `numbers`; a list is one case's ordered input, while a sweep expands
-cases. A custom `@materialize` handler receives the same `Parameters` instance. List
-every template record in the plugin's `records` too. Plugin start refuses a
-`Parameter`, `Record`, `Stream` or observer class declared on the template body.
+cases. A custom `@materialize` handler receives the same `Parameters` instance.
+Plugin start refuses a `Parameter`, `Record`, `Stream` or observer class declared on the template body.
 A template can declare one optional `execution_document` and one optional
 `cycle_document`. Assign the same `Document` to both to reuse its sections.
 Documents compose `Trace`, the plot kinds (`TimeSeries`, `Xy`, `Contour`, ...),
@@ -226,8 +243,10 @@ Declare operation payloads as `Model` classes from `dokime_sdk.operations`: a
 handler annotates its `Request` class and returns that reply. Call the plugin's own
 operations typed, as in `await ctx.operation(Measure(channel=1))`; call operations
 other plugins serve by identifier with a dict, which returns a dict.
-Record, observer and stream rows take `Model` classes too; prefer them to hand-written
-protobuf messages. Queries and subscriptions return the declared row type.
+Refer to fields as `Output.voltage`; compare them to filter (`Fault.code == 3`) and align
+them with `Output.voltage.at(Fault, within=0.5)`. `Output.named("Channel 2",
+identifier="channel_2")` declares the same fields again. Queries and subscriptions
+return the declared class.
 Do not redirect Python environments or require context managers.
 
 ## C#

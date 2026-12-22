@@ -24,7 +24,8 @@ from .. import operations
 from .._authoring import Observer
 from .._generated.proto.host.v1.files.follows_pb2 import FollowedChunk
 from .._generated.proto.model.v1.files_pb2 import CAPTURE_GAP_REASON_REPLACED, CAPTURE_GAP_REASON_TRUNCATED
-from .._payloads import Model, Payload
+from .._names import build_identifier, build_label
+from .._rows import Field, Record, Stream
 from ._captures import Source
 
 # Type Checking Imports
@@ -49,16 +50,22 @@ class Line:
     text: str
 
 
-class LogMatch(Model, package="dokime.sdk"):
+class LogMatch(Record, package="dokime.sdk"):
     """One Pattern Hit: the Pattern's Name, the File and Line It Matched, and the Named Groups That Took Part."""
 
-    pattern: str
-    file: str
-    line: str
-    groups: dict[str, str]
+    pattern: Field[str] = Field("Pattern")
+    file: Field[str] = Field("File")
+    line: Field[str] = Field("Line")
+    groups: Field[dict[str, str]] = Field("Groups")
 
 
-class _Follower[T: Payload](Observer[T]):
+class LogHits(Stream, package="dokime.sdk"):
+    """What a Text Observer Samples Unless It Lists a Stream of Its Own."""
+
+    hits: Field[int] = Field("Matches")
+
+
+class _Follower(Observer):
     """Opens a Host Follow on the First Sample, Then Reads the Bytes the Source Gained on Each Sample."""
 
     source: ClassVar[Source]
@@ -81,12 +88,18 @@ class _Follower[T: Payload](Observer[T]):
         self._follow = self._owner = None
 
 
-class TextObserver(_Follower[int]):
-    """Splits the Source's New Bytes Into Complete Lines and Writes One `<observer>.match` Record per Pattern Hit."""
+class TextObserver(_Follower):
+    """Splits the Source's New Bytes Into Complete Lines and Writes One Record to `matches` per Pattern Hit.
 
-    row = int
+    A class that lists its own stream writes `async def sample(self, ctx, lines)` and returns that stream's row.
+    """
+
+    identifier: ClassVar[str] = ""
+    label: ClassVar[str] = ""
     patterns: ClassVar[Mapping[str, str]] = {}
     encoding: ClassVar[str] = "utf-8"
+    matches: ClassVar[type[LogMatch]]
+    """The Matches This Observer Writes: Read Them With `ctx.records(DeviceLog.matches)`."""
     _compiled: ClassVar[tuple[tuple[str, re.Pattern[str]], ...]] = ()
     # Each File Keeps Its Incremental Decoder and the Partial Line After Its Last Newline.
     _files: dict[str, tuple[codecs.IncrementalDecoder, str]] | None = None
@@ -95,8 +108,20 @@ class TextObserver(_Follower[int]):
         super().__init_subclass__()
         codecs.lookup(cls.encoding)
         cls._compiled = tuple((name, re.compile(pattern)) for name, pattern in cls.patterns.items())
+        if "identifier" not in vars(cls):
+            cls.identifier = build_identifier(cls.__name__)
+        if "label" not in vars(cls):
+            cls.label = build_label(cls.__name__)
+        cls.matches = LogMatch.named(f"{cls.label} Match", identifier=f"{cls.identifier}.match")
+        cls.records = (cls.matches, *vars(cls).get("records", ()))
+        if "streams" not in vars(cls):
+            cls.streams = (LogHits.named(cls.label, identifier=cls.identifier),)
 
-    async def _sample(self, ctx: operations.Context, *arguments: object) -> int:
+    @classmethod
+    def _windowed(cls) -> bool:
+        return False
+
+    async def _sample(self, ctx: operations.Context, *arguments: object) -> object:
         chunks = await self._chunks(ctx)
         files = self._files = {} if self._files is None else self._files
         lines: list[Line] = []
@@ -112,7 +137,7 @@ class TextObserver(_Follower[int]):
             files[chunk.path] = (decoder, partial)
         return await self.sample(ctx, lines)
 
-    async def sample(self, ctx: operations.Context, lines: list[Line]) -> int:
+    async def sample(self, ctx: operations.Context, lines: list[Line]) -> Stream:
         hits = 0
         for line in lines:
             for name, pattern in self._compiled:
@@ -120,18 +145,25 @@ class TextObserver(_Follower[int]):
                 if found is None:
                     continue
                 groups = {key: value for key, value in found.groupdict().items() if value is not None}
-                await ctx.record(ctx.plugin._matches[type(self)], LogMatch(pattern=name, file=line.path, line=line.text, groups=groups))
+                await ctx.record(self.matches(pattern=name, file=line.path, line=line.text, groups=groups))
                 hits += 1
-        return hits
+        (stream,) = self.streams
+        if not issubclass(stream, LogHits):
+            raise TypeError(f"Sample {type(self).__name__}: Write async def sample(self, ctx, lines) Returning {stream.__name__}")
+        return stream(hits=hits)
 
 
-class BinaryObserver[T: Payload = float](_Follower[T]):
-    """Hands the Bytes Every Selected File Gained Since the Previous Sample, Joined in File Order, to `sample`."""
+class BinaryObserver(_Follower):
+    """Hands the Bytes Every Selected File Gained Since the Previous Sample, Joined in File Order, to `sample(self, ctx, data)`."""
 
-    async def _sample(self, ctx: operations.Context, *arguments: object) -> T:
+    @classmethod
+    def _windowed(cls) -> bool:
+        return False
+
+    async def _sample(self, ctx: operations.Context, *arguments: object) -> object:
         return await self.sample(ctx, b"".join(chunk.data for chunk in await self._chunks(ctx)))
 
-    async def sample(self, ctx: operations.Context, data: bytes) -> T:
+    async def sample(self, ctx: operations.Context, data: bytes) -> Stream:
         raise NotImplementedError("Declare Binary Observer: Implement sample(ctx, data)")
 
 

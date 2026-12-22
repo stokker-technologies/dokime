@@ -18,12 +18,11 @@
 # Third Party Imports
 from dokime_sdk.operations import Context
 from dokime_sdk.templates import Observer, Window
-from google.protobuf.message import Message
 
 # isort: split
 
 # Local Imports
-from thermal_example.models import Counter, CounterColumns
+from thermal_example.models import Counter
 
 # Type Checking Imports
 
@@ -39,21 +38,20 @@ from thermal_example.models import Counter, CounterColumns
 # === Public Functions === #
 
 
-def counter(window: Window) -> Message:
-    return CounterColumns(value=[1_152_921_504_606_847_975] * window.count)  # ty: ignore[unknown-argument]  # Runtime-built message class; its fields are not in the stub.
+def counter(window: Window) -> dict[str, list[int]]:
+    return {"value": [1_152_921_504_606_847_975] * window.count}
 
 
-def channel(identifier: str) -> type[Observer[Message]]:
-    class CounterObserver(Observer[Message]):
-        row = Counter
-        columns = CounterColumns
-        interval_ms = 1
+def sampled(stream: type[Counter]) -> type[Observer]:
+    """The Observer of One Counter Among Several Alike."""
 
-        def sample(self, ctx: Context, window: Window) -> Message:
+    class CounterObserver(Observer):
+        streams = (stream,)
+        interval = 0.001
+
+        async def sample(self, ctx: Context, window: Window) -> dict[str, list[int]]:
             return counter(window)
 
-    CounterObserver.identifier = identifier
-    CounterObserver.label = identifier.replace("_", " ").title()
     return CounterObserver
 
 

@@ -31,6 +31,7 @@ from dokime_sdk._generated.proto.model.v1.plots_pb2 import PLOT_KIND_HEAT_STRIP,
 from dokime_sdk.operations import Model, OperationPolicy, Request, RetryPolicy, Visibility, operation
 from dokime_sdk.templates import (
     Document,
+    Field,
     Materialization,
     Observer,
     Parameter,
@@ -51,7 +52,6 @@ from dokime_sdk.templates import (
 
 # === Constants === #
 
-CONFIRMATION = Record(bool, label="Confirmation", identifier="confirmation")
 
 # === Types === #
 
@@ -74,8 +74,12 @@ class Hold(Request[None]):
     pass
 
 
+class Confirmation(Record):
+    confirmed: Field[bool] = Field("Confirmed")
+
+
 class ConfirmationTestTemplate(TestTemplate):
-    records = (CONFIRMATION,)
+    records = (Confirmation,)
 
     @step("Confirm")
     async def confirm(self, ctx: dokime_sdk.templates.Context) -> None:
@@ -93,7 +97,6 @@ class CaptureSuite(Suite):
 class ExamplePlugin(Plugin):
     version = "0.1.5"
     suites = [CaptureSuite]
-    records = (CONFIRMATION,)
 
 
 class AuthoringStory(unittest.TestCase):
@@ -105,21 +108,25 @@ class AuthoringStory(unittest.TestCase):
         with self.assertWarnsRegex(UserWarning, 'Card "Summary" in Section "Point".*Section "Setup" Already Uses "summary"'):
             Document("Report", sections=[setup, Section("Results", sections=[point])])
 
-    def test_at_builders_and_record_binding(self) -> None:
+    def test_declared_fields_name_themselves_in_expressions_and_filters(self) -> None:
+        class Readings(Stream):
+            distance: Field[float] = Field("Distance", unit="m")
+
+        class LinkChange(Record):
+            event: Field[str] = Field("Event")
+
         templates = dokime_sdk.templates
-        sampled = templates.field("readings", "value").label("Distance").at("reading")
-        bounded = sampled.within_s(0.5)
+        sampled = Readings.distance.at(LinkChange)
         self.assertFalse(sampled.message.transform.at.HasField("within_s"))
-        self.assertEqual(bounded.message.transform.at.within_s, 0.5)
-        self.assertEqual(bounded.message.label, "Distance")
-        self.assertRaises(ValueError, templates.field("readings", "value").within_s, 0.5)
-        plot = templates.Histogram(
-            y=sampled, filters=[templates.Filter(sampled.detail("event"), templates.FilterOperator.EQ, "disconnected")]
-        )
+        for within in (0.5, timedelta(milliseconds=500)):
+            self.assertEqual(Readings.distance.at(LinkChange, within=within).message.transform.at.within_s, 0.5)
+        plot = templates.Histogram(y=sampled, filters=[LinkChange.event == "disconnected"])
+        # An Unnamed Plot Takes the Declared Label, While the Expression Leaves It to the Host.
+        self.assertEqual((plot.message.metadata.label, plot.message.traces[0].y.label), ("Distance", ""))
         document = Document("Tracking", sections=[Section("Events", cards=[plot])])
-        reading = Record(str, identifier="reading")
 
         class ReadingsTestTemplate(TestTemplate):
+            records = (LinkChange,)
             execution_document = document
 
         class ReadingsSuite(Suite):
@@ -128,12 +135,53 @@ class AuthoringStory(unittest.TestCase):
         class ReadingsPlugin(Plugin):
             version = "1.0.0"
             suites = (ReadingsSuite,)
-            records = (reading,)
 
         bound = ReadingsPlugin()._suites[0].templates[0].definition().execution_document.sections[0].cards[0].plot
-        self.assertEqual(bound.traces[0].y.transform.at.record_type, "readings.reading")
-        self.assertEqual(bound.filters[0].expression.transform.input.transform.at.record_type, bound.traces[0].y.transform.at.record_type)
-        self.assertEqual(sampled.message.transform.at.record_type, "reading")
+        self.assertEqual(bound.traces[0].y.transform.at.record_type, "readings.link_change")
+        self.assertEqual(bound.filters[0].expression.record.identifier, "readings.link_change")
+        self.assertEqual(bound.filters[0].value.text, "disconnected")
+        self.assertEqual(sampled.message.transform.at.record_type, "link_change")
+        # A Comparison Is Never True or False, and a Mistyped Field Has No Expression.
+        with self.assertRaisesRegex(TypeError, "Pass It in a Plot's filters"):
+            bool(LinkChange.event == "connected")
+        with self.assertRaises(AttributeError):
+            getattr(LinkChange, "evnt")
+
+    def test_rows_hold_typed_values_and_refuse_mistakes(self) -> None:
+        class Rail(Stream):
+            label = "Output Rail"
+            voltage: Field[float] = Field("Output Voltage", unit="V")
+            fault: Field[str | None] = Field("Fault", default=None)
+
+        rail = Rail(voltage=12)
+        self.assertEqual((rail.voltage, rail.fault), (12.0, None))
+        self.assertEqual(rail, Rail(voltage=12.0))
+        self.assertEqual(repr(rail), "Rail(voltage=12.0, fault=None)")
+        self.assertEqual(Rail._decode(Rail._message().FromString(rail._encode().SerializeToString())), rail)
+        self.assertRaises(ValueError, Rail, voltag=1.0)
+        self.assertRaises(ValueError, Rail, voltage="high")
+        with self.assertRaisesRegex(AttributeError, "Build a New Rail"):
+            setattr(rail, "voltage", 1.0)
+        # Several Alike Share Their Fields and Row, Each Under Its Own Identity.
+        channels = [Rail.named(f"Channel {index}", identifier=f"channel_{index}") for index in range(2)]
+        self.assertEqual([channel.voltage.message.stream.identifier for channel in channels], ["channel_0", "channel_1"])
+        self.assertEqual([channel.label for channel in channels], ["Channel 0", "Channel 1"])
+        self.assertIs(channels[0]._message(), Rail._message())
+        self.assertNotEqual(channels[0](voltage=1.0), channels[1](voltage=1.0))
+        for body, error in (
+            ({"voltage": Field("Voltage")}, "Annotate voltage"),
+            ({"__annotations__": {"voltage": float}}, "Write voltage as"),
+            ({"__annotations__": {"named": Field[float]}, "named": Field("Name")}, "Rename the Field named"),
+        ):
+            self.assertRaisesRegex((TypeError, ValueError), error, type, "Mistaken", (Stream,), body)
+
+    def test_plain_functions_are_refused_where_they_are_written(self) -> None:
+        def blocking(self: object, ctx: object) -> bool:
+            return True
+
+        for decorate in (step("Blocking"), criterion("Blocking")):
+            self.assertRaisesRegex(TypeError, "async def.*asyncio.to_thread", decorate, blocking)
+        self.assertRaisesRegex(TypeError, "async def.*asyncio.to_thread", type, "Blocking", (Observer,), {"sample": blocking})
 
     def test_plugin_root_qualifies_explicit_and_derived_members_once(self) -> None:
         @operation("measure")
@@ -144,19 +192,23 @@ class AuthoringStory(unittest.TestCase):
         async def read(ctx: dokime_sdk.operations.Context, request: Read) -> Voltage:
             return Voltage(volts=request.channel)
 
-        class TrackingTestTemplateStatus(Observer[int]):
+        class Status(Stream):
             identifier = "example.status"
-            label = "Status"
-            row = int
+            value: Field[int] = Field("Status")
 
-            async def sample(self, ctx: dokime_sdk.operations.Context) -> int:
-                return 1
+        class StatusObserver(Observer):
+            streams = (Status,)
 
-        reading = Record(int, identifier="example.reading")
+            async def sample(self, ctx: dokime_sdk.operations.Context) -> Status:
+                return Status(value=1)
+
+        class Taken(Record):
+            identifier = "example.reading"
+            value: Field[int] = Field("Reading")
 
         class TrackingTestTemplate(TestTemplate):
-            streams = (TrackingTestTemplateStatus,)
-            records = (reading,)
+            observers = (StatusObserver,)
+            records = (Taken,)
             identifier = "example.layout.tracking"
             question = prompt("Continue?", identifier="example.question")
             execution_document = Document("Report", id="example.report")
@@ -173,13 +225,14 @@ class AuthoringStory(unittest.TestCase):
             identifier = "example.layout"
             templates = (TrackingTestTemplate,)
 
-        class QualifiedPluginSystem(Observer[int]):
-            identifier = "example.system"
-            label = "System"
-            row = int
+        class System(Stream):
+            value: Field[int] = Field("System")
 
-            async def sample(self, ctx: dokime_sdk.operations.Context) -> int:
-                return 1
+        class SystemObserver(Observer):
+            streams = (System,)
+
+            async def sample(self, ctx: dokime_sdk.operations.Context) -> System:
+                return System(value=1)
 
         class QualifiedPlugin(Plugin):
             identifier = "example"
@@ -187,16 +240,16 @@ class AuthoringStory(unittest.TestCase):
             suites = (LayoutSuite,)
             operations = (measure, read)
             # The Template Declares Its Record and Observer; the Plugin Lists Only the Observer No Template Uses.
-            observers = (QualifiedPluginSystem,)
+            observers = (SystemObserver,)
 
         plugin = QualifiedPlugin()
         template = plugin._suites[0].templates[0]
         self.assertEqual(plugin._suites[0].identifier, "example.layout")
         self.assertEqual(template.identifier, "example.layout.tracking")
-        self.assertEqual(template.resolve(reading), "example.reading")
+        self.assertEqual(template.resolve(Taken), "example.reading")
         self.assertEqual(template.resolve(TrackingTestTemplate.question), "example.question")
         self.assertEqual(template.resolve(TrackingTestTemplate.take), "example.take")
-        self.assertEqual(template.resolve(TrackingTestTemplateStatus), "example.status")
+        self.assertEqual(template.resolve(Status), "example.status")
         self.assertEqual(template.definition().execution_document.metadata.identifier, "example.report")
         self.assertEqual(template.build({}).message.steps[0].metadata.identifier, "example.channel")
         declarations = plugin.declarations()
@@ -288,28 +341,29 @@ class AuthoringStory(unittest.TestCase):
         template = plugin._suites[0].templates[0]
         self.assertEqual(plugin.identifier, "example")
         self.assertEqual(template.identifier, "example.capture.confirmation")
-        self.assertEqual(template.resolve(CONFIRMATION), "example.confirmation")
+        self.assertEqual(template.resolve(Confirmation), "example.confirmation")
         self.assertEqual(template.resolve(ConfirmationTestTemplate().confirm), "example.capture.confirmation.confirm")
         self.assertIsNone(ConfirmationTestTemplate.identifier)
-        self.assertEqual(CONFIRMATION.identifier, "confirmation")
+        self.assertEqual(Confirmation.identifier, "confirmation")
 
         class OtherSuite(Suite):
             templates = [ConfirmationTestTemplate]
 
         class OtherPlugin(ExamplePlugin):
             suites = [OtherSuite]
-            records = (CONFIRMATION,)
 
         other = OtherPlugin()._suites[0].templates[0]
-        self.assertEqual(other.resolve(CONFIRMATION), "other.confirmation")
+        self.assertEqual(other.resolve(Confirmation), "other.confirmation")
         self.assertEqual(template.identifier, "example.capture.confirmation")
         self.assertRaises(ValueError, other.resolve, "other.confirmation")
 
     def test_acronyms_suffixes_and_local_overrides(self) -> None:
-        reading = Record(int, identifier="rms")
+        class ReadRMSVoltage(Record):
+            volts: Field[float] = Field("Voltage")
 
         class ReadHTTPVoltageTestTemplate(TestTemplate):
             label = "Explicit Label"
+            records = (ReadRMSVoltage,)
 
             @step("Read", identifier="take")
             async def measure(self, ctx: dokime_sdk.templates.Context) -> None:
@@ -320,7 +374,6 @@ class AuthoringStory(unittest.TestCase):
 
         class HTTPPlugin(ExamplePlugin):
             suites = [HTTPAccuracySuite]
-            records = (reading,)
 
         plugin = HTTPPlugin()
         bound = plugin._suites[0]
@@ -329,7 +382,7 @@ class AuthoringStory(unittest.TestCase):
         self.assertEqual(bound.identifier, "http.http_accuracy")
         self.assertEqual(bound.label, "HTTP Accuracy")
         self.assertEqual(template.identifier, "http.http_accuracy.read_http_voltage")
-        self.assertEqual(template.resolve(reading), "http.rms")
+        self.assertEqual(template.resolve(ReadRMSVoltage), "http.read_rms_voltage")
         self.assertEqual(template.resolve(ReadHTTPVoltageTestTemplate.measure), "http.http_accuracy.read_http_voltage.take")
 
     def test_duplicate_empty_invalid_and_reused_members_fail(self) -> None:
@@ -340,23 +393,27 @@ class AuthoringStory(unittest.TestCase):
 
         class DuplicatePlugin(ExamplePlugin):
             suites = [CaptureSuite, CaptureSuite]
-            records = (CONFIRMATION, CONFIRMATION)
 
         self.assertRaises(ValueError, DuplicatePlugin)
 
     def test_templates_refuse_declarations_outside_their_slots(self) -> None:
-        class Reading(Observer[int]):
-            pass
+        class Unread(Stream):
+            value: Field[int] = Field("Value")
 
-        for member, slot in (
-            (Parameter.flag("Bare"), "Parameters Class"),
-            (Record(int, identifier="bare"), "records"),
-            (Stream("peer.bare"), "streams"),
-            (Reading, "streams"),
+        class Unwritten(Observer):
+            async def sample(self, ctx: dokime_sdk.operations.Context) -> Unread:
+                return Unread(value=1)
+
+        for body, action in (
+            ({"bare": Parameter.flag("Bare")}, "Parameters Class"),
+            ({"records": (Unread,)}, "List Record Classes in records"),
+            ({"streams": (Unwritten,)}, "List Stream Classes in streams"),
+            ({"streams": (Unread,)}, "List the Observer That Writes It"),
+            ({"observers": (Unwritten,)}, r"streams = \(Rail,\)"),
         ):
-            template = type("BareTestTemplate", (TestTemplate,), {"bare": member})
+            template = type("BareTestTemplate", (TestTemplate,), body)
             suite = type("BareSuite", (Suite,), {"templates": (template,)})
-            self.assertRaisesRegex(ValueError, f"Template's {slot}", type("BarePlugin", (ExamplePlugin,), {"suites": (suite,)}))
+            self.assertRaisesRegex((TypeError, ValueError), action, type("BarePlugin", (ExamplePlugin,), {"suites": (suite,)}))
 
     def test_materialization_uses_a_pure_instance_and_immutable_inputs(self) -> None:
         class ChannelsParameters(Parameters):
@@ -451,17 +508,20 @@ class AuthoringStory(unittest.TestCase):
         self.assertFalse(operations["evaluate"].replay_safe)
 
     def test_document_declarations_bind_copies_in_each_template_home(self) -> None:
-        class Temperature(Observer[float]):
-            label = "Temperature"
+        class Temperature(Stream):
+            ambient: Field[float] = Field("Ambient Temperature", unit="°C")
 
-            def sample(self, ctx: dokime_sdk.operations.Context) -> float:
-                return 20.0
+        class TemperatureObserver(Observer):
+            streams = (Temperature,)
 
-        plot = dokime_sdk.templates.TimeSeries("Temperature", y=Temperature.field())
+            async def sample(self, ctx: dokime_sdk.operations.Context) -> Temperature:
+                return Temperature(ambient=20.0)
+
+        plot = dokime_sdk.templates.TimeSeries("Temperature", y=Temperature.ambient)
         report = Document("Report", sections=[Section("Measurements", cards=[plot])])
 
         class ReportTestTemplate(TestTemplate):
-            streams = (Temperature,)
+            observers = (TemperatureObserver,)
             execution_document = report
             cycle_document = report
 
@@ -498,10 +558,14 @@ class AuthoringStory(unittest.TestCase):
 
 class HeatStripTests(unittest.TestCase):
     def test_heat_strip_authoring_preserves_defaults_and_operands(self) -> None:
-        samples = dokime_sdk.templates.Stream("example.samples")
+        class Cells(Stream):
+            value: Field[float] = Field("Value")
+            cell: Field[str] = Field("Cell")
+            facet: Field[str] = Field("Facet")
+
         templates = dokime_sdk.templates
-        value = templates.Trace(samples.field("value"))
-        plot = templates.HeatStrip(y=[value], cells=samples.field("cell"), facet=samples.field("facet"))
+        value = templates.Trace(Cells.value)
+        plot = templates.HeatStrip(y=[value], cells=Cells.cell, facet=Cells.facet)
         self.assertEqual(plot.message.kind, PLOT_KIND_HEAT_STRIP)
         self.assertEqual(plot.message.reduction, REDUCTION_LAST)
         self.assertEqual(plot.message.cell.stream.field, "cell")

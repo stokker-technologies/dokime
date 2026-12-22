@@ -26,7 +26,7 @@ from zipfile import BadZipFile, ZipFile
 
 # Third Party Imports
 # Local Imports
-from ._payloads import Model, Payload
+from ._rows import Record
 from ._values import RecordRow, SampleRow
 
 # Type Checking Imports
@@ -123,13 +123,13 @@ class OfflineExecution:
     def records(self, name: str, *, row_type: None = None) -> "OfflineRecords[Any]": ...
 
     @overload
-    def records[M: Model](self, name: str, *, row_type: type[M]) -> "OfflineRecords[M]": ...
+    def records[R: Record](self, name: str, *, row_type: type[R]) -> "OfflineRecords[R]": ...
 
-    def records(self, name: str, *, row_type: type[Model] | None = None) -> "OfflineRecords[Any]":
+    def records(self, name: str, *, row_type: type[Record] | None = None) -> "OfflineRecords[Any]":
         if name not in self._records:
             raise ValueError(f"Read Records: Select a Record Type This Execution Froze: {', '.join(self.record_types)}")
-        if row_type is not None and not (isinstance(row_type, type) and issubclass(row_type, Model)):
-            raise TypeError("Read Records: Supply a dokime_sdk Model Subclass as row_type")
+        if row_type is not None and not (isinstance(row_type, type) and issubclass(row_type, Record)):
+            raise TypeError("Read Records: Supply a Record Class as row_type")
         return OfflineRecords(self, name, row_type)
 
     def samples(self, stream: str, *, fields: Sequence[str] = ()) -> "OfflineSamples":
@@ -144,10 +144,10 @@ class OfflineExecution:
             return connection.execute(sql, parameters).fetchall()
 
 
-class OfflineRecords[T: Payload]:
+class OfflineRecords[T]:
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
-    def __init__(self, execution: OfflineExecution, name: str, row_type: type[Model] | None) -> None:
+    def __init__(self, execution: OfflineExecution, name: str, row_type: type[Record] | None) -> None:
         self._execution = execution
         self._name = name
         self._row_type = row_type
@@ -176,7 +176,7 @@ class OfflineRecords[T: Payload]:
             value = json.loads(text)
             if self._row_type is not None:
                 try:
-                    value = self._row_type.model_validate(value)
+                    value = self._row_type._holding(self._row_type._model.model_validate(value))
                 except ValueError as error:
                     raise ValueError(f"Read Records: Supply a row_type Matching the Frozen {self._name} Fields; {error}") from error
             rows.append(

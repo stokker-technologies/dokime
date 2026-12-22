@@ -22,8 +22,7 @@ from zipfile import ZipFile
 # Third Party Imports
 # Local Imports
 from dokime_sdk import Evidence, Plugin, ResultStatus, Suite, operations
-from dokime_sdk.operations import Model
-from dokime_sdk.templates import Context, Observer, Record, TestTemplate, criterion, step
+from dokime_sdk.templates import Context, Field, Observer, Record, Stream, TestTemplate, criterion, step
 
 # Type Checking Imports
 
@@ -36,43 +35,45 @@ from dokime_sdk.templates import Context, Observer, Record, TestTemplate, criter
 # === Classes === #
 
 
-class Reading(Model):
-    channel: str
-    level: float
-    note: str | None = None
+class Reading(Record):
+    channel: Field[str] = Field("Channel")
+    level: Field[float] = Field("Level", unit="V")
+    note: Field[str | None] = Field("Note", default=None)
 
 
-READING = Record(Reading, identifier="example.reading")
-FLAG = Record(bool, identifier="example.flag")
+class Flag(Record):
+    value: Field[bool] = Field("Flag")
 
 
-class Level(Observer[float]):
-    identifier = "level"
-    label = "Level"
-    row = float
-    interval_ms = 10
+class Level(Stream):
+    value: Field[float] = Field("Level")
+
+
+class LevelObserver(Observer):
+    streams = (Level,)
+    interval = 0.01
 
     def __init__(self) -> None:
         self.level = 0.0
 
-    def sample(self, ctx: operations.Context) -> float:
+    async def sample(self, ctx: operations.Context) -> Level:
         self.level += 0.5
-        return self.level
+        return Level(value=self.level)
 
 
 class CaptureTestTemplate(TestTemplate):
-    records = (READING, FLAG)
-    streams = (Level,)
+    observers = (LevelObserver,)
+    records = (Reading, Flag)
 
     @step("Capture")
     async def capture(self, ctx: Context) -> None:
-        await ctx.record(READING, Reading(channel="inlet", level=1.5))
-        await ctx.record(FLAG, True)
+        await ctx.record(Reading(channel="inlet", level=1.5))
+        await ctx.record(Flag(value=True))
         await ctx.sleep(0.05)
 
     @criterion("Captured")
     async def captured(self, ctx: Context) -> bool:
-        return await ctx.records(FLAG).last()
+        return (await ctx.records(Flag).last()).value
 
 
 class CaptureSuite(Suite):
@@ -83,8 +84,6 @@ class ExamplePlugin(Plugin):
     identifier = "example"
     version = "1.0.0"
     suites = (CaptureSuite,)
-    records = (READING, FLAG)
-    observers = (Level,)
 
 
 class SaveAndReopenEvidenceStory(IsolatedAsyncioTestCase):
@@ -111,9 +110,9 @@ class SaveAndReopenEvidenceStory(IsolatedAsyncioTestCase):
         saved.write_bytes(await cycle.evidence())
 
         # Read the Live Rows the Saved Copy Must Match
-        readings = await execution.records(READING).read()
-        levels = await execution.samples("example.level", row_type=float).collect()
-        frame = await execution.samples("example.level", fields=["value"]).to_polars()
+        readings = await execution.records(Reading).read()
+        levels = await execution.samples(Level).collect()
+        frame = await execution.samples(Level, fields=[Level.value]).to_polars()
 
         # Reopen the Saved Zip: Its One Execution Names the Frozen Records and Streams the Live One Lists
         (zipped,) = Evidence.open(saved).executions
@@ -122,7 +121,7 @@ class SaveAndReopenEvidenceStory(IsolatedAsyncioTestCase):
         self.assertEqual(zipped.streams, ("example.level",))
         self.assertEqual((execution.record_types, execution.streams), (zipped.record_types, zipped.streams))
 
-        # Records Read as the Host Serves Them, Validated Into a Model or as JSON
+        # Records Read as the Host Serves Them, as Their Class or as JSON
         self.assertEqual(zipped.records("example.reading", row_type=Reading).read(), readings)
         flags = zipped.records("example.flag")
         self.assertEqual(flags.count(), 1)
@@ -133,10 +132,10 @@ class SaveAndReopenEvidenceStory(IsolatedAsyncioTestCase):
         rows = samples.read()
         self.assertGreater(len(levels), 1)
         self.assertEqual([replace(row, value=None) for row in rows], [replace(row, value=None) for row in levels])
-        self.assertEqual([row.value for row in rows], [{"value": row.value} for row in levels])
+        self.assertEqual([row.value for row in rows], [{"value": row.value.value} for row in levels])
         self.assertEqual(samples.read(limit=2), rows[:2])
         self.assertEqual(samples.count(), len(levels))
-        self.assertEqual(samples.last(), {"value": levels[-1].value})
+        self.assertEqual(samples.last(), {"value": levels[-1].value.value})
         self.assertTrue(zipped.samples("example.level", fields=["value"]).to_polars().equals(frame))
 
         # Unknown Selectors Are Refused

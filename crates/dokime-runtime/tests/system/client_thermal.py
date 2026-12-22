@@ -98,7 +98,7 @@ async def journey(phase: str, url: str, expected: Path) -> None:
                     row.identifier,
                     row.sequence,
                     row.timestamp_ns,
-                    row.value.model_dump(),
+                    {"closed": row.value.closed},
                 )
                 for row in records
             ],
@@ -107,7 +107,7 @@ async def journey(phase: str, url: str, expected: Path) -> None:
                     row.identifier,
                     row.sequence,
                     row.timestamp_ns,
-                    row.value.model_dump(),
+                    {"celsius": row.value.celsius},
                 )
                 for row in samples
             ],

@@ -13,20 +13,12 @@
 # Standard Library Imports
 from collections.abc import Iterable
 from enum import IntEnum
-from typing import ClassVar, Self, cast
+from typing import ClassVar, cast
 
 # Third Party Imports
 # Local Imports
-from .._generated.proto.model.v1.expressions_pb2 import Aggregate as AggregateMessage
-from .._generated.proto.model.v1.expressions_pb2 import ArithmeticOperator as ArithmeticOperatorMessage
-from .._generated.proto.model.v1.expressions_pb2 import (
-    AtExpression,
-    DataExpression,
-    DocumentFilter,
-    FieldReference,
-    TransformExpression,
-)
-from .._generated.proto.model.v1.expressions_pb2 import FilterOperator as FilterOperatorMessage
+from .._expressions import Expression, Filter
+from .._generated.proto.model.v1.expressions_pb2 import DataExpression
 from .._generated.proto.model.v1.plots_pb2 import AxisScale as AxisScaleMessage
 from .._generated.proto.model.v1.plots_pb2 import BarArrangement as BarArrangementMessage
 from .._generated.proto.model.v1.plots_pb2 import ColorScale as ColorScaleMessage
@@ -43,7 +35,7 @@ from .._generated.proto.model.v1.plots_pb2 import ReferenceLine as ReferenceLine
 from .._generated.proto.model.v1.plots_pb2 import Trace as TraceMessage
 from .._generated.proto.model.v1.plots_pb2 import TraceAxis as TraceAxisMessage
 from .._generated.proto.model.v1.plots_pb2 import XyInterval as XyIntervalMessage
-from .._values import Scalar, encode
+from .._rows import Record
 
 # Type Checking Imports
 
@@ -103,147 +95,6 @@ class TraceAxis(IntEnum):
     RIGHT = TraceAxisMessage.Value("TRACE_AXIS_RIGHT")
 
 
-class Aggregate(IntEnum):
-    COUNT = AggregateMessage.Value("AGGREGATE_COUNT")
-    SUM = AggregateMessage.Value("AGGREGATE_SUM")
-    MIN = AggregateMessage.Value("AGGREGATE_MIN")
-    MAX = AggregateMessage.Value("AGGREGATE_MAX")
-    MEAN = AggregateMessage.Value("AGGREGATE_MEAN")
-    STDDEV = AggregateMessage.Value("AGGREGATE_STDDEV")
-    MEDIAN = AggregateMessage.Value("AGGREGATE_MEDIAN")
-    PERCENTILE = AggregateMessage.Value("AGGREGATE_PERCENTILE")
-    FIRST = AggregateMessage.Value("AGGREGATE_FIRST")
-    LAST = AggregateMessage.Value("AGGREGATE_LAST")
-    RMS = AggregateMessage.Value("AGGREGATE_RMS")
-
-
-class FilterOperator(IntEnum):
-    EQ = FilterOperatorMessage.Value("FILTER_OPERATOR_EQ")
-    NE = FilterOperatorMessage.Value("FILTER_OPERATOR_NE")
-    GT = FilterOperatorMessage.Value("FILTER_OPERATOR_GT")
-    GE = FilterOperatorMessage.Value("FILTER_OPERATOR_GE")
-    LT = FilterOperatorMessage.Value("FILTER_OPERATOR_LT")
-    LE = FilterOperatorMessage.Value("FILTER_OPERATOR_LE")
-    CONTAINS = FilterOperatorMessage.Value("FILTER_OPERATOR_CONTAINS")
-    EXISTS = FilterOperatorMessage.Value("FILTER_OPERATOR_EXISTS")
-
-
-class Expression:
-    def __init__(self, value: DataExpression) -> None:
-        if not isinstance(value, DataExpression):
-            raise TypeError("Expected a DataExpression")
-        self.message = value
-
-    def label(self, label: str) -> Self:
-        value = DataExpression()
-        value.CopyFrom(self.message)
-        value.label = label
-        return type(self)(value)
-
-    # Arithmetic Combines Row by Row; an Aggregate Operand Is One Value Over the Whole Run (`v - v.median()`).
-    def __add__(self, other: "Expression | float") -> Self:
-        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_ADD)
-
-    def __radd__(self, other: float) -> Self:
-        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_ADD, reflected=True)
-
-    def __sub__(self, other: "Expression | float") -> Self:
-        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_SUBTRACT)
-
-    def __rsub__(self, other: float) -> Self:
-        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_SUBTRACT, reflected=True)
-
-    def __mul__(self, other: "Expression | float") -> Self:
-        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_MULTIPLY)
-
-    def __rmul__(self, other: float) -> Self:
-        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_MULTIPLY, reflected=True)
-
-    def __truediv__(self, other: "Expression | float") -> Self:
-        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_DIVIDE)
-
-    def __rtruediv__(self, other: float) -> Self:
-        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_DIVIDE, reflected=True)
-
-    def _arithmetic(self, other: "Expression | float", operator: ArithmeticOperatorMessage, *, reflected: bool = False) -> Self:
-        if isinstance(other, Expression):
-            operand = other.message
-        elif isinstance(other, (int, float)) and not isinstance(other, bool):
-            operand = DataExpression()
-            operand.literal.number = float(other)
-        else:
-            raise TypeError("arithmetic combines an expression with an expression or a number")
-        left, right = (operand, self.message) if reflected else (self.message, operand)
-        value = DataExpression(label=self.message.label)
-        value.arithmetic.left.CopyFrom(left)
-        value.arithmetic.operator = operator
-        value.arithmetic.right.CopyFrom(right)
-        return type(self)(value)
-
-    def detail(self, name: str) -> Self:
-        return self._transform(TransformExpression(detail=name))
-
-    def at(self, record_type: str) -> Self:
-        return self._transform(TransformExpression(at=AtExpression(record_type=record_type)))
-
-    def within_s(self, tolerance_s: float) -> Self:
-        if self.message.WhichOneof("kind") != "transform" or self.message.transform.WhichOneof("kind") != "at":
-            raise ValueError("Set Within Seconds: Apply at Before within_s")
-        value = DataExpression()
-        value.CopyFrom(self.message)
-        value.transform.at.within_s = tolerance_s
-        return type(self)(value)
-
-    def per_case(self) -> Self:
-        return self._transform(TransformExpression(per_case=True))
-
-    def aggregate(self, kind: Aggregate, *, percentile: float = 0.0) -> Self:
-        value = DataExpression(label=self.message.label)
-        value.aggregate.input.CopyFrom(self.message)
-        value.aggregate.kind = cast(AggregateMessage, _enum(kind, Aggregate))
-        value.aggregate.percentile = percentile
-        return type(self)(value)
-
-    def percentile(self, rank: float) -> Self:
-        return self.aggregate(Aggregate.PERCENTILE, percentile=rank)
-
-    def _transform(self, transform: TransformExpression) -> Self:
-        value = DataExpression(label=self.message.label)
-        value.transform.CopyFrom(transform)
-        value.transform.input.CopyFrom(self.message)
-        return type(self)(value)
-
-    def count(self) -> Self:
-        return self.aggregate(Aggregate.COUNT)
-
-    def sum(self) -> Self:
-        return self.aggregate(Aggregate.SUM)
-
-    def min(self) -> Self:
-        return self.aggregate(Aggregate.MIN)
-
-    def max(self) -> Self:
-        return self.aggregate(Aggregate.MAX)
-
-    def mean(self) -> Self:
-        return self.aggregate(Aggregate.MEAN)
-
-    def std(self) -> Self:
-        return self.aggregate(Aggregate.STDDEV)
-
-    def median(self) -> Self:
-        return self.aggregate(Aggregate.MEDIAN)
-
-    def rms(self) -> Self:
-        return self.aggregate(Aggregate.RMS)
-
-    def first(self) -> Self:
-        return self.aggregate(Aggregate.FIRST)
-
-    def last(self) -> Self:
-        return self.aggregate(Aggregate.LAST)
-
-
 class Trace:
     """One Plotted Value: Its Own Y, Optional Z and Colour, Drawn Against the Plot's Axes."""
 
@@ -257,6 +108,8 @@ class Trace:
         axis: TraceAxis = TraceAxis.LEFT,
     ) -> None:
         self.message = TraceMessage(axis=cast(TraceAxisMessage, _enum(axis, TraceAxis)))
+        titled = z if z is not None else y
+        self._title = titled._title if isinstance(titled, Expression) else ""
         if y is not None:
             self.message.y.CopyFrom(_expression(y))
         if z is not None:
@@ -264,17 +117,6 @@ class Trace:
         if color is not None:
             self.message.color.CopyFrom(_expression(color))
             self.message.color_scale = cast(ColorScaleMessage, _enum(color_scale, ColorScale))
-
-
-class Filter:
-    """Keeps the Rows Whose Expression Satisfies the Operator Against the Value."""
-
-    def __init__(self, expression: Expression, operator: FilterOperator, value: Scalar = None) -> None:
-        self.message = DocumentFilter(
-            expression=_expression(expression),
-            operator=cast(FilterOperatorMessage, _enum(operator, FilterOperator)),
-            value=encode(value),
-        )
 
 
 class GridAxisEntry:
@@ -362,6 +204,7 @@ class Plot:
         if type(self) is Plot:
             raise TypeError("Choose a Plot Kind, Such as TimeSeries or Xy")
         message = PlotMessage(kind=cast(PlotKind, PlotKind.Value(f"PLOT_KIND_{self.KIND}")), unit=unit)
+        self._title = ""
         for trace in [y] if isinstance(y, (Expression, Trace)) else y:
             if isinstance(trace, Expression):
                 trace = Trace(trace)
@@ -370,6 +213,7 @@ class Plot:
             if self.KIND != "CONTOUR" and trace.message.HasField("z"):
                 raise ValueError("Use Trace z Only in a Contour")
             message.traces.add().CopyFrom(trace.message)
+            self._title = self._title or trace._title
         message.filters.extend(_value_of(item, Filter).message for item in filters)
         self.message = message
         self.columns = columns
@@ -384,7 +228,7 @@ class Plot:
 
         message = self.message
         for name, value in options.items():
-            if value is None or value == ():
+            if value is None or (isinstance(value, tuple) and not value):
                 continue
             if name in _EXPRESSIONS:
                 getattr(message, _EXPRESSIONS[name]).CopyFrom(_expression(cast(Expression, value)))
@@ -401,14 +245,16 @@ class Plot:
             elif name == "reference_bands":
                 message.reference_bands.extend(_value_of(band, ReferenceBand).message for band in cast(Iterable[object], value))
             elif name == "markers":
-                message.marker_records.extend(cast(Iterable[str], value))
+                message.marker_records.extend(
+                    record if isinstance(record, str) else record.identifier for record in cast("Iterable[type[Record] | str]", value)
+                )
             else:
                 setattr(message, _NUMBERS[name], value)
         label = self._label
         if label is None:
             first = message.traces[0] if message.traces else None
             expression = (first.z if first.HasField("z") else first.y) if first is not None else message.x
-            label = expression_label(expression)
+            label = self._title or expression_label(expression)
         message.metadata.CopyFrom(metadata(label))
         if self._id is not None:
             message.metadata.identifier = self._id
@@ -437,7 +283,7 @@ class TimeSeries(Plot):
         display_points: int | None = None,
         reference_lines: Iterable[ReferenceLine] = (),
         reference_bands: Iterable[ReferenceBand] = (),
-        markers: Iterable[str] = (),
+        markers: "Iterable[type[Record] | str]" = (),
     ) -> None:
         super().__init__(label, y=y, id=id, description=description, unit=unit, columns=columns, rows=rows, filters=filters)
         self._options(
@@ -732,11 +578,6 @@ class BoxPlot(Plot):
 
 
 # === Public Functions === #
-
-
-def field(stream: str, name: str) -> Expression:
-    return Expression(DataExpression(stream=FieldReference(identifier=stream, field=name)))
-
 
 # === Private Functions === #
 

@@ -21,12 +21,9 @@ from unittest.mock import AsyncMock
 
 # Third Party Imports
 import harmos.plugin
-from google.protobuf import descriptor_pool, message_factory
-from google.protobuf.descriptor_pb2 import FieldDescriptorProto, FileDescriptorProto
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
-from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue
 from grpc.aio import insecure_channel
 from harmos import VISIBILITY_PROTECTED
 from harmos._columns import columns_type
@@ -50,9 +47,9 @@ from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppe
 from dokime_sdk._generated.proto.host.v1.evidence.samples_pb2 import SamplesListResponse
 from dokime_sdk._generated.proto.host.v1.executions.schemas_pb2 import SchemasGetResponse
 from dokime_sdk._generated.proto.host.v1.executions_pb2 import ExecutionDetail, FrozenSchemas
-from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
+from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts, StreamContracts
 from dokime_sdk.operations import OperationError, Visibility, operation
-from dokime_sdk.templates import Context, Observer, Record, Stream, TestTemplate, Window, criterion, prompt, step
+from dokime_sdk.templates import Context, Field, Observer, Record, Stream, TestTemplate, Window, criterion, prompt, step
 
 # Type Checking Imports
 
@@ -132,43 +129,34 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([type(error) for error in mapped], [ConnectionError, ValueError])
 
     async def test_observer_presence(self) -> None:
-        definition = FileDescriptorProto(name="optional_reading.proto", package="reading", syntax="proto3")
-        message = definition.message_type.add(name="Reading")
-        message.oneof_decl.add(name="_value")
-        message.field.add(
-            name="value",
-            number=1,
-            type=FieldDescriptorProto.TYPE_DOUBLE,
-            label=FieldDescriptorProto.LABEL_OPTIONAL,
-            proto3_optional=True,
-            oneof_index=0,
-        )
-        pool = descriptor_pool.DescriptorPool()
-        pool.Add(definition)
-        row_type = message_factory.GetMessageClass(pool.FindMessageTypeByName("reading.Reading"))
-        column_type = columns_type(row_type, "readings.reading")
-        rows = (row_type(), row_type(value=0.0), row_type(value=2.5))  # ty: ignore[unknown-argument]  # Runtime-built message class; its fields are not in the stub.
-        pending = iter(rows)
+        class Reading(Stream):
+            value: Field[float | None] = Field("Reading", default=None)
 
-        class ReadingsPluginWindow(Observer[Message]):
-            identifier = "window"
-            label = "Window"
-            row = row_type
-            columns = column_type
+        Listed = Reading.named("Listed Rows", identifier="listed")
+        Arrays = Reading.named("Arrays", identifier="arrays")
+        pending = iter((None, 0.0, 2.5))
 
-            def sample(self, ctx: dokime_sdk.operations.Context, window: Window) -> Message:
-                return column_type(value=[{}, {"value": 0.0}, {"value": 2.5}])  # ty: ignore[unknown-argument]  # Runtime-built message class; its fields are not in the stub.
+        class ReadingObserver(Observer):
+            streams = (Reading,)
 
-        class ReadingsPluginReading(Observer[Message]):
-            identifier = "reading"
-            label = "Reading"
-            row = row_type
+            async def sample(self, ctx: dokime_sdk.operations.Context) -> Reading:
+                return Reading(value=next(pending))
 
-            def sample(self, ctx: dokime_sdk.operations.Context) -> Message:
-                return next(pending)
+        # An Observer Taking a Window Answers It at Once, With Rows or With One Array per Field.
+        class ListedObserver(Observer):
+            streams = (Listed,)
+
+            async def sample(self, ctx: dokime_sdk.operations.Context, window: Window) -> list[Reading]:
+                return [Listed(), Listed(value=0.0), Listed(value=2.5)]
+
+        class ArraysObserver(Observer):
+            streams = (Arrays,)
+
+            async def sample(self, ctx: dokime_sdk.operations.Context, window: Window) -> dict[str, list[float | None]]:
+                return {"value": [None, 0.0, 2.5]}
 
         class ReadingsPlugin(Plugin):
-            observers = (ReadingsPluginReading, ReadingsPluginWindow)
+            observers = (ReadingObserver, ListedObserver, ArraysObserver)
             version = "1.0.0"
 
         endpoint = await ReadingsPlugin()._activate("127.0.0.1:0")
@@ -180,7 +168,8 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
             request_serializer=InstanceSamplesRequest.SerializeToString,
             response_deserializer=InstanceSamplesResponse.FromString,
         )
-        for name in ("reading", "window"):
+        column_type = columns_type(Reading._message(), "readings.reading")
+        for name in ("reading", "listed", "arrays"):
             call = samples()
             try:
                 await call.write(InstanceSamplesRequest(open={"stream": f"readings.{name}"}))
@@ -290,34 +279,35 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
             call.cancel()
 
     async def test_scalar_streams_use_declared_payload_types(self) -> None:
-        class ReadingsTestTemplateAccepted(Observer[bool]):
-            identifier = "accepted"
-            label = "Accepted"
-            row = bool
+        class Accepted(Stream):
+            value: Field[bool] = Field("Accepted")
 
-            def sample(self, ctx: dokime_sdk.operations.Context) -> bool:
-                return True
+        class Voltage(Stream):
+            value: Field[float] = Field("Voltage", unit="V")
 
-        class ReadingsTestTemplateVoltage(Observer[float]):
-            identifier = "voltage"
-            label = "Voltage"
-            row = float
+        class AcceptedObserver(Observer):
+            streams = (Accepted,)
 
-            def sample(self, ctx: dokime_sdk.operations.Context) -> float:
-                return 2.5
+            async def sample(self, ctx: dokime_sdk.operations.Context) -> Accepted:
+                return Accepted(value=True)
+
+        class VoltageObserver(Observer):
+            streams = (Voltage,)
+
+            async def sample(self, ctx: dokime_sdk.operations.Context) -> Voltage:
+                return Voltage(value=2.5)
 
         class ReadingsTestTemplate(TestTemplate):
-            streams = (ReadingsTestTemplateVoltage, ReadingsTestTemplateAccepted)
+            observers = (VoltageObserver, AcceptedObserver)
 
             @step("Start")
-            def start(self, ctx: Context) -> None:
+            async def start(self, ctx: Context) -> None:
                 pass
 
         class ReadingsSuite(Suite):
             templates = [ReadingsTestTemplate]
 
         class StreamsPlugin(Plugin):
-            observers = (ReadingsTestTemplateVoltage, ReadingsTestTemplateAccepted)
             version = "1.0.0"
             suites = [ReadingsSuite]
 
@@ -361,7 +351,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
             request_serializer=InstanceSamplesRequest.SerializeToString,
             response_deserializer=InstanceSamplesResponse.FromString,
         )
-        for name, row, expected in (("voltage", DoubleValue, [2.5, 2.5]), ("accepted", BoolValue, [True, True])):
+        for name, row, expected in (("voltage", Voltage._message(), [2.5, 2.5]), ("accepted", Accepted._message(), [True, True])):
             call = samples()
             try:
                 await call.write(InstanceSamplesRequest(open={"stream": f"streams.{name}", "scope": "execution"}))
@@ -380,41 +370,29 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
     async def test_records_roundtrip_plain_values_and_bound_step_filters(self) -> None:
         story = self
 
-        flag = Record(bool, identifier="flag")
-        text = Record(str, identifier="text")
-        integer = Record(int, identifier="integer")
-        number = Record(float, identifier="number")
-        structured = Record(BoolValue, identifier="structured")
+        class Answers(Record):
+            flag: Field[bool] = Field("Flag")
+            text: Field[str] = Field("Text")
+            integer: Field[int] = Field("Integer")
+            number: Field[float] = Field("Number")
 
         class CaptureTestTemplate(TestTemplate):
             question = prompt("Choose a Reading", choices=["Yes", "No"])
-            records = (flag, text, integer, number, structured)
+            records = (Answers,)
 
             @step("Save")
             async def save(self, ctx: Context) -> None:
                 answer = await ctx.prompt("Continue?", choices=["Yes", "No"])
                 story.assertIs(ctx.plugin, plugin)
-                try:
-                    await ctx.record(integer, cast(Any, True))
-                except TypeError:
-                    pass
-                else:
-                    story.fail("A Boolean Must Not Encode as an Integer Record")
-                await ctx.record(flag, answer == "Yes")
-                await ctx.record(text, await ctx.prompt(self.question))
-                await ctx.record(integer, 2**60 + 3)
-                await ctx.record(number, 2.125)
-                await ctx.record(structured, BoolValue(value=True))
+                with story.assertRaises(ValueError):
+                    Answers(flag=True, text="", integer=True, number=0.0)
+                text = await ctx.prompt(self.question)
+                await ctx.record(Answers(flag=answer == "Yes", text=text, integer=2**60 + 3, number=2.125))
 
             @criterion("Matches")
             async def matches(self, ctx: Context) -> bool:
-                return (
-                    await ctx.records(flag, step=self.save).last() is False
-                    and await ctx.records(text, step=self.save).last() == "No"
-                    and await ctx.records(integer, step=self.save).last() == 2**60 + 3
-                    and await ctx.records(number, step=self.save).last() == 2.125
-                    and await ctx.records(structured, step=self.save).last() == BoolValue(value=True)
-                )
+                saved = await ctx.records(Answers, step=self.save).last()
+                return saved == Answers(flag=False, text="No", integer=2**60 + 3, number=2.125)
 
         class CaptureSuite(Suite):
             templates = [CaptureTestTemplate]
@@ -422,7 +400,6 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
         class RecordsPlugin(Plugin):
             version = "1.0.0"
             suites = [CaptureSuite]
-            records = (flag, text, integer, number, structured)
 
         plugin = RecordsPlugin()
         endpoint = await plugin._activate("127.0.0.1:0")
@@ -508,41 +485,42 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
                 call.cancel()
         self.assertEqual(
             set(records),
-            {
-                "records.flag",
-                "records.text",
-                "records.integer",
-                "records.number",
-                "records.structured",
-            },
+            {"records.answers"},
         )
 
     async def test_model_rows_reach_peers_and_clients_as_models(self) -> None:
-        class CoolantReading(dokime_sdk.operations.Model):
-            celsius: float
-            loop: str
+        class Coolant(Stream):
+            celsius: Field[float] = Field("Coolant Temperature", unit="°C")
+            loop: Field[str] = Field("Loop")
 
-        peak = Record(CoolantReading, identifier="peak")
+        class Peak(Record):
+            celsius: Field[float] = Field("Peak Temperature", unit="°C")
 
-        class Coolant(Observer[CoolantReading]):
-            row = CoolantReading
+        class CoolantObserver(Observer):
+            streams = (Coolant,)
+            records = (Peak,)
 
-            async def sample(self, ctx: dokime_sdk.operations.Context) -> CoolantReading:
-                reading = CoolantReading(celsius=81.5, loop="primary")
-                await ctx.record(peak, reading)
-                return reading
+            async def sample(self, ctx: dokime_sdk.operations.Context) -> Coolant:
+                await ctx.record(Peak(celsius=81.5))
+                return Coolant(celsius=81.5, loop="primary")
 
         class CoolantPlugin(Plugin):
             version = "1.0.0"
-            observers = (Coolant,)
-            records = (peak,)
+            observers = (CoolantObserver,)
 
-        # The Catalog Names the Model's Built Message for the Record and the Stream and Carries Its Descriptor.
+        # The Catalog Names the Message Each Class Built, With Its Labels and Units.
         author = CoolantPlugin()
         declarations = author.declarations()
         contracts = next(item for item in declarations.sections if item.type == RecordContracts.DESCRIPTOR.full_name)
-        self.assertEqual(RecordContracts.FromString(contracts.payload).records[0].message, "dokime.user.CoolantReading")
-        self.assertEqual([item.row for item in declarations.streams], ["dokime.user.CoolantReading"])
+        self.assertEqual(RecordContracts.FromString(contracts.payload).records[0].message, "dokime.user.Peak")
+        self.assertEqual([item.row for item in declarations.streams], ["dokime.user.Coolant"])
+        described = next(item for item in declarations.sections if item.type == StreamContracts.DESCRIPTOR.full_name)
+        (stream,) = StreamContracts.FromString(described.payload).streams
+        self.assertEqual(stream.identifier, "coolant.coolant")
+        self.assertEqual(
+            [(field.identifier, field.label, field.unit) for field in stream.fields],
+            [("celsius", "Coolant Temperature", "°C"), ("loop", "Loop", "")],
+        )
 
         # One Observer Sample Publishes a Reading and Records It.
         definition, sample, _ = author._plugin._registrations()[1][0]
@@ -561,16 +539,16 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
         subscription = harmos.plugin.Subscription
         transport.subscribe = AsyncMock(side_effect=lambda stream, row, max_item_bytes: subscription(cast(Any, incoming()), row))
         observer = dokime_sdk.operations.Context(transport, author)
-        rows = await observer.subscribe(Stream("coolant.coolant", CoolantReading), max_item_bytes=4096)
-        expected = CoolantReading(celsius=81.5, loop="primary")
+        rows = await observer.subscribe(Coolant, max_item_bytes=4096)
+        expected = Coolant(celsius=81.5, loop="primary")
         row = StreamRow(expected, Timestamp(seconds=1), Timestamp(seconds=2))
         self.assertEqual([item async for item in rows], [row, Gap(3)])
 
         # A Client Checks the Frozen Bindings Against the Declared Model and Reads Models Back.
         frozen = FrozenSchemas(
             digest=sha256(declarations.types.SerializeToString()).digest(),
-            records=[{"record_type": "coolant.peak", "message_name": "dokime.user.CoolantReading"}],
-            streams=[{"stream": "coolant.coolant", "message_name": "dokime.user.CoolantReading"}],
+            records=[{"record_type": "coolant.peak", "message_name": "dokime.user.Peak"}],
+            streams=[{"stream": "coolant.coolant", "message_name": "dokime.user.Coolant"}],
         )
         detail = ExecutionDetail(summary={"execution_id": "execution", "case_id": "case"}, cycle_id="cycle", schemas=frozen)
         scope = {"execution_id": "execution"}
@@ -586,9 +564,9 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
             ),
         )
         execution = Execution._bind(Client._bind(cast(Any, host), "", 1.0), detail)
-        peaks = await execution.records("coolant.peak", row_type=CoolantReading).read()
-        readings = await execution.samples("coolant.coolant", row_type=CoolantReading).collect()
-        self.assertEqual([item.value for item in (*peaks, *readings)], [expected, expected])
+        peaks = await execution.records("coolant.peak", row_type=Peak).read()
+        readings = await execution.samples("coolant.coolant", row_type=Coolant).collect()
+        self.assertEqual([item.value for item in (*peaks, *readings)], [Peak(celsius=81.5), expected])
 
 
 # === Public Functions === #

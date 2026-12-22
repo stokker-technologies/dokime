@@ -15,14 +15,27 @@ from typing import Any, assert_type
 
 # Third Party Imports
 from google.protobuf.timestamp_pb2 import Timestamp
-from google.protobuf.wrappers_pb2 import Int64Value
 
 # Local Imports
 import dokime_sdk.operations
 import dokime_sdk.templates
 from dokime_sdk import Case, Client, Cycle, Execution, Gap, Outcome, Plugin, Progress, StreamRow, Suite
 from dokime_sdk.operations import Context, Model, Request, Resource, Setting, Settings, StreamSubscription, Visibility, operation
-from dokime_sdk.templates import LogMatch, Parameter, Parameters, Record, Source, TestTemplate, TextObserver, criterion, step
+from dokime_sdk.templates import (
+    Expression,
+    Field,
+    Filter,
+    LogMatch,
+    Parameter,
+    Parameters,
+    Record,
+    Source,
+    Stream,
+    TestTemplate,
+    TextObserver,
+    criterion,
+    step,
+)
 
 # Type Checking Imports
 
@@ -30,7 +43,6 @@ from dokime_sdk.templates import LogMatch, Parameter, Parameters, Record, Source
 
 # === Constants === #
 
-CONFIRMATION = Record(bool, identifier="confirmation")
 
 # === Types === #
 
@@ -68,21 +80,30 @@ class DeviceLog(TextObserver):
     source = Source.host("/var/log/device.log")
 
 
+class Confirmation(Record):
+    confirmed: Field[bool] = Field("Confirmed")
+
+
+class Counter(Stream):
+    identifier = "example.counter"
+    value: Field[int] = Field("Count")
+
+
 class ConfirmationTestTemplate(TestTemplate):
     parameters = ConfirmationParameters
-    records = (CONFIRMATION,)
+    records = (Confirmation,)
 
     @step("Confirm")
     async def confirm(self, ctx: dokime_sdk.templates.Context) -> None:
         assert_type(await ctx.prompt("Continue?", choices=["Yes", "No"]), str)
         assert_type(ConfirmationParameters.attempts, Parameter[int])
         assert_type(ctx.parameters(ConfirmationParameters).attempts, int)
-        await ctx.record(CONFIRMATION, True)
-        assert_type(await ctx.records(CONFIRMATION, step=self.confirm).last(), bool)
+        await ctx.record(Confirmation(confirmed=True))
+        assert_type(await ctx.records(Confirmation, step=self.confirm).last(), Confirmation)
 
     @criterion("Confirmed")
     async def confirmed(self, ctx: dokime_sdk.templates.Context) -> bool:
-        return await ctx.records(CONFIRMATION, step=self.confirm).last()
+        return (await ctx.records(Confirmation, step=self.confirm).last()).confirmed
 
 
 class CaptureSuite(Suite):
@@ -92,26 +113,32 @@ class CaptureSuite(Suite):
 class ExamplePlugin(Plugin):
     version = "1.0.0"
     suites = (CaptureSuite,)
-    records = (CONFIRMATION,)
 
 
 # === Public Functions === #
 
 
+def fields_surface() -> None:
+    assert_type(Counter.value, Expression)
+    assert_type(Counter(value=1).value, int)
+    assert_type(Confirmation.confirmed == True, Filter)  # noqa: E712  # The comparison is the filter.
+    assert_type(Counter.named("Second", identifier="second"), type[Counter])
+
+
 async def matches_surface(ctx: dokime_sdk.templates.Context) -> None:
-    assert_type(await ctx.records(DeviceLog).last(), LogMatch)
+    assert_type(await ctx.records(DeviceLog.matches).last(), LogMatch)
 
 
-async def subscription_surface(ctx: dokime_sdk.operations.Context, stream: dokime_sdk.templates.Stream[Int64Value]) -> None:
+async def subscription_surface(ctx: dokime_sdk.operations.Context) -> None:
     assert_type(await ctx.resource(RemoteApi), RemoteApi)
-    subscription = await ctx.subscribe(stream, max_item_bytes=4096)
-    assert_type(subscription, StreamSubscription[Int64Value])
+    subscription = await ctx.subscribe(Counter, max_item_bytes=4096)
+    assert_type(subscription, StreamSubscription[Counter])
     async for item in subscription:
-        assert_type(item, StreamRow[Int64Value] | Gap)
+        assert_type(item, StreamRow[Counter] | Gap)
         if isinstance(item, Gap):
             assert_type(item.missed, int)
         else:
-            assert_type(item.value, Int64Value)
+            assert_type(item.value, Counter)
             assert_type(item.source, Timestamp)
             assert_type(item.received, Timestamp)
     await subscription.close()
@@ -136,12 +163,12 @@ async def client_surface(client: Client) -> None:
             assert_type(progress, Progress)
         assert_type(await execution.seal(), Outcome)
         assert_type(await execution.evidence(), bytes)
-        async for row in execution.records(CONFIRMATION).follow():
-            assert_type(row.value, bool)
-        samples = execution.samples("example.counter", row_type=Int64Value)
-        assert_type(await samples.last(), Int64Value)
+        async for row in execution.records(Confirmation).follow():
+            assert_type(row.value, Confirmation)
+        samples = execution.samples(Counter)
+        assert_type(await samples.last(), Counter)
         async for sample in samples.follow():
-            assert_type(sample.value, Int64Value)
+            assert_type(sample.value, Counter)
     await cycle.seal()
     assert_type(await cycle.evidence(), bytes)
     await client.close()

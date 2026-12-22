@@ -34,7 +34,7 @@ The starter holds a confirmation suite, an echo operation and a client flow. See
 ```python
 from dokime_sdk import Plugin, ResultStatus, Suite, connect
 from dokime_sdk.operations import Context, Visibility, operation
-from dokime_sdk.templates import Record, TestTemplate, criterion, step
+from dokime_sdk.templates import Field, Record, Stream, TestTemplate, criterion, step
 ```
 
 The operation and template modules each own a distinct `Context`. Import a
@@ -52,18 +52,63 @@ Qualified stream references and document section and card identifiers stay as wr
 
 ## Declarations
 
-On a template, `parameters` names one
-`Parameters` class, `streams` lists observer classes and qualified streams, and
-`records` lists the records its handlers write. Parameter fields are inherited and
-overridden like settings fields. Steps, criteria, `initialize` and `cleanup` read typed
-values with `ctx.parameters(ConnectionParameters)`; a custom `@materialize` handler
-receives the same instance. Plugin start refuses a `Parameter`, `Record`, `Stream` or
-observer class declared directly on the template body.
+A stream or record is a class: its fields are the row, and its name is the
+identifier (`LoadPoint` is `load_point`) and the label. State `identifier` or
+`label` in the class body to choose another. A field's label and unit are written
+once; plots, tiles, tables and reports read them, and a label or unit on a plot wins.
 
 ```python
-from dokime_sdk.templates import Document, Parameter, Parameters, Repeat, Section, TimeSeries, Traceability, field
+from dokime_sdk.templates import Field, Record, Stream
 
-READING = Record(int, identifier="reading")
+
+class Rail(Stream):
+    label = "Output Rail"
+    voltage: Field[float] = Field("Output Voltage", unit="V")
+    current: Field[float] = Field("Load Current", unit="A")
+
+
+class LoadPoint(Record):
+    load: Field[float] = Field("Load", unit="A")
+    note: Field[str | None] = Field("Note", default=None)
+
+
+point = LoadPoint(load=1.5)
+heaviest = LoadPoint.load.max()
+```
+
+`point.load` is the value `1.5`; `LoadPoint.load` is an expression for plots, tiles
+and queries, so a misspelled field fails where it is written. Fields take `float`,
+`int`, `bool`, `str`, `bytes`, an int `Enum`, a `Model`, `T | None`, `list[T]` or
+`dict[str, T]`. Rows are immutable and compare by value.
+
+Comparing a field builds a filter: `LinkChange.event == "connected"`, `Rail.voltage > 12`,
+`LinkChange.event.contains("lost")` or `LinkChange.event.exists()`. A comparison is a
+filter, never true or false, so an `if` refuses it.
+`Rail.voltage.at(LinkChange, within=0.5)` reads the nearest sample to each record,
+within that many seconds or a `timedelta`.
+
+`Rail.named("Channel 2", identifier="channel_2")` declares the same fields under
+another name, as for the channels of one instrument:
+
+```python
+CHANNELS = [Rail.named(f"Channel {number}", identifier=f"channel_{number}") for number in range(8)]
+```
+
+A class naming another plugin's stream states the qualified identifier, such as
+`identifier = "charger.output"`; its fields must match the owner's by name and type.
+Use `field("charger.output", "voltage")` only for names decided at run time.
+
+On a template, `parameters` names one `Parameters` class, `observers` lists the
+observers that sample while it runs, and `records` lists the records its handlers
+write. A listed observer brings its own streams and records; `streams` lists only the
+streams no listed observer writes, such as another plugin's or a `@stream` producer's.
+Parameter fields are inherited and overridden like settings fields. Steps, criteria,
+`initialize` and `cleanup` read typed values with `ctx.parameters(ConnectionParameters)`;
+a custom `@materialize` handler receives the same instance. Plugin start refuses a
+`Parameter`, `Record`, `Stream` or observer class declared directly on the template body.
+
+```python
+from dokime_sdk.templates import Document, Parameter, Parameters, Repeat, Section, TimeSeries, Traceability
 
 
 class ConnectionParameters(Parameters):
@@ -72,25 +117,25 @@ class ConnectionParameters(Parameters):
     mode = Parameter.text("Mode", choices=("fast", "slow"), default="fast")
 
 
-samples = TimeSeries(y=field("measurement.samples", "value"), markers=["reading"])
+samples = TimeSeries(y=[Rail.voltage], markers=[LoadPoint])
 readings = Section(
     "Readings",
     cards=[samples, Traceability()],
-    repeat=Repeat(READING.field(), order_by=READING.field().max()),
+    repeat=Repeat(LoadPoint.note, order_by=LoadPoint.load.max()),
 )
 report = Document("Measurements", sections=[readings])
 
 
 class ConnectionTestTemplate(TestTemplate):
     parameters = ConnectionParameters
-    records = (READING,)
+    records = (LoadPoint,)
     execution_document = report
     cycle_document = report
 
     @step("Connect")
     async def connect(self, ctx):
         serial = ctx.parameters(ConnectionParameters).serial
-        await ctx.record(READING, 1)
+        await ctx.record(LoadPoint(load=1.0, note=serial))
 ```
 
 Each template can declare one optional document per scope. The execution document
@@ -99,12 +144,15 @@ or just the selected case's runs. Plots draw a trace per run and summaries show
 a row per run. Reuse the same document for both scopes to share the layout.
 Use `await ctx.document(part, section="readings")` to extend the execution document.
 
-Import these authoring values from `dokime_sdk.templates`. The plugin qualifies
-record references and markers. Observer and window payloads preserve proto3 optional field presence, including explicit zero values.
+Import these authoring values from `dokime_sdk.templates`. The plugin qualifies every
+stream and record reference. Observer rows preserve optional field presence, including
+explicit zero values.
 Observers are plugin-owned classes. The library starts a fresh instance when sampling demand
-begins and calls its optional `close()` when the last sampling scope stops. Templates select
-classes in `streams`; optional observer `plots` are placed explicitly in template documents.
-An observer uses an operation context and may publish plugin records to the call's capturing executions.
+begins and calls its optional `close()` when the last sampling scope stops. `streams` names the
+stream its samples belong to, `records` the records it writes, and `interval` the seconds between
+samples, as a number or a `timedelta`. `sample` is async; wrap a blocking driver call in
+`asyncio.to_thread`. An observer uses an operation context and publishes records to the call's
+capturing executions.
 A failed sample stays a hole in the stream, the execution gets a note when the observer fails and when
 it recovers, and sampling goes on; `strict = True` ends the execution at the first failed sample instead.
 
@@ -113,37 +161,32 @@ from dokime_sdk.operations import Context
 from dokime_sdk.templates import Observer, TestTemplate
 
 
-class Temperature(Observer[float]):
-    row = float
-    interval_ms = 100
+class RailObserver(Observer):
+    streams = (Rail,)
+    interval = 0.1
 
-    def sample(self, ctx: Context) -> float:
-        return 21.5
+    async def sample(self, ctx: Context) -> Rail:
+        return Rail(voltage=11.98, current=1.0)
 
 
 class Capture(TestTemplate):
-    streams = (Temperature,)
-
-
-class MeasurementsPlugin(Plugin):
-    observers = (Temperature,)
+    observers = (RailObserver,)
 ```
+
+A plugin lists in its own `observers` only those no template lists.
 
 The thermal example observer starts each sampling period at 23 °C and approaches
 84 °C with each granted sample, retaining its simulated temperature between calls.
 
-For window sampling, declare `columns` on the observer and implement
-`sample(self, ctx, window)`. Plugin publishers use `@stream` on plugin methods.
-Typed subscriptions use `await ctx.subscribe(declaration, max_item_bytes=...)`.
-Record, observer and stream rows take a `Model` as operation payloads do, besides `bool`, `str`,
-`int`, `float` or a protobuf message; queries and subscriptions return the declared row type.
-Window `columns` stay protobuf messages.
+For window sampling, take a third argument, `async def sample(self, ctx, window)`, and return
+the window's samples as a list of rows, or as a dict of one list or array per field.
+Plugin publishers use `@stream(Rail)` on an async generator method of the plugin.
+Typed subscriptions use `await ctx.subscribe(Rail, max_item_bytes=...)`. Records, samples and
+subscriptions return the declared class.
 
 
-Use `ended.time_since(began)` for elapsed-time document expressions between record
-declarations. Binding qualifies both identifiers in the expression. Reference
-lines and bands use the existing `plot.reference_line(...)` and
-`plot.reference_band(...)` builders and are placed explicitly in sections.
+Use `Ended.time_since(Began)` for elapsed-time document expressions between two records.
+Plots take `reference_lines=[ReferenceLine(...)]` and `reference_bands=[ReferenceBand(...)]`.
 
 Stopping a run or closing Dokime ends the current step and skips any remaining
 steps and criteria. Cleanup still runs and the execution seals with
@@ -176,8 +219,8 @@ class ExamplePlugin(Plugin):
 ```
 
 Structured `OperationError` values retain their classification and recovery action.
-Declare every record once on the plugin with `records = (EVENT,)`, where `EVENT = Record(int, identifier="event")`.
-Observers write it with `await ctx.record(EVENT, value)`; a template writes it only after listing it in its own `records`.
+Write a record with `await ctx.record(LoadPoint(load=1.0))`, after the template or observer that writes it
+lists the class in its `records`. The plugin gathers every listed record; it has no list of its own.
 A template's `await ctx.note(text)` writes on its own execution, authored by the plugin's identifier.
 An observer write reaches every execution capturing that call and no other execution.
 
@@ -355,9 +398,9 @@ class SoakTestTemplate(TestTemplate):
 ```
 
 A `TextObserver` follows its `source` and matches each complete line against named
-`patterns`. Each hit writes `LogMatch(pattern, file, line, groups)` to the
-`<observer>.match` record, which the plugin declares itself, with the pattern's named
-groups. The sample row counts the hits. Lines decode with `encoding`, UTF-8 by default
+`patterns`. Each hit writes a `LogMatch` with its `pattern`, `file`, `line` and named
+`groups`; read them back as `ctx.records(DeviceLog.matches)`. Its stream counts the hits.
+Lines decode with `encoding`, UTF-8 by default
 with invalid bytes replaced. A trailing partial line waits for its newline until it
 holds 1 MiB, then is emitted as a line. Override the async `sample(self, ctx, lines)`
 to handle the `Line(path, text)` values yourself. A `BinaryObserver` instead hands its
@@ -365,8 +408,7 @@ async `sample(self, ctx, data)` the new bytes of its one file, a path without in
 `.newest()` of one include. An override of `close()` calls `super().close()`.
 
 ```python
-from dokime_sdk import Plugin
-from dokime_sdk.templates import Source, TextObserver
+from dokime_sdk.templates import Source, TestTemplate, TextObserver
 
 
 class DeviceLog(TextObserver):
@@ -374,7 +416,7 @@ class DeviceLog(TextObserver):
     patterns = {"fault": r"FAULT (?P<code>\w+)", "reboot": r"Booting"}
 
 
-class DevicePlugin(Plugin):
+class SoakTestTemplate(TestTemplate):
     observers = (DeviceLog,)
 ```
 
@@ -393,8 +435,8 @@ try:
     cases = await client.cases.materialize(ConfirmationTestTemplate)
     for case in cases:
         execution = await cycle.execution(case)
-        execution.on_record(CONFIRMATION, lambda row: print(row.value))
-        execution.on_sample("example.temperature", lambda row: print(row.value), latest=True)
+        execution.on_record(Confirmation, lambda row: print(row.value.confirmed))
+        execution.on_sample(Temperature, lambda row: print(row.value.ambient), latest=True)
         async for progress in execution.run():
             print(progress.phase)
         outcome = await execution.seal()
@@ -405,9 +447,9 @@ finally:
     await client.close()
 ```
 
-`execution.on_record(record, handler, row_type=None)` takes a record name or declaration and
-`execution.on_sample(stream, handler, latest=False, row_type=None)` a stream name or declaration;
-with a name, `row_type` hands the handler typed rows, such as a `str` instead of the wire message.
+`execution.on_record(record, handler)` takes a record class and `execution.on_sample(stream, handler,
+latest=False)` a stream class; their handlers receive rows of that class. A name decided at run time
+works too: its rows are wire messages, or the class given as `row_type`.
 Register them before or during `run()` or `watch()`; they start when `start()`, `run()` or
 `watch()` does, or at once if the execution already runs. A record handler receives every `RecordRow` in order until
 the execution closes, rows written late included, and `execution.seal()` returns only once
@@ -468,14 +510,14 @@ _, archive = await cycle.save("_output")
 evidence = Evidence.open(archive)
 for execution in evidence.executions:
     print(execution.identifier, execution.record_types, execution.streams)
-    readings = execution.records("example.reading", row_type=Reading).read()
+    readings = execution.records("example.load_point", row_type=LoadPoint).read()
     flag = execution.records("example.flag").last()  # {"value": True}
     frame = execution.samples("example.level", fields=["value"]).to_polars()
 ```
 
 Record and stream names are the schemas the execution froze. A live execution's
 `record_types` and `streams` name the schemas it froze, as a saved one's do. A
-record's value is its JSON value; `row_type=` validates it into a `Model`. Rows are
+record's value is its JSON value; `row_type=` validates it into a record class. Rows are
 the same `RecordRow` and `SampleRow` values a live query returns, with each sample's
 value being its row as a dict. `to_polars()` reads the stream's Arrow file directly
 into the live frame's columns: `sequence`, a UTC `timestamp`, then the fields. Reading

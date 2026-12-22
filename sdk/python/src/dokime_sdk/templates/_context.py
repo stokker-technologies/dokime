@@ -15,7 +15,7 @@ from collections import ChainMap
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING
 
 # Third Party Imports
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -23,20 +23,20 @@ from harmos import plugin
 
 # Local Imports
 from .. import _inputs, operations
-from .._authoring import PromptDeclaration, Record, TraceabilityEntry, _Template, prompt
+from .._authoring import PromptDeclaration, TraceabilityEntry, _Template, prompt
 from .._client import create_note
 from .._evidence import RecordsQuery
+from .._expressions import Expression, reference
 from .._generated.proto.model.v1.documents_pb2 import Card
 from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
 from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue
 from .._generated.proto.model.v1.prompts_pb2 import Prompt
 from .._parameters import Parameters
-from .._payloads import Payload, pack
+from .._rows import Record
 from .._transfers import publish_artifact
 from .._values import Artifact, File, Note, Scalar, Statistics, Termination, decode
 from ._captures import Capture, CaptureResult, Environment, Source
 from ._documents import Section
-from ._observers import LogMatch, TextObserver
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -67,7 +67,7 @@ class Context(operations.Context):
         self._execution = transport.scope()
         self.termination = Termination(termination) if termination is not None else None
         self._template = template
-        self._stream_identities = ChainMap(template._identifiers, owner._streams)
+        self._stream_identities = ChainMap(template._streams, owner._streams)
 
     async def _prepare_inputs(self) -> None:
         if any(isinstance(item, File) for item in self._parameters.values()):
@@ -109,41 +109,36 @@ class Context(operations.Context):
             raise ValueError("Read Prompt Answer: Choose One of the Declared Actions")
         return actions[response.action]
 
-    async def record[T: Payload](
-        self,
-        declaration: Record[T],
-        payload: T,
-        *,
-        request_id: str | None = None,
-    ) -> int:
-        if not any(declaration is item for item in self._template.records):
-            raise ValueError("Write Record: List It in the Template's records")
-        kind = self._resolve(declaration)
-        row = pack(declaration.row, payload)
+    async def record(self, row: Record) -> int:
+        """Write One Record Now; Its Class Says Which."""
+        kind = self._resolve(type(row))
         response = await self._host.evidence.records.append(
-            self.execution, kind, row.SerializeToString(), _timestamp(await self.now()), request_id=request_id
+            self.execution, kind, row._encode().SerializeToString(), _timestamp(await self.now())
         )
         return response.ordinal
 
-    @overload
-    def records[T: Payload](self, declaration: Record[T], *, step: Callable[..., object] | None = None) -> "RecordsQuery[T]": ...
-
-    @overload
-    def records(self, declaration: type[TextObserver], *, step: Callable[..., object] | None = None) -> "RecordsQuery[LogMatch]": ...
-
-    def records(self, declaration: Any, *, step: Callable[..., object] | None = None) -> "RecordsQuery[Any]":
-        """Read a Record's Rows, or a Text Observer's Matches."""
-        return RecordsQuery._for_context(self, declaration, step=self._resolve(step) if step is not None else "")
+    def records[T: Record](self, record: type[T], *, step: Callable[..., object] | None = None) -> "RecordsQuery[T]":
+        """Read a Record's Rows; a Text Observer's Are Its `matches`."""
+        return RecordsQuery._for_context(self, record, step=self._resolve(step) if step is not None else "")
 
     async def statistics(
         self,
-        stream: object,
-        field: str = "",
+        field: Expression,
         *,
         step: Callable[..., object] | None = None,
     ) -> Statistics:
+        """Summarize One Stream Field, as in `ctx.statistics(Rail.voltage, step=self.hold)`."""
+        selected = reference(field)
+        if field.message.WhichOneof("kind") != "stream":
+            raise TypeError("Read Statistics: Pass a Stream's Field, Such as Rail.voltage")
+        local = {stream.identifier: identity for stream, identity in self._template._streams.items()}
         response = await self._host.evidence.statistics(
-            self._resolve(stream), [], Window(), [], field, self._resolve(step) if step is not None else ""
+            local.get(selected.identifier, selected.identifier),
+            [],
+            Window(),
+            [],
+            selected.field,
+            self._resolve(step) if step is not None else "",
         )
         value = response.statistics
         fields = ("min", "max", "mean", "median", "p05", "p95", "p99", "first", "last", "sum")

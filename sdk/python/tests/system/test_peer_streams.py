@@ -25,7 +25,7 @@ import harmos
 from dokime_sdk import Client, Plugin, Suite
 from dokime_sdk._generated.proto.host.v1.documents_pb2 import DocumentScope
 from dokime_sdk.operations import Context
-from dokime_sdk.templates import Document, Section, Stream, TestTemplate, TimeSeries, step, stream
+from dokime_sdk.templates import Document, Field, Section, Stream, TestTemplate, TimeSeries, step, stream
 
 # Type Checking Imports
 
@@ -33,11 +33,14 @@ from dokime_sdk.templates import Document, Section, Stream, TestTemplate, TimeSe
 
 # === Constants === #
 
-SYSTEM = Stream("peer_fixture.system")
-
 # === Types === #
 
 # === Classes === #
+
+
+class System(Stream):
+    identifier = "peer_fixture.system"
+    load: Field[float] = Field("System Load")
 
 
 class PeerFixturePlugin(Plugin):
@@ -46,8 +49,8 @@ class PeerFixturePlugin(Plugin):
     closed: list[str]
     sampled: asyncio.Event
 
-    @stream("System")
-    async def system(self, ctx: Context) -> AsyncIterator[float]:
+    @stream(System)
+    async def system(self, ctx: Context) -> AsyncIterator[System]:
         try:
             scope = ctx._transport.scope()
         except harmos.OperationError:
@@ -55,7 +58,7 @@ class PeerFixturePlugin(Plugin):
             return
         self.opened.append(scope)
         try:
-            yield 42.0
+            yield System(load=42.0)
             self.sampled.set()
             await asyncio.Future()
         finally:
@@ -63,8 +66,8 @@ class PeerFixturePlugin(Plugin):
 
 
 class PeerCheck(TestTemplate):
-    streams = (SYSTEM,)
-    execution_document = Document("Evidence", sections=[Section("System", cards=[TimeSeries(y=SYSTEM.field())])])
+    streams = (System,)
+    execution_document = Document("Evidence", sections=[Section("System", cards=[TimeSeries(y=System.load)])])
 
     @step("Read Peer")
     async def read(self, ctx: Context) -> None:
@@ -128,17 +131,17 @@ class PeerStreamsStory(unittest.IsolatedAsyncioTestCase):
             async for _ in execution.watch():
                 pass
             await execution.seal()
-            rows = await execution.samples(SYSTEM).collect()
+            rows = await execution.samples(System).collect()
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0].values["value"], 42.0)
-            self.assertEqual(rows[0].value, 42.0)
+            self.assertEqual(rows[0].values["load"], 42.0)
+            self.assertEqual(rows[0].value, System(load=42.0))
             self.assertEqual(peer.opened, peer.closed)
         await registration.unregister()
         await cycle.seal()
         # Reopening After Removing the Producer Uses Only the Frozen Row Types.
         reopened = await client.executions.get(execution.identifier)
         rows = await reopened.samples("peer_fixture.system").collect()
-        self.assertEqual(getattr(rows[0].value, "value"), 42.0)
+        self.assertEqual(getattr(rows[0].value, "load"), 42.0)
         # Render the Execution Document's Peer Stream Plot From Frozen Evidence.
         scope = DocumentScope(cycle_id=cycle.identifier, execution_id=execution.identifier)
         frames = await client._transport.documents.get(scope, False, [], "", 0, 0)

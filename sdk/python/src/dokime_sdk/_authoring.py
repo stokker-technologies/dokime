@@ -12,12 +12,12 @@
 
 # Standard Library Imports
 import inspect
-import re
 from collections.abc import Callable, Mapping, Sequence
 from copy import copy, deepcopy
 from dataclasses import KW_ONLY, dataclass, field
+from datetime import timedelta
 from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 # Third Party Imports
 from google.protobuf.message import Message
@@ -33,14 +33,14 @@ from ._generated.proto.model.v1.prompts_pb2 import PROMPT_ARCHETYPE_CHOICE, Prom
 from ._generated.proto.model.v1.suites_pb2 import Suite as SuiteMessage
 from ._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry as TraceabilityEntryMessage
 from ._parameters import Parameter, Parameters
-from ._payloads import Payload, message_type
+from ._names import build_identifier, build_label
+from ._rows import Record, Stream
 from ._values import Scalar, encode
 
 # Type Checking Imports
 if TYPE_CHECKING:
     from . import operations, templates
     from .templates._documents import Document
-    from .templates._plots import Expression
 
 # === Public Exports === #
 
@@ -53,31 +53,37 @@ if TYPE_CHECKING:
 # === Classes === #
 
 
-class Observer[T: Payload = float]:
-    """Plugin Sampling State, Created Anew for Each Sampling Period."""
+class Observer:
+    """Reads One Instrument Every Interval; Created Anew for Each Sampling Period.
 
-    __type_params__: ClassVar[tuple[TypeVar, ...]]
+    `async def sample(self, ctx)` returns one row of the stream it lists. With a third argument, `window`, it answers
+    `window.count` samples at once: a list of rows, or one array per field.
+    """
 
-    identifier: ClassVar[str | None] = None
-    label: ClassVar[str | None] = None
-    row: type[T] = cast(type[T], float)
-    interval_ms: ClassVar[float] = 1000
+    streams: ClassVar[Sequence[type[Stream]]] = ()
+    records: ClassVar[Sequence[type[Record]]] = ()
+    interval: ClassVar[float | timedelta] = 1.0
     interval_setting: ClassVar[str] = ""
     window_setting: ClassVar[str] = ""
     strict: ClassVar[bool] = False
     """End the Execution at the First Failed Sample; by Default a Failed Sample Stays a Noted Hole and Sampling Continues."""
-    columns: ClassVar[type[Message] | None] = None
-    plots: ClassVar[Sequence["templates.Plot"]] = ()
+
+    def __init_subclass__(cls) -> None:
+        super().__init_subclass__()
+        sample = vars(cls).get("sample")
+        if sample is not None:
+            require_async(sample, f"Declare Observer {cls.__name__}")
+
+    async def _sample(self, ctx: "operations.Context", *arguments: object) -> object:
+        return await getattr(self, "sample")(ctx, *arguments)
 
     @classmethod
-    def field(cls, name: str = "value") -> "Expression":
-        from .templates._plots import Expression
-
-        identifier = build_identifier(cls.__name__, cls.identifier, class_name=True)
-        return Expression(DataExpression(stream={"identifier": identifier, "field": name}))
-
-    def _sample(self, ctx: "operations.Context", *arguments: object) -> object:
-        return getattr(self, "sample")(ctx, *arguments)
+    def _windowed(cls) -> bool:
+        """Whether `sample` Takes a Window, So One Call Answers Several Samples."""
+        sample = getattr(cls, "sample", None)
+        if sample is None:
+            raise TypeError(f"Declare Observer {cls.__name__}: Write async def sample(self, ctx)")
+        return len(inspect.signature(sample).parameters) > 2
 
     async def close(self) -> None:
         pass
@@ -100,41 +106,6 @@ class Criterion:
     identifier: str | None = None
     policy: "operations.OperationPolicy | None" = None
     replay_safe: bool = False
-
-
-@dataclass(frozen=True)
-class Stream[T: Payload = float]:
-    __type_params__: ClassVar[tuple[TypeVar, ...]]
-
-    identifier: str | None = None
-    row: type[T] = field(default_factory=lambda: cast(type[T], float))
-    label: str = ""
-
-    def field(self, name: str = "value") -> "Expression":
-        from .templates._plots import Expression
-
-        return Expression(DataExpression(stream={"identifier": self.identifier, "field": name}))
-
-
-@dataclass(frozen=True)
-class Record[T: Payload]:
-    __type_params__: ClassVar[tuple[TypeVar, ...]]
-
-    row: type[T]
-    _: KW_ONLY
-    identifier: str
-    label: str = ""
-
-    def __post_init__(self) -> None:
-        message_type(self.row)
-
-    def field(self, name: str = "value") -> "Expression":
-        from .templates._plots import Expression
-
-        return Expression(DataExpression(record={"identifier": self.identifier, "field": name}))
-
-    def time_since(self, other: "Record[Any]") -> "Expression":
-        return self.field()._transform(TransformExpression(time_between=other.identifier))
 
 
 @dataclass(frozen=True)
@@ -170,16 +141,18 @@ class _Template:
     steps: Sequence[Step] = ()
     criteria: Sequence[Criterion] = ()
     parameters: type[Parameters] | None = None
-    streams: Sequence[type[Observer[Any]] | Stream[Any]] = ()
-    records: Sequence[Record[Any]] = ()
+    observers: Sequence[type[Observer]] = ()
+    streams: Sequence[type[Stream]] = ()
+    records: Sequence[type[Record]] = ()
     execution_document: "Document | None" = None
     cycle_document: "Document | None" = None
     prompts: Sequence[PromptDeclaration] = field(init=False)
     _methods: dict[str, Any] = field(init=False, repr=False)
     _identifiers: dict[int, str] = field(default_factory=dict, init=False, repr=False)
+    _streams: dict[type[Stream], str] = field(default_factory=dict, init=False, repr=False)
+    _records: dict[type[Record], str] = field(default_factory=dict, init=False, repr=False)
     _lifecycle: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     _prompts: dict[int, Prompt] = field(default_factory=dict, init=False, repr=False)
-    _matches: Mapping[Any, Record[Any]] = field(default_factory=dict, init=False, repr=False)
     _root: str = field(default="", init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -189,10 +162,6 @@ class _Template:
         for member in self._methods.values():
             if isinstance(member, Parameter):
                 raise ValueError("Declare Parameter: Move It to the Template's Parameters Class")
-            if isinstance(member, Record):
-                raise ValueError("Declare Record: List It in the Template's records")
-            if isinstance(member, Stream) or isinstance(member, type) and issubclass(member, Observer):
-                raise ValueError("Declare Stream: List It in the Template's streams")
         if self.parameters is not None and not (isinstance(self.parameters, type) and issubclass(self.parameters, Parameters)):
             raise TypeError("Build Template: Declare a Parameters Subclass in parameters")
         self.steps = tuple(self.steps) + tuple(
@@ -203,33 +172,34 @@ class _Template:
         )
         if any(hasattr(method, "__dokime_stream__") for method in self._methods.values()):
             raise ValueError("Declare Stream: Place Producers on the Plugin and Select Them With streams")
-        for stream in self.streams:
-            if isinstance(stream, type) and issubclass(stream, Observer):
-                continue
-            if (
-                not isinstance(stream, Stream)
-                or not stream.identifier
-                or not re.fullmatch(r"[a-z0-9_]+(?:\.[a-z0-9_]+)+", stream.identifier)
-            ):
-                raise ValueError("Use Template Stream: Supply an Observer Class or a Qualified Stream")
+        listed = (("observers", self.observers, Observer), ("streams", self.streams, Stream), ("records", self.records, Record))
+        for name, items, kind in listed:
+            for item in items:
+                if not (isinstance(item, type) and issubclass(item, kind)):
+                    raise TypeError(f"Build Template {self.instance.__name__}: List {kind.__name__} Classes in {name}")
         if sum(bool(getattr(method, "__dokime_materialize__", False)) for method in self._methods.values()) > 1:
             raise ValueError("Build Template: Declare Exactly One Custom Materializer")
         self.prompts = tuple(member for member in self._methods.values() if isinstance(member, PromptDeclaration))
 
-    def bind(self, prefix: str, root: str, record_ids: Mapping[str, str]) -> "_Template":
+    def declared(self) -> tuple[tuple[type[Stream], ...], tuple[type[Record], ...]]:
+        """Every Stream and Record This Template Uses: Its Own and Those Its Observers Write."""
+        streams = [stream for observer in self.observers for stream in observer.streams]
+        records = [record for observer in self.observers for record in observer.records]
+        return tuple(dict.fromkeys((*streams, *self.streams))), tuple(dict.fromkeys((*self.records, *records)))
+
+    def bind(self, prefix: str, root: str, streams: Mapping[type[Stream], str], records: Mapping[type[Record], str]) -> "_Template":
         bound = copy(self)
         bound._root = root
         bound.identifier = build_identifier(self.instance.__name__, self.identifier, prefix=prefix, root=root, class_name=True)
         bound._identifiers = {}
         bound._lifecycle = {name: build_identifier(name, prefix=bound.identifier) for name in ("materialize", "initialize", "cleanup")}
         bound._prompts = {}
-        stream_ids = {}
-        for stream in self.streams:
-            if isinstance(stream, type):
-                local = build_identifier(stream.__name__, stream.identifier, class_name=True)
-                identity = build_identifier(stream.__name__, stream.identifier, prefix=root, class_name=True)
-                bound._identifiers[id(stream)] = identity
-                stream_ids[local] = identity
+        own, written = self.declared()
+        bound._streams = {stream: streams[stream] if stream in streams else _foreign(self.instance, stream) for stream in own}
+        bound._records = {record: records[record] for record in written}
+        # Documents Name Streams and Records by Their Local Identifiers; Every Declaration of the Plugin May Appear in One.
+        stream_ids = {stream.identifier: identity for stream, identity in (*streams.items(), *bound._streams.items())}
+        record_ids = {record.identifier: identity for record, identity in records.items()}
         names: list[str] = []
         declarations: list[tuple[object, str, str | None]] = []
         members: tuple[Step | Criterion, ...] = (*self.steps, *self.criteria)
@@ -293,21 +263,18 @@ class _Template:
         return bound
 
     def resolve(self, declaration: object) -> str:
-        member = getattr(declaration, "__func__", declaration)
-        if isinstance(member, Stream) and any(member is stream for stream in self.streams):
-            assert member.identifier is not None
-            return member.identifier
-        identity = self._identifiers.get(id(member))
+        if isinstance(declaration, type) and issubclass(declaration, (Stream, Record)):
+            identity = self._streams.get(declaration) if issubclass(declaration, Stream) else self._records.get(declaration)
+            if identity is None:
+                kind = "Stream" if issubclass(declaration, Stream) else "Record"
+                raise ValueError(
+                    f"Select {kind} {declaration.__name__}: List It, or the Observer That Writes It, on {self.instance.__name__}"
+                )
+            return identity
+        identity = self._identifiers.get(id(getattr(declaration, "__func__", declaration)))
         if identity is None:
             raise ValueError("Resolve Declaration: Supply a Member of This Template")
         return identity
-
-    def record(self, declaration: object) -> Record[Any]:
-        """The Record to Read: a Text Observer Stands for the Matches It Writes."""
-        record = self._matches.get(declaration) if isinstance(declaration, type) else declaration
-        if not isinstance(record, Record):
-            raise TypeError("Read Records: Select a Record or Text Observer This Plugin Declares; Other Observers Write Samples Only")
-        return record
 
     def definition(self) -> TestCaseTemplate:
         value = TestCaseTemplate(
@@ -352,8 +319,12 @@ class TestTemplate:
     execution_document: ClassVar["Document | None"] = None
     cycle_document: ClassVar["Document | None"] = None
     parameters: ClassVar[type[Parameters] | None] = None
-    streams: ClassVar[Sequence[type[Observer[Any]] | Stream[Any]]] = ()
-    records: ClassVar[Sequence[Record[Any]]] = ()
+    observers: ClassVar[Sequence[type[Observer]]] = ()
+    """What This Template Samples; Their Streams and Records Come With Them."""
+    streams: ClassVar[Sequence[type[Stream]]] = ()
+    """Data No Observer Here Reads: Another Plugin's Stream, or One a `@stream` Method Produces."""
+    records: ClassVar[Sequence[type[Record]]] = ()
+    """The Records Its Steps Write."""
 
     def __init__(self) -> None:
         pass
@@ -393,9 +364,20 @@ class Materialization:
         self.parameters: Mapping[str, Scalar] = MappingProxyType(deepcopy(parameters))
         self.message = TestCase(
             parameters={key: encode(value) for key, value in parameters.items()},
-            streams=list(dict.fromkeys(template.resolve(item) for item in template.streams)),
+            streams=list(template._streams.values()),
         )
         self.bindings: dict[tuple[str, str], tuple[Callable[..., object], dict[str, object]]] = {}
+
+    @property
+    def streams(self) -> tuple[type[Stream], ...]:
+        """The Streams This Case Samples: All of Its Template's, Unless the Materializer Assigns Fewer."""
+        return tuple(stream for stream, identity in self.template._streams.items() if identity in self.message.streams)
+
+    @streams.setter
+    def streams(self, streams: Sequence[type[Stream]]) -> None:
+        selected = [self.template.resolve(stream) for stream in dict.fromkeys(streams)]
+        del self.message.streams[:]
+        self.message.streams.extend(selected)
 
     def step(self, label: str, handler: Callable[..., object], *, identifier: str | None = None, **arguments: object) -> None:
         self._add("step", label, handler, identifier, arguments)
@@ -425,24 +407,6 @@ class Materialization:
 
 
 # === Public Functions === #
-
-
-def build_identifier(
-    name: str, explicit: str | None = None, *, prefix: str | None = None, root: str | None = None, class_name: bool = False
-) -> str:
-    if explicit is not None:
-        local = explicit
-    else:
-        if class_name:
-            name = re.sub(r"(?:TestTemplate|Plugin|Suite)$", "", name)
-        name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
-        name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
-        local = name.lower()
-    if not re.fullmatch(r"[a-z0-9_]+(?:\.[a-z0-9_]+)*", local):
-        raise ValueError("Build Plugin: Supply Nonempty Lowercase Declaration Identifier Segments")
-    if explicit is not None and (root or prefix) and local.startswith(f"{root or prefix}."):
-        return local
-    return f"{prefix}.{local}" if prefix else local
 
 
 def prompt(
@@ -477,6 +441,7 @@ def step[**P, R](
     def decorate(handler: Callable[P, R]) -> Callable[P, R]:
         if not isinstance(handler, FunctionType):
             raise TypeError("Register Definition: Supply a Function")
+        require_async(handler, f"Declare Step {handler.__name__}")
         vars(handler)["__dokime_step__"] = Step(label, handler, identifier, repeatable, policy, replay_safe)
         return handler
 
@@ -489,6 +454,7 @@ def criterion[**P, R](
     def decorate(handler: Callable[P, R]) -> Callable[P, R]:
         if not isinstance(handler, FunctionType):
             raise TypeError("Register Definition: Supply a Function")
+        require_async(handler, f"Declare Criterion {handler.__name__}")
         vars(handler)["__dokime_criterion__"] = Criterion(label, handler, identifier, policy, replay_safe)
         return handler
 
@@ -502,39 +468,41 @@ def materialize[**P, R](handler: Callable[P, R]) -> Callable[P, R]:
     return handler
 
 
-def stream[**P, R](label: str, *, identifier: str | None = None, row: type[Payload] = float) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    if not label.strip():
-        raise ValueError("Declare Stream: Give It a Label")
-    message_type(row)
+def stream[**P, R](declaration: type[Stream]) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """Produce a Stream Whenever Its Rows Arrive: Decorate an `async def` Plugin Method That Yields Them."""
+    if not (isinstance(declaration, type) and issubclass(declaration, Stream)):
+        raise TypeError("Declare Stream: Pass the Stream Class the Method Yields, as in @stream(Rail)")
 
     def decorate(handler: Callable[P, R]) -> Callable[P, R]:
-        if not isinstance(handler, FunctionType):
-            raise TypeError("Register Definition: Supply a Function")
-        vars(handler)["__dokime_stream__"] = Stream(identifier, row, label)
-        return handler
+        if not isinstance(handler, FunctionType) or not inspect.isasyncgenfunction(handler):
+            raise TypeError(f"Declare Stream {declaration.__name__}: Decorate an async def Method That Yields Its Rows")
+        vars(handler)["__dokime_stream__"] = declaration
+        return cast(Callable[P, R], handler)
 
     return decorate
 
 
-def build_label(name: str) -> str:
-    name = re.sub(r"(?:TestTemplate|Plugin|Suite)$", "", name)
-    name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", name)
-    name = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)
-    words = name.replace("_", " ").split()
-    minor = {"a", "an", "the", "and", "but", "or", "nor", "as", "at", "by", "for", "in", "of", "on", "per", "to", "via"}
-    return " ".join(
-        word if word.isupper() else word.lower() if 0 < index < len(words) - 1 and word.lower() in minor else word.capitalize()
-        for index, word in enumerate(words)
-    )
+def require_async(handler: object, action: str) -> None:
+    if not inspect.iscoroutinefunction(handler):
+        raise TypeError(f"{action}: Write It as async def, and Run Blocking Calls With await asyncio.to_thread(...)")
 
 
 # === Private Functions === #
 
 
-def bind_suite(declaration: type[Suite], prefix: str, record_ids: Mapping[str, str]) -> _Suite:
+def _foreign(template: type, stream: type[Stream]) -> str:
+    """Another Plugin's Stream Keeps the Qualified Identifier Its Declaration States."""
+    if "." not in stream.identifier:
+        raise ValueError(
+            f"Use Stream {stream.__name__} on {template.__name__}: List the Observer That Writes It in observers, "
+            "Produce It With @stream, or State the Owning Plugin's Qualified Identifier"
+        )
+    return stream.identifier
+
+
+def suite_templates(declaration: type[Suite]) -> tuple[_Template, ...]:
     if not isinstance(declaration, type) or not issubclass(declaration, Suite):
         raise TypeError("Build Plugin: List Suite Classes in suites")
-    identity = build_identifier(declaration.__name__, declaration.identifier, prefix=prefix, class_name=True)
     templates = []
     for item in tuple(declaration.templates):
         if not isinstance(item, type) or not issubclass(item, TestTemplate):
@@ -546,11 +514,24 @@ def bind_suite(declaration: type[Suite], prefix: str, record_ids: Mapping[str, s
             execution_document=item.execution_document,
             cycle_document=item.cycle_document,
             parameters=item.parameters,
+            observers=tuple(item.observers),
             streams=tuple(item.streams),
             records=tuple(item.records),
-        ).bind(identity, prefix, record_ids)
+        )
         templates.append(template)
-    return _Suite(identity, tuple(templates), declaration.label or build_label(declaration.__name__))
+    return tuple(templates)
+
+
+def bind_suite(
+    declaration: type[Suite],
+    templates: Sequence[_Template],
+    prefix: str,
+    streams: Mapping[type[Stream], str],
+    records: Mapping[type[Record], str],
+) -> _Suite:
+    identity = build_identifier(declaration.__name__, declaration.identifier, prefix=prefix, class_name=True)
+    bound = tuple(template.bind(identity, prefix, streams, records) for template in templates)
+    return _Suite(identity, bound, declaration.label or build_label(declaration.__name__))
 
 
 # === Entry Point === #

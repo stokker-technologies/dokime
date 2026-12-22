@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from enum import IntEnum
 from fractions import Fraction
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, TypeVar
+from typing import ClassVar, TypeVar
 
 # Third Party Imports
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -27,8 +27,6 @@ from harmos import FileReference
 from ._generated.proto.model.v1.scalar_pb2 import ExactNumber, FileValue, Null, Value, ValueList
 
 # Type Checking Imports
-if TYPE_CHECKING:
-    from ._payloads import Payload
 
 # === Public Exports === #
 
@@ -167,7 +165,7 @@ class Statistics:
 
 
 @dataclass(frozen=True)
-class RecordRow[T: "Payload"]:
+class RecordRow[T]:
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
     identifier: str
@@ -181,7 +179,7 @@ class RecordRow[T: "Payload"]:
 
 
 @dataclass(frozen=True)
-class SampleRow[T: "Payload"]:
+class SampleRow[T]:
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
     identifier: str

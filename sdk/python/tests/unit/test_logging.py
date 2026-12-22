@@ -21,7 +21,7 @@ from dokime_sdk import Plugin, Suite, _logs
 from dokime_sdk._generated.proto.host.v1.evidence.logs_pb2 import LogsAppendRequest, LogsAppendResponse
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendRequest, RecordsAppendResponse
 from dokime_sdk._generated.proto.model.v1.evidence_pb2 import SEVERITY_FAILURE, SEVERITY_INFO, SEVERITY_WARNING
-from dokime_sdk.templates import Record, TestTemplate
+from dokime_sdk.templates import Field, Record, TestTemplate
 from dokime_sdk.templates._context import Context
 
 # Type Checking Imports
@@ -32,15 +32,18 @@ from dokime_sdk.templates._context import Context
 
 log = logging.getLogger(__name__)
 
-READING = Record(int, identifier="reading")
 
 # === Types === #
 
 # === Classes === #
 
 
+class Reading(Record):
+    value: Field[int] = Field("Reading")
+
+
 class LogTemplate(TestTemplate):
-    records = (READING,)
+    records = (Reading,)
 
 
 class LogSuite(Suite):
@@ -50,7 +53,7 @@ class LogSuite(Suite):
 class LogPlugin(Plugin):
     version = "1.0.0"
     suites = (LogSuite,)
-    records = (READING,)
+    records = (Reading,)
 
 
 class RecordingTransport(plugin.Context):
@@ -84,7 +87,7 @@ class LoggingTests(IsolatedAsyncioTestCase):
 
         async def execute() -> None:
             log.info("Before %s", "Record")
-            await context.record(READING, 42)
+            await context.record(Reading(value=42))
             log.warning("After Record")
 
         await _logs.run(context, execute)

@@ -29,7 +29,7 @@ from harmos.plugin import reply_type
 
 # Local Imports
 from . import _context, _logs, _messages, _payloads
-from ._authoring import build_identifier
+from ._names import build_identifier
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -41,7 +41,6 @@ if TYPE_CHECKING:
 Context = _context.Context
 StreamSubscription = _context.StreamSubscription
 Model = _payloads.Model
-Payload = _payloads.Payload
 Request = _payloads.Request
 
 OperationError = harmos.OperationError
