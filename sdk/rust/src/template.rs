@@ -38,6 +38,7 @@ use crate::{
     context::Executions,
     message::Wire,
     operation::{self, Action},
+    parameters,
     plugin::Prompt,
     rows::{Named, RecordType, Stream, StreamType},
     stream::{ObserverType, Producer, Registration},
@@ -372,6 +373,8 @@ impl Composed {
         ) {
             self.errors.push(error.to_string());
         }
+        let invalid = self.definition.parameters.iter().filter_map(|parameter| parameters::validate(parameter).err());
+        self.errors.extend(invalid.map(|error| error.to_string()));
         let local = self.identifier().to_owned();
         let identifier = build_identifier(suite, &local, false);
         self.definition.metadata.as_mut().expect("Template Metadata").identifier = identifier.clone();

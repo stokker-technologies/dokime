@@ -187,7 +187,35 @@ pub fn read<T: ParameterType>(values: &HashMap<String, Value>, identifier: &str)
     T::read(values.get(identifier)).map_err(|error| Error::Invalid(format!("Read Parameter {identifier}: {error}")))
 }
 
+/// Refuse a Parameter Stating a Number No Case Can Hold.
+pub(crate) fn validate(parameter: &Parameter) -> Result<()> {
+    let stated = parameter.expression.iter().all(finite);
+    let choices = parameter.choices.iter().all(finite_value);
+    let bounds = [parameter.min, parameter.max].into_iter().flatten().all(f64::is_finite);
+    if stated && choices && bounds {
+        return Ok(());
+    }
+    let label = parameter.metadata.as_ref().map_or("", |metadata| metadata.label.as_str());
+    Err(Error::Invalid(format!("Declare Parameter {label}: Supply Finite Numbers")))
+}
+
 /* === Private Functions === */
+
+fn finite(expression: &ParameterExpression) -> bool {
+    match &expression.kind {
+        Some(parameter_expression::Kind::Literal(value)) => finite_value(value),
+        Some(parameter_expression::Kind::Array(array)) => array.values.iter().all(finite),
+        _ => true,
+    }
+}
+
+fn finite_value(value: &Value) -> bool {
+    match &value.kind {
+        Some(value::Kind::Number(number)) => number.is_finite(),
+        Some(value::Kind::List(list)) => list.values.iter().all(finite_value),
+        _ => true,
+    }
+}
 
 /* === Tests === */
 

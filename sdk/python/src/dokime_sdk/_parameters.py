@@ -163,6 +163,8 @@ class Parameter[T]:
             return float(value)
         if type(value) is not expected or kind is UInt64 and not 0 <= cast(int, value) < 2**64:
             raise self._mistyped(value, where)
+        if expected is float and not math.isfinite(cast(float, value)):
+            raise ValueError(f"{where}: Give {self.name} a Finite Number, Not {value}")
         return cast(Scalar, value)
 
     def _mistyped(self, value: object, where: str) -> TypeError:

@@ -156,6 +156,7 @@ class ParameterTests(TestCase):
 
         self.assertRaises(TypeError, declare, Parameter[int], choices=(True,))
         self.assertRaises(ValueError, declare, Parameter[float], min=2.0, max=1.0)
+        self.assertRaises(ValueError, declare, Parameter[float], default=float("nan"))
         self.assertRaises(ValueError, declare, Parameter[str], choices=("CH",), default="DE")
         self.assertRaises(TypeError, declare, Parameter[list[int]], default=[True])
         self.assertRaises(ValueError, declare, Parameter[list[int]], min_items=2, max_items=1)
