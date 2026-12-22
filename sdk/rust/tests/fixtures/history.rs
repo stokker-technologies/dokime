@@ -33,7 +33,7 @@ use dokime::{Error, Result, ResultStatus, connect};
 
 /// The Record the Shared Story's Plugin Wrote.
 #[derive(Debug, PartialEq, dokime::Record)]
-#[dokime(package = "capture", label = "Confirmation")]
+#[dokime(package = "rust", label = "Confirmation")]
 struct Confirmation {
     #[dokime(label = "Accepted")]
     accepted: bool,

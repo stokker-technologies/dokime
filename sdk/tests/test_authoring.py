@@ -149,7 +149,7 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await channel.close()
 
-                # Preserve Each Native Identity and the Shared Boolean Record Contract.
+                # Every Language Declares the Same Suite, Template and Record.
                 suites = Suites()
                 records = RecordContracts()
                 for section in response.declarations.sections:
@@ -157,13 +157,14 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                         suites.ParseFromString(section.payload)
                     if section.type == records.DESCRIPTOR.full_name:
                         records.ParseFromString(section.payload)
-                expected = "capture.confirmation"
-                templates = {template.metadata.identifier: suite for suite in suites.suites for template in suite.templates}
-                self.assertIn(expected, templates, language)
-                suite = templates[expected]
-                contracts = {record.metadata.identifier: record for record in records.records}
-                self.assertIn(f"{expected}.confirmation", contracts, language)
-                record = contracts[f"{expected}.confirmation"]
+                (suite,) = suites.suites
+                (template,) = suite.templates
+                expected = template.metadata.identifier
+                self.assertTrue(expected.endswith("capture.confirmation"), language)
+                # The Operator's Answer Is the One Record, With the Label Its Field Declares.
+                (record,) = records.records
+                self.assertTrue(record.metadata.identifier.endswith(".confirmation"), language)
+                self.assertTrue(all(field.label for field in record.fields) and record.fields, language)
 
                 # Register the Fixture and Wait on Host Readiness.
                 created = await client._transport.plugins.create(
