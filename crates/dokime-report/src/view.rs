@@ -465,7 +465,7 @@ fn nodes(r: Saved, s: Page, window: RwSignal<Option<f64>>, items: Vec<Node<'stat
                     }
                     (_,Body::Summary(_))=>groups.into_iter().map(|g|view!{
                         <h4>{report::label(&g.group.metadata)}</h4><div class="tiles">{g.tiles.into_iter().map(|t|view!{
-                            <div title=t.detail data-state=i32::from(t.state)><small>{t.label}</small><strong title=t.exact>{quantity(&t.text)}</strong></div>
+                            <div title=t.detail data-state=i32::from(t.state)><small>{t.label}</small><strong title=t.text.to_string()>{quantity(&t.text)}</strong></div>
                         }).collect_view()}</div>
                     }).collect_view().into_any(),
                     (_,Body::Owner(owner))=>{

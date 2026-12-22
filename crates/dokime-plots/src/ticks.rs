@@ -75,14 +75,24 @@ pub fn readout(value: f64, span: f64, kind: AxisKind) -> String {
     label(value, step, kind)
 }
 
+/// A measured or computed value whose author set no precision: whole numbers whole, others with two
+/// decimals. A value too small for those keeps two significant digits, unless it is no more than
+/// what is left of rounding.
 pub fn number(value: f64) -> String {
+    let size = value.abs();
     if value == 0. {
         return "0".into();
     }
-    if !(1e-4..1e7).contains(&value.abs()) {
-        return format!("{value:.4e}");
+    if !value.is_finite() || value.fract() == 0. && size < 1e12 {
+        return format!("{value}");
     }
-    format!("{value:.6}").trim_end_matches('0').trim_end_matches('.').to_owned()
+    match size {
+        1e7.. => format!("{value:.2e}"),
+        0.005.. => format!("{value:.2}"),
+        1e-4.. => format!("{value:.*}", (1. - size.log10().floor()) as usize),
+        1e-12.. => format!("{value:.1e}"),
+        _ => "0.00".into(),
+    }
 }
 
 pub(crate) fn x_ticks(range: Range, target: usize, kind: AxisKind, origin: Option<TimeAxis>) -> Vec<Tick> {
@@ -100,15 +110,25 @@ pub(crate) fn cursor(
     if let (Some(time), Some(format)) = (origin, local_time) {
         return format(((value + time.epoch_offset) * 1000.).round() as i64, span > 86400.);
     }
-    precision(value, span, kind, ticks)
+    label(value, tick_step(span, ticks), kind)
 }
 
-pub(crate) fn precision(value: f64, span: f64, kind: AxisKind, ticks: &[Tick]) -> String {
-    let step = match ticks {
+/// A measured value under the cursor: a [`number`], with more digits once the axis is zoomed in
+/// past what its two decimals tell apart.
+pub(crate) fn reading(value: f64, span: f64, kind: AxisKind, ticks: &[Tick]) -> String {
+    let step = tick_step(span, ticks);
+    match kind {
+        AxisKind::Log => number(10f64.powf(value)),
+        _ if step >= 0.01 && value.abs() < 1e7 => number(value),
+        _ => label(value, step, kind),
+    }
+}
+
+fn tick_step(span: f64, ticks: &[Tick]) -> f64 {
+    match ticks {
         [a, b, ..] => (b.value - a.value) * (1. + 1e-9),
         _ => span / 10.,
-    };
-    label(value, step, kind)
+    }
 }
 
 fn log_label(exponent: f64) -> String {
@@ -212,9 +232,33 @@ mod tests {
 
     #[test]
     fn frequency_cursor_rounds_to_the_axis() {
-        assert_eq!(precision(249.84640236_f64.log10(), 3., AxisKind::Log, &[]), "250");
+        assert_eq!(cursor(249.84640236_f64.log10(), 3., AxisKind::Log, None, &[], None), "250");
         let ticks = ticks(Range { min: 249.5, max: 250.5 }, 10, AxisKind::Value);
-        assert_eq!(precision(249.84640236, 1., AxisKind::Value, &ticks), "249.8");
+        assert_eq!(cursor(249.84640236, 1., AxisKind::Value, None, &ticks, None), "249.8");
+    }
+
+    #[test]
+    fn measured_values_show_two_decimals() {
+        for (value, text) in [
+            (230., "230"),
+            (-325.2691, "-325.27"),
+            (229.9999, "230.00"),
+            (0.1, "0.10"),
+            (0., "0"),
+            (-0., "0"),
+            (0.0012, "0.0012"),
+            (-0.000123, "-0.00012"),
+            (0.0000256, "2.6e-5"),
+            (4.9e-13, "0.00"),
+            (-4.9e-13, "0.00"),
+            (868_100_000., "868100000"),
+            (12_345_678.9, "1.23e7"),
+        ] {
+            assert_eq!(number(value), text);
+        }
+        assert_eq!(reading(325.2691, 800., AxisKind::Value, &[]), "325.27");
+        assert_eq!(reading(249.84640236_f64.log10(), 3., AxisKind::Log, &[]), "249.85");
+        assert_eq!(reading(1.23456, 0.01, AxisKind::Value, &[]), "1.235");
     }
 
     #[test]

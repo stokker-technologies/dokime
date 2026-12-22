@@ -43,7 +43,7 @@ pub(super) fn pie(p: &Pie, f: Frame<'_>) -> Scene {
             let theta = dx.atan2(-dy).rem_euclid(std::f32::consts::TAU);
             if (inner..=r).contains(&dx.hypot(dy)) && (start..end).contains(&theta) {
                 tooltip(
-                    &[s.label.clone(), format!("{} ({:.1}%)", ticks::number(s.value), fraction * 100.)],
+                    &[s.label.clone(), format!("{} ({:.2}%)", ticks::number(s.value), fraction * 100.)],
                     cursor,
                     a,
                     f.theme,

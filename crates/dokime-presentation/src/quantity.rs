@@ -18,6 +18,14 @@ use std::fmt;
 pub struct Span {
     pub text: String,
     pub unit: bool,
+    /// What a copy says where `text` is rounded.
+    full: Option<String>,
+}
+
+impl Span {
+    fn new(text: impl Into<String>, unit: bool) -> Self {
+        Self { text: text.into(), unit, full: None }
+    }
 }
 
 /// A value and its unit as text, such as `4 h`, `1 min 20 s` or plain words without a unit.
@@ -32,11 +40,25 @@ impl Quantity {
         if text.is_empty() {
             return Self::default();
         }
-        let mut spans = vec![Span { text, unit: false }];
+        let mut spans = vec![Span::new(text, false)];
         if !symbol.is_empty() {
-            spans.push(Span { text: format!(" {symbol}"), unit: true });
+            spans.push(Span::new(format!(" {symbol}"), true));
         }
         Self(spans)
+    }
+
+    /// A measured or computed value: shown with two decimals, copied in full.
+    pub fn measured(value: &Value, unit: &str) -> Self {
+        Self::rounded(format::measured(value), format::value(value, None), unit)
+    }
+
+    /// `text` as shown for a value that is `full` when copied.
+    pub fn rounded(text: String, full: String, unit: &str) -> Self {
+        let mut quantity = Self::new(text, unit);
+        if let Some(figure) = quantity.0.first_mut().filter(|figure| figure.text != full) {
+            figure.full = Some(full);
+        }
+        quantity
     }
 
     /// A declared value. A time reads in the units people use (`4 h`, not `14400 s`) when that
@@ -95,7 +117,7 @@ impl Quantity {
     /// `[1, 2] s` when every item has the same unit, else `[30 s, 1 min]`.
     fn list(items: &[Self]) -> Self {
         let same = items.iter().all(|item| item.0.len() == 2 && item.0[1] == items[0].0[1]);
-        let plain = |text: &str| Span { text: text.into(), unit: false };
+        let plain = |text: &str| Span::new(text, false);
         if same {
             let figures = items.iter().map(|item| item.0[0].text.as_str()).collect::<Vec<_>>().join(", ");
             return Self(vec![plain(&format!("[{figures}]")), items[0].0[1].clone()]);
@@ -109,7 +131,7 @@ impl Quantity {
         let mut spans: Vec<Span> = vec![];
         for item in items.into_iter().filter(|item| !item.is_empty()) {
             if !spans.is_empty() {
-                spans.push(Span { text: separator.into(), unit: false });
+                spans.push(Span::new(separator, false));
             }
             spans.extend(item.0);
         }
@@ -137,9 +159,10 @@ impl From<&str> for Quantity {
     }
 }
 
+/// The quantity in full, as it is copied.
 impl fmt::Display for Quantity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|span| f.write_str(&span.text))
+        self.0.iter().try_for_each(|span| f.write_str(span.full.as_ref().unwrap_or(&span.text)))
     }
 }
 
@@ -212,6 +235,13 @@ mod tests {
         assert_eq!(Quantity::of(&list(&[30., 60.]), "s").to_string(), "[30 s, 1 min]");
         let units = Quantity::of(&list(&[30., 60.]), "s").spans().iter().filter(|s| s.unit).map(|s| s.text.clone()).collect::<Vec<_>>();
         assert_eq!(units, [" s", " min"]);
+    }
+
+    #[test]
+    fn measured_values_round_for_the_eye_only() {
+        let voltage = Quantity::measured(&number(-325.2691), "V");
+        assert_eq!(voltage.spans().iter().map(|span| span.text.as_str()).collect::<String>(), "-325.27 V");
+        assert_eq!(voltage.to_string(), "-325.2691 V");
     }
 
     #[test]

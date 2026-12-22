@@ -86,7 +86,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     let hovered: Vec<Option<(f64, f64)>> = plot.y.iter().map(|trace| hover_x.and_then(|x| nearest(trace, x))).collect();
     let reading = |trace: &Trace, y: f64| {
         let (axis, ticks) = if trace.axis == TraceAxis::Right { (viewport.right, &right_ticks) } else { (viewport.y, &left_ticks) };
-        ticks::precision(y, axis.span(), vertical_kind(axes), ticks)
+        ticks::reading(y, axis.span(), vertical_kind(axes), ticks)
     };
     let entries = plot
         .y

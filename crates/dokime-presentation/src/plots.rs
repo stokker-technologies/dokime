@@ -196,18 +196,12 @@ fn name(plot: &Plot, data: &PlotPayload, s: &PlotSeries) -> String {
     }
     if s.label.is_empty() || s.label == s.key { format::field(&s.key, s.unit.as_deref().unwrap_or_default()).0 } else { s.label.clone() }
 }
-fn category(v: &Value) -> String {
-    match v.kind {
-        Some(value::Kind::Number(n)) if n.is_finite() => number(n, None, None),
-        _ => value(v, None),
-    }
-}
 fn categories(plot: &Plot, data: &PlotPayload, frame: &PlotFrame) -> (Vec<String>, Vec<p::CategorySeries>) {
     let mut keys = HashMap::new();
     let mut labels = vec![];
     for c in &frame.series {
         for v in &c.x {
-            let label = category(v);
+            let label = value(v, None);
             keys.entry(label.clone()).or_insert_with(|| {
                 labels.push(label);
                 labels.len() - 1
@@ -221,7 +215,7 @@ fn categories(plot: &Plot, data: &PlotPayload, frame: &PlotFrame) -> (Vec<String
         .map(|(s, c)| {
             let mut values = vec![f64::NAN; labels.len()];
             for (x, y) in c.x.iter().zip(&c.y) {
-                values[keys[&category(x)]] = y.value.unwrap_or(f64::NAN)
+                values[keys[&value(x, None)]] = y.value.unwrap_or(f64::NAN)
             }
             p::CategorySeries {
                 label: name(plot, data, s),
@@ -710,7 +704,7 @@ pub fn project(
                 .series
                 .iter()
                 .flat_map(|s| s.x.iter().zip(&s.y))
-                .filter_map(|(v, n)| Some(p::Slice { label: category(v), value: n.value? }))
+                .filter_map(|(v, n)| Some(p::Slice { label: value(v, None), value: n.value? }))
                 .collect();
             p::Pie {
                 title,
@@ -754,7 +748,8 @@ pub fn project(
         Unspecified => return Err("Unknown plot kind".into()),
     })
 }
-/// Format the host's cells once for both readers, preserving exact numbers and text.
+/// Format the host's cells once for both readers. What rounding leaves of a mean, tiny beside the
+/// rest of its row, reads as nothing.
 pub fn statistics(plot: &Plot, data: &PlotPayload) -> p::legend::Statistics {
     let Some(table) = &data.statistics else { return Default::default() };
     let columns = table.columns.iter().map(|c| c.name.clone()).collect();
@@ -763,16 +758,26 @@ pub fn statistics(plot: &Plot, data: &PlotPayload) -> p::legend::Statistics {
         .iter()
         .zip(&table.rows)
         .map(|(s, row)| {
+            let peak = |unit: &str| {
+                let cells =
+                    table.columns.iter().zip(&row.cells).filter(|(column, cell)| cell.unit.as_ref().unwrap_or(&column.unit) == unit);
+                cells
+                    .filter_map(|(_, cell)| match cell.value.as_ref()?.kind {
+                        Some(value::Kind::Number(n)) if n.is_finite() => Some(n.abs()),
+                        _ => None,
+                    })
+                    .fold(0., f64::max)
+            };
             let cells = table
                 .columns
                 .iter()
                 .zip(&row.cells)
                 .map(|(column, cell)| {
                     let Some(v) = &cell.value else { return p::legend::Value { text: "–".into(), unit: String::new() } };
-                    p::legend::Value {
-                        text: value(v, None),
-                        unit: cell.unit.as_ref().unwrap_or(&column.unit).clone(),
-                    }
+                    let unit = cell.unit.as_ref().unwrap_or(&column.unit).clone();
+                    let noise = matches!(v.kind, Some(value::Kind::Number(n)) if n != 0. && n.abs() < peak(&unit) * 1e-12);
+                    let text = if noise { "0.00".into() } else { format::measured(v) };
+                    p::legend::Value { text, unit }
                 })
                 .collect();
             p::legend::Trace {
@@ -901,6 +906,39 @@ mod tests {
         assert_eq!(window_mode(&series.into(), "elapsed_s", Some(10.)), p::Mode::Fit);
         assert_eq!(WINDOWS.map(window_label), ["1 s", "10 s", "60 s", "5 min", "1 h", "All"]);
     }
+    #[test]
+    fn statistics_show_two_decimals_and_no_rounding_noise() {
+        let cells = |row: &[(&str, value::Kind)]| {
+            let data = PlotPayload {
+                series: vec![Default::default()],
+                statistics: Some(PlotStatistics {
+                    columns: row
+                        .iter()
+                        .map(|(unit, _)| PlotStatisticColumn {
+                            unit: (*unit).into(),
+                            ..Default::default()
+                        })
+                        .collect(),
+                    rows: vec![PlotStatisticRow {
+                        cells: row
+                            .iter()
+                            .map(|(_, kind)| PlotStatisticCell {
+                                value: Some(Value { kind: Some(kind.clone()) }),
+                                unit: None,
+                            })
+                            .collect(),
+                    }],
+                }),
+                ..Default::default()
+            };
+            statistics(&Plot::default(), &data).rows[0].cells.iter().map(|cell| cell.text.clone()).collect::<Vec<_>>()
+        };
+        let number = value::Kind::Number;
+        let sine = [("", value::Kind::UnsignedInteger(1001)), ("V", number(-325.2691)), ("V", number(230.)), ("V", number(3e-11))];
+        assert_eq!(cells(&sine), ["1001", "-325.27", "230", "0.00"]);
+        assert_eq!(cells(&[("A", number(2e-11)), ("A", number(4e-11))]), ["2.0e-11", "4.0e-11"]);
+    }
+
     #[test]
     fn histogram_labels_follow_bin_precision() {
         assert_eq!(bin_label(48.62172054839438, 48.64410842394867, "m", None), "48.62 – 48.64 m");

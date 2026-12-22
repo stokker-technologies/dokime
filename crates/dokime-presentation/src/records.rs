@@ -70,19 +70,13 @@ fn is_timestamp(m: &DynamicMessage) -> bool {
     m.descriptor().full_name() == "google.protobuf.Timestamp"
 }
 
-/// A float in full: the fewest digits that read back as the same number.
-fn shortest(n: &impl std::fmt::Debug) -> String {
-    let text = format!("{n:?}");
-    text.strip_suffix(".0").map(str::to_owned).unwrap_or(text)
-}
-
-/// A value as text; `exact` keeps every digit of a float, where a one-line summary rounds it.
+/// A value as text; `exact` keeps every digit of a float, as a copy has it.
 fn display_value(value: &Value, offset: UtcOffset, exact: bool) -> String {
     match value {
         Value::String(s) => s.clone(),
         Value::Bool(b) => if *b { "Yes" } else { "No" }.into(),
-        Value::F64(n) if exact => shortest(n),
-        Value::F32(n) if exact => shortest(n),
+        Value::F64(n) if exact || !n.is_finite() => format::shortest(n),
+        Value::F32(n) if exact || !n.is_finite() => format::shortest(n),
         Value::F64(n) => format::number(*n, None, None),
         Value::F32(n) => format::number(f64::from(*n), None, None),
         Value::Bytes(b) => crate::artifacts::size(b.len() as u64),
@@ -262,7 +256,9 @@ fn change(old: &Value, new: &Value, unit: &str) -> Quantity {
     match float(old).zip(float(new)) {
         Some((old, new)) if old.is_nan() && new.is_nan() => Quantity::default(),
         Some((old, new)) if (new - old).is_finite() => {
-            Quantity::new(format!("{}{}", if new > old { "+" } else { "" }, format::number(new - old, None, None)), unit)
+            let sign = if new > old { "+" } else { "" };
+            let text = format!("{sign}{}", format::number(new - old, None, None));
+            Quantity::rounded(text, format!("{sign}{}", format::full(new - old)), unit)
         }
         _ => "Changed".into(),
     }
@@ -299,7 +295,10 @@ pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
     ];
     let previous = place.previous.as_ref().filter(|p| p.payload.is_some());
     let mut old = previous.map(Decoded::leaves).unwrap_or_default();
-    let text = |leaf: &Leaf| Quantity::new(display_value(&leaf.value, place.offset, true), &leaf.unit);
+    let text = |leaf: &Leaf| {
+        let [shown, full] = [false, true].map(|exact| display_value(&leaf.value, place.offset, exact));
+        Quantity::rounded(shown, full, &leaf.unit)
+    };
     let mut fields = Vec::new();
     for leaf in source.leaves() {
         let before = old.iter().position(|o| o.path == leaf.path).map(|i| old.remove(i));
@@ -407,7 +406,7 @@ mod tests {
             ("link_id".into(), Value::String("internal".into())),
         ];
         let mut record = CapturedRecord::default();
-        assert_eq!(display(&record, Some(&schema), fields.clone(), UtcOffset::UTC).summary, "Distance 48.6 m · Connected Yes");
+        assert_eq!(display(&record, Some(&schema), fields.clone(), UtcOffset::UTC).summary, "Distance 48.60 m · Connected Yes");
         record.message = Some("Ready".into());
         assert_eq!(display(&record, Some(&schema), fields, UtcOffset::UTC).summary, "Ready");
     }
@@ -574,9 +573,10 @@ mod tests {
         assert_eq!(details.fields[0].description, "Lines Read So Far");
         let json: serde_json::Value = serde_json::from_str(&json(&source)).unwrap();
         assert_eq!(json["fields"]["lines"], 67);
-        // Values Read in Full, and Whole Numbers Subtract Without Rounding.
+        // Copies Are in Full, and Whole Numbers Subtract Without Rounding.
         assert_eq!(display_value(&Value::F64(868_100_000.), UtcOffset::UTC, true), "868100000");
         assert_eq!(display_value(&Value::F32(48.123_455), UtcOffset::UTC, true), "48.123455");
+        assert_eq!(display_value(&Value::F32(48.123_455), UtcOffset::UTC, false), "48.12");
         assert_eq!(change(&Value::U64(u64::MAX - 1), &Value::U64(u64::MAX), "").to_string(), "+1");
         assert_eq!(change(&Value::F64(f64::NAN), &Value::F64(f64::NAN), ""), Quantity::default());
         assert_eq!(json["time"], "1970-01-01T00:01:42.005Z");

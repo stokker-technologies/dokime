@@ -60,6 +60,8 @@ fn scientific(n: f64, d: usize) -> String {
 fn format_kind(f: Option<&ValueFormat>) -> Option<&Format> {
     f?.kind.as_ref()?.kind.as_ref()
 }
+/// A measured or computed value in `f`, the format its author chose, or with the digits a bin as
+/// wide as `increment` needs. Without either it has two decimals, as [`dokime_plots::ticks::number`].
 pub fn number(n: f64, f: Option<&ValueFormat>, increment: Option<f64>) -> String {
     if !n.is_finite() {
         return String::new();
@@ -88,9 +90,25 @@ pub fn number(n: f64, f: Option<&ValueFormat>, increment: Option<f64>) -> String
             let m = n / 10f64.powi(e);
             format!("{m:.prec$}{suffix}", prec = (d as f64 - 1. - m.abs().log10().floor()).clamp(0., 100.) as usize)
         }
-        _ if !(1e-3..1e6).contains(&n.abs()) => scientific(n, step.map_or(1, |s| (log.floor() - s.floor()).clamp(0., 6.) as usize)),
-        _ => decimal(n, step.map_or(4, |s| (-s).ceil().clamp(0., 6.) as usize)),
+        _ => match step {
+            None => dokime_plots::ticks::number(n),
+            Some(s) if !(1e-3..1e6).contains(&n.abs()) => scientific(n, (log.floor() - s.floor()).clamp(0., 6.) as usize),
+            Some(s) => decimal(n, (-s).ceil().clamp(0., 6.) as usize),
+        },
     }
+}
+/// A value as declared or typed, never rounded: every digit that is not an artefact of binary
+/// fractions, so 0.1 + 0.2 reads 0.3.
+pub fn full(n: f64) -> String {
+    if !n.is_finite() {
+        return String::new();
+    }
+    shortest(&format!("{n:.14e}").parse::<f64>().unwrap_or(n))
+}
+/// A float in full: the fewest digits that read back as the same number.
+pub fn shortest(n: &impl std::fmt::Debug) -> String {
+    let text = format!("{n:?}");
+    text.strip_suffix(".0").map(str::to_owned).unwrap_or(text)
 }
 pub fn seconds(t: &Timestamp) -> f64 {
     t.seconds as f64 + f64::from(t.nanos) * 1e-9
@@ -193,12 +211,27 @@ pub fn numeric(v: &Value) -> Option<f64> {
     };
     x.is_finite().then_some(x)
 }
+/// A measured or computed value: a [`number`] unless it is whole or no number at all.
+pub fn measured(v: &Value) -> String {
+    let text = value(v, None);
+    match numeric(v) {
+        Some(n) if text.contains(['.', '/', 'e']) => number(n, None, None),
+        _ => text,
+    }
+}
+/// A value in the format `f`, or else in full.
 pub fn value(v: &Value, f: Option<&ValueFormat>) -> String {
     match v.kind.as_ref() {
         Some(Kind::Integer(x)) => x.to_string(),
         Some(Kind::UnsignedInteger(x)) => x.to_string(),
         Some(Kind::Exact(x)) => exact(x).unwrap_or_else(|| "-".into()),
-        Some(Kind::Number(x)) => number(*x, f, None),
+        Some(Kind::Number(x)) => {
+            if f.is_some() {
+                number(*x, f, None)
+            } else {
+                full(*x)
+            }
+        }
         Some(Kind::Datetime(t)) => timestamp(t, f, None, None, time::UtcOffset::UTC),
         Some(Kind::Boolean(b)) => b.to_string(),
         Some(Kind::Text(s)) => s.clone(),
@@ -353,6 +386,23 @@ mod tests {
     #[test]
     fn numbers_and_titles() {
         assert_eq!(number(12345.6789, None, Some(0.01)), "12345.68");
+        assert_eq!(number(12345.6789, None, None), "12345.68");
+        let fixed = ValueFormat {
+            kind: Some(dokime_protocol::host::ValueFormatKind {
+                kind: Some(Format::Fixed(dokime_protocol::host::FixedFormat { decimals: 4 })),
+            }),
+        };
+        assert_eq!(number(12345.6789, Some(&fixed), None), "12345.6789");
+        for (n, declared, seen) in [(0.1 + 0.2, "0.3", "0.30"), (1.23456, "1.23456", "1.23"), (868_100_000., "868100000", "868100000")] {
+            let v = Value { kind: Some(Kind::Number(n)) };
+            assert_eq!((value(&v, None).as_str(), measured(&v).as_str()), (declared, seen));
+        }
+        let third = dokime_protocol::model::ExactNumber {
+            numerator: "10".into(),
+            denominator: "3".into(),
+            ..Default::default()
+        };
+        assert_eq!(measured(&Value { kind: Some(Kind::Exact(third)) }), "3.33");
         assert_eq!(title("power_on_the_PSU"), "Power On the PSU");
     }
 }
