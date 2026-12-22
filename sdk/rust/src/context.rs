@@ -1019,7 +1019,7 @@ mod tests {
                 ..Default::default()
             })),
         };
-        let context = Context::local(
+        let mut context = Context::local(
             Local {
                 host: host.clone(),
                 scope: "execution".into(),
@@ -1029,6 +1029,8 @@ mod tests {
             Arc::new(()),
         );
 
+        let records = ["confirmed", "confirmed_again"].map(|record| (record.to_owned(), format!("capture.{record}")));
+        context.records = Arc::new(records.into());
         context.record(Confirmed { value: true }).await?;
         context.record_as(&Confirmed::named("Confirmed Again", "confirmed_again"), Confirmed { value: true }).await?;
         context.progress(1, 2, "").await?;

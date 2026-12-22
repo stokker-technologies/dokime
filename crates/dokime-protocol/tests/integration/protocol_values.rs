@@ -198,7 +198,7 @@ fn composed_plot_values_produce_canonical_document_messages() {
     };
     let card = model::Card::from(stable);
     let metadata = card.metadata.as_ref().unwrap();
-    assert_eq!((metadata.identifier.as_str(), metadata.label.as_str()), ("stable", "temperature"));
+    assert_eq!((metadata.identifier.as_str(), metadata.label.as_str()), ("stable", "Temperature"));
     assert_eq!(card.layout.unwrap().columns, 6);
 }
 
