@@ -985,7 +985,7 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                     .await
                     .unwrap_err();
                 assert_eq!(refused.code(), Code::NotFound);
-                assert!(refused.message().contains(&missing));
+                assert!(!refused.message().contains(&missing));
             }
             // A Case Registered Before the Cycle Also Remains Visible Through Its Binding.
             let cycle = client
