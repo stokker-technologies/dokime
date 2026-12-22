@@ -639,19 +639,18 @@ impl Render for Cycle {
 impl Cycle {
     /// The page's one scrolling column.
     fn page(&self, content: Div) -> AnyElement {
-        v_flex()
-            .w_full()
-            .min_h_0()
-            .flex_1()
+        let column = v_flex()
+            .size_full()
             .id("sections")
             .child(content.flex_none().pb_6())
             .test_support()
+            .p(components::FOCUS_ROOM)
             // A gutter for the scrollbar, so cards and row actions never sit under it.
-            .pr(components::SCROLL_GUTTER)
+            .pr(components::SCROLL_GUTTER + components::FOCUS_ROOM)
             .overflow_y_scrollbar()
             // Executions do not share one scroll position.
-            .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))))
-            .into_any_element()
+            .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))));
+        v_flex().flex_1().min_h_0().m(-components::FOCUS_ROOM).child(column).into_any_element()
     }
 
     /// A case that has run: its name and latest status, Re-Run, its executions (a row opens

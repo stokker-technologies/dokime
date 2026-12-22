@@ -473,7 +473,7 @@ impl Render for Viewer {
         v_flex()
             .id("viewer")
             .size_full()
-            .overflow_hidden()
+            .min_h_0()
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
                 if e.keystroke.modifiers.control && e.keystroke.key == "f" {
                     w.focus(&this.query.read(cx).focus_handle(cx), cx);

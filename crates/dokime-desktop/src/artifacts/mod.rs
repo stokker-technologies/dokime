@@ -194,8 +194,8 @@ impl Artifacts {
             let owner = owner.clone();
             let file = file.clone();
             d.centered().close_button(false).w(size.width * scale).child(
-                v_flex()
-                    .h((size.height * scale).min(size.height - px(40.)))
+                crate::components::focus_room(v_flex())
+                    .h((size.height * scale).min(size.height - px(40.)) + crate::components::FOCUS_ROOM * 2.)
                     .overflow_hidden()
                     .gap_2()
                     .child(

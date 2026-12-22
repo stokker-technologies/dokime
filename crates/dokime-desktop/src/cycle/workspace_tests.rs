@@ -337,14 +337,9 @@ fn workspace_flow(cx: &mut TestAppContext) {
         assert_eq!(w.find("finish").disabled(), Some(true));
         w.click("new-cycle", cx);
         field(w, cx, "Default · 20", "Plot Bench");
-        w.click("create", cx);
-    });
-    wait(handle, cx, |w, _| {
-        w.try_find("create").is_none() && w.elements().iter().any(|e| e.label() == Some("Plot Bench") && e.selected() == Some(true))
-    });
-    assert!(cycles().iter().all(|c| c.case_count == 0));
-    act(handle, cx, |w, cx| {
-        assert!(w.try_find("cases-to-add").is_none());
+        // One footer row: its primary action creates the cycle and adds the cases to it.
+        assert!(w.try_find("create").is_none());
+        assert_eq!(w.find("finish").label(), Some("Create and Add"));
         assert_eq!(w.find("finish").bounds().size.height, w.find("back").bounds().size.height);
         w.click("finish", cx)
     });

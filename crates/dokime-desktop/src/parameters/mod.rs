@@ -46,9 +46,9 @@ impl Editor {
         self.0.iter().map(|(_, input)| input)
     }
     /// The parameter fields in `columns` columns. Each field stacks its label, its control (a
-    /// switch for flags) and a hint line, so controls line up whatever the label's length.
+    /// switch for flags) and any hints, so controls line up whatever the label's length.
     pub(crate) fn render(&self, error: Option<(&str, &str)>, busy: bool, columns: u16, shown: &[usize], cx: &App) -> Div {
-        div().grid().grid_cols(columns).gap_x_6().gap_y_4().children(shown.iter().filter_map(|&i| self.0.get(i).map(|f| (i, f))).map(
+        div().grid().grid_cols(columns).gap_x_6().gap_y_2().children(shown.iter().filter_map(|&i| self.0.get(i).map(|f| (i, f))).map(
             |(i, (p, input))| {
                 let flag = p.r#type() == ValueType::Boolean && p.choices.is_empty();
                 let mut hints = if flag { vec![] } else { format::parameter_choices(p) };
@@ -88,7 +88,7 @@ impl Editor {
                         Some(parameter_expression::Kind::Literal(Value { kind: Some(Kind::File(file)), .. })) => Some(file.name.clone()),
                         _ => None,
                     };
-                    v_flex().gap_1().child(label).child(
+                    v_flex().gap_0p5().child(label).child(
                         h_flex()
                             .min_h(crate::settings_page::control_height(cx))
                             .items_center()
@@ -124,7 +124,7 @@ impl Editor {
                         })
                     });
                     // The switch sits where a text field's box would, under the label.
-                    v_flex().gap_1().child(label).child(
+                    v_flex().gap_0p5().child(label).child(
                         h_flex()
                             .min_h(crate::settings_page::control_height(cx))
                             .gap_1()
@@ -133,7 +133,7 @@ impl Editor {
                             .child(reset),
                     )
                 } else {
-                    v_flex().gap_1().child(label).child(
+                    v_flex().gap_0p5().child(label).child(
                         h_flex()
                             .gap_1()
                             .child(
@@ -152,8 +152,7 @@ impl Editor {
                             .filter(|(id, _)| p.metadata.as_ref().is_some_and(|m| m.identifier == *id))
                             .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
                     )
-                    // Every field keeps its hint line, empty or not, so rows line up across columns.
-                    .child(div().min_h(rems(1.)).text_xs().text_color(cx.theme().muted_foreground).child(hints.join(" · ")))
+                    .children((!hints.is_empty()).then(|| div().text_xs().text_color(cx.theme().muted_foreground).child(hints.join(" · "))))
             },
         ))
     }

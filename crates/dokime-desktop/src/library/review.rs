@@ -82,7 +82,11 @@ impl Review {
         let creating_now = creating.is_some();
         let mut actions = h_flex().gap_2().ml_auto();
         if !creating_now {
-            actions = actions.child(div().w(rems(14.)).child(Input::new(picker.read(cx).search()).small().cleanable(true)));
+            actions = actions.child(
+                div()
+                    .w(rems(14.))
+                    .child(Input::new(picker.read(cx).search()).small().min_h(crate::settings_page::control_height(cx)).cleanable(true)),
+            );
         }
         actions = actions.child(
             Button::new("new-cycle")
@@ -94,7 +98,7 @@ impl Review {
                 .on_click(toggle),
         );
         let (title, subtitle) = if creating_now {
-            ("New Cycle", "The cases go into the new cycle once it is created.")
+            ("New Cycle", "The cases go into the new cycle.")
         } else {
             ("Cycle", "Choose an open cycle, or create a new one.")
         };
