@@ -6,7 +6,7 @@
 //
 // ***
 
-use super::{Arc, ArtifactMetadata, Artifacts, Listing, Picture};
+use super::{Arc, ArtifactMetadata, Artifacts, Header, Listing, Picture};
 use crate::testing::{act, connected, open};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{RenderImage, Task, TestAppContext, Window, px, size};
@@ -79,6 +79,7 @@ fn file_tree(cx: &mut TestAppContext) {
     });
     act(handle, cx, |w, cx| {
         assert!(w.find("find-text").visible());
+        assert!(w.find("find-text").bounds().top() > w.find("close-view").bounds().bottom());
         w.simulate_next_frame(cx);
         w.render_frame(cx);
         w.press("ctrl-f", cx);
@@ -184,7 +185,7 @@ fn folders(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn image_controls(cx: &mut TestAppContext) {
     let (window, picture) = open(cx, |_, _| Picture {
-        thumb: false,
+        header: Some(Header::new("a.png", |_| {})),
         zoom: None,
         dark: true,
         error: None,

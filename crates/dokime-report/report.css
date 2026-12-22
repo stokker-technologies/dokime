@@ -6,7 +6,7 @@
   --brand-radius: 0.125rem;
 }
 body { font: 14px/1.5 var(--brand-font-sans); font-variant-numeric: tabular-nums }
-code,pre { font-family: var(--brand-font-mono) }
+code,pre { font-family: var(--brand-font-mono); font-size: 11px; line-height: 16px }
 .section-heading { display: flex; align-items: flex-start; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 12px }
 .section-heading>div:first-child { flex: 1 1 260px }
 .section-heading p { margin: -6px 0 0 }

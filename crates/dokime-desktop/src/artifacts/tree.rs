@@ -208,7 +208,7 @@ impl Artifacts {
             if artifacts::media_kind(file) == Some("image")
                 && let Some(host) = self.session.read(cx).client.clone()
             {
-                let image = self.thumbnails.entry(id.clone()).or_insert_with(|| cx.new(|cx| Picture::new(host, id.clone(), true, cx)));
+                let image = self.thumbnails.entry(id.clone()).or_insert_with(|| cx.new(|cx| Picture::new(host, id.clone(), None, cx)));
                 preview = preview.child(image.clone());
             } else {
                 preview = preview.child(icon(file))
