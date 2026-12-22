@@ -14,7 +14,7 @@ use crate::{
     client,
     components::{FoldTitle, Line},
     cycles::Picker,
-    parameters::{Editor, files::Files},
+    parameters::{self, Editor, files::Files},
     state::{Change, Session},
 };
 use component::{

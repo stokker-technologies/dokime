@@ -26,6 +26,6 @@ pub fn quantity(value: &Quantity, cx: &App) -> Div {
             units.push((start..text.len(), muted));
         }
     }
-    let tabular = FontFeatureTag::new(*b"tnum").map(|tag| (tag, 1));
-    div().min_w_0().truncate().font_features(FontFeatures::new(tabular)).child(StyledText::new(text).with_highlights(units))
+    let tabular = FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]));
+    div().min_w_0().truncate().font_features(tabular).child(StyledText::new(text).with_highlights(units))
 }

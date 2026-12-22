@@ -60,7 +60,7 @@ impl RenderOnce for WideTable {
                     .w_full()
                     .overflow_x_scroll()
                     // The wheel still scrolls the page while the pointer is over the table.
-                    .lock_scroll_axis()
+                    .restrict_scroll_to_axis()
                     .track_scroll(&handle)
                     .child(div().min_w(self.width).child(self.table)),
             )
