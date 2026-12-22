@@ -178,6 +178,11 @@ pub struct Viewport {
     pub y: Range,
     /// The right y axis of a time series.
     pub right: Range,
+    /// The part of the x axis a fitted live view shows, in place of all of the data.
+    pub live: Option<Range>,
+    /// The hidden traces with which a live view stands still. While they stay the same y does too,
+    /// and otherwise it fits only what is visible, not samples that have come since.
+    pub still: Option<Hidden>,
     /// Whether the plot draws its own legend. A host that shows the readout beside the plot
     /// (a statistics table with swatches) turns it off.
     pub legend: bool,
@@ -200,14 +205,23 @@ impl Viewport {
             x: Range::UNIT,
             y: Range::UNIT,
             right: Range::UNIT,
+            live: None,
+            still: None,
             legend: true,
         }
     }
 
+    /// The x range the next scene shows, as far as that does not depend on its data.
+    pub fn next_x(&self) -> Range {
+        self.live.filter(|_| self.tracking() == Mode::Fit).unwrap_or(self.x)
+    }
+
     /// Tracks the data's x extent unless the viewer holds the view.
     pub fn track_x(&mut self, extent: Option<Range>) {
+        self.x = self.next_x();
         let Some(extent) = extent else { return };
         match self.tracking() {
+            Mode::Fit if self.live.is_some() => {}
             Mode::Fit => self.x = extent.padded(0.0),
             Mode::Last { span } => {
                 let min = (extent.max - span).max(extent.min);
@@ -221,6 +235,19 @@ impl Viewport {
     /// What the x axis does while only y may be held.
     fn tracking(&self) -> Mode {
         if self.mode == Mode::HeldY { self.home } else { self.mode }
+    }
+
+    /// The x range the y axes fit: what is visible, and in a live view also the samples about to
+    /// slide in, so the scale moves with the data's pages rather than with every frame.
+    pub fn fitted_x(&self) -> Range {
+        if self.live.is_some() && self.still.is_none() && self.tracking() == Mode::Fit {
+            Range {
+                min: f64::NEG_INFINITY,
+                max: f64::INFINITY,
+            }
+        } else {
+            self.x
+        }
     }
 
     /// The part of the x axis the view is confined to; `None` when it shows all of the data.
@@ -256,7 +283,7 @@ impl Viewport {
             Some(wanted) => wanted,
             None => current,
         };
-        if self.holds_y() {
+        if self.holds_y() || self.still == Some(self.hidden) {
             return;
         }
         let follow = matches!(self.mode, Mode::Follow { .. });
@@ -485,6 +512,17 @@ mod tests {
         v.track_x(Some(Range { min: 0., max: 40. }));
         assert_eq!(v.x.min, 30.);
         assert_eq!(v.right, middle);
+    }
+
+    #[test]
+    fn a_live_view_moves_on_without_data_unless_held() {
+        let mut v = Viewport::new(Mode::Fit);
+        let live = |min| Some(Range { min, max: min + 10. });
+        v.live = live(5.);
+        v.track_x(None);
+        assert_eq!(Some(v.x), live(5.));
+        (v.mode, v.live) = (Mode::HeldX, live(6.));
+        assert_eq!(Some(v.next_x()), live(5.));
     }
 
     #[test]

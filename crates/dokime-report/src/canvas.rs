@@ -151,7 +151,7 @@ fn paint(ctx: &Context, list: &[Primitive]) {
 }
 
 type Point = [f32; 2];
-type Cursor = RwSignal<Option<(dokime_plots::TimeAxis, f64)>>;
+type Cursor = RwSignal<Option<(Option<f64>, f64)>>;
 
 struct Drag {
     id: i32,
@@ -187,12 +187,12 @@ struct Chart {
 impl Chart {
     fn hover(&mut self, p: Option<Point>) {
         self.hover = p;
-        if let Some(axis) = self.model.time_axis() {
+        if let Some(clock) = self.model.clock() {
             let x = match self.locked {
                 Some([x, _]) => Some(x),
                 None => p.and_then(|p| self.area.cursor_x(self.view.x, p)),
             };
-            self.cursor.set(x.map(|x| (axis, x)));
+            self.cursor.set(x.map(|x| (clock, x)));
         }
     }
 
@@ -342,9 +342,9 @@ impl Chart {
             label
         });
         let hover = self.cursor_point().or(self.hover).or_else(|| {
-            let axis = self.model.time_axis()?;
+            let clock = self.model.clock()?;
             let (other, x) = self.cursor.get()?;
-            (axis == other).then(|| [self.area.x + self.view.x.fraction(x) as f32 * self.area.w, 0.])
+            (clock == other).then(|| [self.area.x + self.view.x.fraction(x) as f32 * self.area.w, 0.])
         });
         let selection = self.drag.as_ref().filter(|d| !d.pan).and_then(|d| self.area.selection(d.start, self.hover?));
         let scene = scene::build(Frame {
