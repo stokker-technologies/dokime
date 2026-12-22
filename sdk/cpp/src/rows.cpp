@@ -39,7 +39,13 @@ using std::unique_ptr;
 /* === Public Functions === */
 
 namespace dokime::templates::detail {
-RowShape::RowShape(string type, Row declaration, void (*declare)(harmos::plugin::Plugin &))
+void list_every_member(const string &name, size_t members, size_t listed) {
+  if (members > listed)
+    throw invalid_argument("Declare " + name + ": List Every Member in Its definition(); It Has " + std::to_string(members) +
+                           " and Lists " + std::to_string(listed));
+}
+
+RowShape::RowShape(string type, Row declaration, size_t members, void (*declare)(harmos::plugin::Plugin &))
     : name(move(type)), label(declaration.label.empty() ? build_label(name) : move(declaration.label)),
       identifier(build_identifier(name, move(declaration.identifier))), fields_(move(declaration.fields)), declare_(declare) {
   FileDescriptorProto file;
@@ -51,6 +57,7 @@ RowShape::RowShape(string type, Row declaration, void (*declare)(harmos::plugin:
   auto *message = file.add_message_type();
   message->set_name(name);
   set<string> names;
+  list_every_member(name, members, fields_.size());
   for (const auto &field : fields_) {
     const auto &member = field.contract_.identifier();
     if (field.contract_.label().find_first_not_of(" \t\r\n") == string::npos)

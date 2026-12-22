@@ -348,8 +348,8 @@ plugin operations own only plugin-lived resources.
 ## C++
 
 Include `dokime/dokime.hpp`. A stream, record or parameters value is a struct whose
-`definition()` states each field's label and unit once; list every member in it, since an
-unlisted one is not stored. Rows, observers, parameters and templates live in
+`definition()` states each field's label and unit once; list every member in it, since a
+struct that leaves one out is refused. Rows, observers, parameters and templates live in
 `dokime::templates`; document values are aggregates in `dokime::documents`. A template
 lists its `steps`, `criteria`, `observers`, `records` and `prompts`, and `streams` only
 for streams none of its observers feed. A plugin takes a `PluginContents` aggregate

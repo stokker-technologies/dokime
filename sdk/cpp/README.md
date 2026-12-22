@@ -171,8 +171,8 @@ struct Trip : Record<Trip> {
 ```
 
 A field is a `bool`, a 32 or 64 bit integer, `float`, `double`, `std::string` or `std::vector<std::uint8_t>`. Records also
-hold `std::optional` and `std::vector` of these. Only the members listed in `.fields` are stored, so list each one. The
-identifier comes from the struct's name unless `.identifier` states it, and never from a label.
+hold `std::optional` and `std::vector` of these. List every member in `.fields`; a row that leaves one out
+is refused. The identifier comes from the struct's name unless `.identifier` states it, and never from a label.
 
 An observer is a class whose `sample` returns the row its stream captures. One instance serves a sampling period; its
 members hold the device and its destructor releases it:

@@ -271,7 +271,11 @@ struct NoParameters {
 // Reads and Writes One Parameters Struct Through Its Declaration.
 template <class P> struct ParametersCodec {
   static const std::vector<Parameter> &members() {
-    static const auto value = P::definition();
+    static const auto value = [] {
+      auto members = P::definition();
+      detail::list_every_member(detail::type_name<P>(), detail::count_members<P>(), members.size());
+      return members;
+    }();
     return value;
   }
   static std::vector<dokime::detail::payloads::Parameter> declare() {

@@ -132,6 +132,22 @@ template <class V> V take(const Message &message, const FieldDescriptor *field, 
     return static_cast<V>(index < 0 ? reflection.GetUInt64(message, field) : reflection.GetRepeatedUInt64(message, field, index));
 }
 
+// Counts a Struct's Members by How Many Initializers It Takes After Its Bases, So That None Goes Unlisted.
+// A Compiler That Cannot Follow Counts Fewer, Which Refuses Nothing.
+struct AnyMember {
+  template <class M> operator M() const;
+};
+template <class T, class... Bases, std::size_t... Members> constexpr bool takes(std::index_sequence<Members...>) {
+  return requires { T{Bases{}..., (static_cast<void>(Members), AnyMember{})...}; };
+}
+template <class T, class... Bases> constexpr std::size_t count_members() {
+  return []<std::size_t... Counts>(std::index_sequence<Counts...>) {
+    return (std::size_t{0} + ... + (takes<T, Bases...>(std::make_index_sequence<Counts + 1>{}) ? 1 : 0));
+  }(std::make_index_sequence<64>{});
+}
+// Refuses a Struct Whose definition() Leaves a Member Out: Its Value Would Never Be Stored.
+void list_every_member(const std::string &name, std::size_t members, std::size_t listed);
+
 template <class T, class V> T member_class(V T::*);
 template <class T, class V> V member_value(V T::*);
 class RowShape;
@@ -203,11 +219,14 @@ struct Row {
   std::string package = "dokime.user";
 };
 
+template <class T> struct Stream;
+template <class T> struct Record;
+
 namespace detail {
 // One Declared Row and the Protobuf Messages That Carry It.
 class RowShape {
 public:
-  RowShape(std::string name, Row declaration, void (*declare)(harmos::plugin::Plugin &));
+  RowShape(std::string name, Row declaration, std::size_t members, void (*declare)(harmos::plugin::Plugin &));
   RowShape(const RowShape &) = delete;
 
   std::string name;
@@ -245,11 +264,13 @@ template <class T> struct RowMessage {
   }
 };
 template <class T> const RowShape &shape() {
-  static const RowShape &value = *new RowShape(type_name<T>(), T::definition(), [](harmos::plugin::Plugin &plugin) {
-    plugin.add([](harmos::plugin::Registrar &registrar) {
-      registrar.add(harmos::plugin::Descriptor<RowMessage<T>>{});
-    });
-  });
+  using Base = std::conditional_t<std::derived_from<T, Stream<T>>, Stream<T>, Record<T>>;
+  static const RowShape &value =
+      *new RowShape(type_name<T>(), T::definition(), count_members<T, Base>(), [](harmos::plugin::Plugin &plugin) {
+        plugin.add([](harmos::plugin::Registrar &registrar) {
+          registrar.add(harmos::plugin::Descriptor<RowMessage<T>>{});
+        });
+      });
   return value;
 }
 template <class T> std::string encode(const T &row) {

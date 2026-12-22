@@ -123,6 +123,19 @@ struct Twice : Record<Twice> {
     return {.fields = {Field::of<&Twice::value>("Value"), Field::of<&Twice::value>("Value")}};
   }
 };
+struct EveryMember : Record<EveryMember> {
+  bool flag = false;
+  std::int32_t small = 0;
+  std::uint64_t large = 0;
+  float single = 0;
+  double number = 0;
+  string text;
+  std::vector<std::uint8_t> bytes;
+  std::optional<double> optional_number;
+  std::optional<string> optional_text;
+  std::vector<string> texts;
+  std::vector<std::vector<std::uint8_t>> blobs;
+};
 struct Partial : Record<Partial> {
   double listed = 0;
   double forgotten = 0;
@@ -318,8 +331,7 @@ TEST_CASE("One Declared Record Is Stored Once and Two Never Share a Name") {
 TEST_CASE("Rows Name Their Mistakes Where They Are Declared") {
   REQUIRE_THROWS_WITH(Unlabelled::stream(), "Declare Unlabelled: Label value");
   REQUIRE_THROWS_WITH(Twice::record(), "Declare Twice: List value Once");
-  REQUIRE(Partial::record().label == "Partial");
-  REQUIRE_THROWS_WITH(Partial::field(&Partial::forgotten), "Read a Field of Partial: List the Member in Its definition()");
+  REQUIRE_THROWS_WITH(Partial::record(), "Declare Partial: List Every Member in Its definition(); It Has 2 and Lists 1");
 }
 
 TEST_CASE("Observers Feed Plain Fields and Each Stream Once") {
@@ -370,6 +382,13 @@ TEST_CASE("Parameters Take Their Types and Defaults From the Struct") {
   REQUIRE(read.measured == 1.5);
   values["shift"].set_integer(numeric_limits<int64_t>::max());
   REQUIRE_THROWS_WITH(Codec::read(values, true), "Read Parameter shift: Supply a Value of Its Declared Type");
+}
+
+TEST_CASE("Every Kind of Member Counts Towards the Listed Ones") {
+  // Each Compiler Must Follow Every Member Type a Row or Parameters Value May Hold.
+  STATIC_REQUIRE(dokime::templates::detail::count_members<EveryMember, Record<EveryMember>>() == 11);
+  STATIC_REQUIRE(dokime::templates::detail::count_members<SupplyParameters>() == 8);
+  STATIC_REQUIRE(dokime::templates::detail::count_members<ProjectParameters>() == 1);
 }
 
 TEST_CASE("Parameters Refuse Quiet Mistakes") {
