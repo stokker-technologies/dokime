@@ -15,6 +15,7 @@ pub mod cycle;
 pub mod cycles;
 pub mod document;
 pub mod error;
+mod fonts;
 pub mod history;
 mod keymap;
 pub mod library;

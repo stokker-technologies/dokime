@@ -89,7 +89,9 @@ impl Evidence {
         let state = projection.read(cx);
         let body = match (&state.value, &state.error) {
             (Some(rows), _) if !rows.is_empty() => table(rows, cx).render(cx).into_any_element(),
-            (_, Some(error)) => components::notice_card(components::Notice::Failed(message(error).into()), cx).into_any_element(),
+            (_, Some(error)) => {
+                components::notice_card(components::Notice::Failed(crate::client::reason(error).to_owned().into()), cx).into_any_element()
+            }
             (None, None) => components::notice_card(components::Notice::Loading, cx).into_any_element(),
             (Some(_), None) => components::notice_card(components::Notice::Empty(format!("No {title}").into()), cx).into_any_element(),
         };
@@ -119,7 +121,7 @@ impl Evidence {
                         let Some(host) = this.session.read(cx).client.clone() else { return };
                         download(host, Input::Stored(stored.clone()), &name, cx, move |_, result, cx| {
                             if let Err(e) = result {
-                                let note = Notification::error(e.message().to_owned());
+                                let note = Notification::error(crate::client::reason(&e).to_owned());
                                 let _ = window.update(cx, |_, window, cx| window.push_notification(note, cx));
                             }
                         })

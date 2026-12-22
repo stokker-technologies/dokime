@@ -335,6 +335,7 @@ impl PlotView {
         let mut viewport = self.viewport;
         let mut plot = self.plot().clone();
         let theme = self.theme.clone();
+        let font = crate::fonts::install(cx).body_file;
         if !title.is_empty() {
             *plot.title_mut() = title;
         }
@@ -360,7 +361,7 @@ impl PlotView {
                     lag: None,
                     cache: &mut Cache::default(),
                 });
-                let bytes = dokime_plots::export::png(&scene, size, scale, theme.background, include_bytes!("../../fonts/roboto.ttf"))
+                let bytes = dokime_plots::export::png(&scene, size, scale, theme.background, &[&font, crate::fonts::BODY_FILE])
                     .ok_or_else(|| std::io::Error::other("Could not render plot"))?;
                 if let Some(path) = path {
                     std::fs::write(path, bytes)?;

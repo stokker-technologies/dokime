@@ -30,6 +30,10 @@ pub fn printing() -> RwSignal<bool> {
     expect_context()
 }
 
+/// Notified each time the page finishes loading fonts.
+#[derive(Clone, Copy)]
+pub struct Fonts(pub Trigger);
+
 pub fn app(r: Saved) -> impl IntoView {
     let printing = RwSignal::new(false);
     provide_context(printing);
@@ -39,6 +43,12 @@ pub fn app(r: Saved) -> impl IntoView {
         before.remove();
         after.remove()
     });
+    // An organization's own faces load only once text asks for them, after the first canvas was painted.
+    let fonts = Fonts(Trigger::new());
+    provide_context(fonts);
+    let loaded = Closure::<dyn Fn()>::new(move || fonts.0.notify());
+    document().fonts().add_event_listener_with_callback("loadingdone", loaded.as_ref().unchecked_ref()).unwrap();
+    loaded.forget();
     let selected = RwSignal::new(r.selected);
     let dark = window().match_media("(prefers-color-scheme: dark)").unwrap().unwrap().matches();
     document().document_element().unwrap().set_class_name(if dark { "dark" } else { "light" });

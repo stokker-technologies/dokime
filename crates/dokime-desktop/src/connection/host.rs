@@ -118,7 +118,7 @@ pub enum Error {
     #[error("Connect to Host: {0}; check the endpoint and import a new pairing if its certificate changed")]
     Transport(#[from] tonic::transport::Error),
 
-    #[error("Host Request Failed: {}", .0.message())]
+    #[error("Host Request Failed: {}", crate::client::reason(.0))]
     Rpc(#[from] Status),
 
     #[error("Start Local Host: {0}")]

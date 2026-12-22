@@ -450,11 +450,13 @@ pub fn plot(
     let blur = window_event_listener(leptos::ev::blur, move |_| chart.update(Chart::cancel));
     on_cleanup(move || blur.remove());
     let printing = crate::view::printing();
+    let fonts = expect_context::<crate::view::Fonts>();
     Effect::new(move |_| {
         if (visible.get() || printing.get())
             && let Some(el) = node.get()
         {
             chart.track();
+            fonts.0.track();
             let i = index.get();
             chart.update_untracked(|c| c.draw(&el, i));
         }

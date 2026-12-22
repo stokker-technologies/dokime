@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use dokime_plots::{Plot, Xy};
 use gpui_kit::component::{
-    Disableable, Sizable,
+    ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
     slider::{Slider, SliderEvent, SliderState},
 };
@@ -167,7 +167,13 @@ impl PlotView {
                 .child(div().flex_1().min_w_0().child(Slider::new(slider).accessibility_label("Playback Position").disabled(disabled)))
                 .child(
                     // A fixed, right-aligned width keeps the slider still while the sample number grows.
-                    div().w(gpui_kit::rems(7.)).flex_shrink_0().ml_1().text_right().font_family("Roboto Mono").child(label),
+                    div()
+                        .w(gpui_kit::rems(7.))
+                        .flex_shrink_0()
+                        .ml_1()
+                        .text_right()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .child(label),
                 )
                 .child(speed),
         )

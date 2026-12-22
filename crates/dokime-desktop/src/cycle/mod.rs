@@ -39,15 +39,6 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use tonic::Status;
 
-fn message(error: &Status) -> String {
-    let mut detail = error.message();
-    while detail.starts_with("Call ") || detail.starts_with("dokime.host.") {
-        let Some((_, reason)) = detail.split_once(": ") else { break };
-        detail = reason;
-    }
-    detail.to_owned()
-}
-
 pub struct Cycle {
     session: Entity<Session>,
     id: String,
@@ -254,7 +245,7 @@ impl Cycle {
                         this.selected = Some(id);
                     }
                 }
-                Err(e) => this.error = Some(message(&e)),
+                Err(e) => this.error = Some(crate::client::reason(&e).to_owned()),
             }
             this.session.update(cx, |s, cx| s.invalidate(Change::Runtime, cx));
             cx.notify()
@@ -330,7 +321,7 @@ impl Cycle {
         let mut body = v_flex().gap_3();
         let pending = self.pending.read(cx);
         if let Some(error) = &pending.error {
-            body = body.child(div().text_color(cx.theme().danger).child(message(error)))
+            body = body.child(div().text_color(cx.theme().danger).child(crate::client::reason(error).to_owned()))
         }
         let mut links = vec![];
         let mut open = false;
@@ -426,7 +417,7 @@ impl Cycle {
             }
         }
         let body = if let Some(error) = &history.error {
-            components::notice_card(Notice::Failed(message(error).into()), cx).into_any_element()
+            components::notice_card(Notice::Failed(crate::client::reason(error).to_owned().into()), cx).into_any_element()
         } else if history.value.is_none() {
             components::notice_card(Notice::Loading, cx).into_any_element()
         } else if rows.is_empty() {
@@ -469,7 +460,7 @@ impl Render for Cycle {
         let state = self.plan.read(cx);
         let Some(plan) = &state.value else {
             let (title, description) = if let Some(e) = &state.error {
-                ("Cycle Unavailable", message(e))
+                ("Cycle Unavailable", crate::client::reason(e).to_owned())
             } else if self.session.read(cx).client.is_none() {
                 ("Disconnected", "Connect to a backend to open this cycle.".into())
             } else {
@@ -505,7 +496,7 @@ impl Render for Cycle {
         };
         let status = model::cycle_label(&plan.cycle, !self.forms.is_empty());
         let sealed = node.map_or(plan.cycle.sealed, Node::sealed);
-        let mut name = h_flex().gap_2().child(components::title(title.clone()).min_w_0().truncate());
+        let mut name = h_flex().gap_2().child(components::title(title.clone(), cx).min_w_0().truncate());
         if (node.is_none() || id.is_some()) && !sealed {
             let target = id.clone();
             let auto = plan.cycle.continue_automatically;
@@ -618,7 +609,7 @@ impl Render for Cycle {
             .children(subtitle.map(|s| div().text_color(cx.theme().muted_foreground).child(s)))
             .child(action_row.mt_3());
         let mut content = v_flex().w_full().gap_5().child(header);
-        if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
+        if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(|error| crate::client::reason(error).to_owned())) {
             content = content.child(components::notice_card(components::Notice::Failed(error.into()), cx))
         }
         if !self.forms.is_empty() || self.pending.read(cx).error.is_some() {
@@ -671,7 +662,7 @@ impl Cycle {
             .w_full()
             .gap_2()
             .items_center()
-            .child(components::title(first.title.clone()).min_w_0().truncate())
+            .child(components::title(first.title.clone(), cx).min_w_0().truncate())
             .child(h_flex().ml_auto().child(components::status_pill(newest.status(), cx)));
         let mut header = v_flex().gap_1().child(title_row).child(div().text_color(cx.theme().muted_foreground).child(match runs.len() {
             1 => "1 Execution".to_owned(),

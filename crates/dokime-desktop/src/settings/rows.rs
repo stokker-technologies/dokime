@@ -23,7 +23,7 @@ use std::rc::Rc;
 
 pub(super) type RowAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
-pub(super) fn page(title: impl Into<SharedString>, rows: Vec<SettingItem>) -> SettingPage {
+pub(super) fn page(title: impl Into<SharedString>, rows: Vec<SettingItem>, cx: &App) -> SettingPage {
     // No divider under the title: a section is its title, then its body.
     let header = StyleRefinement::default()
         .border_b_0()
@@ -33,7 +33,7 @@ pub(super) fn page(title: impl Into<SharedString>, rows: Vec<SettingItem>) -> Se
         .pb_3()
         .text_xl()
         .font_weight(FontWeight::SEMIBOLD)
-        .font_family("Roboto Slab");
+        .font_family(crate::fonts::heading(cx));
     SettingPage::new(title).resettable(false).header_style(&header).group(SettingGroup::new().items(rows))
 }
 

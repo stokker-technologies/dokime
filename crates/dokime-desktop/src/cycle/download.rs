@@ -35,7 +35,7 @@ impl Cycle {
                             Ok(path) if !cfg!(test) && !archive => cx.open_with_system(&path),
                             Ok(path) if !cfg!(test) => cx.reveal_path(&path),
                             Ok(_) => {}
-                            Err(e) => this.error = Some(message(&e)),
+                            Err(e) => this.error = Some(crate::client::reason(&e).to_owned()),
                         }
                         cx.notify()
                     },

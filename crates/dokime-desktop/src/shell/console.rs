@@ -196,8 +196,8 @@ impl Console {
     }
 
     fn retry(&mut self, error: tonic::Status, cx: &mut Context<Self>) {
-        if error.code() != tonic::Code::DeadlineExceeded && self.error.as_deref() != Some(error.message()) {
-            self.error = Some(error.message().into());
+        if error.code() != tonic::Code::DeadlineExceeded && self.error.as_deref() != Some(crate::client::reason(&error)) {
+            self.error = Some(crate::client::reason(&error).into());
             cx.notify();
         }
         self.stream = Some(cx.spawn(async |this, cx| {
@@ -289,7 +289,7 @@ impl Render for Console {
                 uniform_list(
                     "log",
                     count,
-                    cx.processor(|this, range: std::ops::Range<usize>, _, _| {
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
                         range
                             .map(|i| {
                                 // Log lines are read, not tapped, so they stay dense at any density.
@@ -297,7 +297,7 @@ impl Render for Console {
                                     .h(rems(1.25))
                                     .line_height(rems(1.25))
                                     .text_xs()
-                                    .font_family("Roboto Mono")
+                                    .font_family(cx.theme().mono_font_family.clone())
                                     .truncate()
                                     .child(this.lines.rows[this.lines.visible[i] - this.lines.first].0.clone())
                             })

@@ -6,8 +6,6 @@
 //
 // ***
 
-use std::borrow::Cow;
-
 use gpui_kit::{
     App, Hsla,
     component::{Theme, ThemeMode},
@@ -15,17 +13,10 @@ use gpui_kit::{
 };
 
 pub fn install(cx: &mut App) {
-    cx.text_system()
-        .add_fonts(vec![
-            Cow::Borrowed(include_bytes!("../fonts/roboto.ttf")),
-            Cow::Borrowed(include_bytes!("../fonts/roboto-mono.ttf")),
-            Cow::Borrowed(include_bytes!("../fonts/roboto-slab.ttf")),
-        ])
-        .expect("load bundled fonts");
-
+    let fonts = crate::fonts::install(cx);
     Theme::update(cx, |theme| {
-        theme.font_family = "Roboto".into();
-        theme.mono_font_family = "Roboto Mono".into();
+        theme.font_family = fonts.body;
+        theme.mono_font_family = fonts.mono;
         theme.radius = px(2.);
         theme.radius_lg = px(2.);
         // A visible scrollbar tells the operator there is more below, on touch and desktop alike.
@@ -166,7 +157,7 @@ pub fn install(cx: &mut App) {
 
 /// The custom properties a stylesheet sets for one theme: `:root` for light, then `.dark` over it
 /// for dark, later declarations winning, as a browser resolves them for the report.
-fn tokens(css: &str, dark: bool) -> std::collections::HashMap<String, String> {
+pub(crate) fn tokens(css: &str, dark: bool) -> std::collections::HashMap<String, String> {
     let mut tokens = std::collections::HashMap::new();
     let mut rest = css;
     let mut blocks = Vec::new();

@@ -118,7 +118,7 @@ impl Artifacts {
                         this.session.update(cx, |s, cx| s.invalidate(Change::Runtime, cx));
                         Notification::success("Upload Complete")
                     }
-                    Err(e) => Notification::error(e.message().to_owned()),
+                    Err(e) => Notification::error(crate::client::reason(&e).to_owned()),
                 };
                 this.notify_transfer(name, note, cx);
                 cx.notify();
@@ -157,7 +157,7 @@ impl Artifacts {
                         this.notify_transfer(
                             name,
                             result.map_or_else(
-                                |e| Notification::error(e.message().to_owned()),
+                                |e| Notification::error(crate::client::reason(&e).to_owned()),
                                 |_| Notification::success("Download Complete"),
                             ),
                             cx,
@@ -232,7 +232,7 @@ impl Artifacts {
                         this.opened.push(dir);
                         this.notify_transfer(name, Notification::success("Opened Externally"), cx);
                     }
-                    Err(e) => this.notify_transfer(name, Notification::error(e.message().to_owned()), cx),
+                    Err(e) => this.notify_transfer(name, Notification::error(crate::client::reason(&e).to_owned()), cx),
                 }
                 cx.notify();
             },
@@ -282,7 +282,7 @@ impl Picture {
             |this, result, cx| {
                 match result {
                     Ok(image) => this.image = Some(image),
-                    Err(e) => this.error = Some(e.message().into()),
+                    Err(e) => this.error = Some(crate::client::reason(&e).into()),
                 }
                 cx.notify();
             },

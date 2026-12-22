@@ -43,6 +43,8 @@ tonic = { workspace = true, features = ["channel", "tls-aws-lc", "tls-native-roo
 tracing.workspace = true
 tracing-subscriber.workspace = true
 url = { version = "2.5.9" }
+ttf-parser = { version = "0.25.1" }
+wuff = { version = "0.2.10", default-features = false, features = ["brotli"] }
 mime_guess = { version = "2.0.5", default-features = false }
 zip.workspace = true
 

@@ -115,7 +115,7 @@ impl Library {
         let data = self.suites.read(cx);
         let data = match (&data.value, &data.error) {
             (Some(value), _) => value,
-            (None, Some(e)) => return Err(e.message().to_owned()),
+            (None, Some(e)) => return Err(crate::client::reason(e).to_owned()),
             (None, None) => return Err("Loading Suites…".to_owned()),
         };
         let query = self.search.read(cx).value().trim().to_lowercase();
@@ -152,7 +152,7 @@ impl Library {
                 .aria_label(meta.label.clone())
                 .aria_expanded(open)
                 .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).small())
-                .child(crate::components::title(meta.label.clone()))
+                .child(crate::components::title(meta.label.clone(), cx))
                 .child(div().text_sm().text_color(muted).child(format!("{count} Template{}", if count == 1 { "" } else { "s" })))
                 .children(suite.tags.iter().cloned().map(pill))
                 .when(suite.unavailable, |row| row.child(div().text_color(cx.theme().warning).child("Suite Unavailable")))
@@ -269,7 +269,7 @@ impl Library {
 impl Render for Library {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // A failed refresh keeps the suites already shown and says so above them.
-        let failed = self.suites.read(cx).error.as_ref().map(|e| SharedString::from(e.message().to_owned()));
+        let failed = self.suites.read(cx).error.as_ref().map(|e| SharedString::from(crate::client::reason(e).to_owned()));
         let body = match self.sections(cx) {
             Ok(sections) => v_flex()
                 .id("suites")

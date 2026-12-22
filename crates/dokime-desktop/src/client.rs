@@ -21,6 +21,21 @@ pub(crate) fn init(cx: &mut App) {
     cx.set_global(HostRuntime(Runtime::new().expect("start host runtime")));
 }
 
+/// What an error tells the user: its message without the names of the operations it passed through.
+pub(crate) fn reason(error: &Status) -> &str {
+    let mut reason = error.message();
+    while let Some((head, rest)) = reason.split_once(": ") {
+        let named = head.strip_prefix("Call ").or_else(|| head.strip_prefix("operation "));
+        let id = named.unwrap_or(head).trim_end_matches(" failed").trim_matches('`');
+        let dotted = id.contains('.') && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/'));
+        if !dotted || named.is_none() && !id.starts_with("dokime.host.") && !id.starts_with("storage.") {
+            break;
+        }
+        reason = rest;
+    }
+    reason
+}
+
 pub fn unary<T: 'static, R: Send + 'static>(
     cx: &Context<T>, call: impl Future<Output = R> + Send + 'static, deliver: impl FnOnce(&mut T, R, &mut Context<T>) + 'static,
 ) -> Task<()> {
@@ -82,6 +97,18 @@ fn forward<R: Send + 'static, F: Future<Output = ()> + Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reason_names_no_operation() {
+        let shown = |message: &str| reason(&Status::internal(message)).to_owned();
+        assert_eq!(shown("Call dokime.host.v1.Files/Get: dokime.host.v1.Files/Get: Select a File: Try Again"), "Select a File: Try Again");
+        let expired = "Call cycles.seal: operation dokime.host.v1.Cycles/Seal: dokime.host.v1.Cycles/Seal: Operation Deadline Expired";
+        assert_eq!(shown(expired), "Operation Deadline Expired");
+        assert_eq!(shown("storage.get_file_bytes: operation `storage.get_file_bytes` failed: Disk Full"), "Disk Full");
+        assert_eq!(shown("Call Maintenance: Door Open"), "Call Maintenance: Door Open");
+        assert_eq!(shown("trace.bin: Too Large"), "trace.bin: Too Large");
+        assert_eq!(shown("Seal Cycle: Wait for Execution 2 to Seal"), "Seal Cycle: Wait for Execution 2 to Seal");
+    }
 
     #[tokio::test]
     async fn dropping_receiver_cancels_pending_call() {

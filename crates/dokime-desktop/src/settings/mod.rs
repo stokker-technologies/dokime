@@ -234,10 +234,10 @@ impl Settings {
         });
         self.session.update(cx, |s, cx| s.invalidate(Change::Settings, cx));
         let owner = cx.entity();
-        window.open_dialog(cx, move |dialog, w, _| {
+        window.open_dialog(cx, move |dialog, w, cx| {
             let size = w.viewport_size();
             dialog
-                .title(crate::components::title("Settings"))
+                .title(crate::components::title("Settings", cx))
                 .entrance(component::dialog::DialogEntrance::None)
                 .overlay_closable(true)
                 .w((w.rem_size() * (860. / 15.)).min(size.width - px(48.)))
@@ -356,7 +356,7 @@ impl Settings {
                         .w(rems(3.2))
                         .flex()
                         .justify_center()
-                        .font_family("Roboto Mono")
+                        .font_family(cx.theme().mono_font_family.clone())
                         .text_size(rems(13. / 15.))
                         .child(format!("{size}%")),
                 )
@@ -422,7 +422,7 @@ impl Render for Settings {
                     Section::Sharing => self.remote(cx),
                     Section::Plugins => self.plugins(cx),
                 };
-                group = group.page(page(title, items));
+                group = group.page(page(title, items, cx));
             }
             body = body.section(group);
         }
