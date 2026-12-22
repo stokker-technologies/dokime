@@ -250,7 +250,6 @@ fn condition_met(condition: &EvidenceCondition, snapshot: &ExecutionSnapshot) ->
             false
         }
         Some(Kind::Record(record)) => {
-            use prost::Message;
             use prost_reflect::ReflectMessage;
             let catalog = FrozenCatalog::decode(&snapshot.execution.catalog)?;
             let descriptor = catalog

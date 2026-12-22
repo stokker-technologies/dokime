@@ -115,8 +115,8 @@ pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest> {
 
 /// The numeric scalar fields of the stream or record a traced plot's first trace reads, which a viewer can add as traces.
 pub fn trace_choices(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<Vec<DataExpression>> {
-    let source = plot.traces.iter().find_map(|trace| source(trace.y.as_ref()?));
-    let Some((reference, record)) = source.filter(|_| TRACED.iter().any(|kind| *kind as i32 == plot.kind)) else {
+    let first = plot.traces.iter().find_map(|trace| source(trace.y.as_ref()?));
+    let Some((reference, record)) = first.filter(|_| TRACED.iter().any(|kind| *kind as i32 == plot.kind)) else {
         return Ok(Vec::new());
     };
     let catalog = store.frozen_catalog(&cut.execution.catalog)?;
