@@ -1,0 +1,346 @@
+// ***
+//
+// Dokime
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// ***
+
+//! One record in full: when and where it was taken, and its fields beside those of the previous
+//! record of its type. Up and Down step through the timeline's rows without closing it.
+
+use super::{Entry, Timeline, context, level};
+use crate::{
+    client,
+    components::{Cell, Column, CompactTable, Row, SCROLL_GUTTER, Width, copy, detail_width},
+    connection::host,
+};
+use dokime_client_internal as api;
+use dokime_presentation::records;
+use gpui_kit::{
+    base::{SelectableText, TestSupportExt, TestTextExt},
+    component::{
+        ActiveTheme, Disableable, IconName, Sizable, WindowExt,
+        button::{Button, ButtonVariants},
+        h_flex,
+        scroll::ScrollableElement,
+        v_flex,
+    },
+    prelude::FluentBuilder,
+    *,
+};
+use std::{collections::HashMap, sync::Arc};
+
+/// The execution a record belongs to, as read when its first record was opened.
+#[derive(Default)]
+struct Execution {
+    detail: Option<api::ExecutionDetail>,
+    steps: Vec<api::ExecutionStep>,
+}
+
+async fn execution(host: host::Session, id: String) -> Result<Execution, tonic::Status> {
+    let executions = &host.client().executions;
+    let detail = executions.get_with(
+        &id,
+        api::ExecutionsGetOptions {
+            context: context(&host)?,
+            ..Default::default()
+        },
+    );
+    let steps = executions.steps_with(
+        &id,
+        api::ExecutionsStepsOptions {
+            context: context(&host)?,
+            ..Default::default()
+        },
+    );
+    let (detail, steps) = tokio::join!(detail, steps);
+    Ok(Execution {
+        detail: detail.ok().and_then(|d| d.execution),
+        steps: steps.map(|s| s.steps).unwrap_or_default(),
+    })
+}
+
+struct Details {
+    timeline: WeakEntity<Timeline>,
+    focus: FocusHandle,
+    index: usize,
+    entry: Arc<Entry>,
+    shown: records::Details,
+    executions: HashMap<String, Execution>,
+    load: Option<Task<()>>,
+}
+
+pub(super) fn open(index: usize, timeline: WeakEntity<Timeline>, window: &mut Window, cx: &mut App) {
+    let Some(owner) = timeline.upgrade() else { return };
+    let Some(entry) = owner.read(cx).rows.get(index).cloned() else { return };
+    owner.update(cx, |t, _| t.dialog = true);
+    let view = cx.new(|cx| {
+        let mut details = Details {
+            timeline: timeline.clone(),
+            focus: cx.focus_handle(),
+            index,
+            shown: place(&entry, owner.read(cx), None),
+            entry,
+            executions: HashMap::new(),
+            load: None,
+        };
+        details.load(cx);
+        details
+    });
+    let focus = view.read(cx).focus.clone();
+    window.open_dialog(cx, move |dialog, w, _| {
+        let timeline = timeline.clone();
+        // Kept at the top rather than centered, so the buttons stay put between records.
+        dialog.width(detail_width(w)).child(view.clone()).on_close(move |_, _, cx| {
+            _ = timeline.update(cx, |timeline, cx| {
+                timeline.dialog = false;
+                cx.notify()
+            });
+        })
+    });
+    window.focus(&focus, cx);
+}
+
+fn place(entry: &Arc<Entry>, timeline: &Timeline, execution: Option<&Execution>) -> records::Details {
+    let alike = |e: &&Arc<Entry>| e.record.record_type == entry.record.record_type && e.execution() == entry.execution();
+    let (mut previous, mut number, mut count) = (None, 0, 0);
+    // Newest First: What Follows This Record Came Before It.
+    for other in timeline.entries.iter().filter(alike) {
+        count += 1;
+        if number > 0 {
+            previous = previous.or(Some(other));
+            number += 1;
+        } else if Arc::ptr_eq(other, entry) {
+            number = 1;
+        }
+    }
+    let payload = entry.payload();
+    let before = previous.and_then(|p| p.payload());
+    let source = records::Decoded {
+        record: &entry.record,
+        schema: entry.schema(),
+        payload: payload.as_ref(),
+    };
+    records::details(
+        &source,
+        &records::Place {
+            previous: previous.map(|p| records::Decoded {
+                record: &p.record,
+                schema: p.schema(),
+                payload: before.as_ref(),
+            }),
+            number: number.max(1),
+            count: count.max(1),
+            execution: execution.and_then(|e| e.detail.as_ref()),
+            steps: execution.map_or(&[], |e| &e.steps),
+            offset: entry.offset(),
+        },
+    )
+}
+
+impl Details {
+    /// The row `by` places further down the timeline, while its rows are still those it opened from.
+    fn neighbour(&self, by: isize, cx: &App) -> Option<(usize, Arc<Entry>)> {
+        let timeline = self.timeline.upgrade()?;
+        let rows = &timeline.read(cx).rows;
+        rows.get(self.index).filter(|row| Arc::ptr_eq(row, &self.entry))?;
+        let index = self.index.checked_add_signed(by)?;
+        Some((index, rows.get(index)?.clone()))
+    }
+
+    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        if let Some((index, entry)) = self.neighbour(by, cx) {
+            let Some(timeline) = self.timeline.upgrade() else { return };
+            self.index = index;
+            self.entry = entry;
+            self.shown = place(&self.entry, timeline.read(cx), self.known());
+            self.load(cx);
+            cx.notify();
+        }
+    }
+
+    fn known(&self) -> Option<&Execution> {
+        self.executions.get(self.entry.execution()?)
+    }
+
+    /// Reads the record's execution, unless an earlier record already did.
+    fn load(&mut self, cx: &mut Context<Self>) {
+        self.load = None;
+        let Some(timeline) = self.timeline.upgrade() else { return };
+        let Some(id) = self.entry.execution().cloned() else { return };
+        // A step can start after the execution was read; read it again then.
+        let step = self.entry.record.scope.as_ref().and_then(|s| s.step_id.as_ref());
+        let started = |e: &Execution| step.is_none_or(|id| e.steps.iter().any(|s| s.step_id == *id && s.started_at.is_some()));
+        if self.known().is_some_and(started) {
+            return;
+        }
+        let Some(host) = timeline.read(cx).host.clone() else { return };
+        self.load = Some(client::unary(cx, execution(host, id.clone()), move |this: &mut Self, result, cx| {
+            let (Ok(execution), Some(timeline)) = (result, this.timeline.upgrade()) else { return };
+            this.shown = place(&this.entry, timeline.read(cx), Some(&execution));
+            this.executions.insert(id, execution);
+            cx.notify();
+        }));
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> Div {
+        let step = |id: &'static str, icon: IconName, label: &'static str, by: isize, cx: &mut Context<Self>| {
+            Button::new(id)
+                .ghost()
+                .small()
+                .icon(icon)
+                .tooltip(label)
+                .accessibility_label(label)
+                .disabled(self.neighbour(by, cx).is_none())
+                .on_click(cx.listener(move |this, _, _, cx| this.step(by, cx)))
+        };
+        let newer = step("newer-record", IconName::ChevronUp, "Newer Record (Up)", -1, cx);
+        let older = step("older-record", IconName::ChevronDown, "Older Record (Down)", 1, cx);
+        let entry = self.entry.clone();
+        h_flex()
+            .w_full()
+            .gap_2()
+            // Room for the dialog's own close button.
+            .pr_6()
+            .child(level(&entry, cx).flex_none().text_xs().font_weight(FontWeight::SEMIBOLD))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(entry.title.clone())
+                    .test_text(entry.title.clone()),
+            )
+            .child(
+                h_flex().flex_none().gap_1().child(newer).child(older).child(
+                    Button::new("copy-record")
+                        .ghost()
+                        .small()
+                        .icon(IconName::Copy)
+                        .tooltip("Copy as JSON")
+                        .accessibility_label("Copy as JSON")
+                        .on_click(move |_, window, cx| {
+                            let payload = entry.payload();
+                            let json = records::json(&records::Decoded {
+                                record: &entry.record,
+                                schema: entry.schema(),
+                                payload: payload.as_ref(),
+                            });
+                            copy(json.into())(window, cx)
+                        }),
+                ),
+            )
+    }
+
+    fn facts(&self, columns: u16, cx: &App) -> Div {
+        let muted = cx.theme().muted_foreground;
+        div().grid().grid_cols(columns).gap_x_6().gap_y_1().children(self.shown.context.iter().enumerate().map(|(i, (label, value))| {
+            h_flex()
+                .min_w_0()
+                .items_start()
+                .gap_2()
+                .child(div().flex_none().w(rems(7.5)).text_color(muted).child(*label))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .whitespace_normal()
+                        .child(SelectableText::new(("record-fact", i), value.clone()).test_text(value.clone())),
+                )
+        }))
+    }
+
+    fn fields(&self, wide: bool, cx: &App) -> Stateful<Div> {
+        let theme = cx.theme();
+        let compared = self.shown.compared && wide;
+        let mut columns = vec![
+            Column { label: "Field".into(), width: Width::Part(0.3) },
+            Column { label: "Value".into(), width: Width::Rest },
+        ];
+        if compared {
+            columns.push(Column { label: "Previous".into(), width: Width::Part(0.24) });
+            columns.push(Column { label: "Change".into(), width: Width::Rems(6.) });
+        }
+        // Values wrap, so a long one is read in full.
+        let value = |text: &str, unit: &str| {
+            h_flex()
+                .min_w_0()
+                .items_baseline()
+                .gap_1()
+                .py_1()
+                .child(div().min_w_0().whitespace_normal().font_family(theme.mono_font_family.clone()).child(text.to_owned()).test_text(text.to_owned()))
+                .when(!text.is_empty() && !unit.is_empty(), |el| {
+                    el.child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(unit.to_owned()))
+                })
+        };
+        let rows = self.shown.fields.iter().map(|field| {
+            let label = v_flex().min_w_0().py_1().whitespace_normal().child(field.label.clone()).when(!field.description.is_empty(), |el| {
+                el.child(div().text_xs().text_color(theme.muted_foreground).child(field.description.clone()))
+            });
+            let current = value(&field.value, &field.unit).when(!field.change.is_empty(), |el| el.font_weight(FontWeight::SEMIBOLD));
+            let mut cells = vec![Cell::Element(label.into_any_element()), Cell::Element(current.into_any_element())];
+            if compared {
+                let previous = value(&field.previous, &field.unit).text_color(theme.muted_foreground);
+                cells.push(Cell::Element(previous.into_any_element()));
+                cells.push(Cell::Mono(field.change.clone().into()));
+            }
+            let text = if field.value.is_empty() { &field.previous } else { &field.value };
+            Row {
+                cells,
+                open: Some(copy(text.clone().into())),
+            }
+        });
+        CompactTable {
+            id: "record-fields".into(),
+            selected: None,
+            columns,
+            rows: rows.collect(),
+        }
+        .render(cx)
+    }
+}
+
+impl Render for Details {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let wide = detail_width(window) >= window.rem_size() * 36.;
+        let muted = cx.theme().muted_foreground;
+        let shown = &self.shown;
+        let body = v_flex()
+            // Each record starts at its top, wherever the last one was scrolled to.
+            .id(("record-body", self.index))
+            // The dialog starts a tenth down the window; what is left below it is the record's.
+            .max_h(window.viewport_size().height * 0.8 - window.rem_size() * 4.)
+            .overflow_y_scrollbar()
+            .pr(SCROLL_GUTTER)
+            .gap_4()
+            .when(!shown.description.is_empty(), |el| {
+                el.child(div().text_color(muted).whitespace_normal().child(shown.description.clone()))
+            })
+            .when(!shown.message.is_empty(), |el| {
+                el.child(div().whitespace_normal().child(SelectableText::new("record-message", shown.message.clone())))
+            })
+            .child(self.facts(if wide { 2 } else { 1 }, cx))
+            .when(!shown.fields.is_empty(), |el| el.child(self.fields(wide, cx)));
+        v_flex()
+            .id("record-details")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                let by = match event.keystroke.key.as_str() {
+                    "up" => -1,
+                    "down" => 1,
+                    _ => return,
+                };
+                this.step(by, cx);
+                cx.stop_propagation();
+            }))
+            .gap_3()
+            .text_sm()
+            .child(self.header(cx))
+            .child(body)
+            .test_support()
+            .aria_label("Record Details")
+    }
+}

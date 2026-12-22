@@ -518,7 +518,7 @@ fn execution_document(cx: &mut TestAppContext) {
             w.click(("record", 0usize), cx);
         });
         act(window, cx, |w, cx| {
-            assert!(w.find("record-fields").visible());
+            assert!(w.find("record-details").visible());
             w.press("escape", cx);
         });
     }
@@ -585,4 +585,38 @@ fn live_records(cx: &mut TestAppContext) {
         w.input("x", cx);
     });
     act(window, cx, |w, _| assert!(shows(w, "No Matching Records")));
+}
+
+#[gpui_kit::test]
+fn record_details_compare_and_step(cx: &mut TestAppContext) {
+    open(cx, String::new(), 900.);
+    let timeline = cx.new(|_| super::timeline::Timeline::default());
+    let window = cx.open_window(size(px(900.), px(840.)), |w, cx| Root::new(timeline.clone(), w, cx));
+    let shows = |w: &Window, text: &str| gpui_kit::base::test_support::texts(w).iter().any(|s| s.visible() && s.text() == text);
+    timeline.update(cx, |t, cx| t.sample(7..10, cx));
+    act(window, cx, |w, cx| w.click(("record", 0usize), cx));
+    act(window, cx, |w, cx| {
+        for text in ["3 of 3", "9", "8"] {
+            assert!(shows(w, text), "{text}");
+        }
+        w.press("down", cx);
+    });
+    act(window, cx, |w, cx| {
+        assert!(shows(w, "2 of 3"));
+        w.click("older-record", cx);
+    });
+    // The Oldest Record Has Nothing Before It, Neither to Compare nor to Step To.
+    act(window, cx, |w, cx| {
+        assert!(shows(w, "1 of 3") && shows(w, "7") && !shows(w, "8"));
+        w.press("down", cx);
+        w.click("copy-record", cx);
+        let json = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
+        assert!(json.contains("\"reading\": 7"), "{json}");
+        w.press("up", cx);
+    });
+    act(window, cx, |w, cx| {
+        assert!(shows(w, "2 of 3"));
+        w.press("escape", cx);
+    });
+    act(window, cx, |w, _| assert!(w.try_find("record-details").is_none()));
 }

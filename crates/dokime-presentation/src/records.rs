@@ -10,11 +10,13 @@
 
 use crate::format;
 use dokime_protocol::{
-    host::{RecordSchema, evidence::CapturedRecord, executions::SchemasGetResponse},
-    model::Severity,
+    host::{ExecutionDetail, ExecutionStep, RecordSchema, evidence::CapturedRecord, executions::SchemasGetResponse},
+    model::{Metadata, Severity},
 };
-use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor, ReflectMessage, Value};
+pub use prost_reflect::DynamicMessage;
+use prost_reflect::{DescriptorPool, MessageDescriptor, ReflectMessage, SerializeOptions, Value};
 use std::collections::HashMap;
+use time::UtcOffset;
 
 pub struct Schemas {
     messages: HashMap<(String, u32), MessageDescriptor>,
@@ -61,30 +63,36 @@ fn visible(name: &str) -> bool {
     !matches!(name, "identifier" | "id" | "scope" | "execution" | "record_type") && !name.ends_with("_id") && !name.ends_with("_ids")
 }
 
-fn display_value(value: &Value) -> String {
+fn is_timestamp(m: &DynamicMessage) -> bool {
+    m.descriptor().full_name() == "google.protobuf.Timestamp"
+}
+
+fn display_value(value: &Value, offset: UtcOffset) -> String {
     match value {
         Value::String(s) => s.clone(),
         Value::Bool(b) => if *b { "Yes" } else { "No" }.into(),
         Value::F64(n) => format::number(*n, None, None),
         Value::F32(n) => format::number(f64::from(*n), None, None),
         Value::Bytes(b) => crate::artifacts::size(b.len() as u64),
-        Value::Message(m) if m.descriptor().full_name() == "google.protobuf.Timestamp" => {
+        Value::Message(m) if is_timestamp(m) => {
             let time = m.transcode_to::<prost_types::Timestamp>().unwrap_or_default();
-            format::timestamp(&time, None, None, None, time::UtcOffset::UTC)
+            format::timestamp(&time, None, None, None, offset)
         }
         Value::Message(m) => fields(m)
             .into_iter()
             .filter(|(key, _)| visible(key))
             .map(|(key, v)| {
                 let (label, unit) = format::field(&key, "");
-                format!("{} {}", format::unit(&label, &unit), display_value(&v))
+                format!("{} {}", format::unit(&label, &unit), display_value(&v, offset))
             })
             .collect::<Vec<_>>()
             .join(" · "),
-        Value::List(items) => items.iter().map(display_value).collect::<Vec<_>>().join(", "),
+        Value::List(items) => items.iter().map(|v| display_value(v, offset)).collect::<Vec<_>>().join(", "),
         Value::Map(items) => {
-            let mut lines =
-                items.iter().map(|(key, v)| format!("{} {}", display_value(&key.clone().into()), display_value(v))).collect::<Vec<_>>();
+            let mut lines = items
+                .iter()
+                .map(|(key, v)| format!("{} {}", display_value(&key.clone().into(), offset), display_value(v, offset)))
+                .collect::<Vec<_>>();
             lines.sort();
             lines.join(" · ")
         }
@@ -92,14 +100,36 @@ fn display_value(value: &Value) -> String {
     }
 }
 
-pub(crate) fn field(name: &str, meta: Option<&dokime_protocol::model::Metadata>) -> (String, String) {
+pub(crate) fn field(name: &str, meta: Option<&Metadata>) -> (String, String) {
     let unit = meta.and_then(|f| f.attributes.get("unit")).map(|v| format::value(v, None)).unwrap_or_default();
     let (derived, unit) = format::field(name, &unit);
     let label = meta.map(|f| &f.label).filter(|s| !s.is_empty() && *s != name).cloned().unwrap_or(derived);
     (label, unit)
 }
 
-pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, mut values: Vec<(String, Value)>) -> DisplayRecord {
+/// The payload's fields worth showing, in the schema's order: no identifiers, and nothing the
+/// record already says itself.
+fn shown<'a>(r: &CapturedRecord, schema: Option<&'a RecordSchema>, mut values: Vec<(String, Value)>) -> Vec<(String, Option<&'a Metadata>, Value)> {
+    let message = message(r);
+    let metadata = schema.into_iter().flat_map(|s| &s.fields).filter_map(|f| f.metadata.as_ref()).collect::<Vec<_>>();
+    values.sort_by_key(|(name, _)| metadata.iter().position(|f| f.identifier == *name).unwrap_or(usize::MAX));
+    values
+        .into_iter()
+        .filter(|(name, value)| {
+            visible(name)
+                && !(matches!(name.as_str(), "timestamp" | "received_at" | "at") && !matches!(value, Value::Message(_)))
+                && !(name == "message" && matches!(value, Value::String(s) if s == message))
+                && !(name == "severity" && r.record_type == "dokime.log")
+                && !matches!(value, Value::Message(t) if is_timestamp(t) && t.transcode_to::<prost_types::Timestamp>().ok() == r.timestamp)
+        })
+        .map(|(name, value)| {
+            let meta = metadata.iter().find(|f| f.identifier == name).copied();
+            (name, meta, value)
+        })
+        .collect()
+}
+
+pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, values: Vec<(String, Value)>, offset: UtcOffset) -> DisplayRecord {
     let title = schema
         .and_then(|s| s.metadata.as_ref())
         .map(|m| &m.label)
@@ -108,20 +138,9 @@ pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, mut values: Ve
         .unwrap_or_else(|| format::title(r.record_type.rsplit('.').next().filter(|s| !s.is_empty()).unwrap_or("Record")));
     let message = message(r).to_owned();
     let mut rows = Vec::new();
-    let metadata = schema.into_iter().flat_map(|s| &s.fields).filter_map(|f| f.metadata.as_ref()).collect::<Vec<_>>();
-    values.sort_by_key(|(name, _)| metadata.iter().position(|f| f.identifier == *name).unwrap_or(usize::MAX));
-    for (name, value) in values {
-        if !visible(&name)
-            || (matches!(name.as_str(), "timestamp" | "received_at" | "at") && !matches!(value, Value::Message(_)))
-            || (name == "message" && matches!(&value, Value::String(s) if s == &message))
-            || (name == "severity" && r.record_type == "dokime.log")
-            || matches!(&value, Value::Message(t) if t.descriptor().full_name()=="google.protobuf.Timestamp" && t.transcode_to::<prost_types::Timestamp>().ok()==r.timestamp)
-        {
-            continue;
-        }
-        let meta = metadata.iter().find(|f| f.identifier == name);
-        let (label, unit) = field(&name, meta.copied());
-        let mut text = display_value(&value);
+    for (name, meta, value) in shown(r, schema, values) {
+        let (label, unit) = field(&name, meta);
+        let mut text = display_value(&value, offset);
         if !unit.is_empty() {
             text.push(' ');
             text.push_str(&unit);
@@ -137,6 +156,192 @@ pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, mut values: Ve
         message.clone()
     };
     DisplayRecord { title, message, summary, fields: rows }
+}
+
+/// A record with the schema its execution froze and its decoded payload, if it could be decoded.
+pub struct Decoded<'a> {
+    pub record: &'a CapturedRecord,
+    pub schema: Option<&'a RecordSchema>,
+    pub payload: Option<&'a DynamicMessage>,
+}
+
+/// Where a record stands in its execution.
+pub struct Place<'a> {
+    /// The record of the same type just before it.
+    pub previous: Option<Decoded<'a>>,
+    /// Its number among the records of its type, counted from one, and how many there are.
+    pub number: usize,
+    pub count: usize,
+    pub execution: Option<&'a ExecutionDetail>,
+    pub steps: &'a [ExecutionStep],
+    pub offset: UtcOffset,
+}
+
+/// Everything known about one record, as the app and the report show it.
+pub struct Details {
+    pub description: String,
+    pub message: String,
+    /// When and where it was recorded, as label and value.
+    pub context: Vec<(&'static str, String)>,
+    pub fields: Vec<DetailField>,
+    /// Whether an earlier record of its type was there to compare with.
+    pub compared: bool,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct DetailField {
+    pub label: String,
+    pub description: String,
+    pub unit: String,
+    pub value: String,
+    pub previous: String,
+    /// What changed since the previous record: a signed difference for numbers, otherwise a word.
+    /// Empty when nothing did.
+    pub change: String,
+}
+
+/// One value of a payload. Nested messages are taken apart, so every value has a row of its own.
+struct Leaf {
+    path: String,
+    label: String,
+    description: String,
+    unit: String,
+    value: Value,
+}
+
+fn leaves(path: &str, prefix: &str, name: &str, meta: Option<&Metadata>, value: Value, out: &mut Vec<Leaf>) {
+    let (label, unit) = field(name, meta);
+    let path = format!("{path}/{name}");
+    let label = if prefix.is_empty() { label } else { format!("{prefix} · {label}") };
+    match value {
+        Value::Message(m) if !is_timestamp(&m) => {
+            for (name, value) in fields(&m).into_iter().filter(|(name, _)| visible(name)) {
+                leaves(&path, &label, &name, None, value, out);
+            }
+        }
+        value => out.push(Leaf {
+            path,
+            label,
+            description: meta.map(|m| m.description.clone()).unwrap_or_default(),
+            unit: format::symbol(&unit),
+            value,
+        }),
+    }
+}
+
+impl Decoded<'_> {
+    fn leaves(&self) -> Vec<Leaf> {
+        let mut out = Vec::new();
+        for (name, meta, value) in shown(self.record, self.schema, self.payload.map(fields).unwrap_or_default()) {
+            leaves("", "", &name, meta, value, &mut out);
+        }
+        out
+    }
+}
+
+fn change(old: &Value, new: &Value) -> String {
+    let number = |v: &Value| v.as_f64().or(v.as_f32().map(f64::from)).or(v.as_i64().map(|n| n as f64)).or(v.as_u64().map(|n| n as f64))
+        .or(v.as_i32().map(f64::from)).or(v.as_u32().map(f64::from));
+    if old == new {
+        return String::new();
+    }
+    match number(old).zip(number(new)).map(|(old, new)| new - old) {
+        Some(d) if d.is_finite() && d != 0. => format!("{}{}", if d > 0. { "+" } else { "" }, format::number(d, None, None)),
+        _ => "Changed".into(),
+    }
+}
+
+fn elapsed(from: Option<&prost_types::Timestamp>, to: Option<&prost_types::Timestamp>) -> Option<String> {
+    let (from, to) = (from?, to?);
+    // Subtract Whole Seconds First: Epoch Seconds With Nanoseconds Do Not Fit a Double.
+    format::duration((to.seconds - from.seconds) as f64 + f64::from(to.nanos - from.nanos) * 1e-9)
+}
+
+pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
+    let r = source.record;
+    let at = r.timestamp.as_ref();
+    let step_id = r.scope.as_ref().and_then(|s| s.step_id.as_ref()).filter(|id| !id.is_empty());
+    let step = step_id.and_then(|id| place.steps.iter().find(|s| s.step_id == *id));
+    let label = |m: &Option<Metadata>| m.as_ref().map(|m| m.label.clone()).filter(|s| !s.is_empty());
+    let test = place.execution.map(|e| [label(&e.admitted_suite), label(&e.admitted_template)].into_iter().flatten().collect::<Vec<_>>());
+    let context = [
+        ("Time", at.map(|t| format!("{}.{:03}", format::timestamp(t, None, None, None, place.offset), t.nanos / 1_000_000))),
+        ("Since Start", elapsed(place.execution.and_then(|e| e.started_at.as_ref()), at)),
+        ("Step", step.map(|s| format!("{} ({} of {})", label(&s.metadata).unwrap_or_else(|| "Step".into()), s.ordinal + 1, place.steps.len()))),
+        ("Since Step Start", step.and_then(|s| elapsed(s.started_at.as_ref(), at))),
+        ("Of This Type", Some(format!("{} of {}", place.number, place.count))),
+        ("Since Previous", place.previous.as_ref().and_then(|p| elapsed(p.record.timestamp.as_ref(), at))),
+        ("Received After", elapsed(at, r.received_at.as_ref())),
+        ("Test", test.map(|t| t.join(" · ")).filter(|s| !s.is_empty())),
+    ];
+    let mut old = place.previous.as_ref().map(Decoded::leaves).unwrap_or_default();
+    let text = |leaf: &Leaf| display_value(&leaf.value, place.offset);
+    let mut fields = Vec::new();
+    for leaf in source.leaves() {
+        let before = old.iter().position(|o| o.path == leaf.path).map(|i| old.remove(i));
+        fields.push(DetailField {
+            value: text(&leaf),
+            previous: before.as_ref().map(text).unwrap_or_default(),
+            change: match &before {
+                Some(before) => change(&before.value, &leaf.value),
+                None if place.previous.is_some() => "Added".into(),
+                None => String::new(),
+            },
+            label: leaf.label,
+            description: leaf.description,
+            unit: leaf.unit,
+        });
+    }
+    if source.payload.is_none() {
+        fields.push(DetailField {
+            label: "Fields".into(),
+            value: "Record Could Not Be Decoded".into(),
+            ..Default::default()
+        });
+    } else {
+        fields.extend(old.into_iter().map(|leaf| DetailField {
+            previous: text(&leaf),
+            change: "Removed".into(),
+            label: leaf.label,
+            description: leaf.description,
+            unit: leaf.unit,
+            ..Default::default()
+        }));
+    }
+    if let Some(v) = &r.details {
+        fields.push(DetailField {
+            label: "Details".into(),
+            value: format::value(v, None),
+            ..Default::default()
+        });
+    }
+    Details {
+        description: source.schema.and_then(|s| s.metadata.as_ref()).map(|m| m.description.clone()).unwrap_or_default(),
+        message: message(r).to_owned(),
+        context: context.into_iter().filter_map(|(label, value)| Some((label, value?))).collect(),
+        fields,
+        compared: place.previous.is_some(),
+    }
+}
+
+/// The whole record as JSON, with its fields named and typed as its plugin declared them.
+pub fn json(source: &Decoded<'_>) -> String {
+    let r = source.record;
+    let options = SerializeOptions::new().use_proto_field_name(true).skip_default_fields(false).stringify_64_bit_integers(false);
+    let fields = source.payload.and_then(|m| m.serialize_with_options(serde_json::value::Serializer, &options).ok());
+    let time = |t: &Option<prost_types::Timestamp>| t.as_ref().map(ToString::to_string);
+    let value = serde_json::json!({
+        "type": r.record_type,
+        "level": level(r),
+        "time": time(&r.timestamp),
+        "received_at": time(&r.received_at),
+        "source": r.source,
+        "step": r.scope.as_ref().and_then(|s| s.step_id.as_ref()),
+        "message": r.message,
+        "details": r.details.as_ref().map(|v| format::value(v, None)),
+        "fields": fields,
+    });
+    format!("{value:#}")
 }
 
 pub fn message(r: &CapturedRecord) -> &str {
@@ -187,9 +392,9 @@ mod tests {
             ("link_id".into(), Value::String("internal".into())),
         ];
         let mut record = CapturedRecord::default();
-        assert_eq!(display(&record, Some(&schema), fields.clone()).summary, "Distance 48.6 m · Connected Yes");
+        assert_eq!(display(&record, Some(&schema), fields.clone(), UtcOffset::UTC).summary, "Distance 48.6 m · Connected Yes");
         record.message = Some("Ready".into());
-        assert_eq!(display(&record, Some(&schema), fields).summary, "Ready");
+        assert_eq!(display(&record, Some(&schema), fields, UtcOffset::UTC).summary, "Ready");
     }
 
     #[test]
@@ -233,5 +438,91 @@ mod tests {
         assert_eq!(fields(&schemas.decode(&record).unwrap())[0].1, Value::U64(u64::MAX));
         record.schema_version = 1;
         assert!(schemas.decode(&record).is_err())
+    }
+
+    #[test]
+    fn details_place_a_record_and_compare_it_with_the_previous_one() {
+        use dokime_protocol::model::EvidenceScope;
+        let field = |name: &str, number, kind: Type, nested: Option<&str>| FieldDescriptorProto {
+            name: Some(name.into()),
+            number: Some(number),
+            r#type: Some(kind as i32),
+            type_name: nested.map(Into::into),
+            ..Default::default()
+        };
+        let message = |name: &str, field| DescriptorProto {
+            name: Some(name.into()),
+            field,
+            ..Default::default()
+        };
+        let file = FileDescriptorProto {
+            name: Some("link.proto".into()),
+            syntax: Some("proto3".into()),
+            message_type: vec![
+                message("Link", vec![field("lines", 1, Type::Uint64, None), field("state", 2, Type::String, None), field("port", 3, Type::Message, Some(".Port"))]),
+                message("Port", vec![field("speed", 1, Type::Uint32, None)]),
+            ],
+            ..Default::default()
+        };
+        let mut lines = Metadata::new("lines", "Lines");
+        lines.description = "Lines Read So Far".into();
+        let schema = RecordSchema {
+            record_type: "link".into(),
+            schema_version: 1,
+            message_name: "Link".into(),
+            fields: vec![dokime_protocol::host::SchemaField { metadata: Some(lines), ..Default::default() }],
+            ..Default::default()
+        };
+        let schemas = Schemas::new(&[SchemasGetResponse {
+            types: Some(FileDescriptorSet { file: vec![file] }),
+            records: vec![schema.clone()],
+            ..Default::default()
+        }])
+        .unwrap();
+        let at = |seconds, nanos| Some(prost_types::Timestamp { seconds, nanos });
+        let record = |seconds, payload: &[u8]| CapturedRecord {
+            record_type: "link".into(),
+            schema_version: 1,
+            timestamp: at(seconds, 5_000_000),
+            received_at: at(seconds, 8_000_000),
+            payload: payload.into(),
+            scope: Some(EvidenceScope { step_id: Some("search".into()), ..Default::default() }),
+            ..Default::default()
+        };
+        // Lines 40, State "idle", Port Speed 7; then Lines 67, State "up" and No Port.
+        let (before, now) = (record(100, b"\x08\x28\x12\x04idle\x1a\x02\x08\x07"), record(102, b"\x08\x43\x12\x02up"));
+        let (old, new) = (schemas.decode(&before).unwrap(), schemas.decode(&now).unwrap());
+        let source = Decoded { record: &now, schema: Some(&schema), payload: Some(&new) };
+        let steps = [ExecutionStep {
+            step_id: "search".into(),
+            metadata: Some(Metadata::new("search", "Search Link")),
+            started_at: at(101, 5_000_000),
+            ..Default::default()
+        }];
+        let execution = ExecutionDetail { started_at: at(42, 5_000_000), ..Default::default() };
+        let details = details(&source, &Place {
+            previous: Some(Decoded { record: &before, schema: Some(&schema), payload: Some(&old) }),
+            number: 2,
+            count: 3,
+            execution: Some(&execution),
+            steps: &steps,
+            offset: UtcOffset::UTC,
+        });
+        let context: Vec<_> = details.context.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        assert_eq!(context, [
+            ("Time", "1970-01-01 00:01:42.005"),
+            ("Since Start", "1 min"),
+            ("Step", "Search Link (1 of 1)"),
+            ("Since Step Start", "1 s"),
+            ("Of This Type", "2 of 3"),
+            ("Since Previous", "2 s"),
+            ("Received After", "3 ms"),
+        ]);
+        let rows: Vec<_> = details.fields.iter().map(|f| [&f.label, &f.value, &f.previous, &f.change].map(String::as_str)).collect();
+        assert_eq!(rows, [["Lines", "67", "40", "+27"], ["State", "up", "idle", "Changed"], ["Port · Speed", "", "7", "Removed"]]);
+        assert_eq!(details.fields[0].description, "Lines Read So Far");
+        let json: serde_json::Value = serde_json::from_str(&json(&source)).unwrap();
+        assert_eq!(json["fields"]["lines"], 67);
+        assert_eq!(json["time"], "1970-01-01T00:01:42.005Z");
     }
 }

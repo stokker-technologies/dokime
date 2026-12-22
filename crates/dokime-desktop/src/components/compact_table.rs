@@ -9,10 +9,9 @@
 //! The one compact table style: records, steps, statistics, comparisons and every other list of
 //! rows use these pieces, so headers, row heights and borders read the same everywhere.
 
-use component::scroll::ScrollableElement as _;
 use component::{ActiveTheme, WindowExt, h_flex, v_flex};
 use gpui_kit::{
-    base::{SelectableText, TestSupportExt, TestTextExt},
+    base::TestSupportExt,
     prelude::FluentBuilder,
     *,
 };
@@ -131,30 +130,6 @@ pub fn copy(value: SharedString) -> Open {
         cx.write_to_clipboard(ClipboardItem::new_string(value.to_string()));
         window.push_notification(gpui_kit::component::notification::Notification::new().message("Copied to Clipboard").autohide(true), cx);
     })
-}
-
-/// Label and value pairs, each value selectable and preformatted, for detail dialogs.
-pub fn fields(id: &'static str, pairs: &[(SharedString, SharedString)], cx: &App) -> impl IntoElement + use<> {
-    let theme = cx.theme();
-    v_flex().id(id).max_h(rems(32.)).overflow_y_scrollbar().pr(super::SCROLL_GUTTER).gap_3().text_sm().children(
-        pairs.iter().enumerate().map(|(i, (label, value))| {
-            // Label above a read-only box, like the log viewer: every value looks the same and wraps.
-            v_flex().w_full().gap_1().child(div().text_xs().text_color(theme.muted_foreground).child(label.clone())).child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .px_2()
-                    .py_1p5()
-                    .bg(theme.popover)
-                    .border_1()
-                    .border_color(theme.border)
-                    .rounded(theme.radius)
-                    .font_family(theme.mono_font_family.clone())
-                    .whitespace_normal()
-                    .child(SelectableText::new((id, i), value.clone()).test_text(value.clone())),
-            )
-        }),
-    )
 }
 
 /// A detail dialog's width: roomy on a desktop, never wider than the window.

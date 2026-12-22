@@ -138,6 +138,19 @@ canvas { width: 100%; height: clamp(270px,35vh,460px); display: block; cursor: c
 .masonry>.card { break-inside: avoid; margin-bottom: 12px }
 @media (min-width: 768px) { .masonry { columns: 2 } }
 @media (min-width: 1440px) { .masonry { columns: 3 } }
+/* One record in full, as in the app's record dialog. */
+.record { padding: 4px 14px 14px; font-size: 13px }
+.record p { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere }
+.record dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(260px,1fr)); gap: 4px 24px; margin: 0 0 12px }
+.record dl div { display: flex; gap: 12px }
+.record dt { flex: none; width: 116px; color: var(--muted-foreground) }
+.record dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
+.record table { font-size: 13px }
+.record :is(td,th) { padding: 5px 10px; min-width: 0; overflow-wrap: anywhere }
+.record td:first-child small { display: block; font-weight: 400 }
+.record td:nth-child(n+2) { font-family: var(--brand-font-mono, monospace) }
+.record td:nth-child(3) { color: var(--muted-foreground) }
+.record tr[data-changed=true] td:nth-child(2) { font-weight: 600 }
 .trace { padding: 10px 12px; font-size: 12px }
 .trace h4 { margin: 0 0 6px; font-size: 13px; font-weight: 500; overflow-wrap: anywhere }
 .trace table { font-size: 12px; table-layout: fixed }

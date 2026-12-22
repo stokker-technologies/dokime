@@ -258,38 +258,44 @@ impl<'a> Report<'a> {
             .map_or_else(|| format::title(r.record_type.rsplit('.').next().unwrap_or("Record")), str::to_owned)
     }
 
-    pub fn record_details(&self, r: &CapturedRecord) -> Vec<(String, String)> {
-        let mut rows =
-            vec![("Record".into(), self.record_label(r)), ("Time".into(), date(r.timestamp)), ("Level".into(), records::level(r).into())];
-        if let Some(v) = &r.details {
-            rows.push(("Details".into(), format::value(v, None)))
-        }
-        if let Some((e, schemas)) = r.scope.as_ref().and_then(|s| s.execution_id.as_deref()).and_then(|id| self.schemas.get(id)) {
-            let schema = self.record_schema(r);
-            match schemas.get_or_init(|| records::Schemas::new(&e.schemas)).as_ref().map_err(Clone::clone).and_then(|s| s.decode(r)) {
-                Ok(m) => rows.extend(
-                    records::fields(&m).into_iter().filter(|(name, _)| !name.ends_with("_id") && name != "scope" && name != "id").map(
-                        |(k, v)| {
-                            (
-                                {
-                                    let meta = schema
-                                        .and_then(|s| s.fields.iter().filter_map(|f| f.metadata.as_ref()).find(|m| m.identifier == k));
-                                    let (name, unit) = records::field(&k, meta);
-                                    format::unit(&name, &unit)
-                                },
-                                match v {
-                                    prost_reflect::Value::String(text) => text,
-                                    prost_reflect::Value::Bytes(bytes) => artifacts::size(bytes.len() as u64),
-                                    _ => v.to_string(),
-                                },
-                            )
-                        },
-                    ),
-                ),
-                Err(_) => rows.push(("Details".into(), "Record Could Not Be Decoded".into())),
+    pub fn record_details(&self, r: &CapturedRecord) -> records::Details {
+        let execution = r.scope.as_ref().and_then(|s| s.execution_id.as_deref());
+        let run = execution.and_then(|id| self.schemas.get(id));
+        let alike = |o: &&CapturedRecord| {
+            o.record_type == r.record_type && o.scope.as_ref().and_then(|s| s.execution_id.as_deref()) == execution
+        };
+        let (mut previous, mut number, mut count) = (None::<&CapturedRecord>, 1, 0);
+        for other in self.capture.records.iter().flat_map(|p| &p.records).filter(alike) {
+            count += 1;
+            if other.sequence < r.sequence {
+                number += 1;
+                previous = previous.filter(|p| p.sequence > other.sequence).or(Some(other));
             }
         }
-        rows
+        let decode = |r: &CapturedRecord| {
+            let (e, schemas) = run?;
+            schemas.get_or_init(|| records::Schemas::new(&e.schemas)).as_ref().ok()?.decode(r).ok()
+        };
+        let payload = decode(r);
+        let before = previous.and_then(decode);
+        let source = records::Decoded {
+            record: r,
+            schema: self.record_schema(r),
+            payload: payload.as_ref(),
+        };
+        let place = records::Place {
+            previous: previous.map(|p| records::Decoded {
+                record: p,
+                schema: self.record_schema(p),
+                payload: before.as_ref(),
+            }),
+            number,
+            count,
+            execution: run.and_then(|(e, _)| detail(e)),
+            steps: run.and_then(|(e, _)| e.steps.as_ref()).map_or(&[], |s| &s.steps),
+            offset: time::UtcOffset::UTC,
+        };
+        records::details(&source, &place)
     }
 }
 
