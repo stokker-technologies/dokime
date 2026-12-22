@@ -21,17 +21,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 // Third Party Imports
 
 // Local Imports
-use crate::suites::{self, read_supply, supply, timing};
+use crate::suites::{self, SimulationParameters, SupplyParameters};
 
 use crate::device::Bench;
 use crate::device::{Fault, Power};
 use crate::records::charger::{self, Faulted, Initialized, Started, Stopped};
-use crate::streams::measurement;
+use crate::streams::measurement::{self, MeasurementObserver};
 use dokime::documents::Document;
-use dokime::parameters::Numbers;
-use dokime::plugin::{Criterion, Handler, Step, Template};
+use dokime::plugin::{Criterion, Handler, ObserverType, Step, Template, TemplateParameters};
 use dokime::templates::Context;
-use dokime::{Result, Severity};
+use dokime::{Record, Result, Severity};
 
 /* === Constants === */
 
@@ -42,6 +41,19 @@ pub const TEMPLATE: &str = "obc.transient.overcurrent";
 /* === Type Aliases === */
 
 /* === Structs === */
+
+/// The supply, the steps that lead to the trip and the time spent on each.
+#[derive(dokime::Parameters)]
+struct OvercurrentParameters {
+    #[dokime(flatten)]
+    supply: SupplyParameters,
+    #[dokime(label = "Load Steps", unit = "ohm", default = [100.0, 50.0, 10.0], min_items = 1, max_items = 16)]
+    load_steps_ohm: Vec<f64>,
+    #[dokime(label = "Observation Duration per Load Step", unit = "s", default = 0.02, min = 0.0001)]
+    duration_s: f64,
+    #[dokime(flatten)]
+    simulation: SimulationParameters,
+}
 
 #[derive(Default)]
 struct Outcome {
@@ -60,38 +72,31 @@ struct Outcome {
 /* === Public Functions === */
 
 pub fn template() -> Template {
-    let steps = Numbers {
-        unit: "ohm".into(),
-        values: vec![100.0, 50.0, 10.0],
-        min_items: Some(1),
-        max_items: Some(16),
-        ..Numbers::new("load_steps_ohm", "Load Steps")
-    };
     Template {
-        id: "overcurrent".into(),
+        identifier: "overcurrent".into(),
         label: "Overcurrent Protection".into(),
         description: "Step the load until the overcurrent latch opens the supply, then probe a restart.".into(),
         tags: vec!["device".into(), "protection".into()],
-        parameters: supply().into_iter().chain([steps.into()]).chain(timing("Observation Duration per Load Step", 0.02)).collect(),
+        parameters: TemplateParameters::of::<OvercurrentParameters>(),
         records: charger::catalog(),
-        streams: vec![measurement::catalog()],
+        observers: vec![ObserverType::of::<MeasurementObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![
             Step {
-                id: "setup".into(),
+                identifier: "setup".into(),
                 ..Step::new("Initialize and Start Charger", setup)
             },
             Step {
-                id: "overload".into(),
+                identifier: "overload".into(),
                 ..Step::new("Walk the Load Ladder", overload)
             },
             Step {
-                id: "disconnect".into(),
+                identifier: "disconnect".into(),
                 ..Step::new("Leave Charger Safely Disconnected", disconnect)
             },
         ],
         criteria: vec![Criterion {
-            id: "latch".into(),
+            identifier: "latch".into(),
             description: "Passed once protection tripped on a load step and the latched charger refused to restart.".into(),
             ..Criterion::new("Overcurrent Disconnects and Prevents Restart", protected)
         }],
@@ -108,24 +113,20 @@ pub fn document() -> Document {
 /* === Private Functions === */
 
 async fn initialize(ctx: &Context) -> Result<()> {
-    suites::open(ctx, read_supply(ctx)?, Some(ctx.parameter("sample_interval_s")?)).await?;
+    let parameters = ctx.parameters::<OvercurrentParameters>()?;
+    suites::open(ctx, parameters.supply.into(), Some(parameters.simulation.sample_interval_s)).await?;
     ctx.set(Mutex::new(Outcome::default()));
     Ok(())
 }
 
 async fn setup(ctx: &Context) -> Result<()> {
-    let initialized = charger::initialized();
-    let started = charger::started();
     let bench = ctx.get::<Bench>()?;
-    let hold = bench.samples_for(ctx.parameter("duration_s")?)?;
-    ctx.record(&initialized, Initialized {}).await?;
+    let hold = bench.samples_for(ctx.parameters::<OvercurrentParameters>()?.duration_s)?;
+    ctx.record(Initialized {}).await?;
     bench.start()?;
-    ctx.record(
-        &started,
-        Started {
-            note: "Charger energized at the nominal load.".into(),
-        },
-    )
+    ctx.record(Started {
+        note: "Charger energized at the nominal load.".into(),
+    })
     .await?;
     // Settle at the Nominal Load
     suites::wait(ctx, &bench, hold).await?;
@@ -135,19 +136,18 @@ async fn setup(ctx: &Context) -> Result<()> {
 }
 
 async fn overload(ctx: &Context) -> Result<()> {
-    let faulted = charger::faulted();
     let bench = ctx.get::<Bench>()?;
-    let hold = bench.samples_for(ctx.parameter("duration_s")?)?;
-    let ladder: Vec<f64> = ctx.parameter("load_steps_ohm")?;
+    let parameters = ctx.parameters::<OvercurrentParameters>()?;
+    let hold = bench.samples_for(parameters.duration_s)?;
     let initially_powered = outcome(ctx)?.lock().unwrap_or_else(PoisonError::into_inner).initially_powered;
-    for (rung, load_ohm) in ladder.into_iter().enumerate() {
+    for (rung, load_ohm) in parameters.load_steps_ohm.into_iter().enumerate() {
         // Apply the Load; Protection Evaluates It at Once
         bench.set_load(load_ohm)?;
         let tripped = bench.fault() == Some(Fault::Overcurrent) && bench.charger().reading(bench.now_s()).current_rms_a == 0.0;
         bench.label(if tripped { "faulted" } else { "loaded" });
         suites::wait(ctx, &bench, hold).await?;
         if initially_powered && tripped {
-            ctx.record(&faulted, Faulted { fault: Fault::Overcurrent.name().into() }).await?;
+            ctx.record(Faulted { fault: Fault::Overcurrent.name().into() }).await?;
             let shared = outcome(ctx)?;
             let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
             shared.fault_observed = true;
@@ -164,9 +164,8 @@ async fn overload(ctx: &Context) -> Result<()> {
 }
 
 async fn disconnect(ctx: &Context) -> Result<()> {
-    let stopped = charger::stopped();
     let bench = ctx.get::<Bench>()?;
-    let hold = bench.samples_for(ctx.parameter("duration_s")?)?;
+    let hold = bench.samples_for(ctx.parameters::<OvercurrentParameters>()?.duration_s)?;
     bench.label("disconnected");
     suites::wait(ctx, &bench, hold).await?;
     bench.stop();
@@ -179,13 +178,12 @@ async fn disconnect(ctx: &Context) -> Result<()> {
             tripped_at_step: outcome.tripped_at_step,
         }
     };
-    ctx.record(&stopped, record).await?;
+    ctx.record(record).await?;
     Ok(())
 }
 
 async fn protected(ctx: &Context) -> Result<bool> {
-    let stopped = charger::stopped();
-    Ok(charger::last(ctx, &stopped).await?.is_some_and(|stopped| stopped.accepted))
+    Ok(ctx.records(Stopped::record()).last_or_none().await?.is_some_and(|stopped| stopped.accepted))
 }
 
 async fn cleanup(ctx: &Context) -> Result<()> {

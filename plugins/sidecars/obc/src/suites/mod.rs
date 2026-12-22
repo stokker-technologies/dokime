@@ -28,19 +28,14 @@ pub mod transient;
 use crate::device::Bench;
 use crate::device::Supply;
 use crate::settings;
+use crate::streams::measurement::Measurement;
 use dokime::Error;
 use dokime::operations;
-use dokime::parameters::Number;
 use dokime::plugin::Suite;
 use dokime::templates::{Context, TraceabilitySetOptions};
-use dokime::{Parameter, Result, Value};
+use dokime::{Result, Value};
 
 /* === Constants === */
-
-// Bench Bounds for Simulated Durations and Model Sample Intervals.
-const SHORTEST_S: f64 = 0.0001;
-const FINEST_STEP_S: f64 = 0.0001;
-const COARSEST_STEP_S: f64 = 1.0;
 
 /* === Macros === */
 
@@ -48,11 +43,46 @@ const COARSEST_STEP_S: f64 = 1.0;
 
 /* === Structs === */
 
+/// The AC supply every charger procedure applies, with nominal defaults.
+#[derive(dokime::Parameters)]
+pub struct SupplyParameters {
+    #[dokime(label = "AC RMS Voltage", unit = "V", default = 230.0, min = 0, max = 300)]
+    pub ac_voltage_v: f64,
+    #[dokime(label = "Load Resistance", unit = "ohm", default = 100.0, min = 0.1)]
+    pub load_ohm: f64,
+    #[dokime(label = "Load Reactance", unit = "ohm", default = 0.0)]
+    pub reactance_ohm: f64,
+    #[dokime(label = "Supply Frequency", unit = "Hz", default = 50.0, min = 1, max = 1000)]
+    pub frequency_hz: f64,
+    #[dokime(label = "RMS Current Limit", unit = "A", default = 5.0, min = 0.001)]
+    pub current_limit_a: f64,
+}
+
+/// The model time between two samples.
+#[derive(dokime::Parameters)]
+pub struct SimulationParameters {
+    #[dokime(label = "Simulation Sample Interval", unit = "s", default = 0.001, min = 0.0001, max = 1)]
+    pub sample_interval_s: f64,
+}
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl From<SupplyParameters> for Supply {
+    fn from(parameters: SupplyParameters) -> Self {
+        Self {
+            voltage_rms_v: parameters.ac_voltage_v,
+            load_ohm: parameters.load_ohm,
+            frequency_hz: parameters.frequency_hz,
+            reactance_ohm: parameters.reactance_ohm,
+            current_limit_a: parameters.current_limit_a,
+            ..Self::default()
+        }
+    }
+}
 
 /* === Public Functions === */
 
@@ -87,84 +117,9 @@ pub fn captures(ctx: &operations::Context) -> bool {
     !ctx.execution_id().is_empty()
 }
 
-/// The AC Supply Every Charger Procedure Applies, With Nominal Defaults.
-pub fn supply() -> Vec<Parameter> {
-    vec![
-        Number {
-            unit: "V".into(),
-            default: Some(230.0),
-            min: Some(0.0),
-            max: Some(300.0),
-            ..Number::new("ac_voltage_v", "AC RMS Voltage")
-        }
-        .into(),
-        Number {
-            unit: "ohm".into(),
-            default: Some(100.0),
-            min: Some(0.1),
-            ..Number::new("load_ohm", "Load Resistance")
-        }
-        .into(),
-        Number {
-            unit: "ohm".into(),
-            default: Some(0.0),
-            ..Number::new("reactance_ohm", "Load Reactance")
-        }
-        .into(),
-        Number {
-            unit: "Hz".into(),
-            default: Some(50.0),
-            min: Some(1.0),
-            max: Some(1000.0),
-            ..Number::new("frequency_hz", "Supply Frequency")
-        }
-        .into(),
-        Number {
-            unit: "A".into(),
-            default: Some(5.0),
-            min: Some(0.001),
-            ..Number::new("current_limit_a", "RMS Current Limit")
-        }
-        .into(),
-    ]
-}
-
-/// The Observation Window and Model Sample Interval of a Charger Procedure.
-pub fn timing(duration_label: &str, duration_s: f64) -> [Parameter; 2] {
-    [
-        Number {
-            unit: "s".into(),
-            default: Some(duration_s),
-            min: Some(SHORTEST_S),
-            ..Number::new("duration_s", duration_label)
-        }
-        .into(),
-        Number {
-            unit: "s".into(),
-            default: Some(0.001),
-            min: Some(FINEST_STEP_S),
-            max: Some(COARSEST_STEP_S),
-            ..Number::new("sample_interval_s", "Simulation Sample Interval")
-        }
-        .into(),
-    ]
-}
-
-/// Read the Supply Parameters of the Frozen Case.
-pub fn read_supply(ctx: &Context) -> Result<Supply> {
-    Ok(Supply {
-        voltage_rms_v: ctx.parameter("ac_voltage_v")?,
-        load_ohm: ctx.parameter("load_ohm")?,
-        frequency_hz: ctx.parameter("frequency_hz")?,
-        reactance_ohm: ctx.parameter("reactance_ohm")?,
-        current_limit_a: ctx.parameter("current_limit_a")?,
-        ..Supply::default()
-    })
-}
-
-/// The Measured Sample Count of a Stream, From Saved Evidence.
-pub async fn sample_count(ctx: &Context, stream: &str) -> Result<u64> {
-    let statistics = ctx.statistics(stream, "voltage_v").read().await?;
+/// The Captured Charger Samples, From Saved Evidence.
+pub async fn sample_count(ctx: &Context) -> Result<u64> {
+    let statistics = ctx.statistics(Measurement::voltage_v()).read().await?;
     Ok(statistics.map_or(0, |statistics| statistics.count))
 }
 

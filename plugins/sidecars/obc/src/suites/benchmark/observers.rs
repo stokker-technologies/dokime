@@ -23,12 +23,11 @@
 use crate::device::{Bench, Supply};
 use crate::records::charger;
 use crate::{settings, suites};
+use dokime::Result;
 use dokime::documents::Document;
 use dokime::operations;
-use dokime::parameters::{Count, Number};
-use dokime::plugin::{Criterion, Handler, Sampling, Step, Template, TemplateStream, Window, WindowObserver};
+use dokime::plugin::{Criterion, Handler, ObserverType, Schedule, Step, Template, TemplateParameters, Window, WindowObserver};
 use dokime::templates::Context;
-use dokime::{Parameter, Result};
 
 /* === Constants === */
 
@@ -40,15 +39,19 @@ pub const TEMPLATE: &str = "obc.benchmark.observers";
 
 /* === Structs === */
 
-#[derive(dokime::Row)]
-#[dokime(package = "obc")]
-pub struct Computation {
-    pub value: f64,
+#[derive(dokime::Parameters)]
+struct ObserversParameters {
+    #[dokime(label = "Capture Duration", unit = "s", default = 0.25, min = 0.001, max = 100)]
+    duration_s: f64,
+    #[dokime(label = "Iterations per Sample", default = 4096, min = 1, max = 65536)]
+    iterations: u64,
 }
-#[derive(dokime::Message)]
-#[dokime(package = "obc")]
-pub struct ComputationColumns {
-    pub value: Vec<f64>,
+
+#[derive(dokime::Stream)]
+#[dokime(package = "obc", identifier = "samples", label = "Heavy Observer Output")]
+pub struct Computation {
+    #[dokime(label = "Sum")]
+    pub value: f64,
 }
 
 /// The Frozen Case's Work per Sample, Stored Before Sampling Can Start.
@@ -64,69 +67,53 @@ pub struct ComputationObserver;
 
 /* === Implementations === */
 
-impl Sampling for ComputationObserver {
-    type Row = Computation;
-    const IDENTIFIER: Option<&'static str> = Some("samples");
-    const LABEL: Option<&'static str> = Some("Heavy Observer Output");
+impl Schedule for ComputationObserver {
     const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
 }
 
 impl WindowObserver for ComputationObserver {
-    type Columns = ComputationColumns;
+    type Stream = Computation;
 
-    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<ComputationColumns> {
+    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<Vec<Computation>> {
         let iterations = ctx.get::<Iterations>()?.0;
-        let mut value = Vec::new();
+        let mut rows = Vec::new();
         for sample in 0..window.count {
-            let mut sum = 0.0;
+            let mut value = 0.0;
             for index in 1..=iterations {
                 let angle = (window.sequence - 1 + sample) as f64 * 0.001 + index as f64;
-                sum += angle.sin().powi(2) / index as f64;
+                value += angle.sin().powi(2) / index as f64;
             }
-            value.push(sum);
+            rows.push(Computation { value });
         }
         ctx.get::<Bench>()?.advance_by(window.count);
-        Ok(ComputationColumns { value })
+        Ok(rows)
     }
 }
 
 /* === Public Functions === */
 
 pub fn template() -> Template {
-    let duration = Number {
-        unit: "s".into(),
-        default: Some(0.25),
-        min: Some(0.001),
-        max: Some(100.0),
-        ..Number::new("duration_s", "Capture Duration")
-    };
-    let iterations = Count {
-        default: Some(4096),
-        min: Some(1.0),
-        max: Some(65536.0),
-        ..Count::new("iterations", "Iterations per Sample")
-    };
     Template {
-        id: "observers".into(),
+        identifier: "observers".into(),
         label: "Heavy Observers".into(),
         description: "Capture a deterministic compute-heavy observer workload to measure sampling under load.".into(),
         tags: vec!["bench".into(), "observers".into()],
-        parameters: [Parameter::from(duration), iterations.into()].into_iter().collect(),
+        parameters: TemplateParameters::of::<ObserversParameters>(),
         records: charger::catalog(),
-        streams: vec![TemplateStream::window_observer::<ComputationObserver>()],
+        observers: vec![ObserverType::window::<ComputationObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![Step {
-            id: "capture".into(),
+            identifier: "capture".into(),
             ..Step::new("Capture Observer Output", capture)
         }],
         criteria: vec![Criterion {
-            id: "captured".into(),
+            identifier: "captured".into(),
             ..Criterion::new("Observer Output Captured", captured)
         }],
         cleanup: Some(Handler::new(cleanup)),
         execution_document: Some(
             Document {
-                id: format!("{TEMPLATE}.report"),
+                identifier: format!("{TEMPLATE}.report"),
                 ..Document::new("Heavy Observers")
             }
             .into(),
@@ -135,16 +122,16 @@ pub fn template() -> Template {
     }
 }
 async fn initialize(ctx: &Context) -> Result<()> {
-    ctx.set(Iterations(ctx.parameter("iterations")?));
+    ctx.set(Iterations(ctx.parameters::<ObserversParameters>()?.iterations));
     suites::open(ctx, Supply::default(), None).await
 }
 async fn capture(ctx: &Context) -> Result<()> {
     let bench = ctx.get::<Bench>()?;
-    let samples = bench.samples_for(ctx.parameter("duration_s")?)?;
+    let samples = bench.samples_for(ctx.parameters::<ObserversParameters>()?.duration_s)?;
     suites::wait(ctx, &bench, samples).await
 }
 async fn captured(ctx: &Context) -> Result<bool> {
-    Ok(ctx.statistics("samples", "value").read().await?.is_some_and(|statistics| statistics.count > 0))
+    Ok(ctx.statistics(Computation::value()).read().await?.is_some_and(|statistics| statistics.count > 0))
 }
 async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.get::<Bench>()?.stop();

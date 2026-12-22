@@ -20,9 +20,8 @@
 // Third Party Imports
 
 // Local Imports
-use dokime::plugin::{Record, TemplateRecord};
-use dokime::templates::Context;
-use dokime::{Message, Result};
+use dokime::Record;
+use dokime::plugin::RecordType;
 
 /* === Constants === */
 
@@ -32,49 +31,60 @@ use dokime::{Message, Result};
 
 /* === Structs === */
 
-/// The Charger Was Initialized for This Attempt.
+/// The charger was initialized for this attempt.
 #[derive(dokime::Record)]
-#[dokime(package = "obc")]
+#[dokime(package = "obc", label = "Charger Initialized")]
 pub struct Initialized {}
 
-/// The Supply Was Energized, With a Note on Why.
+/// The supply was energized, with a note on why.
 #[derive(dokime::Record)]
-#[dokime(package = "obc")]
+#[dokime(package = "obc", label = "Charger Energized")]
 pub struct Started {
+    #[dokime(label = "Note")]
     pub note: String,
 }
 
-/// Protection Opened the Charger Supply.
+/// Protection opened the charger supply.
 #[derive(dokime::Record)]
-#[dokime(package = "obc")]
+#[dokime(package = "obc", label = "Protection Tripped")]
 pub struct Faulted {
+    #[dokime(label = "Fault")]
     pub fault: String,
 }
 
-/// The Measurement and the Operator's Decision, Together.
+/// The measurement and the operator's decision, together.
 #[derive(dokime::Record)]
-#[dokime(package = "obc")]
+#[dokime(package = "obc", label = "Measurement Completed")]
 pub struct Completed {
+    #[dokime(label = "Samples")]
     pub sample_count: u64,
+    #[dokime(label = "Operator Answer")]
     pub prompt_action: String,
+    #[dokime(label = "Operator Note")]
     pub operator_note: String,
+    #[dokime(label = "Accepted")]
     pub accepted: bool,
 }
 
-/// The Charger Was Left De-Energized, With the Procedure's Decision.
+/// The charger was left de-energized, with the procedure's decision.
 #[derive(dokime::Record)]
-#[dokime(package = "obc")]
+#[dokime(package = "obc", label = "Charger Disconnected")]
 pub struct Stopped {
+    #[dokime(label = "Accepted")]
     pub accepted: bool,
+    #[dokime(label = "Tripped at Step")]
     pub tripped_at_step: u64,
 }
 
-/// The Supply at the Start and End of a Steady-State Hold.
+/// The supply at the start and end of a steady-state hold.
 #[derive(dokime::Record)]
-#[dokime(package = "obc")]
+#[dokime(package = "obc", identifier = "hold", label = "Supply Hold Event")]
 pub struct HoldEvent {
+    #[dokime(label = "Event")]
     pub event: String,
+    #[dokime(label = "Elapsed Time", unit = "s")]
     pub elapsed_s: f64,
+    #[dokime(label = "RMS Voltage", unit = "V")]
     pub voltage_rms_v: f64,
 }
 
@@ -87,32 +97,15 @@ pub struct HoldEvent {
 /* === Public Functions === */
 
 /// Shared Charger Events Used by Several Templates.
-pub fn catalog() -> Vec<TemplateRecord> {
-    vec![initialized().into(), started().into(), completed().into(), faulted().into(), stopped().into(), hold().into()]
-}
-pub fn initialized() -> Record<Initialized> {
-    Record::new("initialized", "Charger Initialized")
-}
-pub fn started() -> Record<Started> {
-    Record::new("started", "Charger Energized")
-}
-pub fn completed() -> Record<Completed> {
-    Record::new("completed", "Measurement Completed")
-}
-pub fn faulted() -> Record<Faulted> {
-    Record::new("faulted", "Protection Tripped")
-}
-pub fn stopped() -> Record<Stopped> {
-    Record::new("stopped", "Charger Disconnected")
-}
-
-pub fn hold() -> Record<HoldEvent> {
-    Record::new("hold", "Supply Hold Event")
-}
-
-/// Decode the Last Record of a Type, Optionally Within One Step.
-pub async fn last<T: Message>(ctx: &Context, record: &Record<T>) -> Result<Option<T>> {
-    ctx.records(record).last_or_none().await
+pub fn catalog() -> Vec<RecordType> {
+    vec![
+        Initialized::record().into(),
+        Started::record().into(),
+        Completed::record().into(),
+        Faulted::record().into(),
+        Stopped::record().into(),
+        HoldEvent::record().into(),
+    ]
 }
 
 /* === Private Functions === */

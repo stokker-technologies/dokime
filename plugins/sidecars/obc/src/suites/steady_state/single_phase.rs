@@ -21,14 +21,13 @@ use std::sync::{Mutex, PoisonError};
 // Third Party Imports
 
 // Local Imports
-use crate::device::Bench;
+use crate::device::{Bench, Supply};
 use crate::prompts::inspection::{CHECK, inspect};
-use crate::records::charger::{self, Completed, Started};
-use crate::streams::measurement;
-use crate::suites::{self, read_supply, supply, timing};
+use crate::records::charger::{self, Completed, HoldEvent, Initialized, Started};
+use crate::streams::measurement::{self, MeasurementObserver};
+use crate::suites::{self, SimulationParameters, SupplyParameters};
 use dokime::documents::Document;
-use dokime::parameters::Number;
-use dokime::plugin::{Criterion, Handler, Step, Template};
+use dokime::plugin::{Criterion, Handler, ObserverType, Step, Template, TemplateParameters};
 use dokime::templates::Context;
 use dokime::{Error, Result, Value, value};
 
@@ -41,6 +40,21 @@ pub const TEMPLATE: &str = "obc.steady_state.single_phase";
 /* === Type Aliases === */
 
 /* === Structs === */
+
+/// The supply, the observation window and the acceptance limits.
+#[derive(dokime::Parameters)]
+struct SinglePhaseParameters {
+    #[dokime(flatten)]
+    supply: SupplyParameters,
+    #[dokime(label = "Observation Duration", unit = "s", default = 0.05, min = 0.0001)]
+    duration_s: f64,
+    #[dokime(flatten)]
+    simulation: SimulationParameters,
+    #[dokime(label = "Minimum Efficiency", default = 0.9, min = 0, max = 1)]
+    minimum_efficiency: f64,
+    #[dokime(label = "Minimum Power Factor", default = 0.9, min = 0, max = 1)]
+    minimum_power_factor: f64,
+}
 
 struct Decision {
     accepted: bool,
@@ -55,51 +69,37 @@ struct Decision {
 /* === Public Functions === */
 
 pub fn template() -> Template {
-    let limits = [
-        Number {
-            default: Some(0.9),
-            min: Some(0.0),
-            max: Some(1.0),
-            ..Number::new("minimum_efficiency", "Minimum Efficiency")
-        },
-        Number {
-            default: Some(0.9),
-            min: Some(0.0),
-            max: Some(1.0),
-            ..Number::new("minimum_power_factor", "Minimum Power Factor")
-        },
-    ];
     Template {
-        id: "single_phase".into(),
+        identifier: "single_phase".into(),
         label: "Single Phase".into(),
         description: "Measure single-phase impedance, conversion efficiency and power factor under steady load.".into(),
         tags: vec!["device".into(), "efficiency".into()],
-        parameters: supply().into_iter().chain(timing("Observation Duration", 0.05)).chain(limits.map(Into::into)).collect(),
+        parameters: TemplateParameters::of::<SinglePhaseParameters>(),
         records: charger::catalog(),
         prompts: crate::prompts::catalog().into(),
-        streams: vec![measurement::catalog()],
+        observers: vec![ObserverType::of::<MeasurementObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![
             Step {
-                id: "start".into(),
+                identifier: "start".into(),
                 ..Step::new("Energize Charger", start)
             },
             Step {
-                id: "measure".into(),
+                identifier: "measure".into(),
                 ..Step::new("Measure Steady Operation", measure)
             },
             Step {
-                id: "inspection".into(),
+                identifier: "inspection".into(),
                 ..Step::new("Inspect Steady Operation", inspection)
             },
         ],
         criteria: vec![
             Criterion {
-                id: "efficiency".into(),
+                identifier: "efficiency".into(),
                 ..Criterion::new("Conversion Efficiency", efficiency)
             },
             Criterion {
-                id: "power_factor".into(),
+                identifier: "power_factor".into(),
                 ..Criterion::new("Input Power Factor", power_factor)
             },
         ],
@@ -112,9 +112,10 @@ pub fn document() -> Document {
     measurement::document(TEMPLATE, "Single Phase")
 }
 async fn initialize(ctx: &Context) -> Result<()> {
-    let mut supply = read_supply(ctx)?;
+    let parameters = ctx.parameters::<SinglePhaseParameters>()?;
+    let mut supply = Supply::from(parameters.supply);
     supply.phases = 1;
-    suites::open(ctx, supply, Some(ctx.parameter("sample_interval_s")?)).await?;
+    suites::open(ctx, supply, Some(parameters.simulation.sample_interval_s)).await?;
     ctx.set(Mutex::new(Decision { accepted: false }));
     Ok(())
 }
@@ -136,14 +137,11 @@ async fn start(ctx: &Context) -> Result<()> {
     suites::trace(ctx, "bench.application", "Application", text("Simulated AC Testbench"), "", "bench").await?;
     suites::trace(ctx, "bench.sample_interval", "Sample Interval", number(bench.step_s()), "s", "bench").await?;
     // Initialize and Energize the Charger
-    ctx.record(&charger::initialized(), charger::Initialized {}).await?;
+    ctx.record(Initialized {}).await?;
     bench.start()?;
-    ctx.record(
-        &charger::started(),
-        Started {
-            note: "Single Phase Supply Energized".into(),
-        },
-    )
+    ctx.record(Started {
+        note: "Single Phase Supply Energized".into(),
+    })
     .await?;
     Ok(())
 }
@@ -152,28 +150,21 @@ async fn measure(ctx: &Context) -> Result<()> {
     // Settle the Inrush Before the Acceptance Window
     let settling = bench.samples_for(0.1)?;
     suites::wait(ctx, &bench, settling).await?;
-    let samples = bench.samples_for(ctx.parameter("duration_s")?)?;
+    let samples = bench.samples_for(ctx.parameters::<SinglePhaseParameters>()?.duration_s)?;
     let voltage_rms_v = bench.charger().supply.voltage_rms_v;
-    let event = charger::hold();
-    ctx.record(
-        &event,
-        charger::HoldEvent {
-            event: "hold_started".into(),
-            elapsed_s: bench.now_s(),
-            voltage_rms_v,
-        },
-    )
+    ctx.record(HoldEvent {
+        event: "hold_started".into(),
+        elapsed_s: bench.now_s(),
+        voltage_rms_v,
+    })
     .await?;
     // Capture the Steady-State Window
     suites::wait(ctx, &bench, samples).await?;
-    ctx.record(
-        &event,
-        charger::HoldEvent {
-            event: "hold_reached".into(),
-            elapsed_s: bench.now_s(),
-            voltage_rms_v,
-        },
-    )
+    ctx.record(HoldEvent {
+        event: "hold_reached".into(),
+        elapsed_s: bench.now_s(),
+        voltage_rms_v,
+    })
     .await?;
     Ok(())
 }
@@ -182,15 +173,12 @@ async fn inspection(ctx: &Context) -> Result<()> {
     let decision = ctx.get::<Mutex<Decision>>()?;
     *decision.lock().unwrap_or_else(PoisonError::into_inner) = Decision { accepted: answer.accepted };
     let bench = ctx.get::<Bench>()?;
-    ctx.record(
-        &charger::completed(),
-        Completed {
-            sample_count: bench.index(),
-            prompt_action: answer.action.clone(),
-            operator_note: answer.note.clone(),
-            accepted: answer.accepted && bench.fault().is_none(),
-        },
-    )
+    ctx.record(Completed {
+        sample_count: bench.index(),
+        prompt_action: answer.action.clone(),
+        operator_note: answer.note.clone(),
+        accepted: answer.accepted && bench.fault().is_none(),
+    })
     .await?;
     // Attach the Measurement and Operator Decision
     let supply = bench.charger().supply;
@@ -210,7 +198,7 @@ async fn efficiency(ctx: &Context) -> Result<bool> {
     let measured = reading.dc_voltage_v * reading.dc_current_a / reading.input_power_w;
     let decision = ctx.get::<Mutex<Decision>>()?;
     let accepted = decision.lock().unwrap_or_else(PoisonError::into_inner).accepted;
-    Ok(accepted && measured.is_finite() && measured >= ctx.parameter("minimum_efficiency")?)
+    Ok(accepted && measured.is_finite() && measured >= ctx.parameters::<SinglePhaseParameters>()?.minimum_efficiency)
 }
 async fn power_factor(ctx: &Context) -> Result<bool> {
     let bench = ctx.get::<Bench>()?;
@@ -219,7 +207,7 @@ async fn power_factor(ctx: &Context) -> Result<bool> {
     let measured = reading.input_power_w / apparent;
     let decision = ctx.get::<Mutex<Decision>>()?;
     let accepted = decision.lock().unwrap_or_else(PoisonError::into_inner).accepted;
-    Ok(accepted && measured.is_finite() && measured >= ctx.parameter("minimum_power_factor")?)
+    Ok(accepted && measured.is_finite() && measured >= ctx.parameters::<SinglePhaseParameters>()?.minimum_power_factor)
 }
 async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.get::<Bench>()?.stop();

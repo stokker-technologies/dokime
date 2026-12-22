@@ -55,9 +55,9 @@ pub const IDENTIFIER: &str = "obc";
 pub fn plugin() -> Result<Plugin> {
     let (operations, state) = operations::catalog()?;
     Ok(Plugin {
-        id: IDENTIFIER.into(),
+        identifier: IDENTIFIER.into(),
         label: "Onboard Charger".into(),
-        streams: benchmark::streams::observers().chain(soak::observers()).collect(),
+        observers: benchmark::streams::observers().chain(soak::observers()).collect(),
         records: soak::records().into(),
         suites: suites::catalog().into(),
         operations: operations.into(),

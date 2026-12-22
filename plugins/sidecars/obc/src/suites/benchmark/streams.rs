@@ -29,10 +29,9 @@ use crate::device::{Charger, Power, Supply};
 use crate::settings;
 use dokime::documents::Document;
 use dokime::operations;
-use dokime::parameters::Number;
-use dokime::plugin::{Criterion, Handler, PluginStream, Sampling, Step, Template, TemplateStream, Window, WindowObserver};
+use dokime::plugin::{Criterion, Handler, ObserverType, Schedule, Step, Template, TemplateParameters, Window, WindowObserver};
 use dokime::templates::Context;
-use dokime::{Error, Result, Severity};
+use dokime::{Named, Result, Row, Severity};
 
 /* === Constants === */
 
@@ -50,36 +49,36 @@ const SHARE: f64 = 1.0 / MODULES as f64;
 
 /* === Structs === */
 
-/// One Power Module's Telemetry at One Instant.
-#[derive(dokime::Row)]
-#[dokime(package = "obc")]
-pub struct ModuleTelemetry {
-    pub ac_voltage_v: f64,
-    pub ac_current_a: f64,
-    pub input_power_w: f64,
-    pub power_factor: f64,
-    pub dc_voltage_v: f64,
-    pub dc_current_a: f64,
-    pub output_power_w: f64,
-    pub efficiency_percent: f64,
-    pub heatsink_c: f64,
-    pub switching_khz: f64,
+#[derive(dokime::Parameters)]
+struct StreamsParameters {
+    #[dokime(label = "Capture Duration", unit = "s", default = 0.25, min = 0.001, max = 3600)]
+    duration_s: f64,
 }
 
-/// One Window of Module Telemetry, One Value per Sample in Every Channel.
-#[derive(dokime::Message)]
+/// One power module's telemetry at one instant; each module feeds a stream of its own.
+#[derive(dokime::Stream)]
 #[dokime(package = "obc")]
-pub struct ModuleTelemetryColumns {
-    pub ac_voltage_v: Vec<f64>,
-    pub ac_current_a: Vec<f64>,
-    pub input_power_w: Vec<f64>,
-    pub power_factor: Vec<f64>,
-    pub dc_voltage_v: Vec<f64>,
-    pub dc_current_a: Vec<f64>,
-    pub output_power_w: Vec<f64>,
-    pub efficiency_percent: Vec<f64>,
-    pub heatsink_c: Vec<f64>,
-    pub switching_khz: Vec<f64>,
+pub struct ModuleTelemetry {
+    #[dokime(label = "AC Voltage", unit = "V")]
+    pub ac_voltage_v: f64,
+    #[dokime(label = "AC Current", unit = "A")]
+    pub ac_current_a: f64,
+    #[dokime(label = "Input Power", unit = "W")]
+    pub input_power_w: f64,
+    #[dokime(label = "Power Factor")]
+    pub power_factor: f64,
+    #[dokime(label = "DC Voltage", unit = "V")]
+    pub dc_voltage_v: f64,
+    #[dokime(label = "DC Current", unit = "A")]
+    pub dc_current_a: f64,
+    #[dokime(label = "Output Power", unit = "W")]
+    pub output_power_w: f64,
+    #[dokime(label = "Efficiency", unit = "%")]
+    pub efficiency_percent: f64,
+    #[dokime(label = "Heatsink Temperature", unit = "°C")]
+    pub heatsink_c: f64,
+    #[dokime(label = "Switching Frequency", unit = "kHz")]
+    pub switching_khz: f64,
 }
 
 /// One Power Module's Telemetry, Each Sample Read From the Charger at Its Own Model Time.
@@ -93,120 +92,65 @@ pub struct ModuleObserver {
 
 /* === Implementations === */
 
-impl Sampling for ModuleObserver {
-    type Row = ModuleTelemetry;
+impl Schedule for ModuleObserver {
     const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
 }
 
 impl WindowObserver for ModuleObserver {
-    type Columns = ModuleTelemetryColumns;
+    type Stream = ModuleTelemetry;
 
-    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<ModuleTelemetryColumns> {
-        let mut columns = ModuleTelemetryColumns::default();
-        let samples = usize::try_from(window.count).map_err(|_| Error::Invalid("Observe Module: Shorten the Window".into()))?;
+    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<Vec<ModuleTelemetry>> {
         if !suites::captures(ctx) {
-            let zeros = vec![0.0; samples];
-            for channel in columns.channels() {
-                *channel = zeros.clone();
-            }
-            return Ok(columns);
+            return Ok((0..window.count).map(|_| ModuleTelemetry::default()).collect());
         }
         let bench = ctx.get::<Bench>()?;
         let charger = bench.charger();
         // Sample `i` of a Window Is the Model's Sample `sequence - 1 + i`, Whatever Order Streams Answer In
-        for index in 0..window.count {
-            let at_s = bench.time_s(window.sequence - 1 + index);
-            let reading = telemetry(&charger, self.module, at_s);
-            for (channel, value) in columns.channels().into_iter().zip(reading.values()) {
-                channel.push(value);
-            }
-        }
+        let reading = |index| telemetry(&charger, self.module, bench.time_s(window.sequence - 1 + index));
+        let rows = (0..window.count).map(reading).collect();
         if self.module == 0 {
             bench.advance_by(window.count);
         }
-        Ok(columns)
-    }
-}
-
-impl ModuleTelemetry {
-    fn values(&self) -> [f64; 10] {
-        [
-            self.ac_voltage_v,
-            self.ac_current_a,
-            self.input_power_w,
-            self.power_factor,
-            self.dc_voltage_v,
-            self.dc_current_a,
-            self.output_power_w,
-            self.efficiency_percent,
-            self.heatsink_c,
-            self.switching_khz,
-        ]
-    }
-}
-
-impl ModuleTelemetryColumns {
-    fn channels(&mut self) -> [&mut Vec<f64>; 10] {
-        [
-            &mut self.ac_voltage_v,
-            &mut self.ac_current_a,
-            &mut self.input_power_w,
-            &mut self.power_factor,
-            &mut self.dc_voltage_v,
-            &mut self.dc_current_a,
-            &mut self.output_power_w,
-            &mut self.efficiency_percent,
-            &mut self.heatsink_c,
-            &mut self.switching_khz,
-        ]
+        Ok(rows)
     }
 }
 
 /* === Public Functions === */
 
-/// Register One Window Observer per Module Stream.
-pub fn observers() -> impl Iterator<Item = PluginStream> {
-    (0..MODULES).map(|module| {
-        PluginStream::window_observer_as(stream(module), format!("Module {} Telemetry", module + 1), move || ModuleObserver { module })
-    })
+/// One Window Observer per Module Stream.
+pub fn observers() -> impl Iterator<Item = ObserverType> {
+    (0..MODULES).map(|module| ObserverType::window_named(stream(module), move || ModuleObserver { module }))
 }
 
 pub fn template() -> Template {
-    let duration = Number {
-        unit: "s".into(),
-        default: Some(0.25),
-        min: Some(0.001),
-        max: Some(3600.0),
-        ..Number::new("duration_s", "Capture Duration")
-    };
     Template {
-        id: "streams".into(),
+        identifier: "streams".into(),
         label: "Module Array Capture".into(),
         description: "Capture sixty-four independent module streams at full sample rate.".into(),
         tags: vec!["bench".into()],
-        parameters: [duration].into_iter().collect(),
+        parameters: TemplateParameters::of::<StreamsParameters>(),
         records: charger::catalog(),
-        streams: (0..MODULES).map(|module| TemplateStream::external(stream(module))).collect(),
+        streams: (0..MODULES).map(|module| stream(module).into()).collect(),
         initialize: Some(Handler::new(initialize)),
         steps: vec![
             Step {
-                id: "energize".into(),
+                identifier: "energize".into(),
                 ..Step::new("Energize Module Array", energize)
             },
             Step {
-                id: "capture".into(),
+                identifier: "capture".into(),
                 ..Step::new("Capture Module Telemetry", capture)
             },
         ],
         criteria: vec![Criterion {
-            id: "captured".into(),
+            identifier: "captured".into(),
             description: "Passed once every declared module stream contains captured telemetry.".into(),
             ..Criterion::new("Module Streams Captured", captured)
         }],
         cleanup: Some(Handler::new(cleanup)),
         execution_document: Some(
             Document {
-                id: format!("{TEMPLATE}.report"),
+                identifier: format!("{TEMPLATE}.report"),
                 ..Document::new("Stream Capture")
             }
             .into(),
@@ -230,14 +174,15 @@ async fn energize(ctx: &Context) -> Result<()> {
 
 async fn capture(ctx: &Context) -> Result<()> {
     let bench = ctx.get::<Bench>()?;
-    let samples = bench.samples_for(ctx.parameter("duration_s")?)?;
+    let samples = bench.samples_for(ctx.parameters::<StreamsParameters>()?.duration_s)?;
     suites::wait(ctx, &bench, samples).await?;
     ctx.log(Severity::Info, format!("Captured {samples} Samples per Module")).await
 }
 
 async fn captured(ctx: &Context) -> Result<bool> {
     for module in 0..MODULES {
-        let count = ctx.statistics(stream(module), "ac_voltage_v").read().await?.map_or(0, |statistics| statistics.count);
+        let count =
+            ctx.statistics(stream(module).field(ModuleTelemetry::ac_voltage_v())).read().await?.map_or(0, |statistics| statistics.count);
         if count == 0 {
             return Ok(false);
         }
@@ -251,9 +196,8 @@ async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.log(Severity::Info, "Module Array De-Energized").await
 }
 
-/// The Qualified Stream of One Module.
-fn stream(module: usize) -> String {
-    format!("{}.module_{:02}", crate::IDENTIFIER, module + 1)
+fn stream(module: usize) -> Named<ModuleTelemetry> {
+    ModuleTelemetry::named(format!("Module {} Telemetry", module + 1), format!("module_{:02}", module + 1))
 }
 
 fn telemetry(charger: &Charger, module: usize, at_s: f64) -> ModuleTelemetry {

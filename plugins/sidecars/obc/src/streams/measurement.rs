@@ -26,13 +26,9 @@ use crate::{settings, suites};
 use dokime::Result;
 use dokime::documents::{Document, Section, TimeSeries, Trace, Xy};
 use dokime::operations::Context;
-use dokime::plugin::{Observer, Sampling};
-use dokime::templates::TemplateStream;
+use dokime::plugin::{Observer, Schedule};
 
 /* === Constants === */
-
-// Every Charger Procedure Shares the One Plugin Measurement Stream.
-pub const SAMPLES: &str = "obc.measurement";
 
 /* === Macros === */
 
@@ -40,21 +36,33 @@ pub const SAMPLES: &str = "obc.measurement";
 
 /* === Structs === */
 
-/// One Charger Sample: AC Input Waveform, RMS Values and DC Output.
-#[derive(dokime::Row)]
-#[dokime(package = "obc")]
+/// One charger sample: AC input waveform, RMS values and DC output.
+#[derive(dokime::Stream)]
+#[dokime(package = "obc", label = "Charger Measurements")]
 pub struct Measurement {
+    #[dokime(label = "Sample")]
     pub sample_index: i64,
+    #[dokime(label = "Elapsed Time", unit = "s")]
     pub elapsed_s: f64,
+    #[dokime(label = "AC Voltage", unit = "V")]
     pub voltage_v: f64,
+    #[dokime(label = "AC Current", unit = "A")]
     pub current_a: f64,
+    #[dokime(label = "RMS Voltage", unit = "V")]
     pub voltage_rms_v: f64,
+    #[dokime(label = "RMS Current", unit = "A")]
     pub current_rms_a: f64,
+    #[dokime(label = "Supply Frequency", unit = "Hz")]
     pub frequency_hz: f64,
+    #[dokime(label = "Phase Angle", unit = "°")]
     pub phase_deg: f64,
+    #[dokime(label = "AC Input Power", unit = "W")]
     pub input_power_w: f64,
+    #[dokime(label = "Battery Voltage", unit = "V")]
     pub dc_voltage_v: f64,
+    #[dokime(label = "Charging Current", unit = "A")]
     pub dc_current_a: f64,
+    #[dokime(label = "Charging Phase")]
     pub phase: String,
 }
 
@@ -68,14 +76,13 @@ pub struct MeasurementObserver;
 
 /* === Implementations === */
 
-impl Sampling for MeasurementObserver {
-    type Row = Measurement;
-    const IDENTIFIER: Option<&'static str> = Some("measurement");
-    const LABEL: Option<&'static str> = Some("Charger Measurements");
+impl Schedule for MeasurementObserver {
     const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
 }
 
 impl Observer for MeasurementObserver {
+    type Streams = Measurement;
+
     async fn sample(&mut self, ctx: &Context) -> Result<Measurement> {
         if !suites::captures(ctx) {
             return Ok(Measurement::default());
@@ -106,35 +113,30 @@ impl Measurement {
 
 /* === Public Functions === */
 
-pub fn catalog() -> TemplateStream {
-    TemplateStream::observer::<MeasurementObserver>()
-}
-
 /// AC Waveforms Against Model Time and the Battery Charging Outputs.
 pub fn document(id: &str, title: &str) -> Document {
     let waveforms = [
-        ("voltage_v", "Voltage", "V", "Instantaneous AC input voltage against model time."),
-        ("current_a", "Current", "A", "Instantaneous AC input current against model time."),
+        ("voltage_v", "Voltage", Measurement::voltage_v(), "Instantaneous AC input voltage against model time."),
+        ("current_a", "Current", Measurement::current_a(), "Instantaneous AC input current against model time."),
     ];
-    let charts = waveforms.map(|(name, label, unit, description)| {
+    let charts = waveforms.map(|(name, label, field, description)| {
         Xy {
             label: label.into(),
-            id: format!("{id}.{name}"),
+            identifier: format!("{id}.{name}"),
             description: description.into(),
-            x: Some(MeasurementObserver::field("elapsed_s")),
-            y: vec![Trace::from(MeasurementObserver::field(name))],
-            unit: unit.into(),
+            x: Some(Measurement::elapsed_s()),
+            y: vec![Trace::from(field)],
             ..Default::default()
         }
         .into()
     });
     let waveforms = Section {
-        id: format!("{id}.waveforms"),
+        identifier: format!("{id}.waveforms"),
         cards: charts.into(),
         ..Section::new("AC Waveforms")
     };
     Document {
-        id: format!("{id}.report"),
+        identifier: format!("{id}.report"),
         sections: vec![waveforms, charging(id)],
         ..Document::new(title)
     }
@@ -143,23 +145,22 @@ pub fn document(id: &str, title: &str) -> Document {
 /// Battery Voltage, Charging Current and AC Input Power Over Time.
 pub fn charging(id: &str) -> Section {
     let outputs = [
-        ("dc_voltage_v", "Battery Voltage", "V", "DC voltage the charger applies to the battery."),
-        ("dc_current_a", "Charging Current", "A", "DC current the charger drives into the battery."),
-        ("input_power_w", "AC Input Power", "W", "Real power the charger draws from the AC supply."),
+        ("dc_voltage_v", "Battery Voltage", Measurement::dc_voltage_v(), "DC voltage the charger applies to the battery."),
+        ("dc_current_a", "Charging Current", Measurement::dc_current_a(), "DC current the charger drives into the battery."),
+        ("input_power_w", "AC Input Power", Measurement::input_power_w(), "Real power the charger draws from the AC supply."),
     ];
-    let charts = outputs.map(|(name, label, unit, description)| {
+    let charts = outputs.map(|(name, label, field, description)| {
         TimeSeries {
             label: label.into(),
-            id: format!("{id}.{name}"),
+            identifier: format!("{id}.{name}"),
             description: description.into(),
-            y: vec![Trace::from(MeasurementObserver::field(name))],
-            unit: unit.into(),
+            y: vec![Trace::from(field)],
             ..Default::default()
         }
         .into()
     });
     Section {
-        id: format!("{id}.charging"),
+        identifier: format!("{id}.charging"),
         cards: charts.into(),
         ..Section::new("Battery Charging")
     }
