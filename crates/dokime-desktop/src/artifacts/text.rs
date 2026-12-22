@@ -755,7 +755,7 @@ mod tests {
     use crate::artifacts::Header;
     use crate::testing::{act, open};
     use gpui_kit::test::TestWindowExt;
-    use gpui_kit::{ScrollDelta, TestAppContext, point, px};
+    use gpui_kit::{ScrollDelta, TestAppContext, component::ActiveTheme, point, px, size};
 
     #[gpui_kit::test]
     fn live_text_and_search(cx: &mut TestAppContext) {
@@ -766,6 +766,8 @@ mod tests {
         index.append(bytes.as_bytes(), &mut cache.index).unwrap();
         let cache = Arc::new(cache);
         let (window, viewer) = open(cx, |w, cx| Viewer::init(Header::new("logs/a.log", |_| {}), Task::ready(()), Task::ready(()), w, cx));
+        cx.simulate_window_resize(window.into(), size(px(1300.), px(900.)));
+        cx.update(|cx| assert!(cx.theme().highlight_theme.style("property").is_some_and(|style| style.color == Some(cx.theme().ring))));
         let wait = |cx: &mut TestAppContext, text: &str| {
             for _ in 0..500 {
                 let mut found = false;

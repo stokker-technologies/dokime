@@ -268,7 +268,8 @@ impl Header {
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title.clone())
-                    .tooltip(move |w, cx| component::tooltip::Tooltip::new(title.clone()).build(w, cx)),
+                    .tooltip(move |w, cx| component::tooltip::Tooltip::new(title.clone()).build(w, cx))
+                    .test_support(),
             )
             .children(status.map(|status| div().flex_none().child(status)));
         let actions = h_flex()
