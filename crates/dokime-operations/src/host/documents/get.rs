@@ -852,7 +852,7 @@ mod tests {
                             message_type: vec![DescriptorProto {
                                 name: Some("Row".into()),
                                 field: vec![FieldDescriptorProto {
-                                    name: Some("ac_voltage_rms_v".into()),
+                                    name: Some("ac_voltage_rms".into()),
                                     number: Some(1),
                                     label: Some(Label::Optional as i32),
                                     r#type: Some(Type::Uint64 as i32),
@@ -912,7 +912,7 @@ mod tests {
         let expression = DataExpression {
             kind: Some(data_expression::Kind::Stream(FieldReference {
                 identifier: "readings".into(),
-                field: "ac_voltage_rms_v".into(),
+                field: "ac_voltage_rms".into(),
             })),
             ..Default::default()
         };
@@ -1200,16 +1200,13 @@ mod tests {
         assert!(envelopes[0].warnings.is_empty());
         assert!(envelopes[1].warnings.iter().any(|warning| warning.contains("Offline #4") && warning.contains("readings")));
         let full = envelopes[0].payload.as_ref().unwrap();
-        assert_eq!(
-            full.series.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
-            ["ac_voltage_rms_v/Before #1", "ac_voltage_rms_v/After #3"]
-        );
+        assert_eq!(full.series.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["ac_voltage_rms/Before #1", "ac_voltage_rms/After #3"]);
         assert_eq!(full.frame.as_ref().unwrap().time, [0.0, 1.0]);
         assert_eq!(full.max_points, 20);
         assert_eq!(full.x_key, "elapsed_s");
         assert_eq!(
             full.series.iter().map(|s| s.label.as_str()).collect::<Vec<_>>(),
-            ["ac_voltage_rms_v · Before #1", "ac_voltage_rms_v · After #3"]
+            ["ac_voltage_rms · Before #1", "ac_voltage_rms · After #3"]
         );
         let zoom = envelopes[1].payload.as_ref().unwrap();
         assert_eq!(zoom.max_points, 11);
@@ -1454,7 +1451,7 @@ mod tests {
                 label: "Again".into(),
                 kind: Some(data_expression::Kind::Stream(FieldReference {
                     identifier: "readings".into(),
-                    field: "ac_voltage_rms_v".into(),
+                    field: "ac_voltage_rms".into(),
                 })),
             }),
             axis: TraceAxis::Right as i32,
@@ -1489,7 +1486,7 @@ mod tests {
             label: String::new(),
             kind: Some(data_expression::Kind::Stream(FieldReference {
                 identifier: "readings".into(),
-                field: "ac_voltage_rms_v".into(),
+                field: "ac_voltage_rms".into(),
             })),
         };
         let scaled = Trace {

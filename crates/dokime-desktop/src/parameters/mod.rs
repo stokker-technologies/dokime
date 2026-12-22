@@ -418,9 +418,10 @@ mod tests {
     fn times_are_typed_with_their_units() {
         let p = Parameter {
             metadata: Some(Metadata {
-                identifier: "duration_s".into(),
+                identifier: "duration".into(),
                 ..Default::default()
             }),
+            unit: "s".into(),
             r#type: ValueType::Number as i32,
             ..Default::default()
         };

@@ -36,20 +36,3 @@ pub fn title(s: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-/// Stream fields may carry their unit only in the identifier.
-pub fn field(key: &str, unit: &str) -> (String, String) {
-    let Some((name, suffix)) = key.rsplit_once('_') else { return (title(key), unit.to_owned()) };
-    let symbol = if unit.is_empty() {
-        [
-            "V", "mV", "kV", "A", "mA", "µA", "W", "mW", "kW", "Wh", "kWh", "Hz", "kHz", "MHz", "K", "s", "ms", "ns", "m", "mm", "cm",
-            "km", "J", "VA", "Ah", "rpm",
-        ]
-        .into_iter()
-        .find(|s| suffix.eq_ignore_ascii_case(s))
-        .unwrap_or_default()
-    } else {
-        unit
-    };
-    let key = if suffix.eq_ignore_ascii_case(symbol) { name } else { key };
-    (title(key), symbol.to_owned())
-}

@@ -87,10 +87,7 @@ fn display_value(value: &Value, offset: UtcOffset, exact: bool) -> String {
         Value::Message(m) => fields(m)
             .into_iter()
             .filter(|(key, _)| visible(key))
-            .map(|(key, v)| {
-                let (label, unit) = format::field(&key, "");
-                format!("{label} {}", Quantity::new(display_value(&v, offset, exact), &unit))
-            })
+            .map(|(key, v)| format!("{} {}", format::title(&key), display_value(&v, offset, exact)))
             .collect::<Vec<_>>()
             .join(" · "),
         Value::List(items) => items.iter().map(|v| display_value(v, offset, exact)).collect::<Vec<_>>().join(", "),
@@ -107,14 +104,13 @@ fn display_value(value: &Value, offset: UtcOffset, exact: bool) -> String {
 }
 
 pub(crate) fn field(name: &str, schema: Option<&SchemaField>) -> (String, String) {
-    let (derived, unit) = format::field(name, schema.map_or("", |field| &field.unit));
     let label = schema
         .and_then(|field| field.metadata.as_ref())
         .map(|f| &f.label)
         .filter(|s| !s.is_empty() && *s != name)
         .cloned()
-        .unwrap_or(derived);
-    (label, unit)
+        .unwrap_or_else(|| format::title(name));
+    (label, schema.map(|field| field.unit.clone()).unwrap_or_default())
 }
 
 /// The payload's fields worth showing, in the schema's order: no identifiers, and nothing the

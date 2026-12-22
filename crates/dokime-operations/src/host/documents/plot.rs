@@ -146,7 +146,7 @@ pub fn trace_choices(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<V
     catalog.describe(&mut choices);
     let mut choices = choices.traces.into_iter().filter_map(|trace| trace.y).collect::<Vec<_>>();
     for choice in choices.iter_mut().filter(|choice| choice.label.is_empty()) {
-        choice.label = source(choice).map(|(reference, _)| labels::field(&reference.field, "").0).unwrap_or_default();
+        choice.label = source(choice).map(|(reference, _)| labels::title(&reference.field)).unwrap_or_default();
     }
     Ok(choices)
 }

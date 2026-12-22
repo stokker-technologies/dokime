@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use dokime_protocol::host::{FrozenSchemas, RecordSchema, SchemaField, TelemetrySchema};
 use dokime_protocol::model::{
     Aggregate, DataExpression, ExpressionSource, FieldContract, FieldReference, Metadata, Plot, RecordContracts, StreamContracts,
-    ValueType, data_expression, labels,
+    ValueType, data_expression,
 };
 use harmos_protocol::model::Declarations;
 use prost::{DecodeError, Message};
@@ -104,7 +104,7 @@ impl FrozenCatalog {
     pub fn unit(&self, expression: &DataExpression) -> String {
         let Some((reference, source)) = measured(expression) else { return String::new() };
         let declared = self.declared(source).and_then(|(_, _, fields)| fields.iter().find(|entry| identifier(entry) == reference.field));
-        declared.map(|field| field.unit.clone()).filter(|unit| !unit.is_empty()).unwrap_or_else(|| labels::field(&reference.field, "").1)
+        declared.map(|field| field.unit.clone()).unwrap_or_default()
     }
 
     /// Give Every Unlabelled Value of a Plot the Label Its Plugin Declared.

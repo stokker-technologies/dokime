@@ -400,20 +400,9 @@ pub fn parameter_row(key: &str, label: &str, u: &str, v: &Value, def: Option<&Pa
     row
 }
 
-/// A parameter's name and unit symbol, from what it declares and else from its identifier: a name
-/// such as `duration_s` carries its unit, so it reads "Duration" in "s", never "Duration S".
+/// A parameter's name and unit symbol, as it declares them; one that declares no label shows its identifier in title case.
 pub fn declared(key: &str, label: &str, unit: &str) -> (String, String) {
-    let (derived, inferred) = format::field(key, unit);
-    // A label that is only the identifier title-cased ("Duration S") is no label of its own.
-    let label = if label.trim().is_empty() || label == format::title(key) { derived } else { label.to_owned() };
-    let unit = if !unit.trim().is_empty() {
-        unit
-    } else if inferred.is_empty() && (key == "duration" || key.ends_with("_duration")) {
-        "s"
-    } else {
-        &inferred
-    };
-    (label, format::symbol(unit))
+    (if label.trim().is_empty() { format::title(key) } else { label.to_owned() }, format::symbol(unit))
 }
 
 #[cfg(test)]
@@ -430,14 +419,5 @@ mod tests {
         let rows = rows(&cases, &executions);
         assert_eq!(rows[0].execution.unwrap().ordinal, 1);
         assert!(!rows[0].newest && rows[1].newest && rows[2].execution.is_none());
-    }
-
-    #[test]
-    fn unit_suffix_leaves_the_label() {
-        let value = Value { kind: Some(Kind::Number(2.5)) };
-        for label in ["", "Rotate S"] {
-            let row = parameter_row("rotate_s", label, "", &value, None);
-            assert_eq!((row.label.as_str(), row.value.to_string().as_str()), ("Rotate", "2.5 s"));
-        }
     }
 }
