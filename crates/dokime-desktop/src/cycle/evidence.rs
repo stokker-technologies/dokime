@@ -128,7 +128,14 @@ impl Evidence {
                     })
                 })
         });
-        h_flex().w_full().gap_2().child(div().flex_1().min_w_0().truncate().child(format::file(file))).children(button).into_any_element()
+        // The row's copy icon shows at its right end, beside the button.
+        h_flex()
+            .w_full()
+            .pr_6()
+            .gap_2()
+            .child(div().flex_1().min_w_0().truncate().child(format::file(file)))
+            .children(button)
+            .into_any_element()
     }
 
     fn parameters(evidence: &Entity<Self>, rows: &[model::ParameterRow], cx: &App) -> CompactTable {
@@ -149,15 +156,13 @@ impl Evidence {
                 .iter()
                 .enumerate()
                 .map(|(index, p)| {
-                    // A click copies the value.
-                    let open = crate::components::copy(p.value.clone().into());
                     let value = match &p.file {
-                        Some(file) => Cell::Element(Self::file(evidence, index, file, cx)),
-                        None => Cell::Text(p.value.clone().into()),
+                        Some(file) => Cell::Named(Self::file(evidence, index, file, cx), p.value.to_string().into()),
+                        None => Cell::Value(p.value.clone()),
                     };
                     Row {
-                        cells: vec![Cell::Unit(p.label.clone().into(), p.unit.clone().into()), value],
-                        open: Some(open),
+                        cells: vec![Cell::Text(p.label.clone().into()), value],
+                        open: None,
                     }
                 })
                 .collect(),
@@ -189,7 +194,7 @@ impl Evidence {
                     cells: vec![
                         Cell::Text(step.label.clone().into()),
                         Cell::Element(components::status_pill(step.status, cx).into_any_element()),
-                        Cell::Mono(step.duration.clone().into()),
+                        Cell::Value(step.duration.clone()),
                         Cell::Text(step.message.clone().into()),
                     ],
                     open: None,

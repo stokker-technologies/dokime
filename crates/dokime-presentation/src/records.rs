@@ -8,7 +8,7 @@
 
 //! Decode evidence using the descriptors captured with the execution.
 
-use crate::format;
+use crate::{format, quantity::Quantity};
 use dokime_protocol::{
     host::{RecordSchema, evidence::CapturedRecord, executions::SchemasGetResponse},
     model::Severity,
@@ -77,7 +77,7 @@ fn display_value(value: &Value) -> String {
             .filter(|(key, _)| visible(key))
             .map(|(key, v)| {
                 let (label, unit) = format::field(&key, "");
-                format!("{} {}", format::unit(&label, &unit), display_value(&v))
+                format!("{label} {}", Quantity::new(display_value(&v), &unit))
             })
             .collect::<Vec<_>>()
             .join(" · "),
@@ -121,12 +121,7 @@ pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, mut values: Ve
         }
         let meta = metadata.iter().find(|f| f.identifier == name);
         let (label, unit) = field(&name, meta.copied());
-        let mut text = display_value(&value);
-        if !unit.is_empty() {
-            text.push(' ');
-            text.push_str(&unit);
-        }
-        rows.push((label, text));
+        rows.push((label, Quantity::new(display_value(&value), &unit).to_string()));
     }
     if let Some(v) = &r.details {
         rows.push(("Details".into(), format::value(v, None)));

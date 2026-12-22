@@ -343,18 +343,18 @@ impl Primitive {
     }
 }
 
+/// The row marker labels take above the plot area, clear of the axis titles over it.
 pub(super) fn marker_height(axes: &Axes) -> f32 {
-    ROW * (usize::from(!axes.markers.is_empty()) + axes.bands.iter().filter(|b| !b.label.is_empty()).count()) as f32
+    if axes.markers.is_empty() { 0. } else { ROW + 6. }
 }
 
 pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option<[f32; 2]>, theme: &Theme) {
     let a = map.area;
-    let mut top = a.y - marker_height(axes);
+    let top = if axes.markers.is_empty() { a.y } else { a.y - ROW };
+    // Limit labels stay inside the plot area, away from the axis titles: a band's under its upper
+    // edge, or at the edge of the area nearest to a band out of view. Close ones stack.
+    let mut taken: Vec<f32> = vec![];
     for band in &axes.bands {
-        if !band.label.is_empty() {
-            scene.over.push(text([a.x, top + 1.], &band.label, FONT, band.color, Align::Start, Align::Start));
-            top += ROW;
-        }
         let y = map.sy(project(band.max, axes.log_y));
         let bottom = map.sy(project(band.min, axes.log_y));
         if y.is_finite() && bottom > y {
@@ -363,12 +363,22 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
                 color: band.color.with_alpha(0.16),
             });
         }
+        if !band.label.is_empty() && y.is_finite() {
+            let mut at = (y + 2.).clamp(a.y + 2., (a.bottom() - ROW).max(a.y + 2.));
+            while let Some(other) = taken.iter().find(|other| (**other - at).abs() < ROW) {
+                at = other + ROW + 0.5;
+            }
+            taken.push(at);
+            scene.over.push(text([a.x + 4., at], &band.label, FONT, band.color, Align::Start, Align::Start));
+        }
     }
     for line in &axes.lines {
         let y = map.sy(project(line.value, axes.log_y));
         if y >= a.y && y <= a.bottom() {
             scene.data.push(Primitive::dashed([a.x, y], a.w, false, line.color));
-            scene.data.push(text([a.x + 4., y], &line.label, FONT, line.color, Align::Start, Align::End));
+            // Above its line, or below it where the label would leave the area.
+            let vertical = if y - ROW < a.y { Align::Start } else { Align::End };
+            scene.data.push(text([a.x + 4., y], &line.label, FONT, line.color, Align::Start, vertical));
         }
     }
     let mut end = a.x;

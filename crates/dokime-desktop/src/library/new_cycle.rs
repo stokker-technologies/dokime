@@ -13,7 +13,6 @@
 use super::context;
 use crate::{
     client,
-    cycles::Picker,
     parameters::Editor,
     route::Route,
     state::{Change, Session},
@@ -21,6 +20,7 @@ use crate::{
 use component::{
     ActiveTheme, Disableable, WindowExt,
     button::{Button, ButtonVariants},
+    h_flex,
     input::{Textarea, TextareaState},
     v_flex,
 };
@@ -29,22 +29,27 @@ use dokime_sdk::{Metadata, Parameter, ParameterExpression, Value, ValueType, par
 use gpui_kit::*;
 
 pub(crate) fn new_cycle(session: Entity<Session>, window: &mut Window, cx: &mut App) {
-    let form = cx.new(|cx| Form::new(session, None, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    let form = cx.new(|cx| Form::new(session, false, window, cx));
+    window.open_dialog(cx, move |dialog, _, cx| {
         let owner = form.clone();
-        dialog.centered().title("New Cycle").child(form.clone()).on_ok(move |_, w, cx| {
+        let footer = form.update(cx, |form, cx| form.footer(cx));
+        dialog.centered().title("New Cycle").child(form.clone()).footer(footer).on_ok(move |_, w, cx| {
             owner.update(cx, |form, cx| form.create(w, cx));
             false
         })
     });
 }
 
-/// Emitted once the cycle exists and the picker it was opened for has selected it.
-pub(super) struct Created;
+/// Emitted by an embedded form once its cycle exists.
+pub(super) struct Created {
+    pub id: String,
+    pub name: String,
+}
 
 pub(super) struct Form {
     session: Entity<Session>,
-    picker: Option<Entity<Picker>>,
+    /// Drawn inside Add to Cycle, whose footer creates the cycle, instead of in a dialog of its own.
+    embedded: bool,
     editor: Editor,
     /// A full-width text area under the other settings.
     description: Entity<TextareaState>,
@@ -78,7 +83,7 @@ fn settings() -> Vec<Parameter> {
 }
 
 impl Form {
-    pub(super) fn new(session: Entity<Session>, picker: Option<Entity<Picker>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(session: Entity<Session>, embedded: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.subscribe(&session, |this, _, change: &Change, cx| {
             if *change == Change::Connection {
                 this.disconnected = true;
@@ -93,13 +98,33 @@ impl Form {
         let description = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 8).placeholder("Optional"));
         Self {
             session,
-            picker,
+            embedded,
             editor,
             description,
             error: None,
             busy: false,
             disconnected: false,
         }
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.busy
+    }
+
+    fn footer(&self, cx: &Context<Self>) -> Div {
+        let height = crate::settings_page::control_height(cx);
+        h_flex()
+            .justify_end()
+            .gap_2()
+            .child(Button::new("cancel").min_h(height).label("Cancel").on_click(|_, w, cx| w.close_dialog(cx)))
+            .child(
+                Button::new("create")
+                    .min_h(height)
+                    .primary()
+                    .disabled(self.busy || self.disconnected)
+                    .label("Create Cycle")
+                    .on_click(cx.listener(|this, _, w, cx| this.create(w, cx))),
+            )
     }
 
     pub(super) fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -115,7 +140,7 @@ impl Form {
         let label = if typed.is_empty() { default_name } else { typed };
         let Some(host) = self.session.read(cx).client.clone() else { return };
         let metadata = Metadata {
-            label,
+            label: label.clone(),
             description: self.description.read(cx).value().trim().to_owned(),
             ..Default::default()
         };
@@ -141,9 +166,8 @@ impl Form {
                     Ok(_) if this.disconnected => return,
                     Ok(cycle) => {
                         this.session.update(cx, |s, cx| s.invalidate(Change::Runtime, cx));
-                        if let Some(picker) = this.picker.clone() {
-                            let _ = handle.update(cx, |_, window, cx| picker.update(cx, |p, cx| p.select(cycle, window, cx)));
-                            cx.emit(Created);
+                        if this.embedded {
+                            cx.emit(Created { id: cycle, name: label });
                             return;
                         }
                         let session = this.session.clone();
@@ -185,15 +209,5 @@ impl Render for Form {
                     .child(Textarea::new(&self.description).w_full().readonly(self.busy)),
             )
             .children(self.error.clone().map(|e| div().text_color(cx.theme().danger).child(e)))
-            .child(
-                div().flex().justify_end().child(
-                    Button::new("create")
-                        .min_h(crate::settings_page::control_height(cx))
-                        .primary()
-                        .disabled(self.busy)
-                        .label("Create Cycle")
-                        .on_click(cx.listener(|this, _, w, cx| this.create(w, cx))),
-                ),
-            )
     }
 }

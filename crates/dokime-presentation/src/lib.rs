@@ -13,6 +13,7 @@ pub mod cycle;
 pub mod document;
 pub mod format;
 pub mod plots;
+pub mod quantity;
 pub mod records;
 pub mod report;
 pub mod traceability;

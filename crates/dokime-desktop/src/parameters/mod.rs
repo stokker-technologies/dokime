@@ -14,10 +14,14 @@ use component::{
     h_flex,
     input::{Input, InputState},
     switch::Switch,
+    tooltip::Tooltip,
     v_flex,
 };
 use dokime_client_internal::{RegisteredSelectionParametersEntry, SelectionValues};
-use dokime_presentation::format;
+use dokime_presentation::{
+    cycle, format,
+    quantity::{self, Quantity},
+};
 use dokime_sdk::{Parameter, Value, ValueList, ValueType, parameter_expression, value::Kind};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -32,7 +36,13 @@ impl Editor {
                 .cloned()
                 .map(|p| {
                     let hint = match p.expression.as_ref().and_then(|e| e.kind.as_ref()) {
-                        Some(parameter_expression::Kind::Literal(v)) => format!("Default · {}", format::value(v, None)),
+                        Some(parameter_expression::Kind::Literal(v)) => {
+                            // The unit stands at the field's end, so only a default in another one names it.
+                            let (_, unit) = declared(&p);
+                            let (plain, short) = (format::value(v, None), Quantity::of(v, &unit));
+                            let same = short == Quantity::new(plain.as_str(), &unit);
+                            format!("Default · {}", if same { plain } else { short.to_string() })
+                        }
                         Some(_) => "Use Template Default".into(),
                         None if p.required => "Required".into(),
                         None => "Optional".into(),
@@ -45,50 +55,57 @@ impl Editor {
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &Entity<InputState>> {
         self.0.iter().map(|(_, input)| input)
     }
-    /// The parameter fields in `columns` columns. Each field stacks its label, its control (a
-    /// switch for flags) and a hint line, so controls line up whatever the label's length.
+    /// The parameter fields in `columns` columns. Each field is two lines: its label with what it
+    /// accepts muted at the right end, then its control (a switch for flags).
     pub(crate) fn render(&self, error: Option<(&str, &str)>, busy: bool, columns: u16, shown: &[usize], cx: &App) -> Div {
-        div().grid().grid_cols(columns).gap_x_6().gap_y_4().children(shown.iter().filter_map(|&i| self.0.get(i).map(|f| (i, f))).map(
+        div().grid().grid_cols(columns).gap_x_4().gap_y_2().children(shown.iter().filter_map(|&i| self.0.get(i).map(|f| (i, f))).map(
             |(i, (p, input))| {
                 let flag = p.r#type() == ValueType::Boolean && p.choices.is_empty();
                 let mut hints = if flag { vec![] } else { format::parameter_choices(p) };
                 if let Some((_, hint)) = format::expansion(p) {
                     hints.push(hint.into())
                 }
-                if let Some(min) = p.min {
-                    hints.push(format!("Minimum {min}"))
+                match (p.min, p.max) {
+                    (Some(min), Some(max)) => hints.push(format!("{min} – {max}")),
+                    (Some(min), None) => hints.push(format!("≥ {min}")),
+                    (None, Some(max)) => hints.push(format!("≤ {max}")),
+                    (None, None) => {}
                 }
-                if let Some(max) = p.max {
-                    hints.push(format!("Maximum {max}"))
-                }
+                let hint = SharedString::from(hints.join(" · "));
                 let raw = input.read(cx).value().trim().to_lowercase();
-                let mut reset = div().w_8().flex_shrink_0();
-                if !raw.is_empty() {
+                let reset = (!raw.is_empty()).then(|| {
                     let input = input.clone();
-                    reset = reset.child(
-                        Button::new(("reset", i))
-                            .min_h(crate::settings_page::control_height(cx))
-                            .small()
-                            .ghost()
-                            .disabled(busy)
-                            .icon(Icon::empty().path("icons/undo-2.svg"))
-                            .tooltip("Reset to Default")
-                            .on_click(move |_, w, cx| input.update(cx, |s, cx| s.set_value("", w, cx))),
-                    );
-                }
-                let unit = format::symbol(&p.unit);
-                let label = h_flex()
-                    .gap_1()
-                    .text_sm()
-                    .child(div().min_w_0().line_clamp(2).child(label(p)))
-                    .children((!unit.is_empty()).then(|| div().flex_none().text_color(cx.theme().muted_foreground).child(unit)));
+                    Button::new(("reset", i))
+                        .xsmall()
+                        .ghost()
+                        .disabled(busy)
+                        .icon(Icon::empty().path("icons/undo-2.svg"))
+                        .tooltip("Reset to Default")
+                        .on_click(move |_, w, cx| input.update(cx, |s, cx| s.set_value("", w, cx)))
+                });
+                let (name, unit) = declared(p);
+                let label =
+                    h_flex().gap_1().text_sm().child(div().min_w_0().line_clamp(2).child(name)).children((!hint.is_empty()).then(|| {
+                        // A long list of choices is cut off here and reads in full on hover.
+                        let full = hint.clone();
+                        div()
+                            .id(("accepts", i))
+                            .flex_1()
+                            .min_w_16()
+                            .truncate()
+                            .text_xs()
+                            .text_right()
+                            .text_color(cx.theme().muted_foreground)
+                            .tooltip(move |w, cx| Tooltip::new(full.clone()).build(w, cx))
+                            .child(hint)
+                    }));
                 let field = if p.r#type() == ValueType::File {
                     // A file input states its default; the host resolves it when the run starts.
                     let name = match p.expression.as_ref().and_then(|e| e.kind.as_ref()) {
                         Some(parameter_expression::Kind::Literal(Value { kind: Some(Kind::File(file)), .. })) => Some(file.name.clone()),
                         _ => None,
                     };
-                    v_flex().gap_1().child(label).child(
+                    v_flex().gap_0p5().child(label).child(
                         h_flex()
                             .min_h(crate::settings_page::control_height(cx))
                             .items_center()
@@ -124,36 +141,24 @@ impl Editor {
                         })
                     });
                     // The switch sits where a text field's box would, under the label.
-                    v_flex().gap_1().child(label).child(
-                        h_flex()
-                            .min_h(crate::settings_page::control_height(cx))
-                            .gap_1()
-                            .items_center()
-                            .child(div().flex_1().min_w_0().child(switch))
-                            .child(reset),
+                    v_flex().gap_0p5().child(label).child(
+                        h_flex().min_h(crate::settings_page::control_height(cx)).gap_1().items_center().child(switch).children(reset),
                     )
                 } else {
-                    v_flex().gap_1().child(label).child(
-                        h_flex()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(input).min_h(crate::settings_page::control_height(cx)).disabled(busy)),
-                            )
-                            .child(reset),
+                    let unit = (!unit.is_empty()).then(|| div().text_sm().text_color(cx.theme().muted_foreground).child(unit));
+                    let suffix = (unit.is_some() || reset.is_some()).then(|| h_flex().flex_none().gap_1().children(unit).children(reset));
+                    v_flex().gap_0p5().child(label).child(
+                        Input::new(input)
+                            .min_h(crate::settings_page::control_height(cx))
+                            .disabled(busy)
+                            .when_some(suffix, |input, suffix| input.suffix(suffix)),
                     )
                 };
-                field
-                    .min_w_0()
-                    .children(
-                        error
-                            .filter(|(id, _)| p.metadata.as_ref().is_some_and(|m| m.identifier == *id))
-                            .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
-                    )
-                    // Every field keeps its hint line, empty or not, so rows line up across columns.
-                    .child(div().min_h(rems(1.)).text_xs().text_color(cx.theme().muted_foreground).child(hints.join(" · ")))
+                field.min_w_0().children(
+                    error
+                        .filter(|(id, _)| p.metadata.as_ref().is_some_and(|m| m.identifier == *id))
+                        .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
+                )
             },
         ))
     }
@@ -229,8 +234,13 @@ fn type_name(p: &Parameter) -> String {
     }
 }
 
+/// A parameter's name and unit symbol, as its values show them once the case is added.
+pub(crate) fn declared(p: &Parameter) -> (String, String) {
+    p.metadata.as_ref().map_or_else(|| ("Parameter".into(), format::symbol(&p.unit)), |m| cycle::declared(&m.identifier, &m.label, &p.unit))
+}
+
 pub(crate) fn label(p: &Parameter) -> String {
-    p.metadata.as_ref().map_or("Parameter", |m| &m.label).to_owned()
+    declared(p).0
 }
 
 fn parse(p: &Parameter, raw: &str) -> Option<Vec<Value>> {
@@ -269,6 +279,9 @@ fn parse(p: &Parameter, raw: &str) -> Option<Vec<Value>> {
     };
     if numeric && (raw.contains("..") || raw.ends_with(')')) {
         tokens = range(raw)?;
+    } else if numeric {
+        let (_, unit) = declared(p);
+        tokens = tokens.iter().map(|token| quantity::typed(token, &unit)).collect();
     }
     if list && !valid_size(p, tokens.len()) || !list && (tokens.is_empty() || !expanded && tokens.len() != 1) {
         return None;
@@ -359,7 +372,7 @@ pub(crate) fn groups<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Parameter, ValueType, groups, parse, range};
+    use super::{Kind, Parameter, ValueType, declared, groups, parse, range};
     use dokime_sdk::Metadata;
 
     fn fixture() -> Vec<Parameter> {
@@ -399,6 +412,19 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(parse(&p, "A, B").unwrap()[0].kind, Some(Kind::Text("A, B".into())));
+    }
+    #[test]
+    fn times_are_typed_with_their_units() {
+        let p = Parameter {
+            metadata: Some(Metadata {
+                identifier: "duration_s".into(),
+                ..Default::default()
+            }),
+            r#type: ValueType::Number as i32,
+            ..Default::default()
+        };
+        assert_eq!(declared(&p), ("Duration".to_owned(), "s".to_owned()));
+        assert_eq!(parse(&p, "4 h").unwrap()[0].kind, Some(Kind::Number(14400.)));
     }
     #[test]
     fn bounds_sweeps_and_preserves_integer_precision() {

@@ -12,6 +12,10 @@ mod section;
 pub use section::*;
 mod metric;
 pub use metric::*;
+mod quantity;
+pub use quantity::*;
+mod copyable;
+pub use copyable::*;
 mod status_pill;
 pub use status_pill::*;
 mod code;
@@ -47,8 +51,28 @@ pub const SCROLL_GUTTER: gpui_kit::Pixels = gpui_kit::px(30.);
 /// The page's right padding outside its scrolling column (dialogs already pad 16px).
 pub const PAGE_EDGE: gpui_kit::Pixels = gpui_kit::px(16.);
 
+/// Room inside a clipping container for the focus rings of the controls at its edges: a ring is
+/// painted 3px outside its control, where the container would cut it off.
+pub const FOCUS_ROOM: gpui_kit::Pixels = gpui_kit::px(4.);
+
+/// Widens a clipping container by the room focus rings need, leaving its content in place. The
+/// container must not take its size from its parent in percent, which margins do not widen.
+pub fn focus_room<E: gpui_kit::Styled>(container: E) -> E {
+    container.m(-FOCUS_ROOM).p(FOCUS_ROOM)
+}
+
+/// A vertically scrolling column with a scrollbar gutter whose focus rings are never cut off.
+/// Its content keeps the place it would have without the room for them.
+#[track_caller]
+pub fn scroll_column(column: gpui_kit::Stateful<gpui_kit::Div>) -> gpui_kit::Div {
+    use gpui_kit::{component::scroll::ScrollableElement as _, *};
+    div().m(-FOCUS_ROOM).child(column.p(FOCUS_ROOM).pr(SCROLL_GUTTER + FOCUS_ROOM).overflow_y_scrollbar())
+}
+
 mod compact_table;
 pub use compact_table::*;
+mod wide_table;
+pub use wide_table::*;
 mod notice;
 pub use notice::*;
 mod content_width;

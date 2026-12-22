@@ -551,10 +551,7 @@ fn legend(chart: RwSignal<Chart>, readout: RwSignal<Readout>, statistics: dokime
                 let cells = row
                     .cells
                     .into_iter()
-                    .map(|v| {
-                        let unit = dokime_presentation::format::symbol(&v.unit);
-                        view! {<td>{v.text}{(!unit.is_empty()).then(|| view!{<small class="unit">{unit}</small>})}</td>}
-                    })
+                    .map(|v| view! {<td>{crate::view::quantity(&dokime_presentation::quantity::Quantity::new(v.text, &v.unit))}</td>})
                     .collect_view();
                 view! {
                     <tr class:off=off on:click=move|_|chart.update(|c|c.view.hidden.toggle(i))>

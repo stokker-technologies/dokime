@@ -160,7 +160,7 @@ impl Render for Progress {
             // The Progress Bar Already Shows the Completed Count; the Header Keeps Only the Elapsed Time.
             let elapsed = model::progress(e, &[], Some(&std::time::SystemTime::now().into()));
             if !elapsed.is_empty() {
-                row = row.child(elapsed);
+                row = row.child(crate::components::quantity(&elapsed, cx).text_color(cx.theme().foreground));
             }
         }
         row
