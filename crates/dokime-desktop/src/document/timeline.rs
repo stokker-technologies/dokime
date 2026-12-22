@@ -267,10 +267,7 @@ impl Timeline {
     #[cfg(test)]
     pub(super) fn sample(&mut self, range: std::ops::Range<u64>, cx: &mut Context<Self>) {
         let contract = tests::contract();
-        self.receive(
-            range.map(|i| Entry::new(tests::reading(i), Some(contract.clone()))).collect(),
-            cx,
-        );
+        self.receive(range.map(|i| Entry::new(tests::reading(i), Some(contract.clone()))).collect(), cx);
     }
 
     fn matches(&self, entry: &Entry) -> bool {
@@ -504,7 +501,10 @@ mod tests {
             record_type: if i == 2001 { "power" } else { "link_status" }.into(),
             schema_version: 1,
             sequence: i,
-            timestamp: Some(prost_types::Timestamp { seconds: 1_797_000_000, nanos: 103_000_000 }),
+            timestamp: Some(prost_types::Timestamp {
+                seconds: 1_797_000_000,
+                nanos: 103_000_000,
+            }),
             message: Some(format!("Reading {i}")),
             severity: match i {
                 2001 => Severity::Failure,

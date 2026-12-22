@@ -10,11 +10,7 @@
 //! rows use these pieces, so headers, row heights and borders read the same everywhere.
 
 use component::{ActiveTheme, WindowExt, h_flex, v_flex};
-use gpui_kit::{
-    base::TestSupportExt,
-    prelude::FluentBuilder,
-    *,
-};
+use gpui_kit::{base::TestSupportExt, prelude::FluentBuilder, *};
 use std::rc::Rc;
 
 /// How wide a column is: in rems, so it follows the text size; as a part of the row; or the rest.

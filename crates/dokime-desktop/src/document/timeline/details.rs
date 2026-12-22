@@ -36,9 +36,11 @@ use std::{collections::HashMap, sync::Arc};
 struct Execution {
     detail: Option<api::ExecutionDetail>,
     steps: Vec<api::ExecutionStep>,
+    /// The step of the record it was read for.
+    read_for: Option<String>,
 }
 
-async fn execution(host: host::Session, id: String) -> Result<Execution, tonic::Status> {
+async fn execution(host: host::Session, id: String, step: Option<String>) -> Result<Execution, tonic::Status> {
     let executions = &host.client().executions;
     let detail = executions.get_with(
         &id,
@@ -54,10 +56,11 @@ async fn execution(host: host::Session, id: String) -> Result<Execution, tonic::
             ..Default::default()
         },
     );
-    let (detail, steps) = tokio::join!(detail, steps);
+    let (detail, steps) = tokio::try_join!(detail, steps)?;
     Ok(Execution {
-        detail: detail.ok().and_then(|d| d.execution),
-        steps: steps.map(|s| s.steps).unwrap_or_default(),
+        detail: detail.execution,
+        steps: steps.steps,
+        read_for: step,
     })
 }
 
@@ -169,14 +172,16 @@ impl Details {
         self.load = None;
         let Some(timeline) = self.timeline.upgrade() else { return };
         let Some(id) = self.entry.execution().cloned() else { return };
-        // A step can start after the execution was read; read it again then.
-        let step = self.entry.record.scope.as_ref().and_then(|s| s.step_id.as_ref());
-        let started = |e: &Execution| step.is_none_or(|id| e.steps.iter().any(|s| s.step_id == *id && s.started_at.is_some()));
-        if self.known().is_some_and(started) {
+        let step = self.entry.record.scope.as_ref().and_then(|s| s.step_id.clone());
+        // A step can start after the execution was read; read it again then, but once per step.
+        let covers = |e: &Execution| {
+            step.is_none() || e.read_for == step || e.steps.iter().any(|s| Some(&s.step_id) == step.as_ref() && s.started_at.is_some())
+        };
+        if self.known().is_some_and(covers) {
             return;
         }
         let Some(host) = timeline.read(cx).host.clone() else { return };
-        self.load = Some(client::unary(cx, execution(host, id.clone()), move |this: &mut Self, result, cx| {
+        self.load = Some(client::unary(cx, execution(host, id.clone(), step), move |this: &mut Self, result, cx| {
             let (Ok(execution), Some(timeline)) = (result, this.timeline.upgrade()) else { return };
             this.shown = place(&this.entry, timeline.read(cx), Some(&execution));
             this.executions.insert(id, execution);
@@ -238,18 +243,13 @@ impl Details {
     fn facts(&self, columns: u16, cx: &App) -> Div {
         let muted = cx.theme().muted_foreground;
         div().grid().grid_cols(columns).gap_x_6().gap_y_1().children(self.shown.context.iter().enumerate().map(|(i, (label, value))| {
-            h_flex()
-                .min_w_0()
-                .items_start()
-                .gap_2()
-                .child(div().flex_none().w(rems(7.5)).text_color(muted).child(*label))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .whitespace_normal()
-                        .child(SelectableText::new(("record-fact", i), value.clone()).test_text(value.clone())),
-                )
+            h_flex().min_w_0().items_start().gap_2().child(div().flex_none().w(rems(7.5)).text_color(muted).child(*label)).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_normal()
+                    .child(SelectableText::new(("record-fact", i), value.clone()).test_text(value.clone())),
+            )
         }))
     }
 
@@ -257,12 +257,24 @@ impl Details {
         let theme = cx.theme();
         let compared = self.shown.compared && wide;
         let mut columns = vec![
-            Column { label: "Field".into(), width: Width::Part(0.3) },
-            Column { label: "Value".into(), width: Width::Rest },
+            Column {
+                label: "Field".into(),
+                width: Width::Part(0.3),
+            },
+            Column {
+                label: "Value".into(),
+                width: Width::Rest,
+            },
         ];
         if compared {
-            columns.push(Column { label: "Previous".into(), width: Width::Part(0.24) });
-            columns.push(Column { label: "Change".into(), width: Width::Rems(6.) });
+            columns.push(Column {
+                label: "Previous".into(),
+                width: Width::Part(0.24),
+            });
+            columns.push(Column {
+                label: "Change".into(),
+                width: Width::Rems(6.),
+            });
         }
         // Values wrap, so a long one is read in full.
         let value = |text: &str, unit: &str| {
@@ -271,15 +283,23 @@ impl Details {
                 .items_baseline()
                 .gap_1()
                 .py_1()
-                .child(div().min_w_0().whitespace_normal().font_family(theme.mono_font_family.clone()).child(text.to_owned()).test_text(text.to_owned()))
+                .child(
+                    div()
+                        .min_w_0()
+                        .whitespace_normal()
+                        .font_family(theme.mono_font_family.clone())
+                        .child(text.to_owned())
+                        .test_text(text.to_owned()),
+                )
                 .when(!text.is_empty() && !unit.is_empty(), |el| {
                     el.child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(unit.to_owned()))
                 })
         };
         let rows = self.shown.fields.iter().map(|field| {
-            let label = v_flex().min_w_0().py_1().whitespace_normal().child(field.label.clone()).when(!field.description.is_empty(), |el| {
-                el.child(div().text_xs().text_color(theme.muted_foreground).child(field.description.clone()))
-            });
+            let label =
+                v_flex().min_w_0().py_1().whitespace_normal().child(field.label.clone()).when(!field.description.is_empty(), |el| {
+                    el.child(div().text_xs().text_color(theme.muted_foreground).child(field.description.clone()))
+                });
             let current = value(&field.value, &field.unit).when(!field.change.is_empty(), |el| el.font_weight(FontWeight::SEMIBOLD));
             let mut cells = vec![Cell::Element(label.into_any_element()), Cell::Element(current.into_any_element())];
             if compared {

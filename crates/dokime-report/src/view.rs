@@ -314,7 +314,7 @@ fn record(details: dokime_presentation::records::Details) -> AnyView {
         .fields
         .into_iter()
         .map(|f| {
-            let unit = f.unit.clone();
+            let unit = (!f.value.is_empty()).then(|| f.unit.clone());
             let compare = compared.then(|| {
                 let unit = (!f.previous.is_empty()).then(|| f.unit.clone());
                 view! {<td>{f.previous}" "<small>{unit}</small></td><td>{f.change.clone()}</td>}

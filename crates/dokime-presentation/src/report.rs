@@ -261,9 +261,8 @@ impl<'a> Report<'a> {
     pub fn record_details(&self, r: &CapturedRecord) -> records::Details {
         let execution = r.scope.as_ref().and_then(|s| s.execution_id.as_deref());
         let run = execution.and_then(|id| self.schemas.get(id));
-        let alike = |o: &&CapturedRecord| {
-            o.record_type == r.record_type && o.scope.as_ref().and_then(|s| s.execution_id.as_deref()) == execution
-        };
+        let alike =
+            |o: &&CapturedRecord| o.record_type == r.record_type && o.scope.as_ref().and_then(|s| s.execution_id.as_deref()) == execution;
         let (mut previous, mut number, mut count) = (None::<&CapturedRecord>, 1, 0);
         for other in self.capture.records.iter().flat_map(|p| &p.records).filter(alike) {
             count += 1;

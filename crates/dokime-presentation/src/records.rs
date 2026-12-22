@@ -109,7 +109,9 @@ pub(crate) fn field(name: &str, meta: Option<&Metadata>) -> (String, String) {
 
 /// The payload's fields worth showing, in the schema's order: no identifiers, and nothing the
 /// record already says itself.
-fn shown<'a>(r: &CapturedRecord, schema: Option<&'a RecordSchema>, mut values: Vec<(String, Value)>) -> Vec<(String, Option<&'a Metadata>, Value)> {
+fn shown<'a>(
+    r: &CapturedRecord, schema: Option<&'a RecordSchema>, mut values: Vec<(String, Value)>,
+) -> Vec<(String, Option<&'a Metadata>, Value)> {
     let message = message(r);
     let metadata = schema.into_iter().flat_map(|s| &s.fields).filter_map(|f| f.metadata.as_ref()).collect::<Vec<_>>();
     values.sort_by_key(|(name, _)| metadata.iter().position(|f| f.identifier == *name).unwrap_or(usize::MAX));
@@ -240,8 +242,14 @@ impl Decoded<'_> {
 }
 
 fn change(old: &Value, new: &Value) -> String {
-    let number = |v: &Value| v.as_f64().or(v.as_f32().map(f64::from)).or(v.as_i64().map(|n| n as f64)).or(v.as_u64().map(|n| n as f64))
-        .or(v.as_i32().map(f64::from)).or(v.as_u32().map(f64::from));
+    let number = |v: &Value| {
+        v.as_f64()
+            .or(v.as_f32().map(f64::from))
+            .or(v.as_i64().map(|n| n as f64))
+            .or(v.as_u64().map(|n| n as f64))
+            .or(v.as_i32().map(f64::from))
+            .or(v.as_u32().map(f64::from))
+    };
     if old == new {
         return String::new();
     }
@@ -267,7 +275,10 @@ pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
     let context = [
         ("Time", at.map(|t| format!("{}.{:03}", format::timestamp(t, None, None, None, place.offset), t.nanos / 1_000_000))),
         ("Since Start", elapsed(place.execution.and_then(|e| e.started_at.as_ref()), at)),
-        ("Step", step.map(|s| format!("{} ({} of {})", label(&s.metadata).unwrap_or_else(|| "Step".into()), s.ordinal + 1, place.steps.len()))),
+        (
+            "Step",
+            step.map(|s| format!("{} ({} of {})", label(&s.metadata).unwrap_or_else(|| "Step".into()), s.ordinal + 1, place.steps.len())),
+        ),
         ("Since Step Start", step.and_then(|s| elapsed(s.started_at.as_ref(), at))),
         ("Of This Type", Some(format!("{} of {}", place.number, place.count))),
         ("Since Previous", place.previous.as_ref().and_then(|p| elapsed(p.record.timestamp.as_ref(), at))),
@@ -459,7 +470,14 @@ mod tests {
             name: Some("link.proto".into()),
             syntax: Some("proto3".into()),
             message_type: vec![
-                message("Link", vec![field("lines", 1, Type::Uint64, None), field("state", 2, Type::String, None), field("port", 3, Type::Message, Some(".Port"))]),
+                message(
+                    "Link",
+                    vec![
+                        field("lines", 1, Type::Uint64, None),
+                        field("state", 2, Type::String, None),
+                        field("port", 3, Type::Message, Some(".Port")),
+                    ],
+                ),
                 message("Port", vec![field("speed", 1, Type::Uint32, None)]),
             ],
             ..Default::default()
@@ -470,7 +488,10 @@ mod tests {
             record_type: "link".into(),
             schema_version: 1,
             message_name: "Link".into(),
-            fields: vec![dokime_protocol::host::SchemaField { metadata: Some(lines), ..Default::default() }],
+            fields: vec![dokime_protocol::host::SchemaField {
+                metadata: Some(lines),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let schemas = Schemas::new(&[SchemasGetResponse {
@@ -486,38 +507,58 @@ mod tests {
             timestamp: at(seconds, 5_000_000),
             received_at: at(seconds, 8_000_000),
             payload: payload.into(),
-            scope: Some(EvidenceScope { step_id: Some("search".into()), ..Default::default() }),
+            scope: Some(EvidenceScope {
+                step_id: Some("search".into()),
+                ..Default::default()
+            }),
             ..Default::default()
         };
         // Lines 40, State "idle", Port Speed 7; then Lines 67, State "up" and No Port.
         let (before, now) = (record(100, b"\x08\x28\x12\x04idle\x1a\x02\x08\x07"), record(102, b"\x08\x43\x12\x02up"));
         let (old, new) = (schemas.decode(&before).unwrap(), schemas.decode(&now).unwrap());
-        let source = Decoded { record: &now, schema: Some(&schema), payload: Some(&new) };
+        let source = Decoded {
+            record: &now,
+            schema: Some(&schema),
+            payload: Some(&new),
+        };
         let steps = [ExecutionStep {
             step_id: "search".into(),
             metadata: Some(Metadata::new("search", "Search Link")),
             started_at: at(101, 5_000_000),
             ..Default::default()
         }];
-        let execution = ExecutionDetail { started_at: at(42, 5_000_000), ..Default::default() };
-        let details = details(&source, &Place {
-            previous: Some(Decoded { record: &before, schema: Some(&schema), payload: Some(&old) }),
-            number: 2,
-            count: 3,
-            execution: Some(&execution),
-            steps: &steps,
-            offset: UtcOffset::UTC,
-        });
+        let execution = ExecutionDetail {
+            started_at: at(42, 5_000_000),
+            ..Default::default()
+        };
+        let details = details(
+            &source,
+            &Place {
+                previous: Some(Decoded {
+                    record: &before,
+                    schema: Some(&schema),
+                    payload: Some(&old),
+                }),
+                number: 2,
+                count: 3,
+                execution: Some(&execution),
+                steps: &steps,
+                offset: UtcOffset::UTC,
+            },
+        );
         let context: Vec<_> = details.context.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        assert_eq!(context, [
-            ("Time", "1970-01-01 00:01:42.005"),
-            ("Since Start", "1 min"),
-            ("Step", "Search Link (1 of 1)"),
-            ("Since Step Start", "1 s"),
-            ("Of This Type", "2 of 3"),
-            ("Since Previous", "2 s"),
-            ("Received After", "3 ms"),
-        ]);
+        assert_eq!(
+            context,
+            [
+                ("Time", "1970-01-01 00:01:42.005"),
+                ("Since Start", "1 min"),
+                ("Step", "Search Link (1 of 1)"),
+                ("Since Step Start", "1 s"),
+                ("Of This Type", "2 of 3"),
+                ("Since Previous", "2 s"),
+                ("Received After", "3 ms"),
+            ]
+        );
         let rows: Vec<_> = details.fields.iter().map(|f| [&f.label, &f.value, &f.previous, &f.change].map(String::as_str)).collect();
         assert_eq!(rows, [["Lines", "67", "40", "+27"], ["State", "up", "idle", "Changed"], ["Port · Speed", "", "7", "Removed"]]);
         assert_eq!(details.fields[0].description, "Lines Read So Far");
