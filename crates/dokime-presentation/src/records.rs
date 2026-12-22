@@ -19,19 +19,22 @@ use std::collections::HashMap;
 use time::UtcOffset;
 
 pub struct Schemas {
-    messages: HashMap<(String, u32), MessageDescriptor>,
+    records: HashMap<(String, u32), (RecordSchema, MessageDescriptor)>,
 }
 impl Schemas {
     pub fn new(pages: &[SchemasGetResponse]) -> Result<Self, String> {
         let mut pool = DescriptorPool::new();
         pool.add_file_descriptor_protos(pages.iter().flat_map(|p| p.types.iter()).flat_map(|s| s.file.iter().cloned()))
             .map_err(|e| e.to_string())?;
-        let mut messages = HashMap::new();
+        let mut records = HashMap::new();
         for r in pages.iter().flat_map(|p| &p.records) {
             let descriptor = pool.get_message_by_name(r.message_name.trim_start_matches('.')).ok_or("Missing frozen message")?;
-            messages.insert((r.record_type.clone(), r.schema_version), descriptor);
+            records.insert((r.record_type.clone(), r.schema_version), (r.clone(), descriptor));
         }
-        Ok(Self { messages })
+        Ok(Self { records })
+    }
+    pub fn schema(&self, r: &CapturedRecord) -> Option<&RecordSchema> {
+        self.records.get(&(r.record_type.clone(), r.schema_version)).map(|(schema, _)| schema)
     }
     pub fn decode(&self, r: &CapturedRecord) -> Result<DynamicMessage, String> {
         if r.timestamp.is_none() {
@@ -40,7 +43,7 @@ impl Schemas {
         let descriptor = if r.record_type == "dokime.log" {
             dokime_protocol::descriptor_pool().get_message_by_name("dokime.host.v1.evidence.LogsAppendRequest")
         } else {
-            self.messages.get(&(r.record_type.clone(), r.schema_version)).cloned()
+            self.records.get(&(r.record_type.clone(), r.schema_version)).map(|(_, message)| message.clone())
         };
         DynamicMessage::decode(descriptor.ok_or("Missing frozen contract")?, r.payload.as_slice()).map_err(|e| e.to_string())
     }
@@ -67,10 +70,19 @@ fn is_timestamp(m: &DynamicMessage) -> bool {
     m.descriptor().full_name() == "google.protobuf.Timestamp"
 }
 
-fn display_value(value: &Value, offset: UtcOffset) -> String {
+/// A float in full: the fewest digits that read back as the same number.
+fn shortest(n: &impl std::fmt::Debug) -> String {
+    let text = format!("{n:?}");
+    text.strip_suffix(".0").map(str::to_owned).unwrap_or(text)
+}
+
+/// A value as text; `exact` keeps every digit of a float, where a one-line summary rounds it.
+fn display_value(value: &Value, offset: UtcOffset, exact: bool) -> String {
     match value {
         Value::String(s) => s.clone(),
         Value::Bool(b) => if *b { "Yes" } else { "No" }.into(),
+        Value::F64(n) if exact => shortest(n),
+        Value::F32(n) if exact => shortest(n),
         Value::F64(n) => format::number(*n, None, None),
         Value::F32(n) => format::number(f64::from(*n), None, None),
         Value::Bytes(b) => crate::artifacts::size(b.len() as u64),
@@ -83,15 +95,15 @@ fn display_value(value: &Value, offset: UtcOffset) -> String {
             .filter(|(key, _)| visible(key))
             .map(|(key, v)| {
                 let (label, unit) = format::field(&key, "");
-                format!("{} {}", format::unit(&label, &unit), display_value(&v, offset))
+                format!("{} {}", format::unit(&label, &unit), display_value(&v, offset, exact))
             })
             .collect::<Vec<_>>()
             .join(" · "),
-        Value::List(items) => items.iter().map(|v| display_value(v, offset)).collect::<Vec<_>>().join(", "),
+        Value::List(items) => items.iter().map(|v| display_value(v, offset, exact)).collect::<Vec<_>>().join(", "),
         Value::Map(items) => {
             let mut lines = items
                 .iter()
-                .map(|(key, v)| format!("{} {}", display_value(&key.clone().into(), offset), display_value(v, offset)))
+                .map(|(key, v)| format!("{} {}", display_value(&key.clone().into(), offset, exact), display_value(v, offset, exact)))
                 .collect::<Vec<_>>();
             lines.sort();
             lines.join(" · ")
@@ -142,7 +154,7 @@ pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, values: Vec<(S
     let mut rows = Vec::new();
     for (name, meta, value) in shown(r, schema, values) {
         let (label, unit) = field(&name, meta);
-        let mut text = display_value(&value, offset);
+        let mut text = display_value(&value, offset, false);
         if !unit.is_empty() {
             text.push(' ');
             text.push_str(&unit);
@@ -242,19 +254,22 @@ impl Decoded<'_> {
 }
 
 fn change(old: &Value, new: &Value) -> String {
-    let number = |v: &Value| {
-        v.as_f64()
-            .or(v.as_f32().map(f64::from))
-            .or(v.as_i64().map(|n| n as f64))
-            .or(v.as_u64().map(|n| n as f64))
-            .or(v.as_i32().map(f64::from))
-            .or(v.as_u32().map(f64::from))
+    let integer = |v: &Value| {
+        let signed = v.as_i64().or(v.as_i32().map(i64::from)).map(i128::from);
+        signed.or(v.as_u64().or(v.as_u32().map(u64::from)).map(i128::from))
     };
+    let float = |v: &Value| v.as_f64().or(v.as_f32().map(f64::from));
     if old == new {
         return String::new();
     }
-    match number(old).zip(number(new)).map(|(old, new)| new - old) {
-        Some(d) if d.is_finite() && d != 0. => format!("{}{}", if d > 0. { "+" } else { "" }, format::number(d, None, None)),
+    if let Some((old, new)) = integer(old).zip(integer(new)) {
+        return format!("{:+}", new - old);
+    }
+    match float(old).zip(float(new)) {
+        Some((old, new)) if old.is_nan() && new.is_nan() => String::new(),
+        Some((old, new)) if (new - old).is_finite() => {
+            format!("{}{}", if new > old { "+" } else { "" }, format::number(new - old, None, None))
+        }
         _ => "Changed".into(),
     }
 }
@@ -285,8 +300,9 @@ pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
         ("Received After", elapsed(at, r.received_at.as_ref())),
         ("Test", test.map(|t| t.join(" · ")).filter(|s| !s.is_empty())),
     ];
-    let mut old = place.previous.as_ref().map(Decoded::leaves).unwrap_or_default();
-    let text = |leaf: &Leaf| display_value(&leaf.value, place.offset);
+    let previous = place.previous.as_ref().filter(|p| p.payload.is_some());
+    let mut old = previous.map(Decoded::leaves).unwrap_or_default();
+    let text = |leaf: &Leaf| display_value(&leaf.value, place.offset, true);
     let mut fields = Vec::new();
     for leaf in source.leaves() {
         let before = old.iter().position(|o| o.path == leaf.path).map(|i| old.remove(i));
@@ -295,7 +311,7 @@ pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
             previous: before.as_ref().map(text).unwrap_or_default(),
             change: match &before {
                 Some(before) => change(&before.value, &leaf.value),
-                None if place.previous.is_some() => "Added".into(),
+                None if previous.is_some() => "Added".into(),
                 None => String::new(),
             },
             label: leaf.label,
@@ -319,19 +335,12 @@ pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
             ..Default::default()
         }));
     }
-    if let Some(v) = &r.details {
-        fields.push(DetailField {
-            label: "Details".into(),
-            value: format::value(v, None),
-            ..Default::default()
-        });
-    }
     Details {
         description: source.schema.and_then(|s| s.metadata.as_ref()).map(|m| m.description.clone()).unwrap_or_default(),
         message: message(r).to_owned(),
         context: context.into_iter().filter_map(|(label, value)| Some((label, value?))).collect(),
         fields,
-        compared: place.previous.is_some(),
+        compared: previous.is_some(),
     }
 }
 
@@ -342,6 +351,7 @@ pub fn json(source: &Decoded<'_>) -> String {
     let fields = source.payload.and_then(|m| m.serialize_with_options(serde_json::value::Serializer, &options).ok());
     let time = |t: &Option<prost_types::Timestamp>| t.as_ref().map(ToString::to_string);
     let value = serde_json::json!({
+        "id": r.record_id,
         "type": r.record_type,
         "level": level(r),
         "time": time(&r.timestamp),
@@ -349,7 +359,6 @@ pub fn json(source: &Decoded<'_>) -> String {
         "source": r.source,
         "step": r.scope.as_ref().and_then(|s| s.step_id.as_ref()),
         "message": r.message,
-        "details": r.details.as_ref().map(|v| format::value(v, None)),
         "fields": fields,
     });
     format!("{value:#}")
@@ -564,6 +573,11 @@ mod tests {
         assert_eq!(details.fields[0].description, "Lines Read So Far");
         let json: serde_json::Value = serde_json::from_str(&json(&source)).unwrap();
         assert_eq!(json["fields"]["lines"], 67);
+        // Values Read in Full, and Whole Numbers Subtract Without Rounding.
+        assert_eq!(display_value(&Value::F64(868_100_000.), UtcOffset::UTC, true), "868100000");
+        assert_eq!(display_value(&Value::F32(48.123_455), UtcOffset::UTC, true), "48.123455");
+        assert_eq!(change(&Value::U64(u64::MAX - 1), &Value::U64(u64::MAX)), "+1");
+        assert_eq!(change(&Value::F64(f64::NAN), &Value::F64(f64::NAN)), "");
         assert_eq!(json["time"], "1970-01-01T00:01:42.005Z");
     }
 }

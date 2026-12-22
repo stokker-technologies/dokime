@@ -29,7 +29,10 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::Ordering},
+};
 
 /// The execution a record belongs to, as read when its first record was opened.
 #[derive(Default)]
@@ -74,16 +77,14 @@ struct Details {
     load: Option<Task<()>>,
 }
 
-pub(super) fn open(index: usize, timeline: WeakEntity<Timeline>, window: &mut Window, cx: &mut App) {
-    let Some(owner) = timeline.upgrade() else { return };
-    let Some(entry) = owner.read(cx).rows.get(index).cloned() else { return };
-    owner.update(cx, |t, _| t.dialog = true);
+pub(super) fn open(index: usize, entry: Arc<Entry>, timeline: WeakEntity<Timeline>, window: &mut Window, cx: &mut App) {
+    _ = timeline.update(cx, |t, _| t.dialog = true);
     let view = cx.new(|cx| {
         let mut details = Details {
             timeline: timeline.clone(),
             focus: cx.focus_handle(),
             index,
-            shown: place(&entry, owner.read(cx), None),
+            shown: place(&entry, None),
             entry,
             executions: HashMap::new(),
             load: None,
@@ -105,21 +106,10 @@ pub(super) fn open(index: usize, timeline: WeakEntity<Timeline>, window: &mut Wi
     window.focus(&focus, cx);
 }
 
-fn place(entry: &Arc<Entry>, timeline: &Timeline, execution: Option<&Execution>) -> records::Details {
-    let alike = |e: &&Arc<Entry>| e.record.record_type == entry.record.record_type && e.execution() == entry.execution();
-    let (mut previous, mut number, mut count) = (None, 0, 0);
-    // Newest First: What Follows This Record Came Before It.
-    for other in timeline.entries.iter().filter(alike) {
-        count += 1;
-        if number > 0 {
-            previous = previous.or(Some(other));
-            number += 1;
-        } else if Arc::ptr_eq(other, entry) {
-            number = 1;
-        }
-    }
+fn place(entry: &Entry, execution: Option<&Execution>) -> records::Details {
+    let previous = entry.previous.upgrade();
     let payload = entry.payload();
-    let before = previous.and_then(|p| p.payload());
+    let before = previous.as_ref().and_then(|p| p.payload());
     let source = records::Decoded {
         record: &entry.record,
         schema: entry.schema(),
@@ -128,13 +118,13 @@ fn place(entry: &Arc<Entry>, timeline: &Timeline, execution: Option<&Execution>)
     records::details(
         &source,
         &records::Place {
-            previous: previous.map(|p| records::Decoded {
+            previous: previous.as_ref().map(|p| records::Decoded {
                 record: &p.record,
                 schema: p.schema(),
                 payload: before.as_ref(),
             }),
-            number: number.max(1),
-            count: count.max(1),
+            number: entry.number,
+            count: entry.count.load(Ordering::Relaxed),
             execution: execution.and_then(|e| e.detail.as_ref()),
             steps: execution.map_or(&[], |e| &e.steps),
             offset: entry.offset(),
@@ -143,7 +133,20 @@ fn place(entry: &Arc<Entry>, timeline: &Timeline, execution: Option<&Execution>)
 }
 
 impl Details {
-    /// The row `by` places further down the timeline, while its rows are still those it opened from.
+    /// Finds the record's row again after the timeline moved or reloaded its rows.
+    fn sync(&mut self, cx: &App) {
+        let Some(timeline) = self.timeline.upgrade() else { return };
+        let rows = &timeline.read(cx).rows;
+        if rows.get(self.index).is_some_and(|row| Arc::ptr_eq(row, &self.entry)) {
+            return;
+        }
+        if let Some(index) = rows.iter().position(|row| row.record.record_id == self.entry.record.record_id) {
+            self.index = index;
+            self.entry = rows[index].clone();
+        }
+    }
+
+    /// The row `by` places further down the timeline.
     fn neighbour(&self, by: isize, cx: &App) -> Option<(usize, Arc<Entry>)> {
         let timeline = self.timeline.upgrade()?;
         let rows = &timeline.read(cx).rows;
@@ -153,11 +156,11 @@ impl Details {
     }
 
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        self.sync(cx);
         if let Some((index, entry)) = self.neighbour(by, cx) {
-            let Some(timeline) = self.timeline.upgrade() else { return };
             self.index = index;
             self.entry = entry;
-            self.shown = place(&self.entry, timeline.read(cx), self.known());
+            self.shown = place(&self.entry, self.known());
             self.load(cx);
             cx.notify();
         }
@@ -182,8 +185,8 @@ impl Details {
         }
         let Some(host) = timeline.read(cx).host.clone() else { return };
         self.load = Some(client::unary(cx, execution(host, id.clone(), step), move |this: &mut Self, result, cx| {
-            let (Ok(execution), Some(timeline)) = (result, this.timeline.upgrade()) else { return };
-            this.shown = place(&this.entry, timeline.read(cx), Some(&execution));
+            let Ok(execution) = result else { return };
+            this.shown = place(&this.entry, Some(&execution));
             this.executions.insert(id, execution);
             cx.notify();
         }));
@@ -295,7 +298,8 @@ impl Details {
                     el.child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(unit.to_owned()))
                 })
         };
-        let rows = self.shown.fields.iter().map(|field| {
+        // Without the Previous column, a removed field has nothing to show.
+        let rows = self.shown.fields.iter().filter(|f| compared || f.change != "Removed").map(|field| {
             let label =
                 v_flex().min_w_0().py_1().whitespace_normal().child(field.label.clone()).when(!field.description.is_empty(), |el| {
                     el.child(div().text_xs().text_color(theme.muted_foreground).child(field.description.clone()))
@@ -325,15 +329,16 @@ impl Details {
 
 impl Render for Details {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync(cx);
         let wide = detail_width(window) >= window.rem_size() * 36.;
         let muted = cx.theme().muted_foreground;
         let shown = &self.shown;
         let body = v_flex()
-            // Each record starts at its top, wherever the last one was scrolled to.
-            .id(("record-body", self.index))
             // The dialog starts a tenth down the window; what is left below it is the record's.
             .max_h(window.viewport_size().height * 0.8 - window.rem_size() * 4.)
             .overflow_y_scrollbar()
+            // Each record starts at its top, wherever the last one was scrolled to.
+            .id(SharedString::from(self.entry.record.record_id.clone()))
             .pr(SCROLL_GUTTER)
             .gap_4()
             .when(!shown.description.is_empty(), |el| {

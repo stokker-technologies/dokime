@@ -33,7 +33,10 @@ use gpui_kit::{
 };
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
-    sync::Arc,
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 use tonic::Status;
 
@@ -42,12 +45,6 @@ const RECORD: Width = Width::Part(0.22);
 /// The filter's levels, quietest first; hiding a level hides every quieter one too.
 const LEVELS: [&str; 4] = ["Debug", "Info", "Warning", "Error"];
 
-/// The record types one execution froze, with what decodes their payloads.
-struct Contract {
-    pages: Vec<api::SchemasGetResponse>,
-    schemas: Option<records::Schemas>,
-}
-
 struct Entry {
     at: String,
     level: &'static str,
@@ -55,11 +52,16 @@ struct Entry {
     summary: String,
     search: String,
     record: dokime_sdk::CapturedRecord,
-    contract: Option<Arc<Contract>>,
+    schemas: Option<Arc<records::Schemas>>,
+    /// Its number among the records of its type in its execution, and how many arrived so far.
+    number: usize,
+    count: Arc<AtomicUsize>,
+    /// The record of its type before it; weak, so a long history is not dropped recursively.
+    previous: Weak<Entry>,
 }
 
 impl Entry {
-    fn new(record: dokime_sdk::CapturedRecord, contract: Option<Arc<Contract>>) -> Arc<Self> {
+    fn new(record: dokime_sdk::CapturedRecord, schemas: Option<Arc<records::Schemas>>, previous: Option<&Arc<Self>>) -> Arc<Self> {
         let mut entry = Self {
             at: String::new(),
             level: records::level(&record),
@@ -67,14 +69,19 @@ impl Entry {
             summary: String::new(),
             search: String::new(),
             record,
-            contract,
+            schemas,
+            number: previous.map_or(0, |p| p.number) + 1,
+            count: previous.map(|p| p.count.clone()).unwrap_or_default(),
+            previous: previous.map(Arc::downgrade).unwrap_or_default(),
         };
+        entry.count.store(entry.number, Ordering::Relaxed);
+        let offset = entry.offset();
         if let Some(t) = &entry.record.timestamp {
-            entry.at = format!("{}.{:03}", format::timestamp(t, None, None, None, entry.offset()), t.nanos / 1_000_000);
+            entry.at = format!("{}.{:03}", format::timestamp(t, None, None, None, offset), t.nanos / 1_000_000);
         }
         let payload = entry.payload();
         let values = payload.as_ref().map(records::fields).unwrap_or_default();
-        let shown = records::display(&entry.record, entry.schema(), values, entry.offset());
+        let shown = records::display(&entry.record, entry.schema(), values, offset);
         let mut search = format!("{} {}", shown.title, shown.message);
         for (name, value) in &shown.fields {
             search.push_str(&format!(" {name} {value}"));
@@ -91,12 +98,11 @@ impl Entry {
     }
 
     fn schema(&self) -> Option<&api::RecordSchema> {
-        let mut schemas = self.contract.iter().flat_map(|c| &c.pages).flat_map(|p| &p.records);
-        schemas.find(|s| s.record_type == self.record.record_type && s.schema_version == self.record.schema_version)
+        self.schemas.as_ref()?.schema(&self.record)
     }
 
     fn payload(&self) -> Option<records::DynamicMessage> {
-        self.contract.as_ref()?.schemas.as_ref()?.decode(&self.record).ok()
+        self.schemas.as_ref()?.decode(&self.record).ok()
     }
 
     fn execution(&self) -> Option<&String> {
@@ -104,7 +110,7 @@ impl Entry {
     }
 }
 
-async fn schemas(host: host::Session, id: String) -> Result<(String, Arc<Contract>), Status> {
+async fn schemas(host: host::Session, id: String) -> Result<(String, Option<Arc<records::Schemas>>), Status> {
     let client = host.client();
     let mut pages = Vec::new();
     let mut options = api::ExecutionsSchemasGetOptions {
@@ -124,13 +130,14 @@ async fn schemas(host: host::Session, id: String) -> Result<(String, Arc<Contrac
             page: Some(api::PageRequest { page_token: token, ..Default::default() }),
         };
     }
-    let schemas = records::Schemas::new(&pages).ok();
-    Ok((id, Arc::new(Contract { pages, schemas })))
+    Ok((id, records::Schemas::new(&pages).ok().map(Arc::new)))
 }
 
 async fn follow(host: host::Session, scope: EvidenceScope, tx: tokio::sync::mpsc::Sender<Vec<Arc<Entry>>>) -> Result<(), Status> {
     let client = host.client();
     let mut contracts = HashMap::new();
+    // The newest record of each type in each execution.
+    let mut newest = HashMap::<_, Arc<Entry>>::new();
     let selection = dokime_sdk::CapturedRecordSelection { scope: Some(scope), ..Default::default() };
     let open = client.evidence.records.watch_with(
         "",
@@ -164,8 +171,12 @@ async fn follow(host: host::Session, scope: EvidenceScope, tx: tokio::sync::mpsc
             .records
             .into_iter()
             .map(|record| {
-                let contract = record.scope.as_ref().and_then(|s| s.execution_id.as_ref()).and_then(|id| contracts.get(id)).cloned();
-                Entry::new(record, contract)
+                let execution = record.scope.as_ref().and_then(|s| s.execution_id.clone());
+                let schemas = execution.as_ref().and_then(|id| contracts.get(id)).cloned().flatten();
+                let kind = (execution, record.record_type.clone());
+                let entry = Entry::new(record, schemas, newest.get(&kind));
+                newest.insert(kind, entry.clone());
+                entry
             })
             .collect();
         if tx.send(entries).await.is_err() {
@@ -266,8 +277,12 @@ impl Timeline {
 
     #[cfg(test)]
     pub(super) fn sample(&mut self, range: std::ops::Range<u64>, cx: &mut Context<Self>) {
-        let contract = tests::contract();
-        self.receive(range.map(|i| Entry::new(tests::reading(i), Some(contract.clone()))).collect(), cx);
+        let schemas = tests::schemas();
+        for record in range.map(tests::reading) {
+            let previous = self.entries.iter().find(|e| e.record.record_type == record.record_type);
+            let entry = Entry::new(record, Some(schemas.clone()), previous);
+            self.receive(vec![entry], cx);
+        }
     }
 
     fn matches(&self, entry: &Entry) -> bool {
@@ -440,7 +455,7 @@ impl Render for Timeline {
                         .child(level(&entry, cx).w(rems(5.25)).flex_shrink_0())
                         .child(cell(RECORD).truncate().child(entry.title.clone()).test_text(entry.title.clone()))
                         .child(cell(Width::Rest).truncate().child(summary.clone()).test_text(summary))
-                        .on_click(move |_, window, cx| details::open(i, weak.clone(), window, cx))
+                        .on_click(move |_, window, cx| details::open(i, entry.clone(), weak.clone(), window, cx))
                         .test_support()
                         .aria_label("Open Record Details")
                 })
@@ -458,7 +473,7 @@ mod tests {
     use prost_types::{DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet, field_descriptor_proto::Type};
 
     /// Two record types with a connected flag and a reading.
-    pub(super) fn contract() -> Arc<Contract> {
+    pub(super) fn schemas() -> Arc<records::Schemas> {
         let field = |name: &str, number, kind: Type| FieldDescriptorProto {
             name: Some(name.into()),
             number: Some(number),
@@ -488,9 +503,7 @@ mod tests {
                 .into(),
             ..Default::default()
         };
-        let pages = vec![page];
-        let schemas = records::Schemas::new(&pages).ok();
-        Arc::new(Contract { pages, schemas })
+        Arc::new(records::Schemas::new(&[page]).unwrap())
     }
 
     pub(super) fn reading(i: u64) -> dokime_sdk::CapturedRecord {
@@ -500,6 +513,7 @@ mod tests {
         dokime_sdk::CapturedRecord {
             record_type: if i == 2001 { "power" } else { "link_status" }.into(),
             schema_version: 1,
+            record_id: i.to_string(),
             sequence: i,
             timestamp: Some(prost_types::Timestamp {
                 seconds: 1_797_000_000,
