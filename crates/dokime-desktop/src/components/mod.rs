@@ -65,6 +65,8 @@ pub fn scroll_column(column: gpui_kit::Stateful<gpui_kit::Div>) -> gpui_kit::Div
 
 mod compact_table;
 pub use compact_table::*;
+mod wide_table;
+pub use wide_table::*;
 mod notice;
 pub use notice::*;
 mod content_width;

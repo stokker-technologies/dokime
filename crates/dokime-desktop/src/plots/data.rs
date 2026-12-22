@@ -13,7 +13,6 @@ use crate::{
     connection::host,
     document::{Document, context},
 };
-use component::scroll::ScrollableElement as _;
 use dokime_client_internal::{DocumentPlotDefinition, DocumentScope, PlotWindow, PlotsSnapshotsWatchOptions};
 use dokime_plots::{
     color::Theme,
@@ -867,23 +866,18 @@ impl Render for Statistics {
                 }
             })
             .collect();
-        div()
-            .id("statistics")
-            .w_full()
-            .min_w_0()
-            .overflow_x_scrollbar()
-            .child(
-                div().min_w(rems(width)).child(
-                    CompactTable {
-                        id: "statistics-table".into(),
-                        selected: None,
-                        columns,
-                        rows,
-                    }
-                    .render(cx),
-                ),
-            )
-            .into_any_element()
+        let table = CompactTable {
+            id: "statistics-table".into(),
+            selected: None,
+            columns,
+            rows,
+        };
+        crate::components::WideTable {
+            id: "statistics".into(),
+            width: rems(width),
+            table: table.render(cx).into_any_element(),
+        }
+        .into_any_element()
     }
 }
 
