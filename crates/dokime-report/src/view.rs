@@ -326,9 +326,33 @@ fn log(r: Saved, s: Page, scope: Option<&EvidenceScope>) -> AnyView {
             let row=rows[i];
             let opened=RwSignal::new(false);
             view!{<details><summary on:click=move|_|opened.set(true)><small>{report::date(row.timestamp)}" · "{records::level(row)}</small>{r.record_label(row)}</summary>
-                {move||opened.get().then(||pairs(r.record_details(row)))}</details>}.into_any()
+                {move||opened.get().then(||record(r.record_details(row)))}</details>}.into_any()
         })
     }}</div>}.into_any()
+}
+
+/// One record in full, laid out as in the app: what it says, when and where, then its fields
+/// beside those of the previous record of its type.
+fn record(details: dokime_presentation::records::Details) -> AnyView {
+    let text = [details.description, details.message].into_iter().filter(|s| !s.is_empty()).map(|s| view! {<p>{s}</p>}).collect_view();
+    let context =
+        details.context.into_iter().map(|(label, value)| view! {<div><dt>{label}</dt><dd>{quantity(&value)}</dd></div>}).collect_view();
+    let compared = details.compared;
+    let rows = details
+        .fields
+        .into_iter()
+        .map(|f| {
+            let compare =
+                compared.then(|| view! {<td title=f.previous.to_string()>{quantity(&f.previous)}</td><td>{quantity(&f.change)}</td>});
+            view! {<tr data-changed=(!f.change.is_empty()).to_string()><td>{f.label}<small>{f.description}</small></td>
+            <td title=f.value.to_string()>{quantity(&f.value)}</td>{compare}</tr>}
+        })
+        .collect::<Vec<_>>();
+    let fields = (!rows.is_empty()).then(|| {
+        let compare = compared.then(|| view! {<th>"Previous"</th><th>"Change"</th>});
+        view! {<table><thead><tr><th>"Field"</th><th>"Value"</th>{compare}</tr></thead><tbody>{rows}</tbody></table>}
+    });
+    view! {<div class="record">{text}<dl>{context}</dl>{fields}</div>}.into_any()
 }
 
 type Files = StoredValue<std::collections::HashMap<&'static str, report::Artifact<'static>>>;

@@ -6,6 +6,8 @@
 //
 // ***
 
+mod details;
+
 use super::{context, local_offset};
 use crate::components::{Width, body_row, cell, frame, header_row};
 use crate::{
@@ -17,9 +19,9 @@ use dokime_client_internal as api;
 use dokime_presentation::{format, records};
 use dokime_sdk::{EvidenceScope, Severity};
 use gpui_kit::{
-    base::{SelectableText, TestTextExt},
+    base::TestTextExt,
     component::{
-        ActiveTheme, Icon, IconName, Sizable, WindowExt,
+        ActiveTheme, Icon, IconName, Sizable,
         button::Button,
         h_flex,
         input::{Input, InputEvent, InputState},
@@ -31,7 +33,10 @@ use gpui_kit::{
 };
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
-    sync::Arc,
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 use tonic::Status;
 
@@ -43,35 +48,69 @@ const LEVELS: [&str; 4] = ["Debug", "Info", "Warning", "Error"];
 struct Entry {
     at: String,
     level: &'static str,
-    severity: Severity,
-    kind: String,
+    title: String,
+    summary: String,
     search: String,
-    record: records::DisplayRecord,
+    record: dokime_sdk::CapturedRecord,
+    schemas: Option<Arc<records::Schemas>>,
+    /// Its number among the records of its type in its execution, and how many arrived so far.
+    number: usize,
+    count: Arc<AtomicUsize>,
+    /// The record of its type before it; weak, so a long history is not dropped recursively.
+    previous: Weak<Entry>,
 }
 
 impl Entry {
-    fn new(at: String, severity: Severity, kind: String, record: records::DisplayRecord) -> Arc<Self> {
-        let mut search = format!("{} {}", record.title, record.message);
-        for (name, value) in &record.fields {
+    fn new(record: dokime_sdk::CapturedRecord, schemas: Option<Arc<records::Schemas>>, previous: Option<&Arc<Self>>) -> Arc<Self> {
+        let mut entry = Self {
+            at: String::new(),
+            level: records::level(&record),
+            title: String::new(),
+            summary: String::new(),
+            search: String::new(),
+            record,
+            schemas,
+            number: previous.map_or(0, |p| p.number) + 1,
+            count: previous.map(|p| p.count.clone()).unwrap_or_default(),
+            previous: previous.map(Arc::downgrade).unwrap_or_default(),
+        };
+        entry.count.store(entry.number, Ordering::Relaxed);
+        let offset = entry.offset();
+        if let Some(t) = &entry.record.timestamp {
+            entry.at = format!("{}.{:03}", format::timestamp(t, None, None, None, offset), t.nanos / 1_000_000);
+        }
+        let payload = entry.payload();
+        let values = payload.as_ref().map(records::fields).unwrap_or_default();
+        let shown = records::display(&entry.record, entry.schema(), values, offset);
+        let mut search = format!("{} {}", shown.title, shown.message);
+        for (name, value) in &shown.fields {
             search.push_str(&format!(" {name} {value}"));
         }
-        Arc::new(Self {
-            at,
-            level: match severity {
-                Severity::Failure => LEVELS[3],
-                Severity::Warning => LEVELS[2],
-                Severity::Debug => LEVELS[0],
-                _ => LEVELS[1],
-            },
-            severity,
-            kind,
-            search: search.to_lowercase(),
-            record,
-        })
+        entry.search = search.to_lowercase();
+        entry.title = shown.title;
+        entry.summary = shown.summary;
+        Arc::new(entry)
+    }
+
+    /// The local time zone's offset when the record was taken.
+    fn offset(&self) -> time::UtcOffset {
+        local_offset(self.record.timestamp.as_ref().map_or(0, |t| t.seconds))
+    }
+
+    fn schema(&self) -> Option<&api::RecordSchema> {
+        self.schemas.as_ref()?.schema(&self.record)
+    }
+
+    fn payload(&self) -> Option<records::DynamicMessage> {
+        self.schemas.as_ref()?.decode(&self.record).ok()
+    }
+
+    fn execution(&self) -> Option<&String> {
+        self.record.scope.as_ref()?.execution_id.as_ref()
     }
 }
 
-async fn schemas(host: host::Session, id: String) -> Result<(String, Vec<api::SchemasGetResponse>, Option<records::Schemas>), Status> {
+async fn schemas(host: host::Session, id: String) -> Result<(String, Option<Arc<records::Schemas>>), Status> {
     let client = host.client();
     let mut pages = Vec::new();
     let mut options = api::ExecutionsSchemasGetOptions {
@@ -91,13 +130,14 @@ async fn schemas(host: host::Session, id: String) -> Result<(String, Vec<api::Sc
             page: Some(api::PageRequest { page_token: token, ..Default::default() }),
         };
     }
-    let schemas = records::Schemas::new(&pages).ok();
-    Ok((id, pages, schemas))
+    Ok((id, records::Schemas::new(&pages).ok().map(Arc::new)))
 }
 
 async fn follow(host: host::Session, scope: EvidenceScope, tx: tokio::sync::mpsc::Sender<Vec<Arc<Entry>>>) -> Result<(), Status> {
     let client = host.client();
     let mut contracts = HashMap::new();
+    // The newest record of each type in each execution.
+    let mut newest = HashMap::<_, Arc<Entry>>::new();
     let selection = dokime_sdk::CapturedRecordSelection { scope: Some(scope), ..Default::default() };
     let open = client.evidence.records.watch_with(
         "",
@@ -124,30 +164,19 @@ async fn follow(host: host::Session, scope: EvidenceScope, tx: tokio::sync::mpsc
             reads.spawn(schemas(host.clone(), id.clone()));
         }
         while let Some(result) = reads.join_next().await {
-            let (id, pages, schemas) = result.map_err(|_| Status::internal("Reload Records"))??;
-            contracts.insert(id, (pages, schemas));
+            let (id, contract) = result.map_err(|_| Status::internal("Reload Records"))??;
+            contracts.insert(id, contract);
         }
         let entries = update
             .records
-            .iter()
+            .into_iter()
             .map(|record| {
-                let at = record
-                    .timestamp
-                    .as_ref()
-                    .map(|t| {
-                        let time = format::timestamp(t, None, None, None, local_offset(t.seconds));
-                        format!("{time}.{:03}", t.nanos / 1_000_000)
-                    })
-                    .unwrap_or_default();
-                let contract = record.scope.as_ref().and_then(|s| s.execution_id.as_ref()).and_then(|id| contracts.get(id));
-                let schema = contract
-                    .into_iter()
-                    .flat_map(|(pages, _)| pages)
-                    .flat_map(|p| &p.records)
-                    .find(|s| s.record_type == record.record_type && s.schema_version == record.schema_version);
-                let decoded = contract.and_then(|(_, schemas)| schemas.as_ref()).and_then(|s| s.decode(record).ok());
-                let display = records::display(record, schema, decoded.as_ref().map(records::fields).unwrap_or_default());
-                Entry::new(at, record.severity(), record.record_type.clone(), display)
+                let execution = record.scope.as_ref().and_then(|s| s.execution_id.clone());
+                let schemas = execution.as_ref().and_then(|id| contracts.get(id)).cloned().flatten();
+                let kind = (execution, record.record_type.clone());
+                let entry = Entry::new(record, schemas, newest.get(&kind));
+                newest.insert(kind, entry.clone());
+                entry
             })
             .collect();
         if tx.send(entries).await.is_err() {
@@ -174,6 +203,7 @@ pub(super) struct Timeline {
     dialog: bool,
     loading: bool,
     watch: Option<(Task<()>, Task<()>)>,
+    host: Option<host::Session>,
     error: Option<String>,
 }
 
@@ -193,6 +223,7 @@ impl Timeline {
         *self = Self::default();
         let Some(host) = session.read(cx).client.clone() else { return };
         self.loading = true;
+        self.host = Some(host.clone());
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
         let (owner, reopen) = (session.clone(), scope.clone());
         let worker = client::unary(cx, follow(host, scope, tx), move |this, result, cx| {
@@ -228,7 +259,7 @@ impl Timeline {
             if let Some((day, _)) = entry.at.split_once(' ') {
                 self.dates |= self.first_day.get_or_insert_with(|| day.to_owned()) != day;
             }
-            self.types.entry(entry.kind.clone()).or_insert_with(|| (entry.record.title.clone(), 0)).1 += 1;
+            self.types.entry(entry.record.record_type.clone()).or_insert_with(|| (entry.title.clone(), 0)).1 += 1;
             if !self.pending && self.matches(&entry) {
                 self.rows.push_front(entry.clone());
             }
@@ -245,36 +276,17 @@ impl Timeline {
     }
 
     #[cfg(test)]
-    pub(super) fn sample(&mut self, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
-        self.receive(
-            range
-                .map(|i| {
-                    let message = format!("Reading {i}");
-                    Entry::new(
-                        "2026-12-19 20:42:52.103".into(),
-                        if i == 2001 {
-                            Severity::Failure
-                        } else if i == 2000 {
-                            Severity::Warning
-                        } else {
-                            Severity::Info
-                        },
-                        if i == 2001 { "power" } else { "link" }.into(),
-                        records::DisplayRecord {
-                            title: if i == 2001 { "Power" } else { "Link Status" }.into(),
-                            summary: message.clone(),
-                            message,
-                            fields: vec![("Connected".into(), "Yes".into())],
-                        },
-                    )
-                })
-                .collect(),
-            cx,
-        );
+    pub(super) fn sample(&mut self, range: std::ops::Range<u64>, cx: &mut Context<Self>) {
+        let schemas = tests::schemas();
+        for record in range.map(tests::reading) {
+            let previous = self.entries.iter().find(|e| e.record.record_type == record.record_type);
+            let entry = Entry::new(record, Some(schemas.clone()), previous);
+            self.receive(vec![entry], cx);
+        }
     }
 
     fn matches(&self, entry: &Entry) -> bool {
-        (self.kind.is_empty() || self.kind == entry.kind)
+        (self.kind.is_empty() || self.kind == entry.record.record_type)
             && !LEVELS[..self.level].contains(&entry.level)
             && (self.query.is_empty() || matches_query(&entry.search, &self.query))
     }
@@ -387,52 +399,13 @@ fn matches_query(mut text: &str, query: &str) -> bool {
 }
 
 fn level(entry: &Entry, cx: &App) -> Div {
-    let (color, icon) = match entry.severity {
+    let (color, icon) = match entry.record.severity() {
         Severity::Warning => (cx.theme().warning, Some(IconName::TriangleAlert)),
         Severity::Failure => (cx.theme().danger, Some(IconName::CircleAlert)),
         Severity::Info => (cx.theme().info, None),
         _ => (cx.theme().muted_foreground, None),
     };
     h_flex().gap_1().text_color(color).children(icon.map(|i| Icon::new(i).xsmall())).child(entry.level.to_uppercase())
-}
-
-fn details(entry: Arc<Entry>, weak: WeakEntity<Timeline>, window: &mut Window, cx: &mut App) {
-    _ = weak.update(cx, |this, _| this.dialog = true);
-    window.open_dialog(cx, move |dialog, w, cx| {
-        let weak = weak.clone();
-        let record = &entry.record;
-        // Level, title, then the time: what happened reads first, when it happened stays quiet.
-        let title = h_flex()
-            .w_full()
-            .gap_2()
-            .pr_6()
-            .child(level(&entry, cx).text_xs().font_weight(FontWeight::SEMIBOLD))
-            .child(div().flex_1().min_w_0().truncate().child(record.title.clone()))
-            .child(div().text_xs().font_weight(FontWeight::NORMAL).text_color(cx.theme().muted_foreground).child(entry.at.clone()));
-        dialog
-            .centered()
-            .width(crate::components::detail_width(w))
-            .title(title)
-            .on_close(move |_, _, cx| {
-                _ = weak.update(cx, |this, cx| {
-                    this.dialog = false;
-                    cx.notify()
-                });
-            })
-            .child(
-                v_flex()
-                    .id("record-details")
-                    .gap_2()
-                    .text_sm()
-                    .when(!record.message.is_empty(), |el| el.child(SelectableText::new("record-message", record.message.clone())))
-                    .child(crate::components::fields(
-                        "record-fields",
-                        &record.fields.iter().map(|(name, value)| (name.clone().into(), value.clone().into())).collect::<Vec<_>>(),
-                        cx,
-                    ))
-                    .test_support(),
-            )
-    });
 }
 
 impl Render for Timeline {
@@ -471,7 +444,7 @@ impl Render for Timeline {
                 .map(|i| {
                     let entry = rows[i].clone();
                     let at = if dates { &entry.at } else { entry.at.split_once(' ').map_or("", |(_, s)| s) };
-                    let summary = entry.record.summary.clone();
+                    let summary = entry.summary.clone();
                     let weak = weak.clone();
                     body_row(cx)
                         .id(("record", i))
@@ -480,9 +453,9 @@ impl Render for Timeline {
                         .hover(|el| el.bg(cx.theme().table_hover))
                         .child(cell(time).font_family(cx.theme().mono_font_family.clone()).child(at.to_owned()))
                         .child(level(&entry, cx).w(rems(5.25)).flex_shrink_0())
-                        .child(cell(RECORD).truncate().child(entry.record.title.clone()).test_text(entry.record.title.clone()))
+                        .child(cell(RECORD).truncate().child(entry.title.clone()).test_text(entry.title.clone()))
                         .child(cell(Width::Rest).truncate().child(summary.clone()).test_text(summary))
-                        .on_click(move |_, window, cx| details(entry.clone(), weak.clone(), window, cx))
+                        .on_click(move |_, window, cx| details::open(i, entry.clone(), weak.clone(), window, cx))
                         .test_support()
                         .aria_label("Open Record Details")
                 })
@@ -491,5 +464,69 @@ impl Render for Timeline {
         .track_scroll(&self.scroll)
         .h(crate::settings_page::row_height(cx) * self.rows.len().min(12) as f32);
         body.child(frame(cx).child(header).child(list))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost_types::{DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet, field_descriptor_proto::Type};
+
+    /// Two record types with a connected flag and a reading.
+    pub(super) fn schemas() -> Arc<records::Schemas> {
+        let field = |name: &str, number, kind: Type| FieldDescriptorProto {
+            name: Some(name.into()),
+            number: Some(number),
+            r#type: Some(kind as i32),
+            ..Default::default()
+        };
+        let message = DescriptorProto {
+            name: Some("Reading".into()),
+            field: vec![field("connected", 1, Type::Bool), field("reading", 2, Type::Uint64)],
+            ..Default::default()
+        };
+        let file = FileDescriptorProto {
+            name: Some("reading.proto".into()),
+            syntax: Some("proto3".into()),
+            message_type: vec![message],
+            ..Default::default()
+        };
+        let page = api::SchemasGetResponse {
+            types: Some(FileDescriptorSet { file: vec![file] }),
+            records: ["link_status", "power"]
+                .map(|kind| api::RecordSchema {
+                    record_type: kind.into(),
+                    schema_version: 1,
+                    message_name: "Reading".into(),
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        Arc::new(records::Schemas::new(&[page]).unwrap())
+    }
+
+    pub(super) fn reading(i: u64) -> dokime_sdk::CapturedRecord {
+        use prost::encoding::encode_varint;
+        let mut payload = vec![8, 1, 16];
+        encode_varint(i, &mut payload);
+        dokime_sdk::CapturedRecord {
+            record_type: if i == 2001 { "power" } else { "link_status" }.into(),
+            schema_version: 1,
+            record_id: i.to_string(),
+            sequence: i,
+            timestamp: Some(prost_types::Timestamp {
+                seconds: 1_797_000_000,
+                nanos: 103_000_000,
+            }),
+            message: Some(format!("Reading {i}")),
+            severity: match i {
+                2001 => Severity::Failure,
+                2000 => Severity::Warning,
+                _ => Severity::Info,
+            } as i32,
+            payload,
+            ..Default::default()
+        }
     }
 }
