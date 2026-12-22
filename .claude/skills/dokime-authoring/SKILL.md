@@ -285,23 +285,64 @@ Do not redirect Python environments or require context managers.
 
 ## C#
 
-Use the parameter records in `Dokime.Templates` and `Dokime.Documents`. Qualify names when they
-collide with generated service names. Document values are records with init
-properties that convert to canonical messages accepted by templates; no generated
-protocol source is hand-edited.
+Streams, records and parameters are classes whose properties state each label and unit once;
+documents read them, so do not repeat either on a plot. The class name gives the identifier;
+state `[Row(label, Identifier = ...)]` only to keep a stored name:
 
 ```csharp
-Parameter voltage = new Number("ac_voltage_v", "AC RMS Voltage") { Unit = "V", Default = 230.0, Minimum = 0.0, Maximum = 300.0 };
-Parameter loads = new Sweep("load_ohm", "Load Resistance", [80.0, 100.0]);
-var current = new Trace(supplyCurrent) { Axis = TraceAxis.Right };
-var rails = new TimeSeries { Label = "Supply Rails", Unit = "V", Columns = 6, Y = [supplyVoltage, current] };
+public sealed class Output : Dokime.Templates.Stream<Output>
+{
+  [Field("Output Voltage", Unit = "V")]
+  public double Voltage { get; init; }
+}
+
+public sealed class Fault : Record<Fault>
+{
+  [Field("Fault Code")]
+  public ulong Code { get; init; }
+}
+
+public sealed class OutputObserver : Observer<Output>
+{
+  public override TimeSpan Interval => TimeSpan.FromMilliseconds(50);
+  public override async Task<Output> SampleAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) =>
+    new() { Voltage = await supply.VoltageAsync() };
+}
+
+public sealed class LoadParameters : Parameters
+{
+  [Parameter("AC RMS Voltage", Unit = "V", Min = 0, Max = 300)]
+  public double AcVoltageV { get; init; } = 230.0;
+  [Parameter("Load Resistance", Unit = "Ω", Sweep = new[] { 80.0, 100.0 })]
+  public double LoadOhm { get; init; }
+}
+
+public sealed class LoadTestTemplate : TestTemplate<LoadParameters>
+{
+  public override IReadOnlyList<Observer> Observers => [new OutputObserver()];
+  public override IReadOnlyList<RecordType> Records => [typeof(Fault)];
+
+  [Step("Apply Load")]
+  public Task Apply(Context context) => context.RecordAsync(new Fault { Code = 0 });
+}
+```
+
+A property's initializer is its default, `required` means it has none and nullable makes it
+optional. Create cases with one value each: `client.Cases.CreateAsync<LoadTestTemplate>([new LoadParameters { ... }])`.
+Refer to fields as `Output.Field(row => row.Voltage)`, filter with `Fault.Field(row => row.Code) == 3` and align
+with `.At(typeof(Fault), TimeSpan.FromSeconds(0.5))`. `Output.Named("Channel 2", "channel_2")` declares the
+same fields again. Create observers inside the `Observers` property, since every sampling period opens its own;
+derive from `WindowObserver<T>` for fast streams. Documents are records with init properties, label first:
+
+```csharp
+var current = new Trace(Output.Field(row => row.Current)) { Axis = TraceAxis.Right };
+var rails = new TimeSeries("Supply Rails") { Columns = 6, Y = [Output.Field(row => row.Voltage), current] };
 var supply = new Section("Supply") { Cards = [rails, new Records()] };
 ```
 
-`Count`, `Flag` and `Numbers` (with `MinimumItems`/`MaximumItems`) preserve their
-Rust meanings. Use `ulong` for exact counters. A plugin lists everything it declares
-in overridden properties (`Suites`, `Operations`, `Lanes`, `Settings`, `Resources`,
-`Records`, `Secrets`); an operation joins a lane with `[Operation("id", Lane = "name")]`. Execution resources belong to template initialization/cleanup;
+Use `ulong` for exact counters. A plugin lists everything it declares in overridden properties
+(`Suites`, `Operations`, `Lanes`, `Settings`, `Resources`, `Secrets`); an operation joins a lane with
+`[Operation("id", Lane = "name")]`. Execution resources belong to template initialization and cleanup;
 plugin operations own only plugin-lived resources.
 
 ## C++
