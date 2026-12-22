@@ -84,6 +84,10 @@ fn window_lag_recovers() -> Result<(), Box<dyn Error>> {
             lagged.first(),
             lagged.last()
         );
+        let ended_ns = execution.evidence.iter().filter(|evidence| evidence.kind == "step:end").map(|evidence| evidence.source_ns).max();
+        let ended_ns = ended_ns.unwrap();
+        let last_ns = lagged.iter().copied().max().unwrap();
+        let (mut accounted_ns, mut resumed) = (last_ns, false);
         for evidence in gaps {
             let gap: Value = serde_json::from_slice(&evidence.payload)?;
             assert_eq!(gap["stream"], "execution.window.lag");
@@ -93,11 +97,17 @@ fn window_lag_recovers() -> Result<(), Box<dyn Error>> {
             assert!(missed > 0);
             assert_eq!(end_ns - start_ns, i64::try_from(missed)? * 1_000_000);
             assert_eq!(evidence.source_ns, start_ns);
-            assert!(execution.samples.iter().any(|sample| sample.stream == gap["stream"] && sample.source_ns >= end_ns));
+            assert!(last_ns >= end_ns || end_ns > ended_ns, "Only the Gap the Stream Ends On Has No Later Sample");
+            resumed |= last_ns >= end_ns;
+            accounted_ns = accounted_ns.max(end_ns - 1_000_000);
             assert!(
                 !execution.samples.iter().any(|sample| sample.stream == gap["stream"] && (start_ns..end_ns).contains(&sample.source_ns))
             );
         }
+
+        // Every Sample Due by the Last Step's End Is Stored or Inside a Gap, Even When the Stream Ends on One.
+        assert!(resumed, "Sampling Resumes After a Gap");
+        assert!(accounted_ns >= ended_ns, "Samples Are Accounted Through {accounted_ns} ns, but the Step Ended at {ended_ns} ns");
         host.shutdown().await?;
         drop(host);
 

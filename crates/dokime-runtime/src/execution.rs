@@ -23,7 +23,7 @@ use std::sync::{Arc, Weak, atomic::AtomicU32};
 use harmos_protocol::host::PluginEntry;
 use harmos_protocol::model::Declarations;
 use harmos_runtime::operations::OperationHost;
-use harmos_runtime::plugin::grpc::{self, ObserverReport, ScopedBinding};
+use harmos_runtime::plugin::grpc::{self, ObserverReport, ScopedBinding, TrailingGap};
 use prost::Message;
 use prost_types::Timestamp;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -40,7 +40,7 @@ use crate::{
     execution_manager::{Active, ExecutionManager},
     host::lock,
     run_control::RunControl,
-    streams::{ExecutionTime, SampleScope},
+    streams::{ExecutionTime, SampleScope, gap_evidence},
 };
 use dokime_operations::Resources;
 use dokime_operations::host::Context;
@@ -576,6 +576,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     call_context.insert(resources.clone()).map_err(|source| Error::Invalid(format!("Bind Execution Samples: {source}")))?;
     // Each Owner's Observer Failures and Recoveries Become Notes While the Execution Runs.
     let (mut observer_notes, stop_notes) = (JoinSet::new(), CancellationToken::new());
+    let mut trailing = Vec::new();
     // Bind Each Installed Owner Through the Library's Existing Activation Path.
     for (owner, streams) in std::iter::once((entry.name.clone(), own_streams)).chain(owners) {
         let mut owner_resources = resources.clone();
@@ -598,6 +599,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             };
             observer_notes.spawn(note_observer_reports(reports, context, stop_notes.clone()));
         }
+        trailing.extend(binding.trailing_gaps());
         active.bindings.push((binding, streams));
     }
     // Close Every Binding on Every Exit Before Removing the Sample Scope.
@@ -822,6 +824,16 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     // Closed Bindings Report Nothing More; Note What They Reported While the Execution Is Still Open.
     stop_notes.cancel();
     while observer_notes.join_next().await.is_some() {}
+    // A Gap a Stream Ended On Has No Later Row to Carry It Into Storage.
+    for mut gaps in trailing {
+        while let Ok(TrailingGap { stream, gap }) = gaps.try_recv() {
+            let evidence = gap_evidence(&stream, &gap, host.now_ns());
+            if let Err(error) = host.inner.store.append(&execution, evidence).await {
+                let action = format!("Ingest Execution Samples: Record a Stream Gap: {error}; Rerun the Execution");
+                lock(&host.inner.sample_failures)?.insert(execution.clone(), action);
+            }
+        }
+    }
     host.settle_content(&execution).await;
     // Keep the Run's Failure First and Attach a Failed Close.
     let (resources, mut termination, evaluated, mut reason) = match prepared {
