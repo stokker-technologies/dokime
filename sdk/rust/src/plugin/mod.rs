@@ -60,7 +60,7 @@ use crate::resource::{Resource, Resources};
 use crate::rows::StreamType;
 use crate::stream::{self, Sampler};
 use crate::sync::SyncStore;
-use crate::template::validate_names;
+use crate::template::{Names, validate_names};
 use crate::testing::Selected;
 pub use crate::traceability::Traceability;
 use crate::{Declarations, Error, Lane, Metadata, Result, Value};
@@ -143,7 +143,7 @@ struct Assembly {
     suites: Vec<crate::suite::Bound>,
     // Each Record Under Its Stored Name, by the Name Its Type States.
     records: Vec<RecordType>,
-    record_names: HashMap<String, String>,
+    names: Names,
     settings: Vec<SettingDeclaration>,
     resources: Resources,
     secrets: Vec<Secret>,
@@ -242,7 +242,7 @@ impl Assembled {
                 dependencies: Vec::new(),
                 suites: Vec::new(),
                 records: Vec::new(),
-                record_names: HashMap::new(),
+                names: Names::default(),
                 settings: Vec::new(),
                 resources: Resources::default(),
                 secrets: Vec::new(),
@@ -295,7 +295,7 @@ impl Assembled {
             return self;
         }
         let stored = authoring::plugin_member(&assembly.identifier, &metadata.identifier);
-        assembly.record_names.insert(mem::replace(&mut metadata.identifier, stored.clone()), stored);
+        assembly.names.records.insert(mem::replace(&mut metadata.identifier, stored.clone()), stored);
         match assembly.records.iter().find(|known| known.metadata().identifier == record.metadata().identifier) {
             Some(known) if known.kind == record.kind && known.metadata() == record.metadata() => {}
             Some(known) => assembly.errors.push(format!(
@@ -313,17 +313,28 @@ impl Assembled {
         }
         self
     }
+    // Remember the Name a Stream Is Stored Under, for the Documents That Read It.
+    fn name_stream(&mut self, stream: &StreamType) {
+        let stored = authoring::plugin_member(&self.assembly.identifier, &stream.identifier);
+        self.assembly.names.streams.insert(stream.identifier.clone(), stored);
+    }
     // Register the Observers and Records the Suite's Templates List, Once Each, Beside the Plugin's Own.
     fn suite(mut self, suite: Suite) -> Self {
         let mut bound = suite.bind();
         for template in &mut bound.templates {
             self = mem::take(&mut template.observers).into_iter().fold(self, Assembled::observer);
             self = mem::take(&mut template.records).into_iter().fold(self, Assembled::record);
+            for producer in &template.producers {
+                self.name_stream(&producer.stream);
+            }
         }
         self.assembly.suites.push(bound);
         self
     }
     fn observer(mut self, observer: ObserverType) -> Self {
+        for stream in &observer.streams {
+            self.name_stream(stream);
+        }
         let assembly = &mut self.assembly;
         if observer.streams.iter().all(|stream| assembly.observed.get(&stream.identifier) == Some(&observer.kind)) {
             return self;
@@ -345,6 +356,7 @@ impl Assembled {
         observer.records.into_iter().fold(self, Assembled::record)
     }
     fn producer(mut self, producer: Producer) -> Self {
+        self.name_stream(&producer.stream);
         self.assembly.streams.push(producer.stream);
         self.assembly.registrations.push(producer.register);
         self
@@ -390,14 +402,14 @@ impl Assembled {
         }
         let template = selected.remove(0);
         let prompts = template.prompts.clone();
-        let records = Arc::new(self.assembly.record_names);
-        let template = template.parts(&self.assembly.identifier, &records)?;
+        let names = Arc::new(self.assembly.names);
+        let template = template.parts(&self.assembly.identifier, &names)?;
         let mut samplers = self.assembly.samplers;
         for stream in samplers.iter_mut().flat_map(|sampler| &mut sampler.streams) {
             stream.identifier = authoring::plugin_member(&self.assembly.identifier, &stream.identifier);
         }
         Ok(Selected {
-            records,
+            names,
             plugin: self.assembly.identifier,
             template,
             prompts,
@@ -439,7 +451,7 @@ impl Assembled {
             dependencies,
             suites,
             records,
-            record_names,
+            names,
             settings,
             resources,
             secrets,
@@ -501,7 +513,7 @@ impl Assembled {
         }
         let mut executions = Executions::new(state, secret_names);
         executions.resources = Arc::new(resources);
-        executions.records = Arc::new(record_names);
+        executions.names = Arc::new(names);
         let mut definitions = Vec::new();
         let mut streams = BTreeMap::new();
         for mut suite in suites {

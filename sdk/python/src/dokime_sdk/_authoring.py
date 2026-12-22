@@ -155,6 +155,8 @@ class _Template:
     _identifiers: dict[int, str] = field(default_factory=dict, init=False, repr=False)
     _streams: dict[type[Stream], str] = field(default_factory=dict, init=False, repr=False)
     _records: dict[type[Record], str] = field(default_factory=dict, init=False, repr=False)
+    _stream_names: dict[str, str] = field(default_factory=dict, init=False, repr=False)
+    _record_names: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     _lifecycle: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     _prompts: dict[int, Prompt] = field(default_factory=dict, init=False, repr=False)
     _documents: dict[str, DocumentMessage] = field(default_factory=dict, init=False, repr=False)
@@ -202,8 +204,8 @@ class _Template:
         bound._streams = {stream: streams[stream] if stream in streams else _foreign(self.instance, stream) for stream in own}
         bound._records = {record: records[record] for record in written}
         # Documents Name Streams and Records by Their Local Identifiers; Every Declaration of the Plugin May Appear in One.
-        stream_ids = {stream.identifier: identity for stream, identity in (*streams.items(), *bound._streams.items())}
-        record_ids = {record.identifier: identity for record, identity in records.items()}
+        bound._stream_names = {stream.identifier: identity for stream, identity in (*streams.items(), *bound._streams.items())}
+        bound._record_names = {record.identifier: identity for record, identity in records.items()}
         names: list[str] = []
         declarations: list[tuple[object, str, str | None]] = []
         members: tuple[Step | Criterion, ...] = (*self.steps, *self.criteria)
@@ -228,28 +230,7 @@ class _Template:
             if not local:
                 raise ValueError("Bind Document: Declare a Nonempty Local Identifier")
             document.metadata.identifier = build_identifier(local, local, prefix=bound.identifier, root=root)
-            pending: list[Message] = [document]
-            while pending:
-                value = pending.pop()
-                if isinstance(value, DataExpression) and value.WhichOneof("kind") == "stream":
-                    value.stream.identifier = stream_ids.get(value.stream.identifier, value.stream.identifier)
-                if isinstance(value, DataExpression) and value.WhichOneof("kind") == "record":
-                    value.record.identifier = record_ids.get(value.record.identifier, value.record.identifier)
-                if isinstance(value, TransformExpression) and value.WhichOneof("kind") == "time_between":
-                    value.time_between = record_ids.get(value.time_between, value.time_between)
-                if isinstance(value, TransformExpression) and value.WhichOneof("kind") == "at":
-                    value.at.record_type = record_ids.get(value.at.record_type, value.at.record_type)
-                if isinstance(value, Plot):
-                    markers = [record_ids.get(identifier, identifier) for identifier in value.marker_records]
-                    del value.marker_records[:]
-                    value.marker_records.extend(markers)
-                for descriptor, child in value.ListFields():
-                    if descriptor.message_type is None:
-                        continue
-                    if descriptor.is_repeated:
-                        pending.extend(child.values() if descriptor.message_type.GetOptions().map_entry else child)
-                    else:
-                        pending.append(child)
+            bound.qualify(document)
             return document
 
         bound._documents = {name: bind_document(document) for name, document in self.documents.items()}
@@ -261,6 +242,32 @@ class _Template:
             value.template = bound.identifier
             bound._prompts[id(prompt)] = value
         return bound
+
+    def qualify(self, document: Message) -> None:
+        """Give Every Stream and Record a Document Reads by Its Local Name the Name It Is Stored Under."""
+        streams, records = self._stream_names, self._record_names
+        pending = [document]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, DataExpression) and value.WhichOneof("kind") == "stream":
+                value.stream.identifier = streams.get(value.stream.identifier, value.stream.identifier)
+            if isinstance(value, DataExpression) and value.WhichOneof("kind") == "record":
+                value.record.identifier = records.get(value.record.identifier, value.record.identifier)
+            if isinstance(value, TransformExpression) and value.WhichOneof("kind") == "time_between":
+                value.time_between = records.get(value.time_between, value.time_between)
+            if isinstance(value, TransformExpression) and value.WhichOneof("kind") == "at":
+                value.at.record_type = records.get(value.at.record_type, value.at.record_type)
+            if isinstance(value, Plot):
+                markers = [records.get(identifier, identifier) for identifier in value.marker_records]
+                del value.marker_records[:]
+                value.marker_records.extend(markers)
+            for descriptor, child in value.ListFields():
+                if descriptor.message_type is None:
+                    continue
+                if descriptor.is_repeated:
+                    pending.extend(child.values() if descriptor.message_type.GetOptions().map_entry else child)
+                else:
+                    pending.append(child)
 
     def resolve(self, declaration: object) -> str:
         if isinstance(declaration, type) and issubclass(declaration, (Stream, Record)):

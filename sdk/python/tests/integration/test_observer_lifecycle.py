@@ -105,7 +105,7 @@ class ObserverLifecycleStory(IsolatedAsyncioTestCase):
             await execution.seal()
         for execution in executions[:2]:
             self.assertEqual(await execution.records(Event).last(), Event(value=2))
-        self.assertEqual(await executions[2].records(Event).count(), 0)
+        self.assertEqual(await executions[2].records("counter.event").count(), 0)
         await cycle.seal()
 
     async def test_sampling_period_retains_state_then_closes_and_recreates_it(self) -> None:

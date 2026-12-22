@@ -15,7 +15,7 @@ import pickle
 import unittest
 from collections.abc import AsyncIterator
 from typing import Any, cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 # Third Party Imports
 from harmos import plugin
@@ -24,6 +24,7 @@ from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 # Local Imports
 from dokime_sdk import Plugin, Suite
 from dokime_sdk.operations import Context
+from dokime_sdk.templates import Context as TemplateContext
 from dokime_sdk.templates import Document, Field, Observer, Section, Stream, TestTemplate, TimeSeries, stream
 
 # Type Checking Imports
@@ -90,6 +91,27 @@ class StreamsTests(unittest.TestCase):
             suites = (InvalidSuite,)
 
         self.assertRaises(ValueError, InvalidPlugin)
+
+
+class RuntimeDocumentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_card_a_step_adds_reads_streams_by_their_stored_names(self) -> None:
+        class Producing(Plugin):
+            version = "1.0.0"
+            suites = (CaptureSuite,)
+            streams = (Produced,)
+
+            @stream(Produced)
+            async def produce(self, ctx: Context) -> AsyncIterator[System]:
+                yield Produced(load=1.0)
+
+        owner = Producing()
+        transport = plugin.Context(Request(scope="execution", attempt=1), owner.identifier, {})
+        context = TemplateContext(transport, owner, owner._suites[0].templates[0])
+        host = AsyncMock()
+        with patch.object(context, "_host", host):
+            await context.document(TimeSeries(y=Produced.load))
+        card = host.documents.append_parts.call_args.kwargs["card"]
+        self.assertEqual(card.plot.traces[0].y.stream.identifier, "producing.produced")
 
 
 class AlikeStreamTests(unittest.IsolatedAsyncioTestCase):

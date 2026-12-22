@@ -43,6 +43,7 @@ use crate::plugin::{
     HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Question, Step,
 };
 use crate::resource;
+use crate::template::Names;
 use crate::templates::{
     DocumentPart, Environment, PromptAnswer, RecordRow, StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
 };
@@ -86,7 +87,7 @@ pub(crate) struct Executions {
     store: Arc<Mutex<HashMap<String, Arc<Execution>>>>,
     state: Arc<dyn Any + Send + Sync>,
     pub(crate) resources: Arc<resource::Resources>,
-    pub(crate) records: Arc<HashMap<String, String>>,
+    pub(crate) names: Arc<Names>,
     secrets: Arc<HashSet<String>>,
 }
 
@@ -98,7 +99,7 @@ pub struct Context {
     termination: Option<Termination>,
     state: Arc<dyn Any + Send + Sync>,
     pub(crate) resources: Arc<resource::Resources>,
-    pub(crate) records: Arc<HashMap<String, String>>,
+    pub(crate) names: Arc<Names>,
     secrets: Arc<HashSet<String>>,
 }
 
@@ -174,7 +175,7 @@ impl Executions {
             store: Arc::new(Mutex::new(HashMap::new())),
             state,
             resources: Arc::new(resource::Resources::default()),
-            records: Arc::new(HashMap::new()),
+            names: Arc::default(),
             secrets: Arc::new(secrets),
         }
     }
@@ -220,7 +221,7 @@ impl Context {
         let state = executions.state.clone();
         let secrets = executions.secrets.clone();
         let resources = executions.resources.clone();
-        let records = executions.records.clone();
+        let names = executions.names.clone();
         let mut executions = executions.lock().map_err(|_| Error::Invalid("Execution Store Poisoned".into()))?;
         let execution = executions.entry(identifier.into()).or_insert_with(|| {
             Arc::new(Execution {
@@ -242,7 +243,7 @@ impl Context {
             termination: None,
             state,
             resources,
-            records,
+            names,
             secrets,
         })
     }
@@ -251,7 +252,7 @@ impl Context {
         let state = executions.state.clone();
         let secrets = executions.secrets.clone();
         let resources = executions.resources.clone();
-        let records = executions.records.clone();
+        let names = executions.names.clone();
         let executions = executions.lock().map_err(|_| Error::Invalid("Execution Store Poisoned".into()))?;
         let execution = executions.get(transport.scope().unwrap_or_default()).cloned().unwrap_or_else(|| {
             Arc::new(Execution {
@@ -266,7 +267,7 @@ impl Context {
             termination: None,
             state,
             resources,
-            records,
+            names,
             secrets,
         })
     }
@@ -275,7 +276,7 @@ impl Context {
         let state = executions.state.clone();
         let secrets = executions.secrets.clone();
         let resources = executions.resources.clone();
-        let records = executions.records.clone();
+        let names = executions.names.clone();
         let mut executions = executions.lock().map_err(|_| Error::Invalid("Execution Store Poisoned".into()))?;
         if transport.scope().is_err() {
             executions.entry(String::new()).or_insert_with(|| {
@@ -295,7 +296,7 @@ impl Context {
             termination: None,
             state,
             resources,
-            records,
+            names,
             secrets,
         })
     }
@@ -307,7 +308,7 @@ impl Context {
             termination: None,
             state,
             resources: Arc::new(resource::Resources::default()),
-            records: Arc::new(HashMap::new()),
+            names: Arc::default(),
             secrets: Arc::new(HashSet::new()),
         }
     }
@@ -506,7 +507,7 @@ impl Context {
     // Records Belong to the Plugin; Steps, Criteria and Prompts Belong to the Template.
     fn resolve_record<T: Record>(&self, record: &Named<T>) -> Result<String> {
         let undeclared = || Error::Invalid(format!("Find Record {}: List It in the records of a Template or Observer", record.label()));
-        self.records.get(record.identifier()).cloned().ok_or_else(undeclared)
+        self.names.records.get(record.identifier()).cloned().ok_or_else(undeclared)
     }
 
     fn resolve(&self, local: &str) -> Result<String> {
@@ -734,8 +735,14 @@ impl Context {
             ..Default::default()
         };
         match part {
-            DocumentPart::Section(value) => options.subsection = Some(*value),
-            DocumentPart::Card(value) => options.card = Some(*value),
+            DocumentPart::Section(mut value) => {
+                self.names.qualify(&mut *value)?;
+                options.subsection = Some(*value);
+            }
+            DocumentPart::Card(mut value) => {
+                self.names.qualify(&mut *value)?;
+                options.card = Some(*value);
+            }
         }
         self.host().documents.append_parts_with(self.execution_id().into(), section.into(), options).await?;
         Ok(())
@@ -932,7 +939,8 @@ mod tests {
     use harmos_protocol::host::plugins::SettingsListResponse;
     use prost::Message;
 
-    use super::{Context, Execution, Local, LocalHost};
+    use super::{Context, Execution, Local, LocalHost, Names};
+    use crate::documents::{TimeSeries, Trace};
     use crate::operation::FutureResult;
     use crate::templates::{DocumentPart, TraceabilitySetOptions};
     use crate::wire::host::evidence::{
@@ -979,6 +987,8 @@ mod tests {
                     }
                     "dokime.host.v1.Documents/AppendParts" => {
                         let request = DocumentsAppendPartsRequest::decode(request.as_slice()).map_err(decode)?;
+                        // A Card Reads a Record Under Its Stored Name, Though Its Step Named the Struct's Field.
+                        assert!(format!("{:?}", request.part).contains("identifier: \"capture.confirmed\""));
                         (request.request_id, DocumentsAppendPartsResponse { receipt: Some(Default::default()) }.encode_to_vec())
                     }
                     _ => panic!("Unexpected Context Operation: {operation}"),
@@ -1030,13 +1040,20 @@ mod tests {
         );
 
         let records = ["confirmed", "confirmed_again"].map(|record| (record.to_owned(), format!("capture.{record}")));
-        context.records = Arc::new(records.into());
+        context.names = Arc::new(Names {
+            records: records.into(),
+            ..Default::default()
+        });
         context.record(Confirmed { value: true }).await?;
         context.record_as(&Confirmed::named("Confirmed Again", "confirmed_again"), Confirmed { value: true }).await?;
         context.progress(1, 2, "").await?;
         context.log(Severity::Info, "").await?;
         context.traceability_with("serial", Value::default(), TraceabilitySetOptions::default()).await?;
-        context.document(DocumentPart::Card(Box::default()), "").await?;
+        let confirmed = TimeSeries {
+            y: vec![Trace::from(Confirmed::value())],
+            ..Default::default()
+        };
+        context.document(DocumentPart::Card(Box::new(confirmed.into())), "").await?;
         let requests = host.0.lock().unwrap().clone();
         assert_eq!(requests.iter().collect::<std::collections::HashSet<_>>().len(), 6);
         assert!(requests.iter().all(|request| !request.is_empty()));

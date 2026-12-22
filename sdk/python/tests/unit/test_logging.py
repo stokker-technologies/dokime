@@ -53,7 +53,6 @@ class LogSuite(Suite):
 class LogPlugin(Plugin):
     version = "1.0.0"
     suites = (LogSuite,)
-    records = (Reading,)
 
 
 class RecordingTransport(plugin.Context):

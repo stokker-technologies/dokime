@@ -19,7 +19,6 @@
 use std::{
     any::TypeId,
     collections::{BTreeMap, HashMap, HashSet},
-    mem,
     sync::Arc,
 };
 
@@ -129,7 +128,7 @@ pub(crate) struct Composed {
     external_streams: HashSet<String>,
     // Streams the Plugin Must Declare, by Plugin-Local Identifier.
     pub(crate) plugin_streams: Vec<String>,
-    producers: Vec<Producer>,
+    pub(crate) producers: Vec<Producer>,
     materialize: Option<Materializer>,
     errors: Vec<String>,
     // Records the Template Lists; the Plugin Stores Each Once.
@@ -137,6 +136,13 @@ pub(crate) struct Composed {
     pub(crate) prompts: Vec<crate::Prompt>,
     // Observers the Template Lists; the Plugin Registers Each Once.
     pub(crate) observers: Vec<ObserverType>,
+}
+
+/// Every Stream and Record a Plugin Declares, by Local Identifier, With the Name Each Is Stored Under.
+#[derive(Default)]
+pub(crate) struct Names {
+    pub streams: HashMap<String, String>,
+    pub records: HashMap<String, String>,
 }
 
 // A Validated Template: Its Frozen Case Skeleton and the Handlers Behind Each Operation.
@@ -162,6 +168,16 @@ enum Captured {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Names {
+    /// Give Every Stream and Record a Document Reads by Its Local Name the Name It Is Stored Under.
+    pub(crate) fn qualify<T: ReflectMessage + Default>(&self, document: &mut T) -> Result<()> {
+        let mut message = document.transcode_to_dynamic();
+        qualify(&mut message, self);
+        *document = message.transcode_to().map_err(|error| Error::Invalid(format!("Qualify Document References: {error}")))?;
+        Ok(())
+    }
+}
 
 impl<H> From<H> for Step
 where
@@ -404,22 +420,18 @@ impl Composed {
         self
     }
 
-    /// `records` Maps Each Record the Plugin Writes to Its Stored Name; Documents May Read All of Them.
-    pub(crate) fn parts(mut self, plugin: &str, records: &HashMap<String, String>) -> Result<Parts> {
+    /// Documents May Read Every Stream and Record in `names`, Listed by This Template or Not.
+    pub(crate) fn parts(mut self, plugin: &str, names: &Names) -> Result<Parts> {
         if !self.errors.is_empty() {
             return Err(Error::Invalid(self.errors.join("; ")));
         }
-        let mut qualified = HashMap::new();
         for stream in &mut self.streams {
             if !self.external_streams.contains(stream) {
-                let local = mem::replace(stream, plugin_member(plugin, stream));
-                qualified.insert(local, stream.clone());
+                *stream = plugin_member(plugin, stream);
             }
         }
         for document in self.definition.execution_document.iter_mut().chain(&mut self.definition.cycle_document) {
-            let mut message = document.transcode_to_dynamic();
-            qualify(&mut message, &qualified, records);
-            *document = message.transcode_to().map_err(|error| Error::Invalid(format!("Qualify Document References: {error}")))?;
+            names.qualify(document)?;
             if let Err(warning) = document.validate_card_identities() {
                 tracing::warn!("{warning}");
             }
@@ -506,7 +518,7 @@ impl Composed {
             criteria,
             materialize,
             producers,
-        } = self.parts(root, &executions.records)?;
+        } = self.parts(root, &executions.names)?;
         let identifier = definition.metadata.as_ref().expect("Template Metadata").identifier.clone();
         for (operation, step) in steps {
             let store = executions.clone();
@@ -676,15 +688,16 @@ pub(crate) fn validate_names<'a>(names: impl IntoIterator<Item = &'a str>, kind:
 
 /* === Private Functions === */
 
-/// Give Every Stream and Record a Document Reads by Its Local Name the Name It Is Stored Under.
-fn qualify(message: &mut DynamicMessage, streams: &HashMap<String, String>, records: &HashMap<String, String>) {
+fn qualify(message: &mut DynamicMessage, names: &Names) {
     let kind = message.descriptor().full_name().to_owned();
     for (field, value) in message.fields_mut() {
-        let names = match (kind.as_str(), field.name()) {
-            ("dokime.model.v1.DataExpression", "stream") => Some((streams, "identifier")),
-            ("dokime.model.v1.DataExpression", "record") => Some((records, "identifier")),
-            ("dokime.model.v1.TransformExpression", "at") => Some((records, "record_type")),
-            ("dokime.model.v1.TransformExpression", "time_between") | ("dokime.model.v1.Plot", "marker_records") => Some((records, "")),
+        let renamed = match (kind.as_str(), field.name()) {
+            ("dokime.model.v1.DataExpression", "stream") => Some((&names.streams, "identifier")),
+            ("dokime.model.v1.DataExpression", "record") => Some((&names.records, "identifier")),
+            ("dokime.model.v1.TransformExpression", "at") => Some((&names.records, "record_type")),
+            ("dokime.model.v1.TransformExpression", "time_between") | ("dokime.model.v1.Plot", "marker_records") => {
+                Some((&names.records, ""))
+            }
             _ => None,
         };
         let children: Vec<&mut prost_reflect::Value> = match value {
@@ -694,13 +707,13 @@ fn qualify(message: &mut DynamicMessage, streams: &HashMap<String, String>, reco
         };
         for child in children {
             if let prost_reflect::Value::Message(child) = child {
-                if let Some((names, name)) = names
+                if let Some((names, name)) = renamed
                     && let Some(prost_reflect::Value::String(local)) = child.get_field_by_name_mut(name)
                 {
                     rename(local, names);
                 }
-                qualify(child, streams, records);
-            } else if let (Some((names, "")), prost_reflect::Value::String(local)) = (names, child) {
+                qualify(child, names);
+            } else if let (Some((names, "")), prost_reflect::Value::String(local)) = (renamed, child) {
                 rename(local, names);
             }
         }

@@ -135,27 +135,31 @@ A Python plugin looks like this:
 import asyncio
 
 from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Context, Document, Record, Records, Section, TestTemplate, criterion, step
+from dokime_sdk.templates import Context, Document, Field, Record, Records, Section, TestTemplate, criterion, step
 
-CONFIRMATION = Record(bool, identifier="confirmation", label="Confirmation")
+
+class Confirmation(Record):
+    confirmed: Field[bool] = Field("Confirmed")
+
+
 records = Records()
 section = Section("Confirmation", cards=[records])
 report = Document("Confirmation Report", sections=[section])
 
 
 class ConfirmationTestTemplate(TestTemplate):
-    records = (CONFIRMATION,)
+    records = (Confirmation,)
     execution_document = report
     cycle_document = report
 
     @step("Confirm")
     async def confirm(self, ctx: Context) -> None:
         answer = await ctx.prompt("Continue?", choices=["Yes", "No"])
-        await ctx.record(CONFIRMATION, answer == "Yes")
+        await ctx.record(Confirmation(confirmed=answer == "Yes"))
 
     @criterion("Confirmed")
     async def confirmed(self, ctx: Context) -> bool:
-        return await ctx.records(CONFIRMATION, step=self.confirm).last()
+        return (await ctx.records(Confirmation, step=self.confirm).last()).confirmed
 
 
 class CaptureSuite(Suite):
@@ -165,7 +169,6 @@ class CaptureSuite(Suite):
 class ExamplePlugin(Plugin):
     version = "0.1.0"
     suites = [CaptureSuite]
-    records = (CONFIRMATION,)
 
 
 if __name__ == "__main__":

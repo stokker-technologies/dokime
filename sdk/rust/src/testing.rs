@@ -34,7 +34,7 @@ use crate::context::{Execution, Local, LocalHost};
 use crate::operation::FutureResult;
 use crate::plugin::Window;
 use crate::stream::Sampler;
-use crate::template::Parts;
+use crate::template::{Names, Parts};
 use crate::wire::host::evidence::{
     CapturedRecord, LogsAppendRequest, LogsAppendResponse, RecordsAppendRequest, RecordsAppendResponse, RecordsListRequest,
     RecordsListResponse,
@@ -120,7 +120,7 @@ pub struct Case(HashMap<String, Value>);
 pub(crate) struct Selected {
     pub plugin: String,
     pub state: Arc<dyn Any + Send + Sync>,
-    pub records: Arc<HashMap<String, String>>,
+    pub names: Arc<Names>,
     pub template: Parts,
     pub prompts: Vec<crate::wire::model::Prompt>,
     pub requirements: Vec<&'static str>,
@@ -158,7 +158,7 @@ struct Sampled {
 
 struct Memory {
     plugin_state: Arc<dyn Any + Send + Sync>,
-    records: Arc<HashMap<String, String>>,
+    names: Arc<Names>,
     me: Weak<Memory>,
     execution: Arc<Execution>,
     requirements: Vec<&'static str>,
@@ -222,7 +222,7 @@ impl Harness {
         let Selected {
             plugin,
             state: plugin_state,
-            records,
+            names,
             template,
             prompts,
             requirements,
@@ -297,7 +297,7 @@ impl Harness {
         let sequences = vec![0; observers.len()];
         let host = Arc::new_cyclic(|me| Memory {
             plugin_state,
-            records,
+            names,
             me: me.clone(),
             execution: execution.clone(),
             requirements,
@@ -479,7 +479,7 @@ impl Memory {
         let host: Arc<dyn LocalHost> = self.me.upgrade().expect("Testing Host Outlives Its Contexts");
         let local = Local { host, scope: EXECUTION.into(), attempt };
         let mut context = Context::local(local, self.execution.clone(), self.plugin_state.clone());
-        context.records = self.records.clone();
+        context.names = self.names.clone();
         context
     }
 

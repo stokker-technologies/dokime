@@ -718,13 +718,16 @@ mod tests {
                 ..Plugin::of::<()>("1.0.0")
             }
             .declarations()?;
-            // Read the Plots Back as the Plugin Declares Them, Under Its Own Stream and Record Names.
+            // Read the Plots Back as the Host Shows Them: Stored Stream and Record Names, Declared Labels.
             let suites = catalog.sections.iter().find(|section| section.r#type == "dokime.model.v1.Suites").unwrap();
             let suites = Suites::decode(suites.payload.as_slice())?.suites;
             let document = suites[0].templates[0].execution_document.as_ref().unwrap();
-            let plots = document.sections[0].cards.iter().map(|card| match card.body.as_ref() {
-                Some(card::Body::Plot(plot)) => plot,
-                _ => panic!("Expected a Plot"),
+            let frozen = host.store.frozen_catalog(&catalog.encode_to_vec())?;
+            let plots = document.sections[0].cards.iter().map(|card| {
+                let Some(card::Body::Plot(plot)) = &card.body else { panic!("Expected a Plot") };
+                let mut plot = plot.clone();
+                frozen.describe(&mut plot);
+                plot
             });
             host.store.create(&Execution {
                 catalog: catalog.encode_to_vec(),
@@ -767,7 +770,7 @@ mod tests {
                 execution_id: Some(id.into()),
                 ..Default::default()
             };
-            let requests = plots.map(|plot| documents::plot::request(plot, scope.clone())).collect::<Result<_, _>>()?;
+            let requests = plots.map(|plot| documents::plot::request(&plot, scope.clone())).collect::<Result<_, _>>()?;
             let live = snapshots::list::handle(context, SnapshotsListRequest { requests, ..Default::default() }).await?;
             let expected = live.envelopes.iter().map(histogram).collect::<Vec<_>>();
             let [(connected, _), (disconnected, _)] = expected.as_slice() else { panic!("Expected Two Histograms") };

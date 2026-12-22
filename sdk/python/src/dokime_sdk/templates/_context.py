@@ -26,6 +26,7 @@ from .._authoring import PromptDeclaration, TraceabilityEntry, _Template, prompt
 from .._client import create_note
 from .._evidence import RecordsQuery
 from .._expressions import Expression, reference
+from .._generated.proto.host.v1.documents_pb2 import DocumentsAppendPartsRequest
 from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
 from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue
 from .._rows import Record
@@ -157,11 +158,17 @@ class Context(operations.Context):
         """Add a Section, or a Card, to the Execution's Document, Inside the Section Named if One Is."""
         if not isinstance(part, (Section, _Card)):
             raise TypeError("Extend Document: Pass One Section or Card")
+        extension = DocumentsAppendPartsRequest(section=section)
+        if isinstance(part, Section):
+            extension.subsection.CopyFrom(part.message)
+        else:
+            extension.card.CopyFrom(part.card)
+        self._template.qualify(extension)
         await self._host.documents.append_parts(
             self.execution,
             section,
-            subsection=part.message if isinstance(part, Section) else None,
-            card=part.card if isinstance(part, _Card) else None,
+            subsection=extension.subsection if isinstance(part, Section) else None,
+            card=extension.card if isinstance(part, _Card) else None,
         )
 
     async def note(self, text: str) -> Note:
