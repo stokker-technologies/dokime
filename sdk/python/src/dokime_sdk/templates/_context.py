@@ -214,7 +214,7 @@ class Context(operations.Context):
         return Capture(await self._host.files.captures.stream(source.message, output, interval_ms))
 
     async def mirror(self, source: Source, output: str, *, interval_ms: int = 1000, interval_setting: str = "") -> Capture:
-        """Add a Complete Artifact for Every New or Changed File Every Interval Until the Capture Stops, Keeping Every Version."""
+        """Copy Every New or Changed File Whole Every Interval Until the Capture Stops, Keeping One Artifact per File With Its Latest Version."""
         interval_ms = await self._interval_ms(interval_ms, interval_setting)
         return Capture(await self._host.files.captures.mirror(source.message, output, interval_ms))
 

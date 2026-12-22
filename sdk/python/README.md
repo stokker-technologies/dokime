@@ -332,7 +332,8 @@ never listed or read, even when an include matches it, and an exclude needs an i
 `.newest()` keeps the newest file of each include. Template handlers capture a source into
 execution artifacts:
 `ctx.copy` copies it once, `ctx.stream` appends each file's new bytes to one growing
-artifact, and `ctx.mirror` adds a complete artifact for every new or changed file.
+artifact, and `ctx.mirror` copies every new or changed file whole, keeping one artifact per
+file that holds its latest version.
 `await capture.stop()` from any later handler of the
 execution returns `CaptureResult(artifacts, gaps)`, where each
 `CaptureGap(path, offset, reason)` carries a `CaptureGapReason`. The execution's end

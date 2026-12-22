@@ -222,7 +222,8 @@ file is never listed or read, even when an include matches it, and an exclude ne
 include. `newest: true` keeps the newest file of each include. Template handlers capture a
 source into execution artifacts:
 `ctx.copy` copies it once, `ctx.stream` appends each file's new bytes to one growing
-artifact, and `ctx.mirror` adds a complete artifact for every new or changed file.
+artifact, and `ctx.mirror` copies every new or changed file whole, keeping one artifact per
+file that holds its latest version.
 Streams and mirrors take their pass interval as an argument: a `Duration`, or
 `Interval::Setting(name)` to read a plugin duration setting.
 `capture.stop().await?` from any later handler of the execution returns
