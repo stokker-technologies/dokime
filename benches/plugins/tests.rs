@@ -35,7 +35,7 @@ use scenario::{accepted, guard, percentile};
 
 /* === Structs === */
 
-#[derive(dokime::Row)]
+#[derive(dokime::Message)]
 struct Counter {
     value: u64,
 }

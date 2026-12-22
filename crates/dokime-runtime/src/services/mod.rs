@@ -590,7 +590,7 @@ mod tests {
     use dokime_storage::{Execution, Sample};
     use dokime_test_support::credentials;
 
-    #[derive(dokime::Row)]
+    #[derive(dokime::Message)]
     #[dokime(package = "fixture.live")]
     struct Reading {
         value: u64,
@@ -643,7 +643,7 @@ mod tests {
 
     #[test]
     fn report_at_records_preserves_filtered_histograms() -> Result<(), Box<dyn Error>> {
-        use dokime::prelude::{Plugin, Record, Stream, Suite, Template};
+        use dokime::prelude::{Plugin, Producer, Record, Stream, Suite, Template};
         use dokime_operations::host::{documents, files};
         use dokime_protocol::documents::{Document, Histogram, Section, Trace};
         use dokime_protocol::host::{
@@ -651,17 +651,18 @@ mod tests {
             evidence::RecordsAppendRequest,
             plots::{PlotEnvelope, PlotHistogramSeries, PlotStatistics, SnapshotsListRequest, plot_analysis_result},
         };
-        use dokime_protocol::model::{DocumentFilter, FieldReference, FilterOperator, Value, value};
 
-        #[derive(dokime::Row)]
-        #[dokime(package = "fixture.live")]
+        #[derive(dokime::Stream)]
+        #[dokime(package = "fixture.live", label = "Distance")]
         struct Distance {
+            #[dokime(label = "Distance", unit = "m")]
             meters: f64,
         }
 
         #[derive(dokime::Record)]
-        #[dokime(package = "fixture.events")]
+        #[dokime(package = "fixture.events", label = "Status")]
         struct Status {
+            #[dokime(label = "Event")]
             event: String,
         }
 
@@ -683,17 +684,10 @@ mod tests {
             settings.storage.flush_rows = NonZeroUsize::new(2).unwrap();
             let host = Host::open(root.path(), settings, operations).await?;
             let context = &host.assembly.as_ref().unwrap().context;
-            let sampled = FieldReference::new("fixture.distance").field("meters").at("fixture.status", None);
             let plots = ["connected", "disconnected"].map(|event| Histogram {
                 identifier: event.into(),
-                y: vec![Trace::from(sampled.clone())],
-                filters: vec![DocumentFilter {
-                    expression: Some(sampled.clone().detail("event")),
-                    operator: FilterOperator::Eq as i32,
-                    value: Some(Value {
-                        kind: Some(value::Kind::Text(event.into())),
-                    }),
-                }],
+                y: vec![Trace::from(Distance::meters().at(Status::record(), None))],
+                filters: vec![Status::event().eq(event)],
                 ..Default::default()
             });
             let document = Document {
@@ -704,22 +698,22 @@ mod tests {
                 ..Document::new("Report")
             };
             let template = Template {
-                id: "run".into(),
+                identifier: "run".into(),
                 label: "Run".into(),
                 execution_document: Some(document.into()),
                 ..Template::of::<()>()
             };
             let suite = Suite {
-                id: "fixture.test".into(),
+                identifier: "fixture.test".into(),
                 label: "Test".into(),
                 templates: vec![template],
                 ..Suite::of::<()>()
             };
             let catalog = Plugin {
-                id: "fixture".into(),
+                identifier: "fixture".into(),
                 suites: vec![suite],
-                streams: vec![Stream::<Distance>::new("distance", "Distance").into()],
-                records: vec![Record::<Status>::new("status", "Status").into()],
+                streams: vec![Producer::new(Distance::stream(), async |_, _| Ok(()))],
+                records: vec![Status::record().into()],
                 ..Plugin::of::<()>("1.0.0")
             }
             .declarations()?;

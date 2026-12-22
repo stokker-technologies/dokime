@@ -246,16 +246,16 @@ fn sealing_closes_a_growing_artifact_its_holder_left_open() -> Proof {
         .await?;
         let gate = Arc::new(Gate::default());
         let template = Template {
-            id: "hold".into(),
+            identifier: "hold".into(),
             label: "Hold".into(),
             steps: vec![Step::new("Hold", hold)],
             ..Template::of::<()>()
         };
         let plugin = Plugin {
-            id: "growing_fixture".into(),
+            identifier: "growing_fixture".into(),
             state: State::new(gate.clone()),
             suites: vec![Suite {
-                id: "growing_fixture.suite".into(),
+                identifier: "growing_fixture.suite".into(),
                 label: "Growing".into(),
                 templates: vec![template],
                 ..Suite::of::<()>()
@@ -264,7 +264,7 @@ fn sealing_closes_a_growing_artifact_its_holder_left_open() -> Proof {
         };
         let registered = client.plugins().register(plugin).await?;
         let host = &server.host;
-        let cases = client.cases().materialize::<()>().await?;
+        let cases = client.cases().create::<()>([()]).await?;
         let cycle = client.cycle("Growing").await?;
         let execution = cycle.execution(&cases[0]).await?.identifier().to_owned();
         let run = host.start_execution(&execution, "").await?;

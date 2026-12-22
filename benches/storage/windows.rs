@@ -80,29 +80,25 @@ type ClockSource = fn() -> Arc<dyn SchedulerClock>;
 
 /* === Structs === */
 
-#[derive(dokime::Row)]
+#[derive(dokime::Stream)]
 #[dokime(package = "storage.windows.v1")]
 struct Level {
+    #[dokime(label = "Level")]
     value: f64,
-}
-
-/// One Window of a Level Stream.
-#[derive(dokime::Message)]
-#[dokime(package = "storage.windows.v1")]
-struct LevelColumns {
-    value: Vec<f64>,
 }
 
 #[derive(dokime::Record)]
 #[dokime(package = "storage.windows.v1")]
 struct Produced {
+    #[dokime(label = "Rows")]
     rows: u64,
+    #[dokime(label = "Unscoped Rows")]
     unscoped: u64,
 }
 
 #[derive(dokime::Parameters)]
-#[dokime(package = "storage.windows.v1")]
 struct Capture {
+    #[dokime(label = "Rows", default = 1)]
     rows: u64,
 }
 
@@ -116,24 +112,24 @@ struct LevelObserver<const MEGAHERTZ: bool>;
 
 /* === Implementations === */
 
-impl<const MEGAHERTZ: bool> Sampling for LevelObserver<MEGAHERTZ> {
-    type Row = Level;
+impl<const MEGAHERTZ: bool> Schedule for LevelObserver<MEGAHERTZ> {
     const INTERVAL: Duration = if MEGAHERTZ { Duration::from_micros(1) } else { Duration::from_millis(1) };
 }
 
 impl<const MEGAHERTZ: bool> WindowObserver for LevelObserver<MEGAHERTZ> {
-    type Columns = LevelColumns;
+    type Stream = Level;
     const WINDOW_SETTING: &'static str = if MEGAHERTZ { "sample_window" } else { "" };
 
-    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<LevelColumns> {
+    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<Vec<Level>> {
         if ctx.execution_id().is_empty() {
             UNSCOPED.fetch_add(window.count, Ordering::SeqCst);
         } else {
             ANSWERED.fetch_add(window.count, Ordering::SeqCst);
         }
-        Ok(LevelColumns {
-            value: (0..window.count).map(|offset| ((window.sequence + offset) % 1024) as f64).collect(),
-        })
+        let level = |offset| Level {
+            value: ((window.sequence + offset) % 1024) as f64,
+        };
+        Ok((0..window.count).map(level).collect())
     }
 }
 
@@ -150,31 +146,31 @@ pub fn serve() -> Result<()> {
     let (streams, period) = layout.split_once(':').ok_or_else(|| Error::Invalid("Serve Window Benchmark: Use streams:period_ns".into()))?;
     let streams = streams.parse::<u64>().map_err(|error| Error::Invalid(format!("Serve Window Benchmark: {error}")))?;
     let period = Duration::from_nanos(period.parse::<u64>().map_err(|error| Error::Invalid(format!("Serve Window Benchmark: {error}")))?);
-    let identifiers: Vec<String> = (0..streams).map(|index| format!("storage.windows.level_stream_{index:03}")).collect();
+    let levels =
+        (0..streams).map(|index| Level::named(format!("Level {}", index + 1), format!("level_stream_{index:03}"))).collect::<Vec<_>>();
     let template = Template {
-        id: "windows".into(),
+        identifier: "windows".into(),
         label: "Windows".into(),
-        records: vec![Record::<Produced>::new("produced", "Produced").into()],
+        records: vec![Produced::record().into()],
         prompts: [("ready", "Ready"), ("captured", "Captured")]
             .map(|(id, label)| Prompt {
                 actions: vec![PromptAction::new("0", "Continue")],
                 ..Prompt::new(id, label, "Continue the Measurement?")
             })
             .into(),
-        parameters: TemplateParameters::of(Capture { rows: 1 }),
+        parameters: TemplateParameters::of::<Capture>(),
         steps: vec![Step {
-            id: "capture".into(),
+            identifier: "capture".into(),
             ..Step::new("Capture", async move |context: &Context| capture(context, period).await)
         }],
-        streams: identifiers.iter().map(TemplateStream::external).collect(),
+        streams: levels.iter().cloned().map(TemplateStream::from).collect(),
         ..Template::of::<()>()
     };
-    let observers = identifiers.iter().enumerate().map(|(index, identifier)| {
-        let label = format!("Level {}", index + 1);
+    let observers = levels.into_iter().map(|level| {
         if period == LevelObserver::<true>::INTERVAL {
-            PluginStream::window_observer_as(identifier, label, LevelObserver::<true>::default)
+            ObserverType::window_named(level, LevelObserver::<true>::default)
         } else {
-            PluginStream::window_observer_as(identifier, label, LevelObserver::<false>::default)
+            ObserverType::window_named(level, LevelObserver::<false>::default)
         }
     });
     let sample_window = Setting {
@@ -190,12 +186,12 @@ pub fn serve() -> Result<()> {
         required: false,
     };
     Plugin {
-        id: "storage.windows".into(),
+        identifier: "storage.windows".into(),
         label: "Window Benchmark".into(),
-        streams: observers.collect(),
+        observers: observers.collect(),
         settings: vec![sample_window],
         suites: vec![Suite {
-            id: "storage.windows".into(),
+            identifier: "storage.windows".into(),
             label: "Window Benchmark".into(),
             templates: vec![template],
             ..Suite::of::<()>()
@@ -332,7 +328,7 @@ async fn capture(context: &Context, period: Duration) -> Result<()> {
     // The Record Holds How Many Samples the Observers Answered by the Sleep's End.
     let rows = ANSWERED.swap(0, Ordering::SeqCst);
     let unscoped = UNSCOPED.swap(0, Ordering::SeqCst);
-    context.record(&Record::<Produced>::new("produced", "Produced"), Produced { rows, unscoped }).await?;
+    context.record(Produced { rows, unscoped }).await?;
     context
         .prompt(
             Prompt {

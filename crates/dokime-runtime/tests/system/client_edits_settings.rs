@@ -110,7 +110,7 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
                 required: false,
             };
             let catalog = Plugin {
-                id: "settings_fixture".into(),
+                identifier: "settings_fixture".into(),
                 settings: vec![enabled],
                 ..Plugin::of::<()>("0.1.0")
             }

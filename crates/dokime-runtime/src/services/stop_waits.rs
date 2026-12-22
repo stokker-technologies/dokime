@@ -27,8 +27,8 @@ use tokio::sync::Notify;
 // Local Imports
 use crate::{ControlledClock, HostSettings, PlacementSettings, SchedulerClock, clock::SchedulerSource, services};
 use dokime::plugin::State;
-use dokime::templates::{Context, Criterion, Handler, Producer, Record, Step, Stream, Template};
-use dokime::{Plugin, Suite, Termination};
+use dokime::templates::{Context, Criterion, Handler, Producer, Step, Template};
+use dokime::{Plugin, Row, Stream, Suite, Termination};
 use dokime_operations::host::{ClientSettings, reports};
 use dokime_protocol::host::{
     CaseStatus, CasesListRequest, CriterionStatus, EvaluatedOutcome, ExecutionOutcome, ExecutionsStepsRequest, ReportSubject,
@@ -53,15 +53,24 @@ struct ManualClock {
     waiting: Arc<Notify>,
 }
 
-#[derive(dokime::Row)]
-#[dokime(package = "wait_fixture")]
+#[derive(dokime::Stream)]
+#[dokime(package = "wait_fixture", identifier = "readings", label = "Readings")]
 struct Reading {
+    #[dokime(label = "Value")]
     value: u64,
 }
 
 struct Probe {
     sampled: Notify,
     raises: bool,
+}
+
+/// What Each Phase Writes Once, Under Its Own Name.
+#[derive(dokime::Record)]
+#[dokime(package = "wait_fixture")]
+struct Mark {
+    #[dokime(label = "Value")]
+    value: u64,
 }
 
 /* === Enums === */
@@ -96,21 +105,15 @@ impl SchedulerClock for ManualClock {
 async fn wait(context: &Context) -> dokime::Result<()> {
     let probe = context.plugin::<Probe>()?;
     probe.sampled.notified().await;
-    context.record(&Record::new("before", "Before"), 1_i64).await?;
+    context.record_as(&Mark::named("Before", "before"), Mark { value: 1 }).await?;
     context.sleep(SLEEP).await?;
-    context
-        .record(
-            &Record::new("after", "After"),
-            Reading {
-                value: context.now().await?.seconds as u64,
-            },
-        )
-        .await?;
+    let value = context.now().await?.seconds as u64;
+    context.record_as(&Mark::named("After", "after"), Mark { value }).await?;
     Ok(())
 }
 
 async fn evaluate(context: &Context) -> dokime::Result<bool> {
-    context.record(&Record::new("evaluated", "Evaluated"), true).await?;
+    context.record_as(&Mark::named("Evaluated", "evaluated"), Mark { value: 1 }).await?;
     if context.plugin::<Probe>()?.raises {
         return Err(dokime::Error::Invalid("Evaluate: Connect the Reference".into()));
     }
@@ -161,50 +164,48 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
             .await?;
 
             // Register Native SDK Handlers, Records and a Deterministic Stream.
-            let stream = Stream {
-                producer: Some(Producer::new(async |context: &Context, publisher| {
-                    publisher.publish(Reading { value: 42 }).await?;
-                    context.plugin::<Probe>()?.sampled.notify_one();
-                    Ok(())
-                })),
-                ..Stream::<Reading>::new("readings", "Readings")
-            };
+            let stream = Producer::new(Reading::stream(), async |context: &Context, publisher| {
+                publisher.publish(Reading { value: 42 }).await?;
+                context.plugin::<Probe>()?.sampled.notify_one();
+                Ok(())
+            });
             let template = Template {
-                id: "wait".into(),
+                identifier: "wait".into(),
                 label: "Wait".into(),
                 records: vec![
-                    Record::<i64>::new("before", "Before").into(),
-                    Record::<Reading>::new("after", "After").into(),
-                    Record::<bool>::new("later_result", "Later Result").into(),
-                    Record::<bool>::new("evaluated", "Evaluated").into(),
-                    Record::<i64>::new("cleanup", "Cleanup").into(),
+                    Mark::named("Before", "before").into(),
+                    Mark::named("After", "after").into(),
+                    Mark::named("Later Result", "later_result").into(),
+                    Mark::named("Evaluated", "evaluated").into(),
+                    Mark::named("Cleanup", "cleanup").into(),
                 ],
                 streams: vec![stream.into()],
                 steps: vec![
                     Step::new("Wait", wait),
                     Step {
-                        id: "later".into(),
+                        identifier: "later".into(),
                         ..Step::new("Later", async |context: &Context| {
-                            context.record(&Record::new("later_result", "Later Result"), true).await?;
+                            context.record_as(&Mark::named("Later Result", "later_result"), Mark { value: 1 }).await?;
                             Ok(())
                         })
                     },
                 ],
                 criteria: vec![Criterion::new("Evaluate", evaluate)],
                 cleanup: Some(Handler::new(async |context: &Context| {
-                    context.record(&Record::new("cleanup", "Cleanup"), context.termination().unwrap() as i64).await?;
+                    let value = context.termination().unwrap() as u64;
+                    context.record_as(&Mark::named("Cleanup", "cleanup"), Mark { value }).await?;
                     Ok(())
                 })),
                 ..Template::of::<()>()
             };
             let plugin = Plugin {
-                id: "wait_fixture".into(),
+                identifier: "wait_fixture".into(),
                 state: State::new(Probe {
                     sampled: Notify::new(),
                     raises: action == "raise",
                 }),
                 suites: vec![Suite {
-                    id: "wait_fixture.suite".into(),
+                    identifier: "wait_fixture.suite".into(),
                     label: "Waits".into(),
                     templates: vec![template],
                     ..Suite::of::<()>()
@@ -213,7 +214,7 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
             };
             let registered = client.plugins().register(plugin).await?;
             let host = &server.host;
-            let cases = client.cases().materialize::<()>().await?;
+            let cases = client.cases().create::<()>([()]).await?;
             let cycle = client.cycle("Waits").await?;
             let short = cycle.execution(&cases[0]).await?;
             let execution = cycle.execution(&cases[0]).await?;
@@ -284,7 +285,7 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
             if settled {
                 // Dates Stay Wall Time Across a Pause.
                 let after = RecordsAppendRequest::decode(snapshot.records("wait_fixture.suite.wait.after")[0].payload.as_slice())?;
-                let after = Reading::decode(after.payload.as_slice())?;
+                let after = Mark::decode(after.payload.as_slice())?;
                 assert_eq!(after.value, woke);
             }
             // A Criterion Says Whether It Passed, Raised an Error or Was Never Evaluated.
