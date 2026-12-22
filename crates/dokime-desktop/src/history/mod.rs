@@ -88,7 +88,7 @@ impl Render for Comparison {
                 let read = data.read(cx);
                 match (&read.value, &read.error) {
                     (Some(detail), _) => Ok(facts(detail)),
-                    (None, Some(error)) => Err(error.message().to_owned()),
+                    (None, Some(error)) => Err(crate::client::reason(error).to_owned()),
                     (None, None) => Err("Loading…".to_owned()),
                 }
             })

@@ -260,7 +260,7 @@ impl Panels {
                             Err(e) => {
                                 let _ = tx
                                     .send(Frame {
-                                        label: Some(format!("Stale · {}", e.message())),
+                                        label: Some(format!("Stale · {}", crate::client::reason(&e))),
                                         ..Default::default()
                                     })
                                     .await;
@@ -602,7 +602,7 @@ impl PlotSettings {
             .await;
             let _ = this.update(cx, |this, cx| {
                 this.saving = false;
-                this.error = result.err().map(|e| e.message().to_owned());
+                this.error = result.err().map(|e| crate::client::reason(&e).to_owned());
                 // A rejected edit is not shown as saved: the plot goes back to what it drew.
                 if this.error.is_some() {
                     this.change(cx, |s| s.traces = before);

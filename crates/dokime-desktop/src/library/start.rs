@@ -201,7 +201,7 @@ impl Form {
                         }
                     }
                 }
-                Err(e) => this.error = Some(e.message().into()),
+                Err(e) => this.error = Some(crate::client::reason(&e).into()),
             }
             cx.notify()
         })
@@ -234,7 +234,7 @@ impl Form {
                         review::notify(this.session.clone(), id, name, count, window, cx);
                     });
                 }
-                Err(e) => this.error = Some(e.message().into()),
+                Err(e) => this.error = Some(crate::client::reason(&e).into()),
             }
             cx.notify()
         })

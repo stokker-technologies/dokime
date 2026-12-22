@@ -165,7 +165,7 @@ impl Form {
                 match r {
                     Err(e) => {
                         this.sending = false;
-                        this.error = Some(message(&e))
+                        this.error = Some(crate::client::reason(&e).to_owned())
                     }
                     Ok(_) => this.session.update(cx, |s, cx| s.invalidate(Change::Runtime, cx)),
                 }

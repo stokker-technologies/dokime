@@ -37,7 +37,7 @@ impl Settings {
                     context: host.call_options().map_err(|e| e.to_string())?,
                     request_id: None,
                 };
-                host.client().settings.set_with(value, snapshot.revision, options).await.map_err(|e| e.message().to_owned())
+                host.client().settings.set_with(value, snapshot.revision, options).await.map_err(|e| crate::client::reason(&e).to_owned())
             },
             |this, result, cx| {
                 this.notice = result.err();

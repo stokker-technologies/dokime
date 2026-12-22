@@ -190,7 +190,7 @@ impl Cycle {
                         },
                         cx,
                     ),
-                    Err(e) => this.error = Some(message(&e)),
+                    Err(e) => this.error = Some(crate::client::reason(&e).to_owned()),
                 }
                 cx.notify()
             },

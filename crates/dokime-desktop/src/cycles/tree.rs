@@ -50,7 +50,7 @@ impl Results {
         }
         self.task = None;
         match result {
-            Err(e) => self.error = Some(e.message().into()),
+            Err(e) => self.error = Some(crate::client::reason(&e).into()),
             Ok((open, sealed, archived, parents)) => {
                 if !more {
                     self.open = open;
@@ -424,7 +424,7 @@ impl Shell {
         }
         let mut body = v_flex().size_full().gap_3().child(bar).child(pills);
         let open = self.cycles.read(cx);
-        if let Some(error) = r.error.clone().or_else(|| open.error.as_ref().map(|e| e.message().to_owned())) {
+        if let Some(error) = r.error.clone().or_else(|| open.error.as_ref().map(|e| crate::client::reason(e).to_owned())) {
             body = body.child(
                 h_flex().gap_2().child(error).child(
                     Button::new("retry")

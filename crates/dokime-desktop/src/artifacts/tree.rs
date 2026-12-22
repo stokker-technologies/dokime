@@ -201,7 +201,7 @@ impl Artifacts {
 impl Render for Artifacts {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let data = self.files.read(cx);
-        let error = data.error.as_ref().map(|e| e.message().to_owned());
+        let error = data.error.as_ref().map(|e| crate::client::reason(e).to_owned());
         let files = data.value.clone();
         let writable = files.as_ref().is_some_and(|l| l.writable);
         let items = files.as_ref().map_or(&[][..], |l| &l.files[..]);

@@ -115,7 +115,7 @@ impl Session {
                                 cx.emit(crate::notifications::Notice {
                                     title: "Connection Interrupted".into(),
                                     message: "Showing the last available data while Dokime reconnects.".into(),
-                                    details: other.err().map(|error| error.message().into()),
+                                    details: other.err().map(|error| crate::client::reason(&error).into()),
                                     tone: crate::notifications::Tone::Warning,
                                 });
                             }

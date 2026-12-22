@@ -346,7 +346,7 @@ impl Document {
                     }
                     Ok(Some(_)) => this.error = Some("Document Changed".into()),
                     Ok(None) => this.error = Some("Document incomplete. Reopen the document.".into()),
-                    Err(e) => this.error = Some(e.message().to_owned()),
+                    Err(e) => this.error = Some(crate::client::reason(&e).to_owned()),
                 }
                 this.pending.clear();
                 cx.notify();
@@ -524,7 +524,8 @@ impl Document {
             Section::Records(records) => ("Records", "Newest First", records.into_any_element()),
             Section::Traceability(trace) => {
                 let state = trace.read(cx);
-                let failure = state.error.as_ref().map(|e| components::notice_card(Notice::Failed(e.message().to_owned().into()), cx));
+                let failure =
+                    state.error.as_ref().map(|e| components::notice_card(Notice::Failed(crate::client::reason(e).to_owned().into()), cx));
                 let body = match &state.value {
                     Some(page) => {
                         let groups = dokime_presentation::traceability::groups(&page.snapshots);
@@ -678,7 +679,7 @@ impl Render for Document {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let capture = self.capture.read(cx);
         let Some(data) = capture.value.clone() else {
-            return notice(capture.error.as_ref().map(|e| e.message()), cx);
+            return notice(capture.error.as_ref().map(crate::client::reason), cx);
         };
         if self.sections.is_empty() && self.pages.is_empty() {
             return notice(self.error.as_deref(), cx);

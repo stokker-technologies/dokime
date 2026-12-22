@@ -187,7 +187,7 @@ impl Viewer {
             |this, result, cx| {
                 this.live = false;
                 if let Err(e) = result {
-                    this.error = Some(e.message().to_owned());
+                    this.error = Some(crate::client::reason(&e).to_owned());
                 }
                 cx.notify();
             },

@@ -196,8 +196,8 @@ impl Console {
     }
 
     fn retry(&mut self, error: tonic::Status, cx: &mut Context<Self>) {
-        if error.code() != tonic::Code::DeadlineExceeded && self.error.as_deref() != Some(error.message()) {
-            self.error = Some(error.message().into());
+        if error.code() != tonic::Code::DeadlineExceeded && self.error.as_deref() != Some(crate::client::reason(&error)) {
+            self.error = Some(crate::client::reason(&error).into());
             cx.notify();
         }
         self.stream = Some(cx.spawn(async |this, cx| {

@@ -207,7 +207,7 @@ impl Render for Picker {
         use cycle::Tone;
         let data = self.cycles.read(cx);
         if let Some(error) = &data.error {
-            return notice_card(Notice::Failed(error.message().to_owned().into()), cx).into_any_element();
+            return notice_card(Notice::Failed(crate::client::reason(error).to_owned().into()), cx).into_any_element();
         }
         let Some(rows) = &data.value else { return notice_card(Notice::Loading, cx).into_any_element() };
         if rows.is_empty() {

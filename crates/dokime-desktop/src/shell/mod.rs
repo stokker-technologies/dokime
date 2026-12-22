@@ -89,7 +89,7 @@ impl Shell {
             if !cycles.read(cx).loading()
                 && let Some(error) = &cycles.read(cx).error
             {
-                let message = error.message().to_owned();
+                let message = crate::client::reason(error).to_owned();
                 this.notify(
                     Notice {
                         title: "Cycles Unavailable".into(),

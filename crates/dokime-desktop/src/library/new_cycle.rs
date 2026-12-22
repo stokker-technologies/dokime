@@ -162,7 +162,7 @@ impl Form {
                             });
                         });
                     }
-                    Err(e) => this.error = Some(e.message().into()),
+                    Err(e) => this.error = Some(crate::client::reason(&e).into()),
                 }
                 cx.notify()
             },

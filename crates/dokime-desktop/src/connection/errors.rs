@@ -57,7 +57,9 @@ pub(super) fn rpc_error(status: tonic::Status) -> ConnectionError {
     match status.code() {
         tonic::Code::Unauthenticated => ConnectionError::Unauthenticated,
         tonic::Code::PermissionDenied => ConnectionError::PermissionDenied,
-        _ => ConnectionError::BackendUnavailable { cause: status.message().into() },
+        _ => ConnectionError::BackendUnavailable {
+            cause: crate::client::reason(&status).into(),
+        },
     }
 }
 

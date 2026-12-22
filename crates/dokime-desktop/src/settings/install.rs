@@ -117,7 +117,7 @@ async fn upload(session: Session, bytes: Vec<u8>) -> Result<PluginEntry, String>
         };
         let create = installing.client().plugins.create_with(plugin, placement, PluginValue { enabled: true }, options);
         installing.execute("Plugins.Create", create).await.map_err(|error| match error {
-            Error::Rpc(status) => status.message().to_owned(),
+            Error::Rpc(status) => crate::client::reason(&status).to_owned(),
             error => text(error),
         })
     }

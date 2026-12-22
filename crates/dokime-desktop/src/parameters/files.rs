@@ -135,7 +135,7 @@ impl Files {
             row.uploading = false;
             match result {
                 Ok(file) => row.uploaded = Some(file),
-                Err(e) => row.error = Some(e.message().into()),
+                Err(e) => row.error = Some(crate::client::reason(&e).into()),
             }
             cx.notify()
         })
@@ -161,7 +161,7 @@ impl Files {
         };
         let name = file.name.clone();
         download(host, source, &name, cx, move |this, result, cx| {
-            this.rows[index].error = result.err().map(|e| e.message().into());
+            this.rows[index].error = result.err().map(|e| crate::client::reason(&e).into());
             cx.notify()
         })
     }
