@@ -314,8 +314,8 @@ async fn soak(options: Options) -> Result<bool> {
             fabric: fabric.as_ref().and_then(|fabric| probe::footprint(fabric.id())).unwrap_or_default(),
             storage_bytes,
             storage_files,
-            database_bytes: probe::size(&storage.join("storage.sqlite3")),
-            wal_bytes: probe::size(&storage.join("storage.sqlite3-wal")),
+            database_bytes: probe::size(&probe::database(&storage)),
+            wal_bytes: probe::size(&probe::wal(&storage)),
             retained_views: probe::views(&storage),
             device_files: probe::tree(&device).1,
             ..read(&client, &mut snapshots, &scope, &live, &all, &telemetry, distance).await?
@@ -584,8 +584,8 @@ async fn soak(options: Options) -> Result<bool> {
         "storage": {
             "bytes": storage_bytes,
             "files": storage_files,
-            "database_bytes": probe::size(&storage.join("storage.sqlite3")),
-            "wal_bytes": probe::size(&storage.join("storage.sqlite3-wal")),
+            "database_bytes": probe::size(&probe::database(&storage)),
+            "wal_bytes": probe::size(&probe::wal(&storage)),
             "retained_views": probe::views(&storage),
         },
     });

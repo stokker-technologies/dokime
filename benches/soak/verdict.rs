@@ -187,6 +187,10 @@ pub fn growth(recorder: &Recorder, run_s: f64) -> Value {
 
 /// Fail When the WAL's Largest Size in the Run's Last Quarter Exceeds `WAL_SLACK` Times the Host's Limit.
 pub fn wal(recorder: &Recorder, samples: &[Sample], run_s: f64) -> Value {
+    // A Database the Probes Never Found Would Read as a WAL of Zero Bytes and Always Pass.
+    if samples.iter().all(|sample| sample.database_bytes == 0) {
+        recorder.fail("WAL Unmeasured", "The Probes Found No Database in the Host's Root");
+    }
     let limit = storage_defaults().wal_bytes;
     let late = samples.iter().filter(|sample| sample.elapsed_s >= run_s * 0.75).map(|sample| sample.wal_bytes).max().unwrap_or_default();
     if late > limit * WAL_SLACK {
