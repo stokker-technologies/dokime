@@ -8,7 +8,7 @@
 
 //! Group traceability by the section its author filed each entry under.
 
-use crate::format;
+use crate::quantity::Quantity;
 use dokime_protocol::{
     host::evidence::TraceabilitySnapshot,
     model::{TraceabilityEntry, value::Kind},
@@ -25,9 +25,7 @@ pub struct Group<'a> {
 pub struct Row<'a> {
     pub entry: &'a TraceabilityEntry,
     pub label: String,
-    /// The unit symbol, shown muted beside the label.
-    pub unit: String,
-    pub text: String,
+    pub value: Quantity,
 }
 
 fn empty(entry: &TraceabilityEntry) -> bool {
@@ -82,8 +80,7 @@ pub fn groups(snapshots: &[TraceabilitySnapshot]) -> Vec<Group<'_>> {
         rows.push(Row {
             entry,
             label: if meta.label.is_empty() { meta.identifier.clone() } else { meta.label.clone() },
-            unit: format::symbol(&entry.unit),
-            text: entry.value.as_ref().map_or_else(|| "-".into(), |v| format::value(v, None)),
+            value: entry.value.as_ref().map_or_else(|| "-".into(), |v| Quantity::of(v, &entry.unit)),
         });
     }
     groups
@@ -120,7 +117,7 @@ mod tests {
         });
         let stated = groups(&snapshots);
         assert_eq!(stated.len(), 2);
-        assert_eq!((stated[0].rows[0].label.as_str(), stated[0].rows[0].unit.as_str()), ("Clock", "Hz"));
+        assert_eq!((stated[0].rows[0].label.as_str(), stated[0].rows[0].value.to_string().as_str()), ("Clock", "10 Hz"));
         for s in &mut snapshots {
             s.metadata = None
         }
