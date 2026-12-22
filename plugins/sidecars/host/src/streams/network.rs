@@ -7,7 +7,7 @@
  * ***
  */
 
-// Host Network Collection: Traffic per Tick and One Row per Native Change Since the Previous Tick
+// Host Network Observer: Traffic per Sample and One Row per Native Change Since the Previous Sample
 
 /* === Modules === */
 
@@ -22,14 +22,13 @@ use std::sync::Arc;
 
 // Local Imports
 use crate::Host;
-use crate::domain::telemetry::{NETWORK_PROBE, NetworkAddressChange, NetworkChange, NetworkInternet, NetworkPrimary};
+use crate::domain::telemetry::{NetworkAddressChange, NetworkChange, NetworkInternet, NetworkPrimary, Probe};
 use crate::domain::{readings, telemetry};
 use crate::settings;
 use crate::streams;
-use dokime::Result;
 use dokime::operations::Context;
-use dokime::plugin::{Collection, CollectionOutput, PluginStream};
-use harmos::plugin::Stream;
+use dokime::plugin::{Observer, ObserverType, Schedule, Streams};
+use dokime::{Result, Row};
 
 /* === Constants === */
 
@@ -39,110 +38,92 @@ use harmos::plugin::Stream;
 
 /* === Structs === */
 
+/// Traffic per Sample and One Row per Native Change Since the Previous Sample.
+struct NetworkObserver {
+    host: Arc<Host>,
+    started: bool,
+}
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
 
-/* === Public Functions === */
-
-/// Declare the Network Collection and Every Stream It Feeds; Native Change Watching Lives From Its Start to Its Stop.
-pub fn catalog(host: Arc<Host>) -> Result<Vec<PluginStream>> {
-    let collection = Collection::operation({
-        let host = host.clone();
-        async move |transport, rows: CollectionOutput| {
-            let ctx = Context::from_collection(transport, host.clone())?;
-            collect(&ctx, &rows).await
-        }
-    })
-    .stream(streams::probe(NETWORK_PROBE))
-    .stream(Stream::<telemetry::Network>::new(telemetry::Network::STREAM).description(telemetry::Network::LABEL))
-    .stream(Stream::<NetworkPrimary>::new(NetworkPrimary::STREAM).description(NetworkPrimary::LABEL))
-    .stream(Stream::<NetworkInternet>::new(NetworkInternet::STREAM).description(NetworkInternet::LABEL))
-    .stream(Stream::<NetworkChange>::new(NetworkChange::STREAM).description(NetworkChange::LABEL))
-    .stream(Stream::<NetworkAddressChange>::new(NetworkAddressChange::STREAM).description(NetworkAddressChange::LABEL))
-    .interval_setting(settings::NETWORK_INTERVAL)
-    .on_start({
-        let host = host.clone();
-        async move |_| host.network.start()
-    })
-    .on_stop({
-        let host = host.clone();
-        async move |_| {
-            host.network.stop();
-            Ok(())
-        }
-    });
-    Ok(vec![collection.into()])
+impl NetworkObserver {
+    fn new(host: &Arc<Host>) -> Self {
+        Self { host: host.clone(), started: false }
+    }
 }
 
-/// Publish Each Group of a Reading Whose Fields Were All Read, One Row per Change; the Outcome Row Always.
-pub fn publish(reading: readings::Network, rows: &CollectionOutput) {
-    streams::outcome(rows, NETWORK_PROBE, reading.probe_status, reading.probe_error);
-    let traffic = (
-        reading.network_interface_count,
-        reading.network_recv_mb_per_second,
-        reading.network_sent_mb_per_second,
-        reading.network_total_recv_bytes,
-        reading.network_total_sent_bytes,
-        reading.network_rx_errors,
-        reading.network_tx_errors,
-    );
-    if let (
-        Some(network_interface_count),
-        Some(network_recv_mb_per_second),
-        Some(network_sent_mb_per_second),
-        Some(network_total_recv_bytes),
-        Some(network_total_sent_bytes),
-        Some(network_rx_errors),
-        Some(network_tx_errors),
-    ) = traffic
-    {
-        let row = telemetry::Network {
-            network_interface_count,
-            network_recv_mb_per_second,
-            network_sent_mb_per_second,
-            network_total_recv_bytes,
-            network_total_sent_bytes,
-            network_rx_errors,
-            network_tx_errors,
-        };
-        rows.publish(&Stream::new(telemetry::Network::STREAM), row);
+impl Schedule for NetworkObserver {
+    const INTERVAL_SETTING: &'static str = settings::NETWORK_INTERVAL;
+
+    async fn close(&mut self) -> Result<()> {
+        self.host.network.stop();
+        Ok(())
     }
-    if let Some(primary_interface) = reading.primary_interface {
-        rows.publish(&Stream::new(NetworkPrimary::STREAM), NetworkPrimary { primary_interface });
+}
+
+impl Observer for NetworkObserver {
+    type Streams =
+        (Probe, Option<telemetry::Network>, Option<NetworkPrimary>, Option<NetworkInternet>, Vec<NetworkChange>, Vec<NetworkAddressChange>);
+
+    fn streams() -> <Self::Streams as Streams>::Names {
+        let mut names = Self::Streams::names();
+        names.0 = Probe::named("Host Network Probe", "network_probe");
+        names
     }
-    if let Some(internet) = reading.internet {
-        rows.publish(&Stream::new(NetworkInternet::STREAM), NetworkInternet { internet });
-    }
-    for change in reading.changes {
-        match change.address {
-            Some(address) => {
-                let row = NetworkAddressChange {
-                    change: change.kind,
-                    adapter_id: change.adapter_id,
-                    address,
-                };
-                rows.publish(&Stream::new(NetworkAddressChange::STREAM), row);
-            }
-            None => rows.publish(
-                &Stream::new(NetworkChange::STREAM),
-                NetworkChange {
-                    change: change.kind,
-                    adapter_id: change.adapter_id,
-                },
-            ),
+
+    async fn sample(&mut self, ctx: &Context) -> Result<Self::Streams> {
+        if !self.started {
+            self.host.network.start()?;
+            self.started = true;
         }
+        Ok(rows(self.host.network.collect(ctx).await?))
     }
+}
+
+/* === Public Functions === */
+
+/// The Network Observer and Every Stream It Feeds; Native Changes Are Watched While It Samples.
+pub fn catalog(host: &Arc<Host>) -> Vec<ObserverType> {
+    vec![ObserverType::named(NetworkObserver::streams(), {
+        let host = host.clone();
+        move || NetworkObserver::new(&host)
+    })]
 }
 
 /* === Private Functions === */
 
-async fn collect(ctx: &Context, rows: &CollectionOutput) -> Result<()> {
-    let reading = ctx.plugin::<Arc<Host>>()?.network.collect(ctx).await?;
-    publish(reading, rows);
-    Ok(())
+/// Each Group of a Reading Whose Fields Were All Read, One Row per Change; the Outcome Row Always.
+fn rows(reading: readings::Network) -> <NetworkObserver as Observer>::Streams {
+    let traffic = || {
+        Some(telemetry::Network {
+            network_interface_count: reading.network_interface_count?,
+            network_recv_mb_per_second: reading.network_recv_mb_per_second?,
+            network_sent_mb_per_second: reading.network_sent_mb_per_second?,
+            network_total_recv_bytes: reading.network_total_recv_bytes?,
+            network_total_sent_bytes: reading.network_total_sent_bytes?,
+            network_rx_errors: reading.network_rx_errors?,
+            network_tx_errors: reading.network_tx_errors?,
+        })
+    };
+    let primary = || {
+        Some(NetworkPrimary {
+            primary_interface: reading.primary_interface?,
+        })
+    };
+    let internet = || Some(NetworkInternet { internet: reading.internet? });
+    let (mut changes, mut addresses) = (Vec::new(), Vec::new());
+    for change in reading.changes {
+        let (kind, adapter_id) = (change.kind, change.adapter_id);
+        match change.address {
+            Some(address) => addresses.push(NetworkAddressChange { change: kind, adapter_id, address }),
+            None => changes.push(NetworkChange { change: kind, adapter_id }),
+        }
+    }
+    (streams::outcome(reading.probe_status, reading.probe_error), traffic(), primary(), internet(), changes, addresses)
 }
 
 /* === Tests === */
