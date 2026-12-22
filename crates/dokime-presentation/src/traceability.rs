@@ -133,6 +133,6 @@ mod tests {
         let groups = groups(&snapshots);
         assert_eq!(groups[0].title, UNTITLED);
         assert_eq!(groups[0].rows.len(), 1);
-        assert_eq!(groups[0].rows[0].value.to_string(), "2");
+        assert_eq!(groups[0].rows[0].value.to_string(), "2 Hz");
     }
 }
