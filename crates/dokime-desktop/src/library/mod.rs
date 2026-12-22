@@ -14,12 +14,13 @@ use crate::{
     route::Route,
     state::{Change, Projection, Session},
 };
-use component::scroll::ScrollableElement as _;
+
 use component::{
     ActiveTheme, Disableable, Icon, Sizable,
     button::{Button, ButtonVariants},
     h_flex,
     input::{Input, InputEvent, InputState},
+    scroll::Scrollbar,
     tooltip::Tooltip,
     v_flex,
 };
@@ -271,16 +272,23 @@ impl Render for Library {
         // A failed refresh keeps the suites already shown and says so above them.
         let failed = self.suites.read(cx).error.as_ref().map(|e| SharedString::from(crate::client::reason(e).to_owned()));
         let body = match self.sections(cx) {
-            Ok(sections) => v_flex()
-                .id("suites")
-                .track_scroll(&self.scroll)
-                .gap_6()
+            // The page scrolls by its own handle, which brings a highlighted template into view.
+            Ok(sections) => div()
+                .relative()
                 .size_full()
-                .children(failed.map(|e| crate::components::notice(crate::components::Notice::Failed(e), cx)))
-                .children(sections)
-                .test_support()
-                .pr(crate::components::SCROLL_GUTTER)
-                .overflow_y_scrollbar()
+                .child(
+                    v_flex()
+                        .id("suites")
+                        .track_scroll(&self.scroll)
+                        .overflow_y_scroll()
+                        .gap_6()
+                        .size_full()
+                        .pr(crate::components::SCROLL_GUTTER)
+                        .children(failed.map(|e| crate::components::notice(crate::components::Notice::Failed(e), cx)))
+                        .children(sections)
+                        .test_support(),
+                )
+                .child(Scrollbar::vertical(&self.scroll))
                 .into_any_element(),
             Err(message) => div()
                 .id("library-state")

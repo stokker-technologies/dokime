@@ -17,7 +17,7 @@ use crate::{
     testing::{act, open},
 };
 use gpui_kit::{
-    App, AppContext, Entity, ScrollDelta, TestAppContext, Window, WindowHandle,
+    App, AppContext, Entity, InputEvent as _, ScrollDelta, TestAppContext, Window, WindowHandle,
     base::Root,
     point, px, size,
     test::{TestQueryExt, TestWindowExt},
@@ -27,6 +27,20 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+
+/// Turns the wheel over the middle of the window, on an execution page's scrolling column.
+fn scroll(w: &mut Window, cx: &mut App, execution: &str, by: gpui_kit::Pixels) {
+    let column = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("sections-{execution}")));
+    let position = point(w.find((column, "content")).bounds().left() + px(20.), w.viewport_size().height / 2.);
+    w.dispatch_event(gpui_kit::MouseMoveEvent { position, ..Default::default() }.to_platform_input(), cx);
+    let wheel = gpui_kit::ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), by)),
+        ..Default::default()
+    };
+    w.dispatch_event(wheel.to_platform_input(), cx);
+    w.render_frame(cx);
+}
 
 #[track_caller]
 fn wait(handle: WindowHandle<Root>, cx: &mut TestAppContext, ready: impl Fn(&Window, &App) -> bool) {
@@ -230,13 +244,13 @@ fn workspace_grouping(cx: &mut TestAppContext) {
         w.scroll("suites", ScrollDelta::Pixels(point(px(0.), px(1200.))), cx);
         w.click("suite-obc.benchmark", cx);
         assert_eq!(w.find("suite-obc.benchmark").expanded(), Some(false));
-        assert!(w.try_find_by_label("Plot Families").is_none());
+        assert!(w.try_find_by_label("Plot Bench").is_none());
         assert!(w.try_find_by_label("Soak Run").is_some());
         field(w, cx, "Search Suites, Templates and Tags", "obc.benchmark Plot");
     });
     wait(handle, cx, |w, _| w.find_all("configure").len() == 1);
     act(handle, cx, |w, cx| {
-        assert!(w.find_by_label("Plot Families").visible());
+        assert!(w.find_by_label("Plot Bench").visible());
         assert!(w.try_find_by_label("OBC / Soak").is_none());
         assert_eq!(w.find("suite-obc.benchmark").expanded(), Some(true));
         w.press("ctrl-a", cx);
@@ -250,9 +264,9 @@ fn workspace_grouping(cx: &mut TestAppContext) {
     wait(handle, cx, |w, _| w.try_find("suite-obc.benchmark").is_some_and(|e| e.expanded() == Some(false)));
     act(handle, cx, |w, cx| w.press("ctrl-k", cx));
     wait(handle, cx, |_, cx| !shell.read(cx).tests.read(cx).loading());
-    act(handle, cx, |w, cx| w.input("Plot Families", cx));
+    act(handle, cx, |w, cx| w.input("Plot Bench", cx));
     act(handle, cx, |w, cx| w.press("enter", cx));
-    wait(handle, cx, |w, _| w.try_find_by_label("Plot Families").is_some_and(|e| e.selected() == Some(true) && e.visible()));
+    wait(handle, cx, |w, _| w.try_find_by_label("Plot Bench").is_some_and(|e| e.selected() == Some(true) && e.visible()));
     act(handle, cx, |w, cx| {
         assert_eq!(w.find("suite-obc.benchmark").expanded(), Some(true));
         field(w, cx, "Search Suites, Templates and Tags", "Soak Run");
@@ -308,7 +322,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| {
         w.click("suite-obc.benchmark", cx);
         w.click("suite-obc.benchmark", cx);
-        let row = w.find_by_label("Plot Families");
+        let row = w.find_by_label("Plot Bench");
         w.within(row.path().last().unwrap().clone()).click("configure", cx);
         assert!(w.try_find("create").is_none());
         w.click("next", cx);
@@ -322,11 +336,11 @@ fn workspace_flow(cx: &mut TestAppContext) {
         field(w, cx, "Search Open Cycles", "no matching cycle");
         assert_eq!(w.find("finish").disabled(), Some(true));
         w.click("new-cycle", cx);
-        field(w, cx, "Default · 20", "Plot Families");
+        field(w, cx, "Default · 20", "Plot Bench");
         w.click("create", cx);
     });
     wait(handle, cx, |w, _| {
-        w.try_find("create").is_none() && w.elements().iter().any(|e| e.label() == Some("Plot Families") && e.selected() == Some(true))
+        w.try_find("create").is_none() && w.elements().iter().any(|e| e.label() == Some("Plot Bench") && e.selected() == Some(true))
     });
     assert!(cycles().iter().all(|c| c.case_count == 0));
     act(handle, cx, |w, cx| {
@@ -348,7 +362,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     let mut folder = 0usize;
     act(handle, cx, |w, cx| {
         folder = usize::from(w.find(("cycle-row", 0usize)).label() == Some("OBC"));
-        assert_eq!(w.find(("cycle-row", folder)).label(), Some("Plot Families"));
+        assert_eq!(w.find(("cycle-row", folder)).label(), Some("Plot Bench"));
         w.click(("fold", folder), cx);
         assert!(!attempt(w, "Execution 1"));
         assert_eq!(w.find(("cycle-row", 1 - folder)).expanded(), Some(true));
@@ -364,7 +378,8 @@ fn workspace_flow(cx: &mut TestAppContext) {
         w.click(("cycle-row", folder), cx);
         w.press("end", cx);
         w.press("home", cx);
-        for _ in 0..=folder {
+        // Past its cycle and its case, which has a page of its own.
+        for _ in 0..folder + 2 {
             w.press("down", cx)
         }
         w.press("enter", cx);
@@ -373,7 +388,11 @@ fn workspace_flow(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| {
         assert_eq!(w.find(("cycle-row", folder + 2)).selected(), Some(true));
         w.press("left", cx);
-        w.press("left", cx);
+        w.press("enter", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find("case-executions").is_some());
+    act(handle, cx, |w, cx| {
+        w.press("right", cx);
         w.press("enter", cx);
     });
     wait(handle, cx, |w, _| w.try_find("yes").is_some());
@@ -383,7 +402,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
             .block_on(super::sidebar::cycles(host.clone()))
             .unwrap()
             .into_iter()
-            .find(|c| c.metadata.as_ref().is_some_and(|m| m.label == "Plot Families"))
+            .find(|c| c.metadata.as_ref().is_some_and(|m| m.label == "Plot Bench"))
             .unwrap()
     };
     assert_eq!(plan().running_count, 1);
@@ -403,7 +422,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     cx.simulate_window_resize(handle.into(), size(px(800.), px(1280.)));
     act(handle, cx, |w, cx| {
         let offset = px(650.) - w.find("save-note").bounds().top();
-        w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), offset)), cx);
+        scroll(w, cx, &id, offset);
         assert_eq!(w.find("save-note").disabled(), Some(true));
         assert!(w.find("save-note").bounds().size.height >= px(48.));
         field(w, cx, "Add a Note", "Inspection complete");
@@ -458,7 +477,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     assert!(saved.iter().any(|n| n.message == "Inspection passed"));
     assert!(saved.iter().any(|n| n.message == "First line\nSecond line"));
     cx.simulate_window_resize(handle.into(), size(px(1200.), px(900.)));
-    act(handle, cx, |w, cx| w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), px(100000.))), cx));
+    act(handle, cx, |w, cx| scroll(w, cx, &id, px(100000.)));
     act(handle, cx, |w, cx| w.click("yes", cx));
     wait(handle, cx, |w, _| w.try_find("new").is_some());
     assert_eq!(plan().result.unwrap().passed, 1);
@@ -474,7 +493,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     };
     let report = runtime.block_on(host.client().documents.get_with(scope, options)).unwrap();
     assert!(report.frames.iter().any(|f| matches!(f.frame.as_ref().and_then(|f|f.kind.as_ref()),
-        Some(dokime_client_internal::document_frame_frame::Kind::Header(h)) if h.metadata.as_ref().is_some_and(|m|m.label=="Plot Families")
+        Some(dokime_client_internal::document_frame_frame::Kind::Header(h)) if h.metadata.as_ref().is_some_and(|m|m.label=="Plot Bench")
     )));
 
     cx.simulate_window_resize(handle.into(), size(px(840.), px(600.)));
@@ -485,28 +504,33 @@ fn workspace_flow(cx: &mut TestAppContext) {
         }
         eprintln!("20 narrow execution frames {:?}", start.elapsed());
         let before = w.find("inline-report").bounds().top();
-        w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), px(-700.))), cx);
+        scroll(w, cx, &id, px(-700.));
         assert!(w.find("inline-report").bounds().top() < before);
-        w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), px(-100000.))), cx);
+        scroll(w, cx, &id, px(-100000.));
         let report = w.find("inline-report");
         assert!(report.visible());
-        assert!(report.bounds().top() > w.find("save-note").bounds().bottom());
+        // An ended execution shows its notes and takes no more.
+        assert_eq!(w.find_all("note-time").len(), 2);
+        assert!(w.try_find("save-note").is_none() && w.try_find("edit-note").is_none());
     });
-    act(handle, cx, |w, cx| {
-        let offset = px(320.) - w.find("save-note").bounds().top();
-        w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), offset)), cx);
-        field(w, cx, "Add a Note", "Keep this draft");
-        w.press("enter", cx);
-    });
-    wait(handle, cx, |w, _| w.try_find("note-error").is_some());
-    act(handle, cx, |w, _| assert_eq!(draft(w).value(), Some("Keep this draft")));
     cx.simulate_window_resize(handle.into(), size(px(1280.), px(800.)));
     act(handle, cx, |w, cx| w.within(("cycle-row", folder + 1)).click(("new", folder + 1), cx));
     wait(handle, cx, |w, _| attempt(w, "Execution 2") && w.try_find("Stop").is_some());
     act(handle, cx, |w, cx| w.click("Stop", cx));
     wait(handle, cx, |w, _| w.try_find("new").is_some());
+    // An older finished execution runs its case again too.
+    act(handle, cx, |w, cx| {
+        let older = w.elements().into_iter().find(|e| e.label().is_some_and(|label| label.starts_with("Execution 1 "))).unwrap();
+        let Some(gpui_kit::ElementId::NamedInteger(_, row)) = older.path().last().cloned() else {
+            panic!("Find the Older Execution's Row")
+        };
+        w.within(("cycle-row", row as usize)).click(("new", row as usize), cx)
+    });
+    wait(handle, cx, |w, _| attempt(w, "Execution 3") && w.try_find("Stop").is_some());
+    act(handle, cx, |w, cx| w.click("Stop", cx));
+    wait(handle, cx, |w, _| w.try_find("new").is_some());
     let stopped = runtime.block_on(crate::cycle::data::plan(host.clone(), plan().cycle_id)).unwrap();
-    assert_eq!(stopped.rows.iter().map(|n| n.status().label()).collect::<Vec<_>>(), ["Passed", "Stopped"]);
+    assert_eq!(stopped.rows.iter().map(|n| n.status().label()).collect::<Vec<_>>(), ["Passed", "Stopped", "Stopped"]);
     use dokime_client_internal as api;
     let context = crate::library::context(&host).unwrap();
     runtime.block_on(async {
@@ -583,9 +607,9 @@ fn workspace_flow(cx: &mut TestAppContext) {
         w.press("down", cx);
         w.press("enter", cx);
     });
-    wait(handle, cx, |w, _| w.try_find(("clear", 1usize)).is_some() && w.find_all("check").len() == 2);
+    wait(handle, cx, |w, _| w.try_find(("clear", 1usize)).is_some() && w.find_all("check").len() == 3);
     act(handle, cx, |w, cx| w.click(("clear", 1usize), cx));
-    wait(handle, cx, |w, _| w.find_all("check").len() == 2);
+    wait(handle, cx, |w, _| w.find_all("check").len() == 3);
     let attempts = |w: &Window| {
         w.find_all("check")
             .into_iter()
@@ -614,7 +638,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     wait(handle, cx, |_, _| report.exists());
     assert!(std::fs::metadata(report).unwrap().len() > 0);
     act(handle, cx, |w, cx| w.press("ctrl-1", cx));
-    wait(handle, cx, |w, _| w.find_all("check").len() == 2);
+    wait(handle, cx, |w, _| w.find_all("check").len() == 3);
     act(handle, cx, |w, cx| {
         for row in attempts(w) {
             w.within(row).click("check", cx);
