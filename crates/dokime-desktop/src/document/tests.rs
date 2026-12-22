@@ -496,7 +496,9 @@ fn execution_document(cx: &mut TestAppContext) {
     act(window, cx, |w, cx| {
         let before = w.find("Execution Document").bounds().size.height;
         w.click("root/0", cx);
-        assert!(w.find("Execution Document").bounds().size.height < before);
+        assert!(w.find("Execution Document").bounds().size.height > before);
+        w.click("root/0", cx);
+        assert_eq!(w.find("Execution Document").bounds().size.height, before);
         w.click("root/0", cx);
     });
     scroll(cx);
@@ -507,6 +509,8 @@ fn execution_document(cx: &mut TestAppContext) {
         w.click(button.path().last().unwrap().clone(), cx);
         w.click(("window", 5usize), cx);
     });
+    // The Open Settings Cover the Document's Center, Where It Is Scrolled.
+    act(window, cx, |w, cx| w.press("escape", cx));
     if std::env::var_os("DOCUMENT_RECORDS").is_some() {
         for _ in 0..14 {
             if cx.update_window(window.into(), |_, w, _| w.try_find(("record", 0usize)).is_some_and(|s| s.visible())).unwrap() {
@@ -612,11 +616,23 @@ fn record_details_compare_and_step(cx: &mut TestAppContext) {
         w.click("copy-7", cx);
         let json = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
         assert!(json.contains("\"reading\": 7"), "{json}");
+        serde_json::from_str::<serde_json::Value>(&json).unwrap();
         w.press("up", cx);
     });
     act(window, cx, |w, cx| {
         assert!(shows(w, "2 of 3"));
         w.press("escape", cx);
     });
-    act(window, cx, |w, _| assert!(w.try_find("record-details").is_none()));
+    act(window, cx, |w, cx| {
+        assert!(w.try_find("record-details").is_none());
+        w.click(("record", 0usize), cx);
+    });
+    // Rows Held Back Behind the Dialog Arrive Once Its Close Button Is Used.
+    timeline.update(cx, |t, cx| t.sample(10..11, cx));
+    act(window, cx, |w, cx| w.click("close", cx));
+    act(window, cx, |w, cx| {
+        assert!(w.try_find("record-details").is_none());
+        w.click(("record", 0usize), cx);
+    });
+    act(window, cx, |w, _| assert!(shows(w, "4 of 4")));
 }
