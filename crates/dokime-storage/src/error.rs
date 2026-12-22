@@ -16,6 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::borrow::Cow;
 
 // Third Party Imports
 
@@ -44,6 +45,10 @@ pub enum Error {
 
     #[error("Process Arrow Evidence: {0}; Check the Stream Contract")]
     Data(&'static str),
+
+    /// An Expression or Plot That Cannot Be Evaluated as Declared, Whatever Evidence the Host Holds.
+    #[error("{0}")]
+    Declaration(Cow<'static, str>),
 
     #[error("Read Arrow Evidence: Reduce the Selected Batch ({budget}: {reached} > {limit})")]
     Budget { budget: &'static str, limit: u64, reached: u64 },

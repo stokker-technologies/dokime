@@ -120,7 +120,7 @@ impl Projection {
             .chain(self.grouping.iter())
             .chain(self.filters.iter().filter_map(|filter| filter.expression.as_ref()))
             .find_map(plot_selection::source)
-            .ok_or(Error::Data("Render Plot: Bind at Least One Stored Stream or Record Expression"))
+            .ok_or(Error::Declaration("Render Plot: Bind at Least One Stored Stream or Record Expression".into()))
     }
 }
 
@@ -214,8 +214,11 @@ impl Store {
                     selected &= evaluation.filter(filter, &batch, row)?;
                 }
                 if let (Some(grouping), Some(group)) = (&plan.grouping, &plan.group) {
-                    selected &=
-                        evaluation.value(grouping, &batch, row, 0)?.compare(group).map_err(|e| Error::Invalid(e.to_string()))?.is_eq();
+                    selected &= evaluation
+                        .value(grouping, &batch, row, 0)?
+                        .compare(group)
+                        .map_err(|e| Error::Declaration(e.to_string().into()))?
+                        .is_eq();
                 }
                 keep.push(Some(selected));
             }
@@ -235,7 +238,7 @@ impl Store {
         let mut sources = BTreeMap::<Binding, BTreeSet<String>>::new();
         sources.entry((source.clone(), None)).or_default();
         for expression in expressions {
-            expression.validate().map_err(Error::Invalid)?;
+            expression.validate().map_err(|cause| Error::Declaration(cause.into()))?;
             collect(expression, &mut sources, 0)?;
         }
         let fields = sources.remove(&(source.clone(), None)).unwrap_or_default().into_iter().collect::<Vec<_>>();
@@ -445,7 +448,7 @@ impl Store {
         let codec = self.source_codec(cut, source)?;
         let fields = codec.descriptor.fields().collect::<Vec<_>>();
         if fields.len() != 1 {
-            return Err(Error::Data("name a scalar field in this row"));
+            return Err(Error::Declaration("Evaluate Expression: Name a Scalar Field in This Row".into()));
         }
         Ok(fields[0].name().to_owned())
     }
@@ -465,7 +468,7 @@ impl Store {
             .flat_map(|c| c.records)
             .find(|c| c.metadata.as_ref().is_some_and(|m| m.identifier == source.1))
             .map(|c| c.message)
-            .ok_or_else(|| Error::Invalid(format!("Query Evidence: Declare Source {}", source.1)))?;
+            .ok_or_else(|| Error::Declaration(format!("Query Evidence: Declare Source {}", source.1).into()))?;
         let pool = DescriptorPool::from_file_descriptor_set(catalog.types.ok_or(Error::Data("restore frozen descriptors"))?)
             .map_err(|_| Error::Data("restore valid frozen descriptors"))?;
         Codec::new(pool.get_message_by_name(&message).ok_or(Error::Data("restore the source row descriptor"))?)
@@ -554,7 +557,7 @@ impl Evaluation<'_> {
         &self, expression: &DataExpression, batch: &RecordBatch, row: usize, depth: usize, binding: Option<&str>,
     ) -> Result<ScalarValue> {
         if depth > 32 {
-            return Err(Error::Data("simplify expression nesting"));
+            return Err(Error::Declaration("Evaluate Expression: Simplify Expression Nesting".into()));
         }
         Ok(match expression.kind.as_ref() {
             Some(Kind::Stream(reference)) => self.field(reference, false, batch, row, binding)?,
@@ -562,17 +565,21 @@ impl Evaluation<'_> {
             Some(Kind::Literal(value)) => scalar::from_wire(value)?,
             Some(Kind::Parameter(key) | Kind::Dimension(key)) => {
                 let Some(origin::Kind::PluginRun(run)) = self.cut.execution.origin.as_ref().and_then(|o| o.kind.as_ref()) else {
-                    return Err(Error::Data("select parameters from a PluginRun origin"));
+                    return Err(Error::Declaration("Evaluate Expression: Select Parameters from a PluginRun Origin".into()));
                 };
-                let value =
-                    run.test_case.as_ref().and_then(|c| c.parameters.get(key)).ok_or(Error::Data("declare the selected parameter"))?;
+                let value = run
+                    .test_case
+                    .as_ref()
+                    .and_then(|c| c.parameters.get(key))
+                    .ok_or(Error::Declaration("Evaluate Expression: Declare the Selected Parameter".into()))?;
                 match &value.kind {
                     Some(dokime_protocol::model::value::Kind::File(file)) => ScalarValue::Text(file.name.clone()),
                     _ => scalar::from_wire(value)?,
                 }
             }
             Some(Kind::Transform(transform)) => {
-                let input = transform.input.as_deref().ok_or(Error::Data("supply the transform input"))?;
+                let input =
+                    transform.input.as_deref().ok_or(Error::Declaration("Evaluate Expression: Supply the Transform Input".into()))?;
                 match transform.kind.as_ref() {
                     Some(transform_expression::Kind::Detail(field)) => {
                         if let Some(at) = input.at_record() {
@@ -594,7 +601,7 @@ impl Evaluation<'_> {
                         let mut input = input.clone();
                         let reference = match input.kind.as_mut() {
                             Some(Kind::Stream(r) | Kind::Record(r)) => r,
-                            _ => return Err(Error::Data("select a message field for detail")),
+                            _ => return Err(Error::Declaration("Evaluate Expression: Select a Message Field for Detail".into())),
                         };
                         reference.field = if reference.field.is_empty() { field.clone() } else { format!("{}.{}", reference.field, field) };
                         self.bound_value(&input, batch, row, depth + 1, binding)?
@@ -606,22 +613,23 @@ impl Evaluation<'_> {
                     }
                     Some(transform_expression::Kind::TimeBetween(previous)) => {
                         let Some(Kind::Record(current)) = input.kind.as_ref() else {
-                            return Err(Error::Data("select record occurrences for time between"));
+                            return Err(Error::Declaration("Evaluate Expression: Select Record Occurrences for Time Between".into()));
                         };
                         let name = self
                             .intervals
                             .get(&(current.identifier.clone(), previous.clone()))
-                            .ok_or(Error::Data("bind the record interval"))?;
+                            .ok_or(Error::Declaration("Evaluate Expression: Bind the Record Interval".into()))?;
                         (FieldPath {
                             fields: vec![name.clone(), "payload".into(), "elapsed".into()],
                         })
                         .value(batch, row)?
                     }
-                    _ => return Err(Error::Data("select a declared transform")),
+                    _ => return Err(Error::Declaration("Evaluate Expression: Select a Declared Transform".into())),
                 }
             }
             Some(Kind::Aggregate(aggregate)) => {
-                let input = aggregate.input.as_deref().ok_or(Error::Data("supply the aggregate input"))?;
+                let input =
+                    aggregate.input.as_deref().ok_or(Error::Declaration("Evaluate Expression: Supply the Aggregate Input".into()))?;
                 let key = expression.encode_to_vec();
                 if let Some(value) = self.aggregates.borrow().get(&key) {
                     return Ok(value.clone());
@@ -630,7 +638,8 @@ impl Evaluation<'_> {
                     self.cut,
                     input,
                     &[],
-                    Aggregate::try_from(aggregate.kind).map_err(|_| Error::Data("select a declared reducer"))?,
+                    Aggregate::try_from(aggregate.kind)
+                        .map_err(|_| Error::Declaration("Evaluate Expression: Select a Declared Reducer".into()))?,
                     aggregate.percentile,
                 )?;
                 self.aggregates.borrow_mut().insert(key, value.clone());
@@ -638,7 +647,7 @@ impl Evaluation<'_> {
             }
             Some(Kind::Arithmetic(arithmetic)) => {
                 let operand = |side: &Option<Box<DataExpression>>| {
-                    let side = side.as_deref().ok_or(Error::Data("supply both arithmetic operands"))?;
+                    let side = side.as_deref().ok_or(Error::Declaration("Evaluate Expression: Supply Both Arithmetic Operands".into()))?;
                     self.bound_value(side, batch, row, depth + 1, binding)
                 };
                 let (left, right) = (operand(&arithmetic.left)?, operand(&arithmetic.right)?);
@@ -648,19 +657,20 @@ impl Evaluation<'_> {
                 if matches!(right, ScalarValue::Missing | ScalarValue::Null) {
                     return Ok(right);
                 }
-                let number = |value| scalar::number(value).ok_or(Error::Data("Arithmetic Expression: Select Numeric Operands"));
+                let number =
+                    |value| scalar::number(value).ok_or(Error::Declaration("Arithmetic Expression: Select Numeric Operands".into()));
                 let (left, right) = (number(&left)?, number(&right)?);
                 let number = match ArithmeticOperator::try_from(arithmetic.operator) {
                     Ok(ArithmeticOperator::Add) => left + right,
                     Ok(ArithmeticOperator::Subtract) => left - right,
                     Ok(ArithmeticOperator::Multiply) => left * right,
                     Ok(ArithmeticOperator::Divide) => left / right,
-                    _ => return Err(Error::Data("select an arithmetic operator")),
+                    _ => return Err(Error::Declaration("Evaluate Expression: Select an Arithmetic Operator".into())),
                 };
                 // Division by Zero and an Overflowing Result Are a Missing Value.
                 if number.is_finite() { ScalarValue::Float(number) } else { ScalarValue::Null }
             }
-            _ => return Err(Error::Data("select an expression")),
+            _ => return Err(Error::Declaration("Evaluate Expression: Select an Expression".into())),
         })
     }
     fn field(
@@ -671,27 +681,35 @@ impl Evaluation<'_> {
         let mut path = if source == self.source && binding.is_none() {
             Vec::new()
         } else {
-            vec![self.attached.get(&(source, binding.map(str::to_owned))).ok_or(Error::Data("bind the expression source"))?.clone()]
+            vec![
+                self.attached
+                    .get(&(source, binding.map(str::to_owned)))
+                    .ok_or(Error::Declaration("Evaluate Expression: Bind the Expression Source".into()))?
+                    .clone(),
+            ]
         };
         path.push("payload".into());
         path.extend(field.split('.').map(str::to_owned));
         Ok(FieldPath { fields: path }.value(batch, row)?)
     }
     pub(crate) fn filter(&self, filter: &PlotFilter, batch: &RecordBatch, row: usize) -> Result<bool> {
-        let expression = filter.expression.as_ref().ok_or(Error::Data("supply the filter expression"))?;
+        let expression =
+            filter.expression.as_ref().ok_or(Error::Declaration("Evaluate Expression: Supply the Filter Expression".into()))?;
         let left = self.value(expression, batch, row, 0)?;
-        let operator = FilterOperator::try_from(filter.operator).map_err(|_| Error::Data("select a comparison"))?;
+        let operator =
+            FilterOperator::try_from(filter.operator).map_err(|_| Error::Declaration("Evaluate Expression: Select a Comparison".into()))?;
         if operator == FilterOperator::Exists {
             return Ok(!matches!(left, ScalarValue::Missing | ScalarValue::Null));
         }
         if matches!(left, ScalarValue::Missing | ScalarValue::Null) {
             return Ok(false);
         }
-        let right = scalar::from_wire(filter.value.as_ref().ok_or(Error::Data("supply the comparison value"))?)?;
+        let right =
+            scalar::from_wire(filter.value.as_ref().ok_or(Error::Declaration("Evaluate Expression: Supply the Comparison Value".into()))?)?;
         if operator == FilterOperator::Contains {
             return Ok(scalar::text(&left).contains(&scalar::text(&right)));
         }
-        let order = left.compare(&right).map_err(|e| Error::Invalid(e.to_string()))?;
+        let order = left.compare(&right).map_err(|e| Error::Declaration(e.to_string().into()))?;
         Ok(match operator {
             FilterOperator::Eq => order.is_eq(),
             FilterOperator::Ne => !order.is_eq(),
@@ -861,18 +879,20 @@ fn telemetry_field(expression: &DataExpression) -> Result<FieldReference> {
     match expression.kind.as_ref() {
         Some(data_expression::Kind::Stream(reference)) => Ok(reference.clone()),
         Some(data_expression::Kind::Transform(transform)) => {
-            let mut reference = telemetry_field(transform.input.as_deref().ok_or(Error::Data("supply the transform input"))?)?;
+            let mut reference = telemetry_field(
+                transform.input.as_deref().ok_or(Error::Declaration("Evaluate Expression: Supply the Transform Input".into()))?,
+            )?;
             if let Some(transform_expression::Kind::Detail(field)) = &transform.kind {
                 reference.field = if reference.field.is_empty() { field.clone() } else { format!("{}.{field}", reference.field) };
             }
             Ok(reference)
         }
-        _ => Err(Error::Data("Apply at to a Telemetry Source")),
+        _ => Err(Error::Declaration("Evaluate Expression: Apply at to a Telemetry Source".into())),
     }
 }
 fn collect(expression: &DataExpression, sources: &mut BTreeMap<Binding, BTreeSet<String>>, depth: usize) -> Result<()> {
     if depth > 32 {
-        return Err(Error::Data("simplify expression nesting"));
+        return Err(Error::Declaration("Evaluate Expression: Simplify Expression Nesting".into()));
     }
     match expression.kind.as_ref() {
         Some(Kind::Stream(r)) => {
@@ -884,7 +904,9 @@ fn collect(expression: &DataExpression, sources: &mut BTreeMap<Binding, BTreeSet
         Some(Kind::Transform(t)) => {
             if let Some(transform_expression::Kind::At(at)) = &t.kind {
                 sources.entry(((true, at.record_type.clone()), None)).or_default();
-                let reference = telemetry_field(t.input.as_deref().ok_or(Error::Data("supply the transform input"))?)?;
+                let reference = telemetry_field(
+                    t.input.as_deref().ok_or(Error::Declaration("Evaluate Expression: Supply the Transform Input".into()))?,
+                )?;
                 sources.entry(((false, reference.identifier), Some(reference.field.clone()))).or_default().insert(reference.field);
                 return Ok(());
             }
@@ -949,7 +971,11 @@ pub(crate) fn accumulator(kind: Aggregate, percentile: f64) -> Result<Accumulato
         Aggregate::Percentile if percentile.is_finite() && (0.0..=100.0).contains(&percentile) && percentile.fract() == 0.0 => {
             harmos_storage::Aggregate::Percentile(percentile as u8)
         }
-        _ => return Err(Error::Data("select a supported aggregate and an integer percentile from 0 to 100")),
+        _ => {
+            return Err(Error::Declaration(
+                "Evaluate Expression: Select a Supported Aggregate and an Integer Percentile from 0 to 100".into(),
+            ));
+        }
     };
     Ok(Accumulator::new(Agg::Of(kind)))
 }

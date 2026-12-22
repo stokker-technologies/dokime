@@ -36,7 +36,7 @@ use crate::{Error, Result};
 use dokime_protocol::host::{self, evidence, executions, plots};
 use dokime_protocol::model::{ArtifactScope, Downsample, EvidenceScope, PlotKind, Suites};
 use dokime_protocol::zoom;
-use dokime_storage::ExecutionState;
+use dokime_storage::{ExecutionCut, ExecutionState, Store};
 
 /* === Constants === */
 
@@ -161,6 +161,12 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
         });
     }
     tracing::debug!(phase = "planning", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
+    let bounds = list::Bounds {
+        maximum: context.settings.page_items,
+        now_ns: context.host.now_ns(),
+        epoch: &context.host.identity().epoch,
+        message_bytes: None,
+    };
     let mut suites = BTreeSet::new();
     for cut in &cuts {
         let id = &cut.execution.identifier;
@@ -194,17 +200,7 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
             let mut document = documents::get::response_at(context, scope, std::slice::from_ref(cut), &reader).await?;
             tracing::debug!(phase = "documents", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
             let phase = Instant::now();
-            let requests = plot_requests(&mut document)?;
-            let mut envelopes = list::snapshots_at(
-                &reader,
-                cut,
-                requests.iter().map(|plot| detail_request(plot, cut.frontier)).collect(),
-                context.settings.page_items,
-                context.host.now_ns(),
-                &context.host.identity().epoch,
-            )
-            .await?;
-            zoom::index(&requests, &mut envelopes);
+            let envelopes = capture_plots(Some(context), &reader, &mut document, Some(cut), bounds).await?;
             tracing::debug!(phase = "plots", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, plots = envelopes.len(), "Report Stage");
             Ok::<_, Error>((document, envelopes))
         };
@@ -319,14 +315,7 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
             ..Default::default()
         };
         let mut document = documents::get::response_at(context, scope, &cuts, &reader).await?;
-        let requests = plot_requests(&mut document)?;
-        let bounds = list::Bounds {
-            maximum: context.settings.page_items,
-            now_ns: context.host.now_ns(),
-            epoch: &context.host.identity().epoch,
-            message_bytes: None,
-        };
-        let envelopes = list::batch(Some(context), &reader, requests, None, bounds).await?;
+        let envelopes = capture_plots(Some(context), &reader, &mut document, None, bounds).await?;
         capture.plots = Some(plots::SnapshotsListResponse {
             envelopes,
             resolved_at: Some(resolved_at.clone()),
@@ -500,6 +489,57 @@ pub fn embedded(html: &[u8]) -> Result<host::ReportCapture> {
 
 /* === Private Functions === */
 
+/// Reads the Document's Plots at Its Cut. A Card Whose Declaration Cannot Be Plotted Shows Its Failure, as It Does Live,
+/// While Evidence the Host Cannot Read Fails the Capture.
+async fn capture_plots(
+    context: Option<&Context>, store: &Store, document: &mut host::DocumentsGetResponse, cut: Option<&ExecutionCut>,
+    bounds: list::Bounds<'_>,
+) -> Result<Vec<plots::PlotEnvelope>> {
+    let (mut requests, mut envelopes) = (Vec::new(), Vec::new());
+    // Halving a Refused Batch Finds the Refused Card and Keeps the Other Plots Reading Together, in Document Order.
+    let mut pending = vec![plot_requests(document)?];
+    while let Some(mut batch) = pending.pop() {
+        let reads = batch.iter().map(|plot| cut.map_or_else(|| plot.clone(), |cut| detail_request(plot, cut.frontier))).collect();
+        match list::batch(context, store, reads, cut, bounds).await {
+            Ok(read) => {
+                envelopes.extend(read);
+                requests.extend(batch);
+            }
+            Err(error) if !refused(&error) => return Err(error),
+            Err(error) if batch.len() == 1 => fail_plot(document, &batch[0], &error),
+            Err(_) => {
+                let rest = batch.split_off(batch.len() / 2);
+                pending.extend([rest, batch]);
+            }
+        }
+    }
+    if cut.is_some() {
+        zoom::index(&requests, &mut envelopes);
+    }
+    Ok(envelopes)
+}
+
+/// Whether a Plot Was Refused for What Its Card Declares.
+fn refused(error: &Error) -> bool {
+    matches!(error, Error::Invalid(_) | Error::Storage(dokime_storage::Error::Declaration(_)))
+}
+
+/// Every Card Sharing the Refused Request Shows the Failure in Place of Its Plot.
+fn fail_plot(document: &mut host::DocumentsGetResponse, request: &plots::PlotRequest, error: &Error) {
+    for frame in &mut document.frames {
+        if let Some(host::document_frame_frame::Kind::Binding(binding)) = frame.frame.as_mut().and_then(|frame| frame.kind.as_mut())
+            && let Some(result) = binding.result.as_mut()
+            && matches!(&result.kind, Some(host::document_binding_result::Kind::Plot(plot)) if plot.request.as_ref() == Some(request))
+        {
+            result.kind = Some(host::document_binding_result::Kind::Failure(host::DocumentCardFailure {
+                code: "plot_query_failed".into(),
+                message: error.to_string(),
+                budget: None,
+            }));
+        }
+    }
+}
+
 fn plot_requests(document: &mut host::DocumentsGetResponse) -> Result<Vec<plots::PlotRequest>> {
     let mut requests = Vec::new();
     let mut ids = BTreeMap::new();
@@ -582,6 +622,12 @@ async fn read_file(context: &Context, file: &FileReference) -> Result<host::Repo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dokime_protocol::model::{
+        ArithmeticExpression, ArithmeticOperator, DataExpression, FieldReference, Import, Origin, data_expression, origin,
+    };
+    use dokime_storage::{Execution, Sample};
+    use harmos_protocol::model::StreamDeclaration;
+    use prost_types::{DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet, field_descriptor_proto::Type};
 
     #[test]
     fn the_frozen_read_shares_one_budget_without_changing_the_authored_plot() {
@@ -638,5 +684,143 @@ mod tests {
         assert!(data.len() < capture.encoded_len());
         let html = format!(r#"<script id="hub-report-data">{data}</script>"#);
         assert_eq!(embedded(html.as_bytes()).unwrap(), capture);
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct Reading {
+        #[prost(double, tag = "1")]
+        value: f64,
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_card_that_cannot_be_plotted_fails_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let (store, _attached) = Store::open_attached(root.path()).await.unwrap();
+        let row = DescriptorProto {
+            name: Some("Reading".into()),
+            field: vec![FieldDescriptorProto {
+                name: Some("value".into()),
+                number: Some(1),
+                r#type: Some(Type::Double as i32),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let catalog = Declarations {
+            types: Some(FileDescriptorSet {
+                file: vec![FileDescriptorProto {
+                    name: Some("burst.proto".into()),
+                    package: Some("burst".into()),
+                    syntax: Some("proto3".into()),
+                    message_type: vec![row],
+                    ..Default::default()
+                }],
+            }),
+            streams: vec![StreamDeclaration {
+                id: "burst.temp".into(),
+                row: "burst.Reading".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let execution = Execution {
+            identifier: "execution".into(),
+            cycle: "cycle".into(),
+            origin: Some(Origin {
+                kind: Some(origin::Kind::Import(Import::default())),
+            }),
+            catalog: catalog.encode_to_vec(),
+            ..Default::default()
+        };
+        store.create(&execution).unwrap();
+        store.open_stream("execution", "burst.temp").unwrap();
+        let samples = [1, 2].map(|sequence| Sample {
+            stream: "burst.temp".into(),
+            sequence,
+            source_ns: sequence as i64 * 1_000_000_000,
+            row: Reading { value: sequence as f64 }.encode_to_vec(),
+            ..Default::default()
+        });
+        store.append_samples("execution", &samples).await.unwrap();
+        store.flush().await.unwrap();
+
+        let field = |field: &str| DataExpression {
+            kind: Some(data_expression::Kind::Stream(FieldReference {
+                identifier: "burst.temp".into(),
+                field: field.into(),
+            })),
+            ..Default::default()
+        };
+        let computed = DataExpression {
+            kind: Some(data_expression::Kind::Arithmetic(Box::new(ArithmeticExpression {
+                left: Some(Box::new(field("valu"))),
+                right: Some(Box::new(field("value"))),
+                operator: ArithmeticOperator::Add as i32,
+            }))),
+            ..Default::default()
+        };
+        let document = |execution: &str, cards: &[(&str, &DataExpression)]| host::DocumentsGetResponse {
+            frames: cards
+                .iter()
+                .map(|(id, y)| host::DocumentFrame {
+                    frame: Some(host::DocumentFrameFrame {
+                        kind: Some(host::document_frame_frame::Kind::Binding(host::DocumentBinding {
+                            source_id: (*id).into(),
+                            result: Some(host::DocumentBindingResult {
+                                kind: Some(host::document_binding_result::Kind::Plot(host::DocumentPlotDefinition {
+                                    request: Some(plots::PlotRequest {
+                                        plot_id: Some((*id).into()),
+                                        plot_type: PlotKind::TimeSeries as i32,
+                                        scope: Some(EvidenceScope {
+                                            execution_id: Some(execution.into()),
+                                            ..Default::default()
+                                        }),
+                                        y_expressions: vec![(*y).clone()],
+                                        ..Default::default()
+                                    }),
+                                    ..Default::default()
+                                })),
+                            }),
+                            ..Default::default()
+                        })),
+                    }),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let bounds = list::Bounds {
+            maximum: 100,
+            now_ns: 0,
+            epoch: "epoch",
+            message_bytes: None,
+        };
+        let (value, typo) = (field("value"), field("valu"));
+        let labelled = DataExpression { label: "Last".into(), ..value.clone() };
+        let cards = [("first", &value), ("typo", &typo), ("computed", &computed), ("same", &typo), ("last", &labelled)];
+        let mut captured = document("execution", &cards);
+        let cut = store.cut("execution").unwrap();
+        let envelopes = capture_plots(None, &store, &mut captured, Some(&cut), bounds).await.unwrap();
+        assert_eq!(envelopes.iter().map(|envelope| envelope.plot_id.as_str()).collect::<Vec<_>>(), ["first", "last"]);
+        let failures = captured
+            .frames
+            .iter()
+            .filter_map(|frame| match frame.frame.as_ref()?.kind.as_ref()? {
+                host::document_frame_frame::Kind::Binding(binding) => match binding.result.as_ref()?.kind.as_ref()? {
+                    host::document_binding_result::Kind::Failure(failure) => Some((binding.source_id.as_str(), failure.message.as_str())),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(failures.keys().copied().collect::<Vec<_>>(), ["computed", "same", "typo"]);
+        assert_eq!(failures["typo"], "Query Plot: Select a Declared Numeric Scalar Field burst.temp.valu");
+
+        // A Read the Host Cancels Still Fails the Whole Capture.
+        let (reader, cancellation) = store.read_session().unwrap();
+        drop(cancellation);
+        assert!(matches!(
+            capture_plots(None, &reader, &mut document("execution", &cards), Some(&cut), bounds).await,
+            Err(Error::Storage(_))
+        ));
     }
 }

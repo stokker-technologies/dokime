@@ -172,13 +172,13 @@ impl ValueGroup {
     fn absorb(&mut self, row: Input, aggregate: Option<Aggregate>, heat_strip: bool) -> Result<()> {
         if !row.y.is_finite() {
             if !missing(&row.scalar) && scalar::number(&row.scalar).is_none() {
-                return Err(Error::Data("Read Heat Strip: Select a Numeric Value Expression"));
+                return Err(Error::Declaration("Read Heat Strip: Select a Numeric Value Expression".into()));
             }
             return Ok(());
         }
         self.count += 1;
         for accumulator in &mut self.accumulators {
-            accumulator.push(row.position, &row.scalar).map_err(|error| Error::Invalid(error.to_string()))?;
+            accumulator.push(row.position, &row.scalar).map_err(|error| Error::Declaration(error.to_string().into()))?;
         }
         let replace = self.latest.as_ref().is_none_or(|previous| {
             let newer = (row.time, row.position) > (previous.time, previous.position);
@@ -201,7 +201,7 @@ impl ValueGroup {
 impl Store {
     pub fn cartesian_window(&self, request: KindWindow<'_>) -> Result<SummarizedRead> {
         if request.limit == 0 {
-            return Err(Error::Invalid("Read Cartesian Plot: Select a Positive Display Resolution".into()));
+            return Err(Error::Declaration("Read Cartesian Plot: Select a Positive Display Resolution".into()));
         }
         let mut groups = BTreeMap::<String, CartesianGroup>::new();
         let mut count = 0u64;
@@ -213,7 +213,7 @@ impl Store {
             let group = match groups.entry(scalar::text(&row.g)) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(_) if full => {
-                    return Err(Error::Invalid("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
+                    return Err(Error::Declaration("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
                 }
                 Entry::Vacant(entry) => entry.insert(CartesianGroup {
                     path: PathSummary::default(),
@@ -254,7 +254,7 @@ impl Store {
             let Input { time, x, y, c, g, .. } = row;
             points += 1;
             if points > request.limit {
-                return Err(Error::Invalid("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
+                return Err(Error::Declaration("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
             }
             let column = columns.entry(text(g)).or_default();
             column.instants.push(instant(time));
@@ -279,14 +279,14 @@ impl Store {
     }
     pub fn heat_strip_window(&self, request: KindWindow<'_>, reduction: Reduction) -> Result<CartesianRead> {
         if request.x.is_none() || request.limit == 0 {
-            return Err(Error::Data("Read Heat Strip: Select Cells and a Positive Display Budget"));
+            return Err(Error::Declaration("Read Heat Strip: Select Cells and a Positive Display Budget".into()));
         }
         let aggregate = match reduction {
             Reduction::Last => None,
             Reduction::Max => Some(Aggregate::Max),
             Reduction::Mean => Some(Aggregate::Mean),
             Reduction::Count => Some(Aggregate::Count),
-            _ => return Err(Error::Data("Read Heat Strip: Select Last, Max, Mean or Count")),
+            _ => return Err(Error::Declaration("Read Heat Strip: Select Last, Max, Mean or Count".into())),
         };
         let groups = self.instant_groups(&request, aggregate)?;
         let mut frame = PlotFrame {
@@ -312,7 +312,9 @@ impl Store {
                 raw += group.count;
                 let total = match group.latest {
                     Some(latest) => match group.accumulators.into_iter().next() {
-                        Some(accumulator) => accumulator.finish(&mut || Ok(())).map_err(|error| Error::Invalid(error.to_string()))?,
+                        Some(accumulator) => {
+                            accumulator.finish(&mut || Ok(())).map_err(|error| Error::Declaration(error.to_string().into()))?
+                        }
                         None => latest.scalar,
                     },
                     None => ScalarValue::Null,
@@ -346,7 +348,7 @@ impl Store {
                     let (facet, cell) = entry.key();
                     bytes = bytes.saturating_add(group_bytes(facet, cell, false).saturating_mul(width));
                     if full || bytes > budget {
-                        return Err(Error::Data("Read Grouped Plot: Narrow the Window or Select Fewer Cells and Facets"));
+                        return Err(Error::Declaration("Read Grouped Plot: Narrow the Window or Select Fewer Cells and Facets".into()));
                     }
                     entry.insert(ValueGroup::new(&row, reductions)?)
                 }
@@ -362,9 +364,9 @@ impl Store {
         let mut count = 0;
         for group in groups.into_values() {
             if unique && reductions.is_empty() && group.count > 1 {
-                return Err(Error::Invalid("Read Pie or Pareto Plot: Aggregate Duplicate Category Totals Explicitly".into()));
+                return Err(Error::Declaration("Read Pie or Pareto Plot: Aggregate Duplicate Category Totals Explicitly".into()));
             }
-            let row = group.latest.ok_or(Error::Data("Read Category Plot: Supply a Numeric Value"))?;
+            let row = group.latest.ok_or(Error::Declaration("Read Category Plot: Supply a Numeric Value".into()))?;
             let (n, traces) = columns.entry(text(row.g)).or_insert_with(empty);
             *n += group.count;
             count += group.count;
@@ -374,9 +376,9 @@ impl Store {
                     Some(a) => a.finish(&mut || Ok(()))?,
                     None => row.scalar.clone(),
                 };
-                let y = scalar::number(&total).ok_or(Error::Data("Read Category Total: Select a Numeric Aggregate"))?;
+                let y = scalar::number(&total).ok_or(Error::Declaration("Read Category Total: Select a Numeric Aggregate".into()))?;
                 if unique && (!y.is_finite() || y < 0.0) {
-                    return Err(Error::Invalid("Read Pie or Pareto Plot: Supply Finite Nonnegative Category Totals".into()));
+                    return Err(Error::Declaration("Read Pie or Pareto Plot: Supply Finite Nonnegative Category Totals".into()));
                 }
                 column.x.push(scalar::wire(&row.x)?);
                 column.y.push(NullableNumber { value: Some(y) });
@@ -442,7 +444,7 @@ impl Store {
                     return instant.groups.get_mut(&cell).unwrap().absorb(row, aggregate, true);
                 }
                 if intervals == 1 {
-                    return Err(Error::Data("Read Heat Strip: Select Fewer Cells and Facets"));
+                    return Err(Error::Declaration("Read Heat Strip: Select Fewer Cells and Facets".into()));
                 }
                 intervals /= 2;
                 for instant in std::mem::take(&mut slots).into_values() {
@@ -464,7 +466,7 @@ impl Store {
         &self, request: KindWindow<'_>, options: PlotIntervalOptions,
     ) -> Result<(PlotSigmaIntervalAnalysis, BTreeMap<String, PathSummary>)> {
         if !options.bin_width.is_finite() || options.bin_width <= 0.0 || !options.sigma.is_finite() || options.sigma <= 0.0 {
-            return Err(Error::Invalid("Query XY Sigma: Supply Positive Finite Bin Width and Sigma".into()));
+            return Err(Error::Declaration("Query XY Sigma: Supply Positive Finite Bin Width and Sigma".into()));
         }
         let width = options.bin_width;
         let mut paths = BTreeMap::<String, PathSummary>::new();
@@ -476,7 +478,7 @@ impl Store {
             let bin = (x / width).floor() as i64;
             let key = (text(row.g.clone()), bin);
             if !groups.contains_key(&key) && groups.len() >= request.limit {
-                return Err(Error::Data("increase sigma bin width or narrow the window"));
+                return Err(Error::Declaration("Evaluate Expression: Increase Sigma Bin Width or Narrow the Window".into()));
             }
             paths.entry(key.0.clone()).or_default().push(x, row.y);
             let entry = groups.entry(key).or_insert((row.g, 0, 0.0, 0.0, row.y, row.y));
@@ -497,7 +499,7 @@ impl Store {
             let (bin, group, n, mean, variance, min, max) = row?;
             points += 1;
             if points > request.limit {
-                return Err(Error::Invalid("Query XY Sigma: Increase Bin Width or Narrow the Window".into()));
+                return Err(Error::Declaration("Query XY Sigma: Increase Bin Width or Narrow the Window".into()));
             }
             let spread = options.sigma * variance.max(0.0).sqrt();
             let mut lower = mean - spread;
@@ -573,7 +575,7 @@ impl Store {
             || x_log && x_min <= 0.0
             || y_log && y_min <= 0.0
         {
-            return Err(Error::Invalid("Query Contour: Select Finite Increasing Bounds and Positive Logarithmic Axes".into()));
+            return Err(Error::Declaration("Query Contour: Select Finite Increasing Bounds and Positive Logarithmic Axes".into()));
         }
         // The data chooses the analysis grid. A small panel may draw a coarser grid
         // from the same rows, without another pass over the window.
@@ -687,7 +689,7 @@ impl Store {
             }
             let cells = row_keys.len().saturating_mul(column_keys.len());
             if cells == 0 || cells > request.limit {
-                return Err(Error::Invalid("Read Grid Chart: Select Fewer Rows or Columns to Fit One Complete Frame".into()));
+                return Err(Error::Declaration("Read Grid Chart: Select Fewer Rows or Columns to Fit One Complete Frame".into()));
             }
             let maximum_frames = request.limit / cells;
             let frame = frame_key(&row);
@@ -737,7 +739,7 @@ impl Store {
         let columns = axes(&definition.columns, 1);
         let frame_count = records.iter().map(|record| text(record.2.clone())).collect::<BTreeSet<_>>().len();
         if rows.len().saturating_mul(columns.len()).saturating_mul(frame_count) > request.limit {
-            return Err(Error::Invalid(
+            return Err(Error::Declaration(
                 "Read Grid Chart: Narrow the Window or Reduce Declared Cells and Frames to Fit the Resolution".into(),
             ));
         }
@@ -748,11 +750,11 @@ impl Store {
             let row = rows
                 .iter()
                 .position(|axis| axis.key == row)
-                .ok_or_else(|| Error::Invalid("Read Grid Chart: Declare Every Observed Row".into()))?;
+                .ok_or_else(|| Error::Declaration("Read Grid Chart: Declare Every Observed Row".into()))?;
             let column = columns
                 .iter()
                 .position(|axis| axis.key == column)
-                .ok_or_else(|| Error::Invalid("Read Grid Chart: Declare Every Observed Column".into()))?;
+                .ok_or_else(|| Error::Declaration("Read Grid Chart: Declare Every Observed Column".into()))?;
             let frame = match frame {
                 ScalarValue::Signed(time) if request.group.is_none() => instant(time),
                 value => text(value),
@@ -773,7 +775,7 @@ impl Store {
                     Some(data_expression::Kind::Stream(reference)) if reference.identifier == request.window.stream => {
                         Ok(reference.field.clone())
                     }
-                    _ => Err(Error::Invalid("Query Grid Highlight: Bind Row and Column Expressions to the Selected Stream".into())),
+                    _ => Err(Error::Declaration("Query Grid Highlight: Bind Row and Column Expressions to the Selected Stream".into())),
                 }
             };
             let row = field(highlight.row.as_ref())?;
@@ -825,7 +827,7 @@ impl Store {
         let window = &request.window;
         let maximum = options.input_samples.map_or(request.limit, |count| count as usize);
         if maximum < 2 || maximum > request.limit {
-            return Err(Error::Invalid(
+            return Err(Error::Declaration(
                 "Read Frequency Plot: Select at Least Two Input Samples Within the Configured Transform Input Bound".into(),
             ));
         }

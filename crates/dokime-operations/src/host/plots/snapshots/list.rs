@@ -89,6 +89,7 @@ const SPECTRUM_SAMPLES: usize = 1024;
 
 /* === Structs === */
 
+#[derive(Clone, Copy)]
 pub(crate) struct Bounds<'a> {
     pub maximum: usize,
     pub now_ns: i64,
@@ -304,8 +305,8 @@ async fn query(
             let pool = catalog
                 .pool
                 .clone()
-                .ok_or_else(|| Error::Invalid("Query Plot: Restore the Frozen Stream Descriptors".into()))?
-                .map_err(Error::Invalid)?;
+                .ok_or_else(|| Error::Precondition("Query Plot: Restore the Frozen Stream Descriptors".into()))?
+                .map_err(Error::Precondition)?;
             sources.insert(execution.to_owned(), Arc::new(PlotSource { cut, catalog, pool }));
         }
         let source = sources[execution].clone();
@@ -391,7 +392,7 @@ async fn query(
             break;
         };
         let (index, envelope) =
-            result.map_err(|source| Error::Invalid(format!("Query Plot: Restart After the Query Worker Failed: {source}")))??;
+            result.map_err(|source| Error::Unavailable(format!("Query Plot: Restart After the Query Worker Failed: {source}")))??;
         output[index] = Some(envelope);
     }
     requests
@@ -444,7 +445,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             .ok_or_else(|| Error::Invalid(format!("Query Plot: Select a Declared Stream {stream}")))?;
         Some(
             pool.get_message_by_name(&declaration.row)
-                .ok_or_else(|| Error::Invalid("Query Plot: Restore the Frozen Row Descriptor".into()))?,
+                .ok_or_else(|| Error::Precondition("Query Plot: Restore the Frozen Row Descriptor".into()))?,
         )
     };
     let kind = PlotKind::try_from(request.plot_type).map_err(|_| Error::Invalid("Query Plot: Select a Declared Plot Kind".into()))?;
@@ -1061,7 +1062,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 for (x, instant) in column.x.iter_mut().zip(&column.instants) {
                     let instant = instant
                         .parse::<prost_types::Timestamp>()
-                        .map_err(|_| Error::Invalid("Read Time Series: Restore Its Source Instants".into()))?;
+                        .map_err(|_| Error::Precondition("Read Time Series: Restore Its Source Instants".into()))?;
                     x.kind = Some(value::Kind::Number(seconds(
                         instant.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(instant.nanos)),
                     )));
