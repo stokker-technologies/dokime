@@ -23,6 +23,7 @@ use leptos::{html, prelude::*};
 use send_wrapper::SendWrapper;
 use std::time::Duration;
 use wasm_bindgen::{JsCast, prelude::Closure};
+use wasm_bindgen_futures::JsFuture;
 use web_sys::{IntersectionObserver, IntersectionObserverEntry};
 
 type Saved = &'static Report<'static>;
@@ -236,9 +237,13 @@ fn copyable((label, value): (String, Quantity)) -> AnyView {
     let spoken = format!("Copy {full}");
     let copied = full.clone();
     let copy = move || {
-        let _ = window().navigator().clipboard().write_text(&copied);
-        said.set(true);
-        set_timeout(move || said.set(false), Duration::from_millis(1200));
+        let written = JsFuture::from(window().navigator().clipboard().write_text(&copied));
+        leptos::task::spawn_local(async move {
+            if written.await.is_ok() {
+                said.set(true);
+                set_timeout(move || said.set(false), Duration::from_millis(1200));
+            }
+        });
     };
     let enter = copy.clone();
     let name = label.clone();

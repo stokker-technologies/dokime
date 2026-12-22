@@ -46,7 +46,9 @@ impl Line {
             weight: self.weight,
             ..font(self.family.clone())
         });
-        size * LINE - text.baseline_offset(id, size, size * LINE)
+        // The platforms disagree on the descent's sign, so it is taken as a distance here.
+        let descent = text.descent(id, size).abs();
+        (size * LINE - text.ascent(id, size) + descent) / 2.
     }
 
     fn render(&self, text: SharedString) -> Div {
@@ -92,8 +94,8 @@ impl FoldTitle {
             size: 0.875,
         };
         let icon = if self.open { IconName::ChevronDown } else { IconName::ChevronRight };
-        // The small icon is 0.875rem and its chevron is drawn a quarter of that above its edge.
-        let inset = cx.theme().font_size * (0.875 * 0.25);
+        // The small icon is 0.875rem and its chevron is drawn a third of that above its edge.
+        let inset = cx.theme().font_size * (0.875 / 3.);
         h_flex()
             .items_end()
             .gap_2()

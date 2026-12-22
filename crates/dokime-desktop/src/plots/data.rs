@@ -832,7 +832,7 @@ impl Render for Statistics {
         if table.rows.is_empty() {
             return div().into_any_element();
         }
-        let mut width = 10.;
+        let mut width = 8.;
         let columns = std::iter::once("Trace")
             .chain(table.columns.iter().map(String::as_str))
             .map(|label| {

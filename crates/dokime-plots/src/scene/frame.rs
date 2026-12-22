@@ -351,8 +351,9 @@ pub(super) fn marker_height(axes: &Axes) -> f32 {
 pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option<[f32; 2]>, theme: &Theme) {
     let a = map.area;
     let top = if axes.markers.is_empty() { a.y } else { a.y - ROW };
-    // Limit labels stay inside the plot area, away from the axis titles: a band's under its upper
-    // edge, or at the edge of the area nearest to a band out of view. Close ones stack.
+    // Limit labels stay inside the plot area, away from the axis titles: a band's above it, or
+    // under its upper edge where the label would leave the area, or at the edge of the area nearest
+    // to a band out of view. Close ones stack.
     let mut taken: Vec<f32> = vec![];
     for band in &axes.bands {
         let y = map.sy(project(band.max, axes.log_y));
@@ -364,7 +365,8 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
             });
         }
         if !band.label.is_empty() && y.is_finite() {
-            let mut at = (y + 2.).clamp(a.y + 2., (a.bottom() - ROW).max(a.y + 2.));
+            let above = y - ROW;
+            let mut at = if above < a.y { y + 2. } else { above }.clamp(a.y + 2., (a.bottom() - ROW).max(a.y + 2.));
             while let Some(other) = taken.iter().find(|other| (**other - at).abs() < ROW) {
                 at = other + ROW + 0.5;
             }
