@@ -32,7 +32,6 @@ from dokime_sdk.templates import Field, Observer, Stream, TestTemplate, step
 
 
 class Attempt(Stream):
-    identifier = "probe"
     count: Field[int] = Field("Attempts")
 
 
@@ -42,17 +41,17 @@ class FailingObserverStory(IsolatedAsyncioTestCase):
         self.assertEqual(outcome.termination, Termination.COMPLETED, outcome.reason)
 
         # The First Sample Is Missing, and the Operator Reads Which Observer Failed, Why and When It Recovered.
-        rows = [row.value.count async for page in execution.samples("probe.probe", row_type=Attempt).pages() for row in page]
+        rows = [row.value.count async for page in execution.samples(Attempt).pages() for row in page]
         self.assertEqual(rows, [2])
         failed, recovered = sorted(notes, key=lambda note: "Recovered" in note.message)
-        self.assertIn("Observer probe.probe Failed; Its Samples Stay a Hole Until It Recovers", failed.message)
-        self.assertIn("Observer probe.probe Recovered; Its Hole of 1 Samples Is Recorded as a Gap", recovered.message)
+        self.assertIn("Observer probe.attempt Failed; Its Samples Stay a Hole Until It Recovers", failed.message)
+        self.assertIn("Observer probe.attempt Recovered; Its Hole of 1 Samples Is Recorded as a Gap", recovered.message)
         self.assertTrue(all("Probe Disconnected" in note.message and note.author == "probe" for note in notes))
 
     async def test_a_strict_observer_fails_the_execution_at_its_first_failed_sample(self) -> None:
         _, outcome, notes = await self._run(strict_samples=True)
         self.assertEqual(outcome.termination, Termination.INTERRUPTED, outcome.reason)
-        self.assertIn("probe.probe", outcome.reason)
+        self.assertIn("probe.attempt", outcome.reason)
         self.assertIn("Probe Disconnected", outcome.reason)
         self.assertEqual(notes, [])
 
