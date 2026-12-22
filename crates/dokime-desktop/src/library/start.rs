@@ -378,10 +378,17 @@ impl Form {
         }))
     }
 
-    /// Two columns of fields while the dialog is wide enough and the density isn't Touch.
+    /// Two columns of fields while the dialog is wide enough and the density isn't Touch, three
+    /// for many parameters.
     fn columns(&self, cx: &App) -> u16 {
         let touch = matches!(cx.try_global::<crate::settings_page::file::Density>(), Some(crate::settings_page::file::Density::Touch));
-        if touch || self.width < cx.theme().font_size * 44. || self.editor.parameters().count() < 2 { 1 } else { 2 }
+        let rem = cx.theme().font_size;
+        match self.editor.parameters().count() {
+            _ if touch || self.width < rem * 44. => 1,
+            0 | 1 => 1,
+            7.. if self.width >= rem * 54. => 3,
+            _ => 2,
+        }
     }
     fn footer(&self, cx: &Context<Self>) -> Div {
         // The body keeps a scrollbar gutter, so the footer ends on the same right edge as its rows.

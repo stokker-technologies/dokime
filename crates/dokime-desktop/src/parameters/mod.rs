@@ -14,6 +14,7 @@ use component::{
     h_flex,
     input::{Input, InputState},
     switch::Switch,
+    tooltip::Tooltip,
     v_flex,
 };
 use dokime_client_internal::{RegisteredSelectionParametersEntry, SelectionValues};
@@ -45,43 +46,54 @@ impl Editor {
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &Entity<InputState>> {
         self.0.iter().map(|(_, input)| input)
     }
-    /// The parameter fields in `columns` columns. Each field stacks its label, its control (a
-    /// switch for flags) and any hints, so controls line up whatever the label's length.
+    /// The parameter fields in `columns` columns. Each field is two lines: its label with what it
+    /// accepts muted at the right end, then its control (a switch for flags).
     pub(crate) fn render(&self, error: Option<(&str, &str)>, busy: bool, columns: u16, shown: &[usize], cx: &App) -> Div {
-        div().grid().grid_cols(columns).gap_x_6().gap_y_2().children(shown.iter().filter_map(|&i| self.0.get(i).map(|f| (i, f))).map(
+        div().grid().grid_cols(columns).gap_x_4().gap_y_2().children(shown.iter().filter_map(|&i| self.0.get(i).map(|f| (i, f))).map(
             |(i, (p, input))| {
                 let flag = p.r#type() == ValueType::Boolean && p.choices.is_empty();
                 let mut hints = if flag { vec![] } else { format::parameter_choices(p) };
                 if let Some((_, hint)) = format::expansion(p) {
                     hints.push(hint.into())
                 }
-                if let Some(min) = p.min {
-                    hints.push(format!("Minimum {min}"))
+                match (p.min, p.max) {
+                    (Some(min), Some(max)) => hints.push(format!("{min} – {max}")),
+                    (Some(min), None) => hints.push(format!("≥ {min}")),
+                    (None, Some(max)) => hints.push(format!("≤ {max}")),
+                    (None, None) => {}
                 }
-                if let Some(max) = p.max {
-                    hints.push(format!("Maximum {max}"))
-                }
+                let hint = SharedString::from(hints.join(" · "));
                 let raw = input.read(cx).value().trim().to_lowercase();
-                let mut reset = div().w_8().flex_shrink_0();
-                if !raw.is_empty() {
+                let reset = (!raw.is_empty()).then(|| {
                     let input = input.clone();
-                    reset = reset.child(
-                        Button::new(("reset", i))
-                            .min_h(crate::settings_page::control_height(cx))
-                            .small()
-                            .ghost()
-                            .disabled(busy)
-                            .icon(Icon::empty().path("icons/undo-2.svg"))
-                            .tooltip("Reset to Default")
-                            .on_click(move |_, w, cx| input.update(cx, |s, cx| s.set_value("", w, cx))),
-                    );
-                }
+                    Button::new(("reset", i))
+                        .xsmall()
+                        .ghost()
+                        .disabled(busy)
+                        .icon(Icon::empty().path("icons/undo-2.svg"))
+                        .tooltip("Reset to Default")
+                        .on_click(move |_, w, cx| input.update(cx, |s, cx| s.set_value("", w, cx)))
+                });
                 let unit = format::symbol(&p.unit);
                 let label = h_flex()
                     .gap_1()
                     .text_sm()
                     .child(div().min_w_0().line_clamp(2).child(label(p)))
-                    .children((!unit.is_empty()).then(|| div().flex_none().text_color(cx.theme().muted_foreground).child(unit)));
+                    .children((!unit.is_empty()).then(|| div().flex_none().text_color(cx.theme().muted_foreground).child(unit)))
+                    .children((!hint.is_empty()).then(|| {
+                        // A long list of choices is cut off here and reads in full on hover.
+                        let full = hint.clone();
+                        div()
+                            .id(("accepts", i))
+                            .flex_1()
+                            .min_w_16()
+                            .truncate()
+                            .text_xs()
+                            .text_right()
+                            .text_color(cx.theme().muted_foreground)
+                            .tooltip(move |w, cx| Tooltip::new(full.clone()).build(w, cx))
+                            .child(hint)
+                    }));
                 let field = if p.r#type() == ValueType::File {
                     // A file input states its default; the host resolves it when the run starts.
                     let name = match p.expression.as_ref().and_then(|e| e.kind.as_ref()) {
@@ -125,34 +137,21 @@ impl Editor {
                     });
                     // The switch sits where a text field's box would, under the label.
                     v_flex().gap_0p5().child(label).child(
-                        h_flex()
-                            .min_h(crate::settings_page::control_height(cx))
-                            .gap_1()
-                            .items_center()
-                            .child(div().flex_1().min_w_0().child(switch))
-                            .child(reset),
+                        h_flex().min_h(crate::settings_page::control_height(cx)).gap_1().items_center().child(switch).children(reset),
                     )
                 } else {
                     v_flex().gap_0p5().child(label).child(
-                        h_flex()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(input).min_h(crate::settings_page::control_height(cx)).disabled(busy)),
-                            )
-                            .child(reset),
+                        Input::new(input)
+                            .min_h(crate::settings_page::control_height(cx))
+                            .disabled(busy)
+                            .when_some(reset, |input, reset| input.suffix(reset)),
                     )
                 };
-                field
-                    .min_w_0()
-                    .children(
-                        error
-                            .filter(|(id, _)| p.metadata.as_ref().is_some_and(|m| m.identifier == *id))
-                            .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
-                    )
-                    .children((!hints.is_empty()).then(|| div().text_xs().text_color(cx.theme().muted_foreground).child(hints.join(" · "))))
+                field.min_w_0().children(
+                    error
+                        .filter(|(id, _)| p.metadata.as_ref().is_some_and(|m| m.identifier == *id))
+                        .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
+                )
             },
         ))
     }
