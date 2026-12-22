@@ -184,7 +184,7 @@ impl Cycle {
             return;
         };
         let node = self.selected.as_deref().and_then(|key| plan.rows.iter().find(|r| r.key() == key));
-        // A case that has run opens its own view: its parameters and notes, and its executions.
+        // A case that has run opens its own view: its parameters and its executions.
         let case = node.is_none().then(|| case_runs(plan, self.selected.as_deref()).first().map(|n| n.case.clone())).flatten();
         // Nothing in an ended execution or a sealed cycle is editable, notes included.
         let ended = node.is_some_and(|n| n.sealed()) || plan.cycle.sealed;
@@ -228,7 +228,7 @@ impl Cycle {
             };
             self.overview = Some(cx.new(|cx| crate::document::Document::new(self.session.clone(), scope, w, cx)));
         }
-        if let Some(notes) = self.evidence.as_ref().map(|e| e.read(cx).notes.clone()) {
+        if let Some(notes) = self.evidence.as_ref().and_then(|e| e.read(cx).notes.clone()) {
             notes.update(cx, |notes, cx| notes.set_read_only(ended, cx));
         }
         cx.notify()
@@ -662,7 +662,7 @@ impl Cycle {
     }
 
     /// A case that has run: its name and latest status, Re-Run, its executions (a row opens
-    /// one), then the case's parameters and notes.
+    /// one), then the case's parameters.
     fn case_view(&self, plan: &Plan, runs: &[&Node], cx: &Context<Self>) -> Div {
         use components::{Cell, Column, CompactTable, Row, Width};
         let first = runs[0];

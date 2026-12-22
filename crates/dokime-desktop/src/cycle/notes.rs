@@ -8,10 +8,7 @@
 
 use super::*;
 use component::input::{InputEvent, Textarea, TextareaState};
-use dokime_sdk::{
-    AnnotationOwner, AnnotationOwnerOwner, ExecutionNoteOwner, NoteWritable, OperatorNote, PlannedCaseNoteOwner,
-    annotation_owner_owner::Kind,
-};
+use dokime_sdk::{AnnotationOwner, AnnotationOwnerOwner, ExecutionNoteOwner, NoteWritable, OperatorNote, annotation_owner_owner::Kind};
 
 pub(super) struct Notes {
     session: Entity<Session>,
@@ -30,13 +27,10 @@ struct Editor {
     error: Option<String>,
 }
 impl Notes {
-    pub fn new(session: Entity<Session>, cycle_id: String, case_id: String, id: Option<String>, cx: &mut Context<Self>) -> Self {
-        let kind = match id {
-            Some(execution_id) => Kind::Execution(ExecutionNoteOwner { cycle_id, execution_id }),
-            None => Kind::PlannedCase(PlannedCaseNoteOwner { cycle_id, case_id }),
-        };
+    pub fn new(session: Entity<Session>, cycle_id: String, execution_id: String, cx: &mut Context<Self>) -> Self {
+        let kind = Some(Kind::Execution(ExecutionNoteOwner { cycle_id, execution_id }));
         let owner = AnnotationOwner {
-            owner: Some(AnnotationOwnerOwner { kind: Some(kind) }),
+            owner: Some(AnnotationOwnerOwner { kind }),
         };
         let selection = api::AnnotationSelection {
             owner: Some(owner.clone()),
@@ -313,7 +307,7 @@ impl Render for Notes {
         }
         components::Section {
             title: "Operator Notes".into(),
-            subtitle: "Observations and context for this case.".into(),
+            subtitle: "Observations and context for this execution.".into(),
             actions: vec![],
             body: body.into_any_element(),
         }
