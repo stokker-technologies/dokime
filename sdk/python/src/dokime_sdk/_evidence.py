@@ -98,6 +98,9 @@ class RecordsQuery[T: Payload]:
         step: str = "",
         row_type: type[T] | None = None,
     ) -> "RecordsQuery[T]":
+        template = execution._client.plugins._templates.get(execution.case.template)
+        if template is not None and not isinstance(declaration, str):
+            declaration = template.record(declaration)
         name, row_type = _selector(execution, declaration, row_type)
 
         async def decode(payload: bytes) -> T:
@@ -107,6 +110,7 @@ class RecordsQuery[T: Payload]:
 
     @classmethod
     def _for_context(cls, context: "Context", declaration: Record[T], *, step: str = "") -> "RecordsQuery[T]":
+        declaration = context._template.record(declaration)
         name = context._resolve(declaration)
 
         async def decode(payload: bytes) -> T:

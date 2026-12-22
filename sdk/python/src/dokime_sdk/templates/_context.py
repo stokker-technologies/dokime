@@ -15,7 +15,7 @@ from collections import ChainMap
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, overload
 
 # Third Party Imports
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -36,6 +36,7 @@ from .._transfers import publish_artifact
 from .._values import Artifact, File, Note, Scalar, Statistics, Termination, decode
 from ._captures import Capture, CaptureResult, Environment, Source
 from ._documents import Section
+from ._observers import LogMatch, TextObserver
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -124,8 +125,14 @@ class Context(operations.Context):
         )
         return response.ordinal
 
-    def records[T: Payload](self, declaration: Record[T], *, step: Callable[..., object] | None = None) -> "RecordsQuery[T]":
-        self._resolve(declaration)
+    @overload
+    def records[T: Payload](self, declaration: Record[T], *, step: Callable[..., object] | None = None) -> "RecordsQuery[T]": ...
+
+    @overload
+    def records(self, declaration: type[TextObserver], *, step: Callable[..., object] | None = None) -> "RecordsQuery[LogMatch]": ...
+
+    def records(self, declaration: Any, *, step: Callable[..., object] | None = None) -> "RecordsQuery[Any]":
+        """Read a Record's Rows, or a Text Observer's Matches."""
         return RecordsQuery._for_context(self, declaration, step=self._resolve(step) if step is not None else "")
 
     async def statistics(

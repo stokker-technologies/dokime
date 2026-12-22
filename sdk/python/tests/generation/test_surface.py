@@ -22,7 +22,7 @@ import dokime_sdk.operations
 import dokime_sdk.templates
 from dokime_sdk import Case, Client, Cycle, Execution, Gap, Outcome, Plugin, Progress, StreamRow, Suite
 from dokime_sdk.operations import Context, Model, Request, Resource, Setting, Settings, StreamSubscription, Visibility, operation
-from dokime_sdk.templates import Parameter, Parameters, Record, TestTemplate, criterion, step
+from dokime_sdk.templates import LogMatch, Parameter, Parameters, Record, Source, TestTemplate, TextObserver, criterion, step
 
 # Type Checking Imports
 
@@ -64,6 +64,10 @@ class ConfirmationParameters(Parameters):
     attempts = Parameter.integer("Attempts", default=1)
 
 
+class DeviceLog(TextObserver):
+    source = Source.host("/var/log/device.log")
+
+
 class ConfirmationTestTemplate(TestTemplate):
     parameters = ConfirmationParameters
     records = (CONFIRMATION,)
@@ -75,6 +79,7 @@ class ConfirmationTestTemplate(TestTemplate):
         assert_type(ctx.parameters(ConfirmationParameters).attempts, int)
         await ctx.record(CONFIRMATION, True)
         assert_type(await ctx.records(CONFIRMATION, step=self.confirm).last(), bool)
+        assert_type(await ctx.records(DeviceLog).last(), LogMatch)
 
     @criterion("Confirmed")
     async def confirmed(self, ctx: dokime_sdk.templates.Context) -> bool:
