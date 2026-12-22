@@ -19,7 +19,8 @@ pub(super) struct Evidence {
     session: Entity<Session>,
     pub key: String,
     document: Entity<Document>,
-    pub(super) notes: Entity<notes::Notes>,
+    /// Notes belong to an execution, so a case without a selected one shows none.
+    pub(super) notes: Option<Entity<notes::Notes>>,
     parameters: Entity<Projection<Lines>>,
     steps: Option<Entity<Projection<Vec<StepLine>>>>,
 }
@@ -38,7 +39,7 @@ impl Evidence {
             case_id: if id.is_none() { case.clone() } else { String::new() },
         };
         let document = cx.new(|cx| Document::new(session.clone(), scope, window, cx));
-        let notes = cx.new(|cx| notes::Notes::new(session.clone(), cycle.clone(), case.clone(), id.clone(), cx));
+        let notes = id.clone().map(|id| cx.new(|cx| notes::Notes::new(session.clone(), cycle.clone(), id, cx)));
         let steps = id.clone().map(|id| Projection::load(session, &[Change::Runtime], move |h| data::steps(h, id.clone()), cx));
         let definitions = std::sync::Arc::new(tokio::sync::OnceCell::new());
         let parameters = Projection::load(
@@ -208,7 +209,7 @@ impl Render for Evidence {
                     .as_ref()
                     .map(|p| Self::section("Steps & Criteria", "Execution order, status and elapsed time.", p, Self::steps, cx)),
             )
-            .child(self.notes.clone())
+            .children(self.notes.clone())
             .child(self.document.clone())
     }
 }
