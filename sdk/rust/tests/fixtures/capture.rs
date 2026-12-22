@@ -37,17 +37,21 @@ use dokime::{Setting, SettingKind};
 /* === Structs === */
 
 #[derive(dokime::Parameters)]
-#[dokime(package = "capture")]
 struct Device {
+    #[dokime(label = "Root Folder", default = "")]
     root: String,
+    #[dokime(label = "Reports Folder", default = "")]
     reports: String,
 }
 
 #[derive(dokime::Record)]
-#[dokime(package = "capture")]
+#[dokime(package = "capture", label = "Captured")]
 struct Captured {
+    #[dokime(label = "Files")]
     files: u32,
+    #[dokime(label = "Bytes", unit = "B")]
     bytes: u64,
+    #[dokime(label = "Gaps")]
     gaps: u32,
 }
 
@@ -70,8 +74,7 @@ impl Default for DeviceLogObserver {
     }
 }
 
-impl Sampling for DeviceLogObserver {
-    type Row = i64;
+impl Schedule for DeviceLogObserver {
     const INTERVAL: Duration = Duration::from_millis(20);
 }
 
@@ -91,16 +94,13 @@ impl TextObserver for DeviceLogObserver {
 /* === Private Functions === */
 
 fn main() -> Result<()> {
-    let template = |id: &str, label: &str, steps: Vec<Step>, streams: Vec<TemplateStream>| Template {
-        id: id.into(),
+    let template = |id: &str, label: &str, steps: Vec<Step>, observers: Vec<ObserverType>| Template {
+        identifier: id.into(),
         label: label.into(),
-        records: vec![captured().into()],
-        parameters: TemplateParameters::of(Device {
-            root: String::new(),
-            reports: String::new(),
-        }),
+        records: vec![Captured::record().into()],
+        parameters: TemplateParameters::of::<Device>(),
         steps,
-        streams,
+        observers,
         ..Template::of::<()>()
     };
     let templates = vec![
@@ -123,12 +123,7 @@ fn main() -> Result<()> {
             vec![Step::new("Start", mirror), Step::new("Rewrite", rewrite), Step::new("Stop", stop)],
             vec![],
         ),
-        template(
-            "watch",
-            "Watch the Device Log",
-            vec![Step::new("Watch", watch)],
-            vec![TemplateStream::text_observer::<DeviceLogObserver>()],
-        ),
+        template("watch", "Watch the Device Log", vec![Step::new("Watch", watch)], vec![ObserverType::text::<DeviceLogObserver>()]),
         template("ssh", "Copy Over SSH", vec![Step::new("Copy", ssh)], vec![]),
     ];
     let interval = Setting {
@@ -144,13 +139,13 @@ fn main() -> Result<()> {
         required: false,
     };
     let suite = Suite {
-        id: "capture.capture".into(),
+        identifier: "capture.capture".into(),
         label: "Capture".into(),
         templates,
         ..Suite::of::<()>()
     };
     Plugin {
-        id: "capture".into(),
+        identifier: "capture".into(),
         label: "Capture".into(),
         settings: vec![interval],
         suites: vec![suite],
@@ -159,17 +154,13 @@ fn main() -> Result<()> {
     .run()
 }
 
-fn captured() -> Record<Captured> {
-    Record::new("captured", "Captured")
-}
-
 async fn record(ctx: &Context, result: CaptureResult) -> Result<()> {
     let value = Captured {
         files: result.artifacts.len() as u32,
         bytes: result.artifacts.iter().map(|artifact| artifact.size_bytes).sum(),
         gaps: result.gaps.len() as u32,
     };
-    ctx.record(&captured(), value).await?;
+    ctx.record(value).await?;
     Ok(())
 }
 
@@ -247,11 +238,12 @@ async fn stop(ctx: &Context) -> Result<()> {
 async fn watch(ctx: &Context) -> Result<()> {
     // The Observer's Follow Starts at the Log's End on Its First Sample, So the Device Writes Only After One.
     let pause = Duration::from_millis(20);
-    while ctx.statistics(DeviceLogObserver::identifier(), "").read().await?.is_none_or(|statistics| statistics.count == 0) {
+    let hits = DeviceLogObserver::stream().field(LogHits::hits());
+    while ctx.statistics(hits.clone()).read().await?.is_none_or(|statistics| statistics.count == 0) {
         ctx.sleep(pause).await?;
     }
     append(&Path::new(&ctx.parameters::<Device>()?.root).join("device.log"), b"ERROR 42\nINFO ready\n")?;
-    while ctx.records(&DeviceLogObserver::matches()).count().await? == 0 {
+    while ctx.records(DeviceLogObserver::matches()).count().await? == 0 {
         ctx.sleep(pause).await?;
     }
     Ok(())

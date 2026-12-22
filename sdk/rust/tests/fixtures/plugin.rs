@@ -29,7 +29,7 @@ use dokime::operations::{Context, Operation};
 use dokime::pages::{Act, Page, PageAction, PageFuture, PageSection, PluginActionReply, PluginStatus, Status};
 use dokime::plugin::{Plugin, State};
 use dokime::sync::{SyncFile, SyncFiles, SyncFuture, SyncPage, SyncStore};
-use dokime::{Error, Metadata, Result, SecretDeclaration, Visibility};
+use dokime::{Error, Result, Secret, Visibility};
 
 /* === Constants === */
 
@@ -139,21 +139,24 @@ impl SyncFiles for FolderFiles {
 }
 
 /// The Secret the Fixture Page Saves Itself.
-const TOKEN: &str = "example.token";
+const TOKEN: Secret = Secret {
+    required: false,
+    ..Secret::new("Example Token", "example.token")
+};
 
 impl Act for Account {
     fn act<'a>(&'a self, context: &'a Context) -> PageFuture<'a, PluginActionReply> {
         Box::pin(async move {
             match self {
                 Self::SignIn => {
-                    context.save_secret(TOKEN, "tester").await?;
+                    context.save_secret(&TOKEN, "tester").await?;
                     Ok(PluginActionReply {
                         open_url: "https://example.com/sign-in".into(),
                         message: "Finish signing in".into(),
                     })
                 }
                 Self::SignOut => {
-                    context.delete_secret(TOKEN).await?;
+                    context.delete_secret(&TOKEN).await?;
                     Ok(PluginActionReply::default())
                 }
             }
@@ -164,7 +167,7 @@ impl Act for Account {
 impl Status for Signed {
     fn status<'a>(&'a self, context: &'a Context) -> PageFuture<'a, PluginStatus> {
         Box::pin(async move {
-            Ok(match context.secret(TOKEN).await {
+            Ok(match context.secret(&TOKEN).await {
                 Ok(token) => PluginStatus {
                     summary: format!("Signed in as {}", String::from_utf8_lossy(&token)),
                     attention: false,
@@ -194,7 +197,7 @@ fn main() -> Result<()> {
     let paged = env::var_os("DOKIME_PAGE_FIXTURE").is_some();
     let account = PageSection {
         description: "Sign in to the example service.".into(),
-        secrets: vec![TOKEN.into()],
+        secrets: vec![TOKEN],
         actions: vec![
             PageAction {
                 label: "Sign In".into(),
@@ -210,18 +213,9 @@ fn main() -> Result<()> {
         status: Some(Arc::new(Signed)),
         ..PageSection::new("Account")
     };
-    let token = SecretDeclaration {
-        metadata: Some(Metadata {
-            identifier: TOKEN.into(),
-            label: "Example Token".into(),
-            ..Default::default()
-        }),
-        required: false,
-        default: None,
-    };
     Plugin {
         state: State::new(ExamplePlugin { greeting: "Ready".into() }),
-        secrets: if paged { vec![token] } else { Vec::new() },
+        secrets: if paged { vec![TOKEN] } else { Vec::new() },
         page: paged.then(|| Page { sections: vec![account] }),
         operations: vec![ping],
         store: env::var_os("DOKIME_SYNC_FIXTURE_ROOT").map(|root| SyncStore {

@@ -32,7 +32,7 @@ use prost_types::Timestamp;
 use crate::context::{self, Executions};
 use crate::plugin::HostRoot;
 use crate::templates::Environment;
-use crate::{Named, Record, Result};
+use crate::{Metadata, Named, Record, Result, SecretDeclaration};
 
 /* === Constants === */
 
@@ -76,6 +76,20 @@ pub struct Setting {
     pub required: bool,
 }
 
+/// A secret the plugin reads with `ctx.secret(&TOKEN)`, as in
+/// `const TOKEN: Secret = Secret::new("Remote API Token", "api_token");`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Secret {
+    pub label: &'static str,
+    /// The name it has in the host's Secret Storage.
+    pub identifier: &'static str,
+    pub description: &'static str,
+    /// Whether the plugin cannot work without it.
+    pub required: bool,
+    /// Stored when the host registers the plugin while Secret Storage lacks it.
+    pub default: Option<&'static str>,
+}
+
 // An Operation Cannot Manufacture an Execution Context.
 pub struct Context {
     inner: context::Context,
@@ -102,6 +116,33 @@ pub trait SettingType: Sized {
 }
 
 /* === Implementations === */
+
+impl Secret {
+    pub const fn new(label: &'static str, identifier: &'static str) -> Self {
+        Self {
+            label,
+            identifier,
+            description: "",
+            required: true,
+            default: None,
+        }
+    }
+}
+
+impl From<Secret> for SecretDeclaration {
+    fn from(secret: Secret) -> Self {
+        Self {
+            metadata: Some(Metadata {
+                identifier: secret.identifier.into(),
+                label: secret.label.into(),
+                description: secret.description.into(),
+                ..Default::default()
+            }),
+            required: secret.required,
+            default: secret.default.map(Into::into),
+        }
+    }
+}
 
 impl From<Setting> for model::SettingDeclaration {
     fn from(setting: Setting) -> Self {
@@ -244,14 +285,14 @@ impl Context {
     pub async fn cancelled(&self) -> String {
         self.inner.cancelled().await
     }
-    pub async fn secret(&self, identifier: &str) -> Result<Vec<u8>> {
-        self.inner.secret(identifier).await
+    pub async fn secret(&self, secret: &Secret) -> Result<Vec<u8>> {
+        self.inner.secret(secret).await
     }
-    pub async fn save_secret(&self, identifier: &str, value: &str) -> Result<()> {
-        self.inner.save_secret(identifier, value).await
+    pub async fn save_secret(&self, secret: &Secret, value: &str) -> Result<()> {
+        self.inner.save_secret(secret, value).await
     }
-    pub async fn delete_secret(&self, identifier: &str) -> Result<()> {
-        self.inner.delete_secret(identifier).await
+    pub async fn delete_secret(&self, secret: &Secret) -> Result<()> {
+        self.inner.delete_secret(secret).await
     }
     /// Write one record, as in `ctx.record(Trip { reason: reading.fault })`.
     pub async fn record<T: Record>(&self, value: T) -> Result<u64> {

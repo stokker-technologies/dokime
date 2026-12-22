@@ -31,11 +31,14 @@ pub mod capture;
 
 /* === Structs === */
 
-#[derive(dokime::Message)]
-#[dokime(package = "resources.v1")]
+#[derive(dokime::Stream)]
+#[dokime(package = "resources.v1", identifier = "state", label = "Resource State")]
 pub struct ResourceState {
+    #[dokime(label = "Device Present Before")]
     pub before: bool,
+    #[dokime(label = "Device Present")]
     pub present: bool,
+    #[dokime(label = "Devices Dropped")]
     pub dropped: u64,
 }
 

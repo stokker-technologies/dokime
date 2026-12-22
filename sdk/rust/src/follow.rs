@@ -539,7 +539,7 @@ mod tests {
     #[test]
     fn text_observers_declare_their_match_record_under_the_python_identity() -> Result<()> {
         let declarations = Plugin {
-            id: "probe".into(),
+            identifier: "probe".into(),
             observers: vec![ObserverType::text::<HTTPErrorLogObserver>()],
             ..Plugin::of::<()>("1.0.0")
         }
@@ -555,7 +555,7 @@ mod tests {
         // A Pattern That Does Not Compile Fails the Declaration.
         assert!(
             Plugin {
-                id: "probe".into(),
+                identifier: "probe".into(),
                 observers: vec![ObserverType::text::<BrokenObserver>()],
                 ..Plugin::of::<()>("1.0.0")
             }
@@ -569,7 +569,7 @@ mod tests {
     fn binary_observers_refuse_sources_that_can_select_several_files() {
         assert!(
             Plugin {
-                id: "probe".into(),
+                identifier: "probe".into(),
                 observers: vec![ObserverType::binary::<TraceObserver>()],
                 ..Plugin::of::<()>("1.0.0")
             }

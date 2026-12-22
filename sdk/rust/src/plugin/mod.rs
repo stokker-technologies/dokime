@@ -48,13 +48,12 @@ use ::harmos::{Visibility, plugin as native};
 use tokio::{runtime::Builder, signal};
 
 // Local Imports
-use crate::SecretDeclaration;
 use crate::SecretsDeclarations;
 use crate::SettingsDeclarations;
 use crate::context::{self, Executions};
 use crate::message::Wire;
 use crate::operation::{self, Operation};
-use crate::operations;
+use crate::operations::{self, Secret};
 use crate::pages::Page;
 use crate::requests::Request;
 use crate::resource::{Resource, Resources};
@@ -86,7 +85,7 @@ struct Finalize(Executions);
 
 /// A product plugin; compose it with `..Plugin::of::<T>(version)`. Composition is inert until declaration validation or serve.
 pub struct Plugin {
-    pub id: String,
+    pub identifier: String,
     pub label: String,
     pub description: String,
     pub tags: Vec<String>,
@@ -107,7 +106,7 @@ pub struct Plugin {
     pub lanes: Vec<Lane>,
     pub resources: Vec<PluginResource>,
     pub settings: Vec<Setting>,
-    pub secrets: Vec<SecretDeclaration>,
+    pub secrets: Vec<Secret>,
     /// The shared store this plugin offers, through which hosts sync sealed executions.
     pub store: Option<SyncStore>,
     /// The settings page this plugin composes for itself, in place of the generic settings list.
@@ -147,7 +146,7 @@ struct Assembly {
     records: Vec<RecordType>,
     settings: Vec<SettingDeclaration>,
     resources: Resources,
-    secrets: Vec<SecretDeclaration>,
+    secrets: Vec<Secret>,
     lanes: Vec<Lane>,
     registrations: Vec<stream::Registration>,
     errors: Vec<String>,
@@ -218,7 +217,7 @@ impl Assembled {
             .iter()
             .flat_map(|suite| {
                 let identifier = suite.definition.metadata.as_ref().expect("Suite Metadata").identifier.clone();
-                suite.templates.iter().map(move |template| (template.marker, identifier.clone(), template.id().into()))
+                suite.templates.iter().map(move |template| (template.marker, identifier.clone(), template.identifier().into()))
             })
             .collect()
     }
@@ -348,11 +347,6 @@ impl Assembled {
         self.assembly.settings.push(setting);
         self
     }
-    /// Declare a Secret Read by Its Identifier; Its `default` Is Stored When the Host Registers the Plugin While Secret Storage Lacks It.
-    fn secret(mut self, secret: SecretDeclaration) -> Self {
-        self.assembly.secrets.push(secret);
-        self
-    }
     // Select One Template and What an In-Process Host Needs to Run It.
     pub(crate) fn into_testing(self, template: &str) -> Result<Selected> {
         let this = self.with_requirements();
@@ -366,7 +360,7 @@ impl Assembled {
         self.selected_streams()?;
         let mut selected = Vec::new();
         for suite in self.assembly.suites {
-            selected.extend(suite.templates.into_iter().filter(|candidate| candidate.id() == template));
+            selected.extend(suite.templates.into_iter().filter(|candidate| candidate.identifier() == template));
         }
         if selected.len() != 1 {
             return Err(Error::Invalid(format!("Test Template: Declare Exactly One Template {template}")));
@@ -461,7 +455,7 @@ impl Assembled {
             suites.iter().filter_map(|suite| suite.definition.metadata.as_ref().map(|metadata| metadata.identifier.as_str())),
             "Suite",
         )?;
-        validate_names(suites.iter().flat_map(|suite| suite.templates.iter().map(|template| template.id())), "Template")?;
+        validate_names(suites.iter().flat_map(|suite| suite.templates.iter().map(|template| template.identifier())), "Template")?;
         validate_names(records.iter().map(RecordType::identifier), "Record")?;
         validate_names(
             prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())),
@@ -475,21 +469,15 @@ impl Assembled {
             )?;
             validate_names(prompt.actions.iter().map(|action| action.identifier.as_str()), "Prompt Action")?;
         }
-        validate_names(
-            secrets.iter().map(|secret| secret.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str())),
-            "Secret",
-        )?;
-        let invalid = |secret: &&SecretDeclaration| secret.default.as_deref().is_some_and(|value| value.is_empty() || value.contains('\0'));
-        if let Some(secret) = secrets.iter().find(invalid) {
-            let identifier = secret.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str());
+        validate_names(secrets.iter().map(|secret| secret.identifier), "Secret")?;
+        let invalid = |secret: &&Secret| secret.default.is_some_and(|value| value.is_empty() || value.contains('\0'));
+        if let Some(Secret { identifier, .. }) = secrets.iter().find(invalid) {
             return Err(Error::Invalid(format!("Declare Secret {identifier}: Supply a Nonempty Default Without NUL, or None")));
         }
-        let secret_names = secrets
-            .iter()
-            .filter_map(|secret| secret.metadata.as_ref().map(|metadata| metadata.identifier.clone()))
-            .collect::<HashSet<_>>();
+        let secret_names = secrets.iter().map(|secret| secret.identifier.to_owned()).collect::<HashSet<_>>();
         inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(metadata))))?;
         if !secrets.is_empty() {
+            let secrets = secrets.into_iter().map(Into::into).collect();
             inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(SecretsDeclarations { secrets }))))?;
         }
         let mut executions = Executions::new(state, secret_names);
@@ -542,7 +530,7 @@ impl Assembled {
 impl Plugin {
     pub fn of<T>(version: impl Into<String>) -> Self {
         Self {
-            id: authoring::code_name::<T>(true),
+            identifier: authoring::code_name::<T>(true),
             label: authoring::type_label::<T>(),
             description: String::new(),
             tags: Vec::new(),
@@ -569,7 +557,7 @@ impl Plugin {
 
     pub(crate) fn assemble(self) -> Assembled {
         let metadata = Metadata {
-            identifier: self.id,
+            identifier: self.identifier,
             label: self.label,
             description: self.description,
             tags: self.tags,
@@ -592,7 +580,7 @@ impl Plugin {
             assembled = assembled.setting(setting.into());
         }
         for secret in self.secrets {
-            assembled = assembled.secret(secret);
+            assembled.assembly.secrets.push(secret);
         }
         for producer in self.streams {
             assembled = assembled.producer(producer);
@@ -789,7 +777,7 @@ mod tests {
             ..Operation::new("example.measure", Visibility::Public, async |_: &Context, value: f64| Ok(value))
         };
         let declarations = Plugin {
-            id: "example".into(),
+            identifier: "example".into(),
             lanes: vec![instrument],
             operations: vec![operation],
             ..Plugin::of::<()>("1.0.0")
@@ -807,7 +795,7 @@ mod tests {
             ..Operation::new("example.measure", Visibility::Public, async |_: &Context, value: f64| Ok(value))
         };
         let plugin = Plugin {
-            id: "example".into(),
+            identifier: "example".into(),
             operations: vec![operation],
             ..Plugin::of::<()>("1.0.0")
         };
@@ -818,7 +806,7 @@ mod tests {
     #[test]
     fn lifecycle_hooks_are_inert_protected_operations_with_final_identity() -> Result<()> {
         let declarations = Plugin {
-            id: "author".into(),
+            identifier: "author".into(),
             initialize: Some(Lifecycle::new(async |_| panic!("Inspecting Declarations Entered Initialize"))),
             finalize: Some(Lifecycle::new(async |_| panic!("Inspecting Declarations Entered Finalize"))),
             ..Plugin::of::<()>("1.0.0")
@@ -837,7 +825,7 @@ mod tests {
     fn default_host_requirements_preserve_protocol_operation_kinds() -> Result<()> {
         // Compose the Complete Default Inventory Without Starting a Host.
         let declarations = Plugin {
-            id: "requirements".into(),
+            identifier: "requirements".into(),
             ..Plugin::of::<()>("1.0.0")
         }
         .declarations()?;

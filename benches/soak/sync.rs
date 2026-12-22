@@ -88,14 +88,14 @@ pub async fn start(
     client.plugins.settings.set(IDENTIFIER, values, current.revision).await?;
     let secret = SecretWritable {
         metadata: Some(Metadata {
-            identifier: CLIENT_SECRET.into(),
+            identifier: CLIENT_SECRET.identifier.into(),
             label: "Fabric App Secret".into(),
             ..Default::default()
         }),
         value: Some(SECRET.into()),
     };
     let generation = client.secrets.list().await?.generation;
-    client.secrets.set(CLIENT_SECRET, secret, generation.to_be_bytes().to_vec()).await?;
+    client.secrets.set(CLIENT_SECRET.identifier, secret, generation.to_be_bytes().to_vec()).await?;
     let settings = client.settings.get().await?;
     let value = dokime_client_internal::ApplicationSettings {
         sync: Some(SyncSettings {

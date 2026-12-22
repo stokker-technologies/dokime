@@ -98,6 +98,9 @@ impl Stated {
 /// Implements `Parameters`, and `Default` for a Struct Whose Every Parameter Has a Default or Is Optional.
 pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let (name, sdk) = (&input.ident, sdk_path(input)?);
+    if let Some(attr) = input.attrs.iter().find(|attr| attr.path().is_ident("dokime")) {
+        return Err(syn::Error::new_spanned(attr, "Remove This Attribute: Only a Parameter's Own Field Takes One"));
+    }
     let Data::Struct(data) = &input.data else {
         return Err(syn::Error::new_spanned(input, "Parameters Require a Struct"));
     };

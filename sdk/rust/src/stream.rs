@@ -628,19 +628,19 @@ mod tests {
     /// A Plugin Whose One Template Waits Three Milliseconds While Its Observer Samples.
     fn waiting(observer: ObserverType) -> Plugin {
         let template = Template {
-            id: "sample".into(),
+            identifier: "sample".into(),
             observers: vec![observer],
             steps: vec![Step {
-                id: "sample".into(),
+                identifier: "sample".into(),
                 ..Step::new("Sample", async |context: &Context| context.sleep(Duration::from_millis(3)).await)
             }],
             ..Template::of::<()>()
         };
         Plugin {
-            id: "observer".into(),
+            identifier: "observer".into(),
             state: crate::plugin::State::new(State { value: 23 }),
             suites: vec![Suite {
-                id: "observer.capture".into(),
+                identifier: "observer.capture".into(),
                 templates: vec![template],
                 ..Suite::of::<()>()
             }],
@@ -698,7 +698,7 @@ mod tests {
             ..documents::Document::new("Probe")
         };
         let template = Template {
-            id: "probe".into(),
+            identifier: "probe".into(),
             observers: vec![ObserverType::of::<HTTPProbeObserver>()],
             execution_document: Some(document.clone().into()),
             cycle_document: Some(document.into()),
@@ -706,9 +706,9 @@ mod tests {
         };
         // The Template's Own Declaration Registers the Observer; the Plugin Need Not Repeat It.
         let declarations = Plugin {
-            id: "probe".into(),
+            identifier: "probe".into(),
             suites: vec![Suite {
-                id: "probe.probe".into(),
+                identifier: "probe.probe".into(),
                 templates: vec![template],
                 ..Suite::of::<()>()
             }],

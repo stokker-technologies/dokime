@@ -25,7 +25,7 @@ use prost_types::Timestamp;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::testing::{Answer, Evaluated, Harness, Logged, Prompted};
+use dokime::testing::{Answer, Case, Evaluated, Harness, Logged, Prompted};
 use dokime::{ExecutionProgressValue, PromptAction, Severity, Termination, Value, value::Kind};
 
 /* === Constants === */
@@ -37,22 +37,26 @@ use dokime::{ExecutionProgressValue, PromptAction, Severity, Termination, Value,
 /* === Structs === */
 
 #[derive(dokime::Parameters)]
-#[dokime(package = "oven")]
 struct Setpoint {
+    #[dokime(label = "Setpoint", unit = "°C", default = 85.0)]
     celsius: f64,
+    #[dokime(label = "Hold Time", unit = "s", default = 2)]
     hold_s: u32,
 }
 
-#[derive(dokime::Row)]
+#[derive(dokime::Stream)]
 #[dokime(package = "oven")]
 struct Temperature {
+    #[dokime(label = "Temperature", unit = "°C")]
     celsius: f64,
 }
 
 #[derive(dokime::Record)]
 #[dokime(package = "oven")]
 struct Soaked {
+    #[dokime(label = "Temperature", unit = "°C")]
     celsius: f64,
+    #[dokime(label = "Door Confirmed")]
     confirmed: bool,
 }
 
@@ -69,14 +73,13 @@ struct OvenTemperature;
 
 /* === Implementations === */
 
-impl Sampling for OvenTemperature {
-    type Row = Temperature;
-    const IDENTIFIER: Option<&'static str> = Some("temperature");
-    const LABEL: Option<&'static str> = Some("Temperature");
+impl Schedule for OvenTemperature {
     const INTERVAL: Duration = Duration::from_millis(500);
 }
 
 impl Observer for OvenTemperature {
+    type Streams = Temperature;
+
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Temperature> {
         Ok(Temperature { celsius: ctx.get::<Oven>()?.celsius })
     }
@@ -92,11 +95,11 @@ fn plugin() -> Plugin {
         ..Prompt::new("door", "Door", "Is the Door Closed?")
     };
     let soak = Template {
-        id: "soak".into(),
+        identifier: "soak".into(),
         label: "Soak".into(),
-        records: vec![Record::<Soaked>::new("soaked", "Soaked").into()],
+        records: vec![Soaked::record().into()],
         prompts: vec![door],
-        parameters: TemplateParameters::of(Setpoint { celsius: 85.0, hold_s: 2 }),
+        parameters: TemplateParameters::of::<Setpoint>(),
         initialize: Some(Handler::new(async |ctx: &Context| {
             ctx.set(Oven {
                 celsius: ctx.parameters::<Setpoint>()?.celsius,
@@ -104,21 +107,21 @@ fn plugin() -> Plugin {
             Ok(())
         })),
         steps: vec![Step {
-            id: "soak".into(),
+            identifier: "soak".into(),
             ..Step::new("Soak", soak)
         }],
         criteria: vec![Criterion {
-            id: "held".into(),
+            identifier: "held".into(),
             ..Criterion::new("Held Setpoint", held)
         }],
         cleanup: Some(Handler::new(async |ctx: &Context| ctx.log(Severity::Info, format!("{:?}", ctx.termination())).await)),
-        streams: vec![TemplateStream::observer::<OvenTemperature>()],
+        observers: vec![ObserverType::of::<OvenTemperature>()],
         ..Template::of::<()>()
     };
     Plugin {
-        id: "oven".into(),
+        identifier: "oven".into(),
         suites: vec![Suite {
-            id: "oven.oven".into(),
+            identifier: "oven.oven".into(),
             label: "Oven".into(),
             templates: vec![soak],
             ..Suite::of::<()>()
@@ -139,12 +142,12 @@ async fn soak(ctx: &Context) -> Result<()> {
         celsius: ctx.get::<Oven>()?.celsius,
         confirmed: door.action == "closed",
     };
-    ctx.record(&Record::<Soaked>::new("soaked", "Soaked"), soaked).await?;
+    ctx.record(soaked).await?;
     Ok(())
 }
 
 async fn held(ctx: &Context) -> Result<bool> {
-    let statistics = ctx.statistics("temperature", "celsius").step(soak).read().await?.unwrap_or_default();
+    let statistics = ctx.statistics(Temperature::celsius()).step(soak).read().await?.unwrap_or_default();
     Ok(statistics.count == 4
         && statistics.mean
             == Some(Value {
@@ -176,14 +179,14 @@ async fn author_soaks_an_oven_without_a_host() -> Result<()> {
     );
 
     // The Sleep Grants One Window of Every Sample Due by Its End, Inside the Step.
-    let samples = report.samples::<Temperature>("oven.temperature")?;
+    let samples = report.samples(Temperature::stream())?;
     let times = samples.iter().map(|sample| (sample.at.seconds, sample.at.nanos)).collect::<Vec<_>>();
     assert_eq!(times, [(0, 500_000_000), (1, 0), (1, 500_000_000), (2, 0)]);
     assert!(samples.iter().all(|sample| sample.step == "oven.oven.soak.soak" && sample.value.celsius == 85.0));
     assert_eq!(report.now(), Timestamp { seconds: 2, nanos: 0 });
 
     // Records, Progress and Cleanup Logs Are Inspected as Typed Values.
-    let soaked = report.records::<Soaked>("oven.oven.soak.soaked")?;
+    let soaked = report.records(Soaked::record())?;
     assert_eq!(soaked.len(), 1);
     assert_eq!((soaked[0].celsius, soaked[0].confirmed), (85.0, true));
     assert!(matches!(report.progress(), Some(ExecutionProgressValue { completed: 1, total: 1, .. })));
@@ -198,7 +201,7 @@ async fn author_soaks_an_oven_without_a_host() -> Result<()> {
 
     // Answer the Prompt Programmatically and Change the Parameters for a Failing Run.
     let report = Harness {
-        parameters: TemplateParameters::of(Setpoint { celsius: 40.0, hold_s: 0 }),
+        parameters: Case::of(Setpoint { celsius: 40.0, hold_s: 0 }),
         answers: vec![Answer::new("oven.oven.soak.door", "cancel")],
         ..Harness::new(plugin(), "oven.oven.soak")
     }
@@ -208,7 +211,7 @@ async fn author_soaks_an_oven_without_a_host() -> Result<()> {
     assert!(!report.passed());
     assert!(report.criteria().is_empty());
     assert_eq!(report.prompts()[0].action, "cancel");
-    assert!(report.samples::<Temperature>("oven.temperature")?.is_empty());
+    assert!(report.samples(Temperature::stream())?.is_empty());
     assert_eq!(report.logs()[0].message, format!("{:?}", Some(Termination::Failed)));
     Ok(())
 }

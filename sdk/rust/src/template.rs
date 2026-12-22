@@ -62,7 +62,7 @@ pub type Materializer = Arc<dyn Fn(TestCase, &HashMap<String, Value>) -> Result<
 /// One procedure step; compose it with `..Step::new(label, handler)`.
 #[derive(Clone)]
 pub struct Step {
-    pub id: String,
+    pub identifier: String,
     pub label: String,
     pub description: String,
     pub handler: Action<()>,
@@ -74,7 +74,7 @@ pub struct Step {
 /// One pass or fail criterion; compose it with `..Criterion::new(label, handler)`.
 #[derive(Clone)]
 pub struct Criterion {
-    pub id: String,
+    pub identifier: String,
     pub label: String,
     pub description: String,
     pub handler: Action<bool>,
@@ -85,7 +85,7 @@ pub struct Criterion {
 /// An inert template; compose it with `..Template::of::<T>()`. Its materializer never creates execution resources.
 pub struct Template {
     pub kind: TemplateKind,
-    pub id: String,
+    pub identifier: String,
     pub label: String,
     pub description: String,
     pub tags: Vec<String>,
@@ -183,7 +183,7 @@ impl Step {
         H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
     {
         Self {
-            id: code_name::<H>(false),
+            identifier: code_name::<H>(false),
             label: label.into(),
             description: String::new(),
             handler: operation::action(handler),
@@ -195,7 +195,7 @@ impl Step {
 
     fn metadata(&self) -> Metadata {
         Metadata {
-            identifier: self.id.clone(),
+            identifier: self.identifier.clone(),
             label: self.label.clone(),
             description: self.description.clone(),
             ..Default::default()
@@ -209,7 +209,7 @@ impl Criterion {
         H: for<'a> AsyncFn(&'a Context) -> Result<bool> + Send + Sync + 'static,
     {
         Self {
-            id: code_name::<H>(false),
+            identifier: code_name::<H>(false),
             label: label.into(),
             description: String::new(),
             handler: operation::action(handler),
@@ -220,7 +220,7 @@ impl Criterion {
 
     fn metadata(&self) -> Metadata {
         Metadata {
-            identifier: self.id.clone(),
+            identifier: self.identifier.clone(),
             label: self.label.clone(),
             description: self.description.clone(),
             ..Default::default()
@@ -258,7 +258,7 @@ impl Template {
     pub fn of<T: 'static>() -> Self {
         Self {
             kind: TemplateKind(TypeId::of::<T>()),
-            id: code_name::<T>(true),
+            identifier: code_name::<T>(true),
             label: crate::authoring::type_label::<T>(),
             description: String::new(),
             tags: Vec::new(),
@@ -283,13 +283,13 @@ impl Template {
             marker: self.kind.0,
             definition: TestCaseTemplate {
                 metadata: Some(Metadata {
-                    identifier: self.id.clone(),
+                    identifier: self.identifier.clone(),
                     label: self.label,
                     description: self.description,
                     ..Default::default()
                 }),
-                materialize: build_identifier(&self.id, "materialize", false),
-                cleanup: Some(build_identifier(&self.id, "cleanup", false)),
+                materialize: build_identifier(&self.identifier, "materialize", false),
+                cleanup: Some(build_identifier(&self.identifier, "cleanup", false)),
                 parameters: self.parameters.0,
                 parameter_groups: self.parameter_groups,
                 execution_document: self.execution_document,
@@ -336,19 +336,19 @@ impl Template {
 }
 
 impl Composed {
-    pub(crate) fn id(&self) -> &str {
+    pub(crate) fn identifier(&self) -> &str {
         &self.definition.metadata.as_ref().expect("Template Metadata").identifier
     }
 
     pub(crate) fn bind(mut self, suite: &str) -> Self {
-        if let Err(error) = validate_names([self.id()], "Template") {
+        if let Err(error) = validate_names([self.identifier()], "Template") {
             self.errors.push(error.to_string());
         }
         if let Err(error) = validate_names(
             self.steps
                 .iter()
-                .map(|step| step.id.as_str())
-                .chain(self.criteria.iter().map(|criterion| criterion.id.as_str()))
+                .map(|step| step.identifier.as_str())
+                .chain(self.criteria.iter().map(|criterion| criterion.identifier.as_str()))
                 .chain(self.records.iter().map(RecordType::identifier))
                 .chain(self.prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.streams.iter().map(String::as_str)),
@@ -356,16 +356,16 @@ impl Composed {
         ) {
             self.errors.push(error.to_string());
         }
-        let local = self.id().to_owned();
+        let local = self.identifier().to_owned();
         let identifier = build_identifier(suite, &local, false);
         self.definition.metadata.as_mut().expect("Template Metadata").identifier = identifier.clone();
         self.definition.materialize = build_identifier(&identifier, "materialize", false);
         self.definition.cleanup = Some(build_identifier(&identifier, "cleanup", false));
         for step in &mut self.steps {
-            step.id = build_identifier(&identifier, &step.id, false);
+            step.identifier = build_identifier(&identifier, &step.identifier, false);
         }
         for criterion in &mut self.criteria {
-            criterion.id = build_identifier(&identifier, &criterion.id, false);
+            criterion.identifier = build_identifier(&identifier, &criterion.identifier, false);
         }
         for record in &mut self.records {
             record.rename(|local| build_identifier(&identifier, local, false));
@@ -412,7 +412,7 @@ impl Composed {
         if !self.errors.is_empty() {
             return Err(Error::Invalid(self.errors.join("; ")));
         }
-        let template = build_identifier(self.id(), "", false);
+        let template = build_identifier(self.identifier(), "", false);
         let mut recorded = records.clone();
         for record in self.records.iter().map(RecordType::identifier) {
             // A Record the Plugin Also Writes Is the Plugin's, as in Context::record.
@@ -442,15 +442,15 @@ impl Composed {
         validate_names(
             self.steps
                 .iter()
-                .map(|step| step.id.as_str())
-                .chain(self.criteria.iter().map(|criterion| criterion.id.as_str()))
+                .map(|step| step.identifier.as_str())
+                .chain(self.criteria.iter().map(|criterion| criterion.identifier.as_str()))
                 .chain(self.records.iter().map(RecordType::identifier))
                 .chain(self.prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.streams.iter().map(String::as_str)),
             "Template Member",
         )?;
-        validate_names(self.steps.iter().map(|step| step.id.as_str()), "Step")?;
-        validate_names(self.criteria.iter().map(|criterion| criterion.id.as_str()), "Criterion")?;
+        validate_names(self.steps.iter().map(|step| step.identifier.as_str()), "Step")?;
+        validate_names(self.criteria.iter().map(|criterion| criterion.identifier.as_str()), "Criterion")?;
         validate_names(
             self.definition
                 .parameters
@@ -466,7 +466,7 @@ impl Composed {
         };
         let mut steps = Vec::new();
         for step in self.steps {
-            let operation = step.id.clone();
+            let operation = step.identifier.clone();
             case.steps.push(model::Step {
                 metadata: Some(step.metadata()),
                 operation: operation.clone(),
@@ -476,7 +476,7 @@ impl Composed {
         }
         let mut criteria = Vec::new();
         for criterion in self.criteria {
-            let operation = criterion.id.clone();
+            let operation = criterion.identifier.clone();
             case.criteria.push(model::Criterion {
                 metadata: Some(criterion.metadata()),
                 operation: operation.clone(),

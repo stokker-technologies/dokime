@@ -23,7 +23,7 @@ use ::harmos::{Visibility, plugin};
 
 use crate::context::Executions;
 use crate::message::Wire;
-use crate::operations::{self, Context};
+use crate::operations::{self, Context, Secret};
 use crate::wire::model::{Metadata, PluginAction, PluginActionRequest, PluginPage, PluginPageSection, PluginStatusRequest};
 use crate::{Result, authoring, operation};
 
@@ -48,8 +48,8 @@ pub struct PageSection {
     pub description: String,
     /// Identifiers of the plugin's declared settings shown here.
     pub settings: Vec<String>,
-    /// Identifiers of the plugin's declared secrets shown here.
-    pub secrets: Vec<String>,
+    /// The plugin's declared secrets shown here.
+    pub secrets: Vec<Secret>,
     pub actions: Vec<PageAction>,
     pub status: Option<Arc<dyn Status>>,
 }
@@ -103,7 +103,7 @@ impl Page {
                     ..Default::default()
                 }),
                 settings: section.settings,
-                secrets: section.secrets,
+                secrets: section.secrets.iter().map(|secret| secret.identifier.into()).collect(),
                 ..Default::default()
             };
             if let Some(status) = section.status {

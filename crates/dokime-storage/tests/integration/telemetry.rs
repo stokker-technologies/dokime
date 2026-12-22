@@ -1903,7 +1903,8 @@ async fn telemetry_at_records_leaves_out_samples_older_than_the_tolerance() -> R
             .await?;
     }
     let cut = store.cut("execution")?;
-    let held = |milliseconds: Option<u64>| FieldReference::new("readings").field("value").at("status", milliseconds.map(Duration::from_millis));
+    let held =
+        |milliseconds: Option<u64>| FieldReference::new("readings").field("value").at("status", milliseconds.map(Duration::from_millis));
     for (expression, count) in [
         (held(None), 3),
         (held(Some(500)), 2),

@@ -836,7 +836,7 @@ mod tests {
             let observed = Arc::new(Mutex::new(Vec::new()));
             let cleanup_observed = observed.clone();
             let template = Template {
-                id: "partial".into(),
+                identifier: "partial".into(),
                 initialize: Some(Handler::new(async move |context: &Context| {
                     context.set(37_u32);
                     if cancelled {
@@ -845,7 +845,7 @@ mod tests {
                     Err(Error::Invalid("Initialize: Connect the Device".into()))
                 })),
                 steps: vec![Step {
-                    id: "unreachable".into(),
+                    identifier: "unreachable".into(),
                     ..Step::new("Unreachable", async |_: &Context| panic!("A Failed Initialization Cannot Run Steps"))
                 }],
                 cleanup: Some(Handler::new(async move |context: &Context| {
@@ -855,9 +855,9 @@ mod tests {
                 ..Template::of::<()>()
             };
             let plugin = Plugin {
-                id: "fixture".into(),
+                identifier: "fixture".into(),
                 suites: vec![Suite {
-                    id: "fixture.fixture".into(),
+                    identifier: "fixture.fixture".into(),
                     templates: vec![template],
                     ..Suite::of::<()>()
                 }],

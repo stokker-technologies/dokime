@@ -31,6 +31,14 @@ use dokime::{Error, Result, ResultStatus, connect};
 
 /* === Structs === */
 
+/// The Record the Shared Story's Plugin Wrote.
+#[derive(Debug, PartialEq, dokime::Record)]
+#[dokime(package = "capture", label = "Confirmation")]
+struct Confirmation {
+    #[dokime(label = "Accepted")]
+    accepted: bool,
+}
+
 /* === Enums === */
 
 /* === Traits === */
@@ -52,13 +60,13 @@ async fn main() -> Result<()> {
     // Read the Sealed Outcome and Frozen Typed Records.
     let outcome = execution.seal().await?;
     assert_eq!(outcome.status, ResultStatus::Passed);
-    let records = execution.records::<bool>("capture.confirmation.confirmation");
+    let records = execution.records::<Confirmation>("capture.confirmation.confirmation");
     assert_eq!(records.count().await?, 1);
-    assert!(records.last().await?);
-    assert_eq!(records.all().await?, [true]);
+    assert!(records.last().await?.accepted);
+    assert_eq!(records.all().await?, [Confirmation { accepted: true }]);
     let rows = records.rows().await?;
     assert_eq!(rows.len(), 1);
-    assert!(rows[0].value);
+    assert!(rows[0].value.accepted);
     assert!(rows[0].timestamp.is_some());
 
     // Download Both Retained Archives Through Verified Transfers.

@@ -35,6 +35,13 @@ pub struct CaptureSuite;
 pub struct ExamplePlugin;
 pub struct ConfirmationTestTemplate;
 
+#[derive(Clone, Debug, PartialEq, dokime::Record)]
+#[dokime(package = "example", label = "Confirmation")]
+pub struct Confirmation {
+    #[dokime(label = "Accepted")]
+    pub accepted: bool,
+}
+
 /* === Enums === */
 
 /* === Traits === */
@@ -42,12 +49,9 @@ pub struct ConfirmationTestTemplate;
 /* === Implementations === */
 
 impl ConfirmationTestTemplate {
-    pub fn confirmation() -> Record<bool> {
-        Record::of(Self::confirmation, "Confirmation")
-    }
     pub fn template() -> Template {
         Template {
-            records: vec![Self::confirmation().into()],
+            records: vec![Confirmation::record().into()],
             steps: vec![Step::new("Confirm", Self::confirm)],
             criteria: vec![Criterion::new("Confirmed", Self::confirmed)],
             ..Template::of::<Self>()
@@ -55,11 +59,11 @@ impl ConfirmationTestTemplate {
     }
     async fn confirm(ctx: &Context) -> Result<()> {
         let answer = ctx.prompt("Continue?", &["Yes", "No"]).await?;
-        ctx.record(&Self::confirmation(), answer == "Yes").await?;
+        ctx.record(Confirmation { accepted: answer == "Yes" }).await?;
         Ok(())
     }
     async fn confirmed(ctx: &Context) -> Result<bool> {
-        ctx.records(&Self::confirmation()).step(Self::confirm).last().await
+        Ok(ctx.records(Confirmation::record()).step(Self::confirm).last().await?.accepted)
     }
 }
 
@@ -67,7 +71,7 @@ impl ConfirmationTestTemplate {
 
 pub fn plugin() -> Plugin {
     let capture = Suite {
-        id: "example.capture".into(),
+        identifier: "example.capture".into(),
         templates: vec![ConfirmationTestTemplate::template()],
         ..Suite::of::<CaptureSuite>()
     };
@@ -83,7 +87,7 @@ pub fn plugin() -> Plugin {
 
 #[cfg(test)]
 mod tests {
-    use super::{CaptureSuite, ConfirmationTestTemplate, ExamplePlugin, plugin};
+    use super::{CaptureSuite, Confirmation, ConfirmationTestTemplate, ExamplePlugin, plugin};
     use dokime::RecordContracts;
     use dokime::encoding::Message;
     use dokime::prelude::*;
@@ -114,73 +118,76 @@ mod tests {
             value: bool,
         }
         // The Plugin's Record Shares Its Local Name With the Step That Writes It.
-        fn reading() -> Record<i64> {
-            Record::new("read", "Reading")
+        #[derive(Clone, Debug, PartialEq, dokime::Record)]
+        #[dokime(package = "example", identifier = "read", label = "Reading")]
+        struct Reading {
+            #[dokime(label = "Value")]
+            value: i64,
         }
+
         async fn read(ctx: &Context) -> Result<()> {
-            ctx.record(&reading(), 7).await?;
+            ctx.record(Reading { value: 7 }).await?;
             let value = ctx.plugin::<State>()?.value;
-            ctx.record(&ConfirmationTestTemplate::confirmation(), value).await?;
+            ctx.record(Confirmation { accepted: value }).await?;
             Ok(())
         }
         let confirmed = Criterion {
-            id: "confirmed".into(),
+            identifier: "confirmed".into(),
             ..Criterion::new("Confirmed", async |ctx: &Context| {
-                let reading = reading();
-                let readings = ctx.records(&reading).step(read);
-                let kept = readings.last().await? == 7 && readings.rows().await?.len() == 1;
-                Ok(kept && ctx.records(&ConfirmationTestTemplate::confirmation()).last().await?)
+                let readings = ctx.records(Reading::record()).step(read);
+                let kept = readings.last().await?.value == 7 && readings.rows().await?.len() == 1;
+                Ok(kept && ctx.records(Confirmation::record()).last().await?.accepted)
             })
         };
         let template = Template {
-            records: vec![ConfirmationTestTemplate::confirmation().into()],
+            records: vec![Confirmation::record().into()],
             steps: vec![Step::new("Read", read)],
             criteria: vec![confirmed],
             ..Template::of::<ConfirmationTestTemplate>()
         };
         let suite = Suite {
-            id: "example.renamed".into(),
+            identifier: "example.renamed".into(),
             templates: vec![template],
             ..Suite::of::<CaptureSuite>()
         };
         let plugin = Plugin {
             state: dokime::plugin::State::new(State { value: true }),
-            records: vec![reading().into()],
+            records: vec![Reading::record().into()],
             suites: vec![suite],
             ..Plugin::of::<ExamplePlugin>("0.1.0")
         };
         let report = Harness::new(plugin, "example.renamed.confirmation").run().await?;
         assert!(report.passed(), "{report:?}");
-        assert_eq!(report.records::<bool>("example.renamed.confirmation.confirmation")?, [true]);
-        assert_eq!(report.records::<i64>("example.read")?, [7]);
+        assert_eq!(report.records::<Confirmation>("example.renamed.confirmation.confirmation")?, [Confirmation { accepted: true }]);
+        assert_eq!(report.records(Reading::record())?, [Reading { value: 7 }]);
         Ok(())
     }
 
     #[test]
     fn duplicate_cross_kind_and_empty_identifiers_are_refused() {
-        let capture = |records: Vec<TemplateRecord>, steps: Vec<Step>| Template {
-            id: "capture".into(),
+        let capture = |records: Vec<RecordType>, steps: Vec<Step>| Template {
+            identifier: "capture".into(),
             label: "Label".into(),
             records,
             steps,
             ..Template::of::<()>()
         };
         let suite = |templates: Vec<Template>| Suite {
-            id: "invalid.capture".into(),
+            identifier: "invalid.capture".into(),
             templates,
             ..Suite::of::<CaptureSuite>()
         };
         let invalid = |suites: Vec<Suite>| Plugin {
-            id: "invalid".into(),
+            identifier: "invalid".into(),
             suites,
             ..Plugin::of::<()>("0.1.0")
         };
         for template in [
-            capture(vec![Record::<bool>::new("same", "One").into(), Record::<String>::new("same", "Two").into()], vec![]),
-            capture(vec![Record::<bool>::new("confirm", "One").into()], vec![Step::new("Confirm", ConfirmationTestTemplate::confirm)]),
-            capture(vec![Record::<bool>::new("", "Empty").into()], vec![]),
+            capture(vec![Confirmation::named("One", "same").into(), Confirmation::named("Two", "same").into()], vec![]),
+            capture(vec![Confirmation::named("One", "confirm").into()], vec![Step::new("Confirm", ConfirmationTestTemplate::confirm)]),
+            capture(vec![Confirmation::named("Empty", "").into()], vec![]),
             Template {
-                id: String::new(),
+                identifier: String::new(),
                 label: "Empty".into(),
                 ..Template::of::<()>()
             },
@@ -194,16 +201,16 @@ mod tests {
     #[tokio::test]
     async fn materialized_instances_keep_declared_handlers_and_qualified_evidence() -> Result<()> {
         async fn read(ctx: &Context) -> Result<()> {
-            ctx.record(&ConfirmationTestTemplate::confirmation(), true).await?;
+            ctx.record(Confirmation { accepted: true }).await?;
             Ok(())
         }
         async fn accept(ctx: &Context) -> Result<bool> {
-            ctx.records(&ConfirmationTestTemplate::confirmation()).last().await
+            Ok(ctx.records(Confirmation::record()).last().await?.accepted)
         }
         let template = Template {
-            id: "channels".into(),
+            identifier: "channels".into(),
             label: "Channels".into(),
-            records: vec![ConfirmationTestTemplate::confirmation().into()],
+            records: vec![Confirmation::record().into()],
             steps: vec![Step::new("Read", read)],
             criteria: vec![Criterion::new("Accept", accept)],
             materialize: Some(std::sync::Arc::new(|mut case, _| {
@@ -223,9 +230,9 @@ mod tests {
             ..Template::of::<()>()
         };
         let plugin = Plugin {
-            id: "channels".into(),
+            identifier: "channels".into(),
             suites: vec![Suite {
-                id: "channels.capture".into(),
+                identifier: "channels.capture".into(),
                 templates: vec![template],
                 ..Suite::of::<CaptureSuite>()
             }],
@@ -237,28 +244,35 @@ mod tests {
             report.criteria().iter().map(|criterion| criterion.criterion.as_str()).collect::<Vec<_>>(),
             ["channels.capture.channels.accept_1", "channels.capture.channels.accept_2"]
         );
-        assert_eq!(report.records::<bool>("channels.capture.channels.confirmation")?, [true, true]);
+        assert_eq!(
+            report
+                .records::<Confirmation>("channels.capture.channels.confirmation")?
+                .iter()
+                .map(|record| record.accepted)
+                .collect::<Vec<_>>(),
+            [true, true]
+        );
         Ok(())
     }
 
     #[test]
     fn reused_declarations_and_explicit_identifiers_stay_local() -> Result<()> {
-        let record = Record::<bool>::new("exact", "A Different Label");
+        let record = Confirmation::named("A Different Label", "exact");
         for suite in ["names.accuracy", "names.production"] {
             let template = Template {
-                id: "voltage".into(),
+                identifier: "voltage".into(),
                 label: "Another Label".into(),
                 records: vec![record.clone().into()],
                 steps: vec![Step {
-                    id: "take".into(),
+                    identifier: "take".into(),
                     ..Step::new("Completely Different Label", ConfirmationTestTemplate::confirm)
                 }],
                 ..Template::of::<()>()
             };
             let declarations = Plugin {
-                id: "names".into(),
+                identifier: "names".into(),
                 suites: vec![Suite {
-                    id: suite.into(),
+                    identifier: suite.into(),
                     label: "Label".into(),
                     templates: vec![template],
                     ..Suite::of::<()>()
@@ -284,17 +298,17 @@ mod tests {
         .run()
         .await?;
         assert!(report.failure().is_some());
-        assert!(report.records::<bool>("example.capture.confirmation.confirmation")?.is_empty());
+        assert!(report.records::<Confirmation>("example.capture.confirmation.confirmation")?.is_empty());
         let template = Template {
             label: "Capture".into(),
-            records: vec![ConfirmationTestTemplate::confirmation().into()],
+            records: vec![Confirmation::record().into()],
             criteria: vec![Criterion::new("Confirmed", ConfirmationTestTemplate::confirmed)],
             ..Template::of::<ConfirmationTestTemplate>()
         };
         let plugin = Plugin {
-            id: "empty".into(),
+            identifier: "empty".into(),
             suites: vec![Suite {
-                id: "empty.capture".into(),
+                identifier: "empty.capture".into(),
                 templates: vec![template],
                 ..Suite::of::<CaptureSuite>()
             }],

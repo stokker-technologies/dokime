@@ -58,13 +58,11 @@ struct StateObserver;
 
 /* === Implementations === */
 
-impl Sampling for StateObserver {
-    type Row = ResourceState;
-    const IDENTIFIER: Option<&'static str> = Some("state");
-    const LABEL: Option<&'static str> = Some("Resource State");
-}
+impl Schedule for StateObserver {}
 
 impl Observer for StateObserver {
+    type Streams = ResourceState;
+
     async fn sample(&mut self, ctx: &operations::Context) -> Result<ResourceState> {
         let signals = ctx.plugin::<Signals>()?;
         let before = ctx.get::<Device>().is_ok();
@@ -90,13 +88,13 @@ impl Drop for Device {
 
 fn main() -> Result<()> {
     let template = Template {
-        id: "case".into(),
+        identifier: "case".into(),
         label: "Resource Lifetime".into(),
         initialize: Some(Handler::new(async |ctx: &Context| {
             ctx.set(Device(ctx.plugin::<Signals>()?.dropped.clone()));
             Ok(())
         })),
-        streams: vec![TemplateStream::observer::<StateObserver>()],
+        observers: vec![ObserverType::of::<StateObserver>()],
         ..Template::of::<()>()
     };
     let ready = Operation::new("resources.observer_ready", dokime::Visibility::Protected, async |ctx: &operations::Context, _: ()| {
@@ -108,13 +106,13 @@ fn main() -> Result<()> {
         Ok(())
     });
     let suite = Suite {
-        id: "resources.resources".into(),
+        identifier: "resources.resources".into(),
         label: "Resources".into(),
         templates: vec![template],
         ..Suite::of::<()>()
     };
     Plugin {
-        id: "resources".into(),
+        identifier: "resources".into(),
         label: "Resources".into(),
         state: State::new(Signals::default()),
         suites: vec![suite],

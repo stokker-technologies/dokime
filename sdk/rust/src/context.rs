@@ -37,7 +37,7 @@ use prost_types::Timestamp;
 // Local Imports
 use crate::client::{mutations, queries::Paging};
 use crate::operation::FutureResult;
-use crate::operations::SettingType;
+use crate::operations::{Secret, SettingType};
 use crate::plugin::{
     HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceNotesCreateOptions, HostEvidenceTraceabilityGetOptions,
     HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Question, Step,
@@ -323,32 +323,33 @@ impl Context {
             Transport::Local(_) => Err(Error::Invalid("Access Durable Plugin State: Register the Plugin With a Product Host".into())),
         }
     }
-    pub async fn secret(&self, identifier: &str) -> Result<Vec<u8>> {
-        if !self.secrets.contains(identifier) {
-            return Err(Error::Invalid(format!("Read Secret: Declare {identifier} on the Plugin")));
-        }
-        Ok(self.host().secrets.get(identifier.into()).await?.secret)
+    /// Read one of the plugin's declared secrets, as in `ctx.secret(&TOKEN)`.
+    pub async fn secret(&self, secret: &Secret) -> Result<Vec<u8>> {
+        let identifier = self.declared("Read", secret)?;
+        Ok(self.host().secrets.get(identifier).await?.secret)
     }
     /// Save one of the plugin's declared secrets, such as a token a sign-in returned.
-    pub async fn save_secret(&self, identifier: &str, value: &str) -> Result<()> {
-        if !self.secrets.contains(identifier) {
-            return Err(Error::Invalid(format!("Save Secret: Declare {identifier} on the Plugin")));
-        }
+    pub async fn save_secret(&self, secret: &Secret, value: &str) -> Result<()> {
+        let identifier = self.declared("Save", secret)?;
         let value = crate::wire::host::SecretWritable {
             metadata: Some(crate::Metadata {
-                identifier: identifier.into(),
+                identifier: identifier.clone(),
                 ..Default::default()
             }),
             value: Some(value.into()),
         };
-        self.host().secrets.set(identifier.into(), value, Vec::new()).await.map(|_| ())
+        self.host().secrets.set(identifier, value, Vec::new()).await.map(|_| ())
     }
     /// Remove one of the plugin's declared secrets, such as on sign-out.
-    pub async fn delete_secret(&self, identifier: &str) -> Result<()> {
-        if !self.secrets.contains(identifier) {
-            return Err(Error::Invalid(format!("Delete Secret: Declare {identifier} on the Plugin")));
+    pub async fn delete_secret(&self, secret: &Secret) -> Result<()> {
+        let identifier = self.declared("Delete", secret)?;
+        self.host().secrets.delete(vec![identifier], Vec::new()).await.map(|_| ())
+    }
+    fn declared(&self, action: &str, secret: &Secret) -> Result<String> {
+        if !self.secrets.contains(secret.identifier) {
+            return Err(Error::Invalid(format!("{action} Secret {}: List It in the Plugin's secrets", secret.label)));
         }
-        self.host().secrets.delete(vec![identifier.into()], Vec::new()).await.map(|_| ())
+        Ok(secret.identifier.into())
     }
     pub fn execution_id(&self) -> &str {
         match &self.transport {
@@ -749,7 +750,7 @@ impl Context {
 
 impl<T: Record> RecordsQuery<'_, T> {
     pub fn step(mut self, step: impl Into<Step>) -> Self {
-        self.step = step.into().id;
+        self.step = step.into().identifier;
         self
     }
 
@@ -830,7 +831,7 @@ impl<T: Record> RecordsQuery<'_, T> {
 
 impl StatisticsQuery<'_> {
     pub fn step(mut self, step: impl Into<Step>) -> Self {
-        self.step = step.into().id;
+        self.step = step.into().identifier;
         self
     }
 

@@ -64,7 +64,7 @@ use context::Context;
 pub use dokime_derive::{Message, Parameters, Record, Stream};
 pub use dokime_protocol::documents;
 pub use exports::*;
-pub use operations::{OperationPolicy, RetryPolicy, Setting, SettingKind, SettingType};
+pub use operations::{OperationPolicy, RetryPolicy, Secret, Setting, SettingKind, SettingType};
 pub use parameters::{ParameterType, Parameters};
 pub use payload::Payload;
 

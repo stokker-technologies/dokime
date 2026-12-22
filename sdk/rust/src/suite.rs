@@ -34,7 +34,7 @@ use crate::{Metadata, exports};
 
 /// A named group of templates; compose it with `..Suite::of::<T>()`.
 pub struct Suite {
-    pub id: String,
+    pub identifier: String,
     pub label: String,
     pub description: String,
     pub tags: Vec<String>,
@@ -57,7 +57,7 @@ pub(crate) struct Bound {
 impl Suite {
     pub fn of<T>() -> Self {
         Self {
-            id: crate::authoring::code_name::<T>(true),
+            identifier: crate::authoring::code_name::<T>(true),
             label: crate::authoring::type_label::<T>(),
             description: String::new(),
             tags: Vec::new(),
@@ -67,11 +67,11 @@ impl Suite {
     }
 
     pub(crate) fn bind(self) -> Bound {
-        let templates = self.templates.into_iter().map(|template| template.compose().bind(&self.id)).collect();
+        let templates = self.templates.into_iter().map(|template| template.compose().bind(&self.identifier)).collect();
         Bound {
             definition: exports::Suite {
                 metadata: Some(Metadata {
-                    identifier: self.id,
+                    identifier: self.identifier,
                     label: self.label,
                     description: self.description,
                     ..Default::default()
