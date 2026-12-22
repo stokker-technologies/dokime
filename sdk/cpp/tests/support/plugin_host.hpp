@@ -111,6 +111,22 @@ public:
     }
     // Answers Child Calls With the Host's Handler Until the Window's Last Part, Whose Columns or Failure It Returns.
     harmos::plugin::v1::SampleBatch window(std::uint64_t count) {
+      grant(count);
+      return answer().batch();
+    }
+    // Answers One Window of an Observer That Fills Several Streams, One Part per Sample.
+    std::vector<harmos::plugin::v1::CollectionBatch> ticks(std::uint64_t count) {
+      grant(count);
+      std::vector<harmos::plugin::v1::CollectionBatch> result;
+      while (result.size() < count)
+        result.push_back(answer().collection());
+      return result;
+    }
+
+  private:
+    using Request = harmos::plugin::v1::InstanceSamplesRequest;
+    using Response = harmos::plugin::v1::InstanceSamplesResponse;
+    void grant(std::uint64_t count) {
       Request request;
       auto &window = *request.mutable_window();
       window.mutable_start()->set_seconds(1);
@@ -119,10 +135,12 @@ public:
       window.set_sequence(sequence_);
       sequence_ += count;
       call_->Write(request);
+    }
+    Response answer() {
       for (;;) {
         const auto response = read();
-        if (response.has_batch())
-          return response.batch();
+        if (response.has_batch() || response.has_collection())
+          return response;
         if (response.has_child()) {
           Request reply;
           reply.mutable_child()->set_call(response.child().call());
@@ -131,10 +149,6 @@ public:
         }
       }
     }
-
-  private:
-    using Request = harmos::plugin::v1::InstanceSamplesRequest;
-    using Response = harmos::plugin::v1::InstanceSamplesResponse;
     Response read() {
       Response response;
       if (call_->Read(&response))

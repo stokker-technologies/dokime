@@ -195,9 +195,9 @@ public:
   static Template definition() {
     vector<Observer> observers;
     for (int index = 0; index < 128; ++index)
-      observers.push_back(Observer::from<CounterObserver>({.stream = channel(index), .interval = milliseconds(1)}));
+      observers.push_back(Observer::from<CounterObserver>({.streams = {channel(index)}, .interval = milliseconds(1)}));
     observers.push_back(
-        Observer::from<CounterObserver>({.stream = burst(), .interval = milliseconds(1), .interval_setting = "load_interval"}));
+        Observer::from<CounterObserver>({.streams = {burst()}, .interval = milliseconds(1), .interval_setting = "load_interval"}));
     return Template::from<LoadTestTemplate>("Thermal Load",
                                             {.steps = {Step::method<&LoadTestTemplate::hold>("Hold")}, .observers = move(observers)});
   }

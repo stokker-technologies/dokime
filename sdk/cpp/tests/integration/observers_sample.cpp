@@ -10,13 +10,15 @@
 /* === Imports === */
 
 // Standard Library Imports
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
-
 // Third Party Imports
 #include <catch2/catch_session.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <google/protobuf/descriptor_database.h>
 #include <google/protobuf/dynamic_message.h>
 #include <google/protobuf/wrappers.pb.h>
@@ -74,12 +76,16 @@ TEST_CASE("Declared Rows Name Their Streams, Records and Document References Und
   PluginHost host(address);
   const auto description = host.describe();
   const auto streams = section<StreamContracts>(description);
-  REQUIRE(streams.streams_size() == 2);
+  REQUIRE(streams.streams_size() == 5);
+  std::set<string> rails;
   for (const auto &stream : streams.streams()) {
-    REQUIRE((stream.identifier() == "bench.rail" || stream.identifier() == "bench.fast"));
+    if (stream.identifier() == "bench.fan")
+      continue;
+    rails.insert(stream.identifier());
     REQUIRE(stream.fields(0).label() == "Output Voltage");
     REQUIRE(stream.fields(0).unit() == "V");
   }
+  REQUIRE(rails == std::set<string>{"bench.fast", "bench.input", "bench.output", "bench.rail"});
   const auto records = section<RecordContracts>(description);
   REQUIRE(records.records_size() == 1);
   REQUIRE(records.records(0).metadata().identifier() == "bench.trip");
@@ -154,19 +160,36 @@ TEST_CASE("Observers Sample Declared Rows, Write Their Records and Start Afresh 
   rail.demand(false);
   rail.demand(true);
   REQUIRE(decode(rail.window(1)) == vector<std::pair<double, std::uint64_t>>{{13.0, 1}});
-  // A Record No Observer or Template Lists Ends the Sampling Instead of Vanishing.
+  // A Record No Observer or Template Lists Fails Its Sample, Which Leaves a Gap; Sampling Goes On.
   rail.window(1);
   REQUIRE(written.size() == 2);
-  REQUIRE_THROWS_WITH(rail.window(1), "Find Record Stray: List It in the Records of a Template or Observer");
+  REQUIRE(rail.window(1).failure() == "Find Record Stray: List It in the Records of a Template or Observer");
   REQUIRE(written.size() == 2);
-
+  REQUIRE(decode(rail.window(1)) == vector<std::pair<double, std::uint64_t>>{{16.0, 4}});
   // A Window Holds Exactly the Rows It Is Due.
   PluginHost::Samples fast(host, "bench.fast");
   fast.demand(true);
   REQUIRE(decode(fast.window(3)) == vector<std::pair<double, std::uint64_t>>{{0.0, UINT64_MAX}, {1.0, UINT64_MAX}, {2.0, UINT64_MAX}});
-  REQUIRE_THROWS_WITH(fast.window(5), "Observe bench.fast: Return 5 Rows, One per Sample, Not 4");
+  REQUIRE_THROWS_WITH(fast.window(5), Catch::Matchers::ContainsSubstring("One per Sample; Got 4"));
 }
 
+TEST_CASE("One Read Fills Several Streams") {
+  PluginHost host(address);
+  PluginHost::Samples supply(host, "bench.fan");
+  supply.demand(true);
+  const auto ticks = supply.ticks(3);
+  const auto counts = [](const harmos::plugin::v1::CollectionBatch &tick) {
+    std::map<string, int> result;
+    for (const auto &filled : tick.streams())
+      result[filled.stream()] = filled.rows_size();
+    return result;
+  };
+  // An Empty Optional Is Left Out, and a Failed Sample Is Missing From Every Stream.
+  REQUIRE(counts(ticks.at(0)) == std::map<string, int>{{"bench.input", 1}, {"bench.fan", 2}});
+  REQUIRE(ticks.at(1).failure() == "Supply Disconnected");
+  REQUIRE(ticks.at(1).streams().empty());
+  REQUIRE(counts(ticks.at(2)) == std::map<string, int>{{"bench.input", 1}, {"bench.output", 1}});
+}
 TEST_CASE("Only Listed Secrets Are Read") {
   PluginHost host(address);
   host.child = [](const harmos::plugin::v1::ChildRequest &child) {

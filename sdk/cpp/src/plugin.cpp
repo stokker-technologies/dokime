@@ -16,6 +16,7 @@
 #include "dokime/plugin/v1/test_cases.pb.h"
 #include "dokime/plugin/v1/traceability.pb.h"
 #include "inputs.hpp"
+#include <algorithm>
 #include <cctype>
 #include <google/protobuf/empty.pb.h>
 #include <google/protobuf/util/message_differencer.h>
@@ -207,8 +208,15 @@ namespace dokime::templates {
 SampleWindow detail::window(const harmos::plugin::Window &value) {
   return {dokime::detail::instant(value.start), seconds(value.period.seconds()) + nanoseconds(value.period.nanos()), value.count};
 }
-invalid_argument detail::miscounted(const string &stream, std::uint64_t due, size_t returned) {
-  return invalid_argument("Observe " + stream + ": Return " + to_string(due) + " Rows, One per Sample, Not " + to_string(returned));
+vector<AnyStream> detail::named(vector<AnyStream> streams, vector<AnyStream> declared) {
+  if (streams.empty())
+    return declared;
+  if (std::ranges::equal(streams, declared, {}, &AnyStream::shape, &AnyStream::shape))
+    return streams;
+  string rows;
+  for (const auto &stream : declared)
+    rows += (rows.empty() ? "" : ", ") + stream.shape->name;
+  throw invalid_argument("Declare Observer: List in .streams One Stream of " + rows + ", in That Order");
 }
 
 Metadata metadata(string identifier, string label) {
@@ -458,10 +466,16 @@ Plugin::Plugin(string identifier, string version, PluginContents contents)
 void Plugin::capture(const templates::TemplateOptions &members) {
   Registrar registrar(native_);
   for (const auto &observer : members.observers) {
-    const auto &stream = observer.stream_;
-    const auto known = plugin_->names.streams.find(stream.identifier);
-    if (known == plugin_->names.streams.end() || fed_.at(known->second) != observer.type_)
-      observer.register_(registrar, feed(stream, observer.type_), plugin_);
+    const auto fed = [&](const templates::AnyStream &stream) {
+      const auto known = plugin_->names.streams.find(stream.identifier);
+      return known != plugin_->names.streams.end() && fed_.at(known->second) == observer.type_;
+    };
+    if (!std::ranges::all_of(observer.streams_, fed)) {
+      vector<string> identifiers;
+      for (const auto &stream : observer.streams_)
+        identifiers.push_back(feed(stream, observer.type_));
+      observer.register_(registrar, identifiers, plugin_);
+    }
     for (const auto &record : observer.records_)
       store(record);
   }
@@ -583,7 +597,7 @@ void Plugin::suite(Suite suite) {
     const auto plugin = plugin_;
     vector<templates::StreamSource> captured;
     for (const auto &observer : value.members.observers)
-      captured.emplace_back(observer.stream_);
+      captured.insert(captured.end(), observer.streams_.begin(), observer.streams_.end());
     captured.insert(captured.end(), value.members.streams.begin(), value.members.streams.end());
     const auto procedure = make_shared<const Procedure>(Procedure{bindings, plugin, move(value.members.steps), move(value.members.criteria),
                                                                   stored(*plugin, captured), move(value.materialize)});
