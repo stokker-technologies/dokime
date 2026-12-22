@@ -27,8 +27,7 @@ from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import StreamContracts
 from dokime_sdk.operations import Context
 from dokime_sdk.templates import Context as TemplateContext
-from dokime_sdk.templates import Document, Field, Observer, Section, Stream, TestTemplate, TimeSeries, stream
-
+from dokime_sdk.templates import Document, Field, Observer, Section, Stream, TestTemplate, TimeSeries, Window, stream
 # Type Checking Imports
 
 # === Public Exports === #
@@ -76,6 +75,34 @@ class StreamsTests(unittest.TestCase):
         self.assertEqual(plot.traces[0].y.stream.identifier, "peer_fixture.system")
         self.assertEqual(plot.traces[0].y.stream.field, "load")
         self.assertRaises(ValueError, template.resolve, System.named("Unlisted", identifier="unlisted.system"))
+
+    def test_an_observer_lists_its_streams_and_samples_several_one_tick_at_a_time(self) -> None:
+        class Tick(Observer):
+            async def sample(self, ctx: Context) -> tuple[Stream, ...]:
+                return Local(load=1.0), Produced(load=2.0)
+
+        class Windowed(Observer):
+            async def sample(self, ctx: Context, window: Window) -> list[Stream]:
+                return []
+
+        for written, streams, action in (
+            (Tick, (), "List the Streams It Writes"),
+            (Tick, (Local, Check), "List Stream Classes in streams"),
+            (Tick, (Local, Local), "Write It From One Observer"),
+            (Windowed, (Local, Produced), "One Tick at a Time"),
+        ):
+            declared = type("Declared", (written,), {"streams": streams})
+            plugin = type("ObserverPlugin", (Plugin,), {"version": "1.0.0", "identifier": "capture_fixture", "observers": (declared,)})
+            self.assertRaisesRegex((TypeError, ValueError), action, plugin)
+        declared = type("Declared", (Tick,), {"streams": (Local, Produced)})
+        plugin = type("ObserverPlugin", (Plugin,), {"version": "1.0.0", "identifier": "capture_fixture", "observers": (declared,)})()
+        self.assertEqual(
+            {(item.id, item.description, item.collection) for item in plugin.declarations().streams},
+            {
+                (name, label, "capture_fixture.produced")
+                for name, label in (("capture_fixture.system", "Local"), ("capture_fixture.produced", "Produced"))
+            },
+        )
 
     def test_streams_require_explicit_qualified_identifiers(self) -> None:
         for identifier in ("", "peer..system", "Peer.system"):

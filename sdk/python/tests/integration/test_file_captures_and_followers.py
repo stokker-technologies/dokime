@@ -178,13 +178,16 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
             identifier = "frames"
             count: Field[int] = Field("Bytes")
 
+        class FrameSum(Stream):
+            total: Field[int] = Field("Sum of Bytes")
+
         class Frames(BinaryObserver):
-            streams = (FrameBytes,)
+            streams = (FrameBytes, FrameSum)
             source = Source.plugin("/dev/device", include=("*.bin",)).newest()
 
-            async def sample(self, ctx: ObserverContext, data: bytes) -> FrameBytes:
+            async def sample(self, ctx: ObserverContext, data: bytes) -> tuple[FrameBytes, FrameSum]:
                 seen.append(data)
-                return FrameBytes(count=len(data))
+                return FrameBytes(count=len(data)), FrameSum(total=sum(data))
 
         class DevicePlugin(Plugin):
             version = "1.0.0"
@@ -237,10 +240,13 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
         )
 
         # A Binary Observer Receives Its One File's New Bytes; Several Files Are Refused at Plugin Start.
-        definition, sample = streams["device.frames"]
+        definition, sample = list(streams.values())[-1]
         transport, _ = _transport(_Follows([[("frame.bin", b"\x01\x02\x03", None)]]).reply)
         await cast(Any, definition.on_start)(transport)
-        self.assertEqual((await cast(Any, sample)(transport)).count, 3)
+        self.assertEqual(
+            await cast(Any, sample)(transport),
+            [("device.frames", FrameBytes(count=3)._encode()), ("device.frame_sum", FrameSum(total=6)._encode())],
+        )
         self.assertEqual(seen, [b"\x01\x02\x03"])
         for several in (
             Source.plugin("/dev/device", include=("*.bin",)),

@@ -31,7 +31,7 @@ import harmos.plugin
 from google.protobuf.message import Message
 from harmos import VISIBILITY_PROTECTED, Declarations
 from harmos._columns import columns_type
-from harmos.plugin import Catalog, Lane, Publisher, Window, observer, operation, publisher, window_observer
+from harmos.plugin import Catalog, Lane, Publisher, Window, collection, observer, operation, publisher, window_observer
 
 # Local Imports
 import dokime_sdk.operations
@@ -125,7 +125,7 @@ class Plugin:
             plugin_methods.update(vars(cls))
         producers = {name: vars(method)["__dokime_stream__"] for name, method in plugin_methods.items() if _produces(method)}
         self._streams: dict[type[Stream], str] = {}
-        for declaration in (*producers.values(), *(self._observed(item) for item in self._observers)):
+        for declaration in (*producers.values(), *(stream for item in self._observers for stream in self._observed(item))):
             if declaration in self._streams:
                 raise ValueError(f"Declare Stream {declaration.__name__}: Write It From One Observer or @stream Method")
             self._streams[declaration] = build_identifier("", declaration.identifier, prefix=self.identifier)
@@ -423,25 +423,26 @@ class Plugin:
             replay_safe=replay_safe,
         )(execute)
 
-    def _observed(self, declaration: type[Observer]) -> type[Stream]:
-        """The One Stream an Observer Writes, Once Its Declaration Is Complete."""
+    def _observed(self, declaration: type[Observer]) -> Sequence[type[Stream]]:
+        """The Streams an Observer Writes, Once Its Declaration Is Complete."""
         if not isinstance(declaration, type) or not issubclass(declaration, Observer):
             raise TypeError("Declare Observers: List Observer Classes in observers")
         where = f"Declare Observer {declaration.__name__}"
         if any(not (isinstance(item, type) and issubclass(item, Record)) for item in declaration.records):
             raise TypeError(f"{where}: List Record Classes in records")
-        if len(declaration.streams) != 1:
-            raise ValueError(f"{where}: List the One Stream It Writes, as in streams = (Rail,)")
+        if not declaration.streams:
+            raise ValueError(f"{where}: List the Streams It Writes, as in streams = (Rail,)")
+        if any(not (isinstance(item, type) and issubclass(item, Stream)) for item in declaration.streams):
+            raise TypeError(f"{where}: List Stream Classes in streams")
+        if len(declaration.streams) > 1 and declaration._windowed():
+            raise ValueError(f"{where}: Sample Several Streams One Tick at a Time, Without window")
         if issubclass(declaration, _Follower):
             if not isinstance(getattr(declaration, "source", None), harmos.Source):
                 raise TypeError(f"{where}: Give It a source")
             # Bytes From Several Files Cannot Be Joined Meaningfully; Newest Keeps One File per Include.
             if issubclass(declaration, BinaryObserver) and not _one_file(declaration.source):
                 raise ValueError(f"{where}: Give It One File, a Path Without Includes or .newest() of One Include")
-        (stream,) = declaration.streams
-        if not (isinstance(stream, type) and issubclass(stream, Stream)):
-            raise TypeError(f"{where}: List Stream Classes in streams")
-        return stream
+        return declaration.streams
 
     def _stream_contract(self, declaration: type[Stream], identity: str) -> StreamContract:
         contract = StreamContract(identifier=identity, fields=declaration._contracts())
@@ -450,9 +451,7 @@ class Plugin:
             contract.label, contract.row = declaration.label, declaration._message().DESCRIPTOR.full_name
         return contract
 
-    def _observer(self, declaration: type[Observer]) -> Callable[..., Awaitable[Message]]:
-        (stream,) = declaration.streams
-        identity = self._streams[stream]
+    def _observer(self, declaration: type[Observer]) -> Callable[..., Awaitable[object]]:
         interval = declaration.interval
         if not math.isfinite(seconds(interval)) or seconds(interval) <= 0:
             raise ValueError(f"Declare Observer {declaration.__name__}: Supply a Positive interval, in Seconds or a timedelta")
@@ -468,11 +467,42 @@ class Plugin:
             if closing is not None:
                 await closing.close()
 
-        async def sample(adapter: object, transport: harmos.plugin.Context, *arguments: Window) -> Message:
+        async def read(transport: harmos.plugin.Context, *arguments: Window) -> object:
             if instance is None:
                 raise ValueError("Sample Observer: Start Sampling Before Requesting a Window")
             context = dokime_sdk.operations.Context(transport, self)
-            result = await _logs.run(context, instance._sample, context, *arguments)
+            return await _logs.run(context, instance._sample, context, *arguments)
+
+        options: dict[str, Any] = {
+            "interval": duration(interval),
+            "interval_setting": declaration.interval_setting,
+            "window_setting": declaration.window_setting,
+            "on_start": start,
+            "on_stop": stop,
+            "strict": declaration.strict,
+        }
+        if len(declaration.streams) > 1:
+            identities = {item: self._streams[item] for item in declaration.streams}
+            names = ", ".join(item.__name__ for item in declaration.streams)
+
+            async def sample_several(adapter: object, transport: harmos.plugin.Context) -> list[tuple[str, Message]]:
+                result = await read(transport)
+                rows: list[tuple[str, Message]] = []
+                for row in result if isinstance(result, tuple | list) else (result,):
+                    if not isinstance(row, Stream) or type(row) not in identities:
+                        raise TypeError(
+                            f"Sample {declaration.__name__}: Return Rows of {names}, or an Empty Tuple, Not {type(row).__name__}"
+                        )
+                    rows.append((identities[type(row)], row._encode()))
+                return rows
+
+            members = [harmos.plugin.Stream(identity, item._message(), description=item.label) for item, identity in identities.items()]
+            return collection(streams=members, **options)(sample_several)
+        (stream,) = declaration.streams
+        identity = self._streams[stream]
+
+        async def sample(adapter: object, transport: harmos.plugin.Context, *arguments: Window) -> Message:
+            result = await read(transport, *arguments)
             if arguments:
                 if (count := stream._count(result)) != arguments[0].count:
                     raise ValueError(
@@ -483,16 +513,7 @@ class Plugin:
                 raise TypeError(f"Sample {declaration.__name__}: Return One {stream._instead_of(result)}")
             return result._encode()
 
-        options: dict[str, Any] = {
-            "row": stream._message(),
-            "interval": duration(interval),
-            "interval_setting": declaration.interval_setting,
-            "window_setting": declaration.window_setting,
-            "description": stream.label,
-            "on_start": start,
-            "on_stop": stop,
-            "strict": declaration.strict,
-        }
+        options |= {"row": stream._message(), "description": stream.label}
         if declaration._windowed():
             return window_observer(identity, columns=columns_type(stream._message(), identity), **options)(sample)
         return observer(identity, **options)(sample)

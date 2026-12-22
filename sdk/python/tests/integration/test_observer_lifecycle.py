@@ -6,6 +6,7 @@
 
 import asyncio
 import runpy
+from collections.abc import Sequence
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 
@@ -15,6 +16,7 @@ from harmos._generated.proto.plugin.v1.instance_pb2 import InstanceSamplesReques
 
 import dokime_sdk.templates
 from dokime_sdk import Plugin, Suite
+from dokime_sdk._values import Termination
 from dokime_sdk.operations import Context
 from dokime_sdk.templates import Field, Observer, Record, Stream, TestTemplate, step
 
@@ -30,6 +32,10 @@ from dokime_sdk.templates import Field, Observer, Record, Stream, TestTemplate, 
 class Count(Stream):
     identifier = "counter"
     value: Field[int] = Field("Count")
+
+
+class Alarm(Stream):
+    text: Field[str] = Field("Alarm")
 
 
 class Event(Record):
@@ -106,6 +112,75 @@ class ObserverLifecycleStory(IsolatedAsyncioTestCase):
         for execution in executions[:2]:
             self.assertEqual(await execution.records(Event).last(), Event(value=2))
         self.assertEqual(await executions[2].records("counter.event").count(), 0)
+        await cycle.seal()
+
+    async def test_one_read_fills_several_streams_and_a_record(self) -> None:
+        entered = asyncio.Event()
+        ticks: asyncio.Queue[int] = asyncio.Queue()
+        release = asyncio.Event()
+
+        class Supply(Observer):
+            streams = (Count, Alarm)
+            records = (Event,)
+
+            def __init__(self) -> None:
+                self.tick = 0
+
+            async def sample(self, ctx: Context) -> Sequence[Stream]:
+                self.tick += 1
+                try:
+                    if self.tick == 2:
+                        raise RuntimeError("Supply Disconnected")
+                    if self.tick == 3:
+                        await ctx.record(Event(value=self.tick))
+                        return Count(value=self.tick), Alarm(text="Over Voltage"), Alarm(text="Over Current")
+                    return (Count(value=self.tick),)
+                finally:
+                    await ticks.put(self.tick)
+
+        class Capture(TestTemplate):
+            observers = (Supply,)
+
+            @step("Hold Capture")
+            async def hold(self, ctx: "dokime_sdk.templates.Context") -> None:
+                entered.set()
+                await release.wait()
+
+        class CounterSuite(Suite):
+            templates = (Capture,)
+
+        class CounterPlugin(Plugin):
+            version = "1.0.0"
+            suites = (CounterSuite,)
+
+        support = Path(__file__).resolve().parents[1] / "support/host.py"
+        host = await runpy.run_path(str(support))["Host"].start(self, manual_clock=True)
+        await host.client.plugins.register(CounterPlugin())
+        cycle = await host.client.cycle(label="Several Streams")
+        execution = await cycle.execution((await host.client.cases.create(Capture))[0])
+        try:
+            await execution.start()
+            await entered.wait()
+            for tick in range(1, 5):
+                await host.advance(tick * 1_000_000_000)
+                self.assertEqual(await ticks.get(), tick)
+            # The Host Drops Samples Still Under Way When a Capture Ends, So Hold the Step Until the Last One Is Stored.
+            async for row in execution.samples(Count).follow():
+                if row.value.value == 4:
+                    break
+        finally:
+            release.set()
+        async for _ in execution.watch():
+            pass
+        outcome = await execution.seal()
+        self.assertEqual(outcome.termination, Termination.COMPLETED, outcome.reason)
+
+        # The Failed Tick Is Missing From Both Streams, and Each Row Landed in the Stream Its Class Names.
+        counts = [row.value.value async for page in execution.samples(Count).pages() for row in page]
+        alarms = [row.value.text async for page in execution.samples(Alarm).pages() for row in page]
+        self.assertEqual(counts, [1, 3, 4])
+        self.assertEqual(alarms, ["Over Voltage", "Over Current"])
+        self.assertEqual(await execution.records(Event).last(), Event(value=3))
         await cycle.seal()
 
     async def test_sampling_period_retains_state_then_closes_and_recreates_it(self) -> None:
