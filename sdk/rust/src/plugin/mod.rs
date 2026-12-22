@@ -289,6 +289,10 @@ impl Assembled {
     fn record(mut self, mut record: RecordType) -> Self {
         let assembly = &mut self.assembly;
         let metadata = record.metadata_mut();
+        if metadata.identifier.is_empty() {
+            assembly.errors.push(format!("Declare Record \"{}\" ({}): Supply a Nonempty identifier", metadata.label, record.name));
+            return self;
+        }
         let stored = authoring::plugin_member(&assembly.identifier, &metadata.identifier);
         assembly.record_names.insert(mem::replace(&mut metadata.identifier, stored.clone()), stored);
         match assembly.records.iter().find(|known| known.metadata().identifier == record.metadata().identifier) {
