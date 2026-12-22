@@ -519,9 +519,10 @@ async fn capture_plots(
     Ok(envelopes)
 }
 
-/// Whether a Plot Was Refused for What Its Card Declares.
+/// Whether a Plot Was Refused for What Its Card Declares, Including Too Few Display Points for the Runs It Overlays.
+/// A Capture Sets No Reply Byte Bound, So That Is the Only Bound a Card Can Exceed.
 fn refused(error: &Error) -> bool {
-    matches!(error, Error::Invalid(_) | Error::Storage(dokime_storage::Error::Declaration(_)))
+    matches!(error, Error::Invalid(_) | Error::Bound(_) | Error::Storage(dokime_storage::Error::Declaration(_)))
 }
 
 /// Every Card Sharing the Refused Request Shows the Failure in Place of Its Plot.
@@ -623,7 +624,7 @@ async fn read_file(context: &Context, file: &FileReference) -> Result<host::Repo
 mod tests {
     use super::*;
     use dokime_protocol::model::{
-        ArithmeticExpression, ArithmeticOperator, DataExpression, FieldReference, Import, Origin, data_expression, origin,
+        ArithmeticExpression, ArithmeticOperator, DataExpression, FieldReference, Origin, PluginRun, data_expression, origin,
     };
     use dokime_storage::{Execution, Sample};
     use harmos_protocol::model::StreamDeclaration;
@@ -727,7 +728,13 @@ mod tests {
             identifier: "execution".into(),
             cycle: "cycle".into(),
             origin: Some(Origin {
-                kind: Some(origin::Kind::Import(Import::default())),
+                kind: Some(origin::Kind::PluginRun(PluginRun {
+                    test_case: Some(Default::default()),
+                    plugin: "plugin".into(),
+                    template: "template".into(),
+                    digest: vec![1],
+                    started_at: Some(Default::default()),
+                })),
             }),
             catalog: catalog.encode_to_vec(),
             ..Default::default()
@@ -759,10 +766,10 @@ mod tests {
             }))),
             ..Default::default()
         };
-        let document = |execution: &str, cards: &[(&str, &DataExpression)]| host::DocumentsGetResponse {
+        let document = |scope: &EvidenceScope, cards: &[(&str, &DataExpression, Option<u64>)]| host::DocumentsGetResponse {
             frames: cards
                 .iter()
-                .map(|(id, y)| host::DocumentFrame {
+                .map(|(id, y, max_points)| host::DocumentFrame {
                     frame: Some(host::DocumentFrameFrame {
                         kind: Some(host::document_frame_frame::Kind::Binding(host::DocumentBinding {
                             source_id: (*id).into(),
@@ -771,11 +778,9 @@ mod tests {
                                     request: Some(plots::PlotRequest {
                                         plot_id: Some((*id).into()),
                                         plot_type: PlotKind::TimeSeries as i32,
-                                        scope: Some(EvidenceScope {
-                                            execution_id: Some(execution.into()),
-                                            ..Default::default()
-                                        }),
+                                        scope: Some(scope.clone()),
                                         y_expressions: vec![(*y).clone()],
+                                        max_points: *max_points,
                                         ..Default::default()
                                     }),
                                     ..Default::default()
@@ -788,6 +793,19 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
+        let failures = |document: &host::DocumentsGetResponse| {
+            document
+                .frames
+                .iter()
+                .filter_map(|frame| match frame.frame.as_ref()?.kind.as_ref()? {
+                    host::document_frame_frame::Kind::Binding(binding) => match binding.result.as_ref()?.kind.as_ref()? {
+                        host::document_binding_result::Kind::Failure(failure) => Some((binding.source_id.clone(), failure.message.clone())),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
         let bounds = list::Bounds {
             maximum: 100,
             now_ns: 0,
@@ -796,31 +814,42 @@ mod tests {
         };
         let (value, typo) = (field("value"), field("valu"));
         let labelled = DataExpression { label: "Last".into(), ..value.clone() };
-        let cards = [("first", &value), ("typo", &typo), ("computed", &computed), ("same", &typo), ("last", &labelled)];
-        let mut captured = document("execution", &cards);
+        let cards = [
+            ("first", &value, None),
+            ("typo", &typo, None),
+            ("computed", &computed, None),
+            ("same", &typo, None),
+            ("last", &labelled, None),
+        ];
+        let scope = EvidenceScope {
+            execution_id: Some("execution".into()),
+            ..Default::default()
+        };
+        let mut captured = document(&scope, &cards);
         let cut = store.cut("execution").unwrap();
         let envelopes = capture_plots(None, &store, &mut captured, Some(&cut), bounds).await.unwrap();
         assert_eq!(envelopes.iter().map(|envelope| envelope.plot_id.as_str()).collect::<Vec<_>>(), ["first", "last"]);
-        let failures = captured
-            .frames
-            .iter()
-            .filter_map(|frame| match frame.frame.as_ref()?.kind.as_ref()? {
-                host::document_frame_frame::Kind::Binding(binding) => match binding.result.as_ref()?.kind.as_ref()? {
-                    host::document_binding_result::Kind::Failure(failure) => Some((binding.source_id.as_str(), failure.message.as_str())),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect::<BTreeMap<_, _>>();
-        assert_eq!(failures.keys().copied().collect::<Vec<_>>(), ["computed", "same", "typo"]);
-        assert_eq!(failures["typo"], "Query Plot: Select a Declared Numeric Scalar Field burst.temp.valu");
+        let failed = failures(&captured);
+        assert_eq!(failed.keys().collect::<Vec<_>>(), ["computed", "same", "typo"]);
+        assert_eq!(failed["typo"], "Query Plot: Select a Declared Numeric Scalar Field burst.temp.valu");
+
+        // A Cycle Card With Too Few Display Points for Its Runs Leaves the Other Overlays in the Report.
+        let cycle = EvidenceScope {
+            cycle_id: Some("cycle".into()),
+            template_id: Some("template".into()),
+            ..Default::default()
+        };
+        let mut captured = document(&cycle, &[("crowded", &value, Some(3)), ("overlay", &labelled, None)]);
+        let envelopes = capture_plots(None, &store, &mut captured, None, bounds).await.unwrap();
+        assert_eq!(envelopes.iter().map(|envelope| envelope.plot_id.as_str()).collect::<Vec<_>>(), ["overlay"]);
+        assert_eq!(envelopes[0].diagnostics.as_ref().unwrap().raw_point_count, 2);
+        let failed = failures(&captured);
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed["crowded"], "Query Plot: Allow at Least 4 Points per Run or Select Fewer Runs");
 
         // A Read the Host Cancels Still Fails the Whole Capture.
         let (reader, cancellation) = store.read_session().unwrap();
         drop(cancellation);
-        assert!(matches!(
-            capture_plots(None, &reader, &mut document("execution", &cards), Some(&cut), bounds).await,
-            Err(Error::Storage(_))
-        ));
+        assert!(matches!(capture_plots(None, &reader, &mut document(&scope, &cards), Some(&cut), bounds).await, Err(Error::Storage(_))));
     }
 }
