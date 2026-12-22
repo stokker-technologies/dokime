@@ -79,7 +79,6 @@ class ConfirmationTestTemplate(TestTemplate):
         assert_type(ctx.parameters(ConfirmationParameters).attempts, int)
         await ctx.record(CONFIRMATION, True)
         assert_type(await ctx.records(CONFIRMATION, step=self.confirm).last(), bool)
-        assert_type(await ctx.records(DeviceLog).last(), LogMatch)
 
     @criterion("Confirmed")
     async def confirmed(self, ctx: dokime_sdk.templates.Context) -> bool:
@@ -97,6 +96,10 @@ class ExamplePlugin(Plugin):
 
 
 # === Public Functions === #
+
+
+async def matches_surface(ctx: dokime_sdk.templates.Context) -> None:
+    assert_type(await ctx.records(DeviceLog).last(), LogMatch)
 
 
 async def subscription_surface(ctx: dokime_sdk.operations.Context, stream: dokime_sdk.templates.Stream[Int64Value]) -> None:
