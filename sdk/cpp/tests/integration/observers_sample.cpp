@@ -10,7 +10,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-#include <map>
 #include <string>
 #include <vector>
 
@@ -168,7 +167,7 @@ TEST_CASE("Observers Sample Declared Rows, Write Their Records and Start Afresh 
   REQUIRE_THROWS_WITH(fast.window(5), "Observe bench.fast: Return 5 Rows, One per Sample, Not 4");
 }
 
-TEST_CASE("Only Listed Secrets Are Read, and the Plugin Stops After Its Observers") {
+TEST_CASE("Only Listed Secrets Are Read") {
   PluginHost host(address);
   host.child = [](const harmos::plugin::v1::ChildRequest &child) {
     REQUIRE(child.operation() == "dokime.host.v1.Secrets/Get");
@@ -179,7 +178,6 @@ TEST_CASE("Only Listed Secrets Are Read, and the Plugin Stops After Its Observer
   };
   REQUIRE(host.invoke<StringValue>("bench.token", StringValue{}).value() == "fixture");
   REQUIRE_THROWS_AS(host.invoke<StringValue>("bench.unlisted", StringValue{}), OperationError);
-  host.stop();
 }
 
 int main(int argc, char **argv) {
@@ -187,6 +185,8 @@ int main(int argc, char **argv) {
     return 2;
   address = argv[1];
   const auto result = Catch::Session{}.run(1, argv);
+  // Stories Run in Any Order, So the Plugin Stops Once All Have; the Runner Checks That It Exits Cleanly.
+  PluginHost(address).stop();
   grpc_event_engine::experimental::ShutdownDefaultEventEngine();
   return result;
 }
