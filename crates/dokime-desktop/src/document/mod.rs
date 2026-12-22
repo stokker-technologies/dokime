@@ -368,7 +368,7 @@ impl Document {
                     // Every section starts collapsed; a tap opens it.
                     let closed = !self.toggled.contains(&key);
                     let toggle = key.clone();
-                    let title = section_title::section_title(&metadata.label, closed)
+                    let title = section_title::section_title(&metadata.label, closed, cx)
                         .min_h(crate::settings_page::row_height(cx))
                         .id(SharedString::from(key.clone()))
                         .cursor_pointer()

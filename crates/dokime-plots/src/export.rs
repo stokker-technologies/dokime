@@ -18,7 +18,7 @@ fn ink(c: Color) -> String {
     format!("rgb({r},{g},{b})\" opacity=\"{}", a as f32 / 255.)
 }
 
-pub fn png(scene: &Scene, size: [f32; 2], scale: f32, background: Color, font: &[u8]) -> Option<Vec<u8>> {
+pub fn png(scene: &Scene, size: [f32; 2], scale: f32, background: Color, fonts: &[&[u8]]) -> Option<Vec<u8>> {
     let [w, h] = size;
     let a = scene.area;
     let mut svg = format!(
@@ -97,7 +97,7 @@ pub fn png(scene: &Scene, size: [f32; 2], scale: f32, background: Color, font: &
                     }
                     write!(
                         svg,
-                        r#"<text x="{}" y="{y}" text-anchor="{anchor}" font-family="Roboto" font-size="{}" fill="{}">{label}</text>"#,
+                        r#"<text x="{}" y="{y}" text-anchor="{anchor}" font-size="{}" fill="{}">{label}</text>"#,
                         t.at[0],
                         t.size,
                         ink(t.color)
@@ -112,7 +112,14 @@ pub fn png(scene: &Scene, size: [f32; 2], scale: f32, background: Color, font: &
     }
     svg.push_str("</svg>");
     let mut options = usvg::Options::default();
-    options.fontdb_mut().load_font_data(font.to_vec());
+    for font in fonts {
+        options.fontdb_mut().load_font_data(font.to_vec());
+    }
+    // Text names no family, so it takes the default one: the caller's first font, whatever its
+    // file calls itself; the others draw the characters it lacks.
+    if let Some(family) = options.fontdb.faces().next().and_then(|face| face.families.first()).map(|(name, _)| name.clone()) {
+        options.font_family = family;
+    }
     options.image_href_resolver.resolve_string = Box::new(move |id, _| images.get(id.parse::<usize>().ok()?).cloned());
     let tree = usvg::Tree::from_str(&svg, &options).ok()?;
     let mut pix = tiny_skia::Pixmap::new((w * scale).round() as u32, (h * scale).round() as u32)?;

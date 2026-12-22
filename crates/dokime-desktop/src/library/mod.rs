@@ -152,7 +152,7 @@ impl Library {
                 .aria_label(meta.label.clone())
                 .aria_expanded(open)
                 .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).small())
-                .child(crate::components::title(meta.label.clone()))
+                .child(crate::components::title(meta.label.clone(), cx))
                 .child(div().text_sm().text_color(muted).child(format!("{count} Template{}", if count == 1 { "" } else { "s" })))
                 .children(suite.tags.iter().cloned().map(pill))
                 .when(suite.unavailable, |row| row.child(div().text_color(cx.theme().warning).child("Suite Unavailable")))

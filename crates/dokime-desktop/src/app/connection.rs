@@ -149,7 +149,7 @@ fn describe(error: &Failure) -> String {
 impl Render for Connection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let status = &self.session.read(cx).status;
-        let mut body = v_flex().w(px(520.)).gap_4().child(div().font_family("Roboto Slab").text_3xl().child("Dokime"));
+        let mut body = v_flex().w(px(520.)).gap_4().child(div().font_family(crate::fonts::heading(cx)).text_3xl().child("Dokime"));
         if self.task.is_some() {
             let phase = match status.phase.as_deref() {
                 Some("storage") => "Opening Storage",

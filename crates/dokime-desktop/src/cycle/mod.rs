@@ -505,7 +505,7 @@ impl Render for Cycle {
         };
         let status = model::cycle_label(&plan.cycle, !self.forms.is_empty());
         let sealed = node.map_or(plan.cycle.sealed, Node::sealed);
-        let mut name = h_flex().gap_2().child(components::title(title.clone()).min_w_0().truncate());
+        let mut name = h_flex().gap_2().child(components::title(title.clone(), cx).min_w_0().truncate());
         if (node.is_none() || id.is_some()) && !sealed {
             let target = id.clone();
             let auto = plan.cycle.continue_automatically;
@@ -671,7 +671,7 @@ impl Cycle {
             .w_full()
             .gap_2()
             .items_center()
-            .child(components::title(first.title.clone()).min_w_0().truncate())
+            .child(components::title(first.title.clone(), cx).min_w_0().truncate())
             .child(h_flex().ml_auto().child(components::status_pill(newest.status(), cx)));
         let mut header = v_flex().gap_1().child(title_row).child(div().text_color(cx.theme().muted_foreground).child(match runs.len() {
             1 => "1 Execution".to_owned(),

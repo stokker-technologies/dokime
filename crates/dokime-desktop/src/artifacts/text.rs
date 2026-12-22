@@ -367,7 +367,7 @@ impl Viewer {
                 cx.notify()
             }));
         }
-        let mut body = v_flex().w_full().font_family("Roboto Mono").text_size(px(12.)).line_height(px(LINE));
+        let mut body = v_flex().w_full().font_family(cx.theme().mono_font_family.clone()).text_size(px(12.)).line_height(px(LINE));
         if page.rows.is_empty() {
             return body.h(px(LINE * (end - start) as f32)).px_3().child("Loading…");
         }
