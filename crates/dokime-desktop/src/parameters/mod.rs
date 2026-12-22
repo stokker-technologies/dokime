@@ -37,11 +37,12 @@ impl Editor {
                 .map(|p| {
                     let hint = match p.expression.as_ref().and_then(|e| e.kind.as_ref()) {
                         Some(parameter_expression::Kind::Literal(v)) => {
-                            // The unit stands at the field's end, so only a default in another one names it.
+                            // The figure is in the unit at the field's end, as a typed one is; a time that reads
+                            // better in another unit says so after it.
                             let (_, unit) = declared(&p);
                             let (plain, short) = (format::value(v, None), Quantity::of(v, &unit));
                             let same = short == Quantity::new(plain.as_str(), &unit);
-                            format!("Default · {}", if same { plain } else { short.to_string() })
+                            if same { format!("Default · {plain}") } else { format!("Default · {plain} ({short})") }
                         }
                         Some(_) => "Use Template Default".into(),
                         None if p.required => "Required".into(),
