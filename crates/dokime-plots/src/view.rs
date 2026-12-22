@@ -418,10 +418,10 @@ mod tests {
 
     #[test]
     fn a_last_window_ends_with_the_data_and_never_outgrows_it() {
-        let data = Some(Range { min: 0.0, max: 100.0 });
+        let data = Range { min: 0.0, max: 100.0 };
         let mut viewport = Viewport::new(Mode::Last { span: 10.0 });
-        viewport.track_x(data);
-        viewport.fit(data, None);
+        viewport.track_x(Some(data));
+        viewport.fit(Some(data), None);
         assert_eq!((viewport.x, viewport.span_x()), (Range { min: 90.0, max: 100.0 }, Some(10.0)));
         // y fits exactly what is visible, however wide it was before.
         for (min, max) in [(0.0, 10.0), (1.0, 9.0)] {
@@ -432,11 +432,11 @@ mod tests {
         viewport.zoom(0.5, 0.5, 0.5, 1.0);
         assert_eq!(viewport.span_x(), Some(5.0));
         viewport.reset();
-        viewport.track_x(data);
+        viewport.track_x(Some(data));
         assert_eq!(viewport.x.min, 90.0);
         viewport.mode = Mode::Last { span: 3600.0 };
-        viewport.track_x(data);
-        assert_eq!(viewport.x, data.unwrap());
+        viewport.track_x(Some(data));
+        assert_eq!(viewport.x, data);
     }
 
     #[test]
