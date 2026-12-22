@@ -58,6 +58,10 @@ namespace Dokime.Clients.ContentResources;
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ContentResources.ArtifactsListResponse> __Marshaller_dokime_host_v1_content_ArtifactsListResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ContentResources.ArtifactsListResponse.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.ContentResources.ArtifactsMoveRequest> __Marshaller_dokime_host_v1_content_ArtifactsMoveRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ContentResources.ArtifactsMoveRequest.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.ContentResources.ArtifactsMoveResponse> __Marshaller_dokime_host_v1_content_ArtifactsMoveResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ContentResources.ArtifactsMoveResponse.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ContentResources.ArtifactsWatchRequest> __Marshaller_dokime_host_v1_content_ArtifactsWatchRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ContentResources.ArtifactsWatchRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ContentResources.ArtifactsWatchResponse> __Marshaller_dokime_host_v1_content_ArtifactsWatchResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ContentResources.ArtifactsWatchResponse.Parser));
@@ -85,6 +89,14 @@ namespace Dokime.Clients.ContentResources;
         "List",
         __Marshaller_dokime_host_v1_content_ArtifactsListRequest,
         __Marshaller_dokime_host_v1_content_ArtifactsListResponse);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Dokime.Clients.ContentResources.ArtifactsMoveRequest, global::Dokime.Clients.ContentResources.ArtifactsMoveResponse> __Method_Move = new grpc::Method<global::Dokime.Clients.ContentResources.ArtifactsMoveRequest, global::Dokime.Clients.ContentResources.ArtifactsMoveResponse>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Move",
+        __Marshaller_dokime_host_v1_content_ArtifactsMoveRequest,
+        __Marshaller_dokime_host_v1_content_ArtifactsMoveResponse);
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Method<global::Dokime.Clients.ContentResources.ArtifactsWatchRequest, global::Dokime.Clients.ContentResources.ArtifactsWatchResponse> __Method_Watch = new grpc::Method<global::Dokime.Clients.ContentResources.ArtifactsWatchRequest, global::Dokime.Clients.ContentResources.ArtifactsWatchResponse>(
@@ -118,6 +130,12 @@ namespace Dokime.Clients.ContentResources;
 
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.ContentResources.ArtifactsListResponse> List(global::Dokime.Clients.ContentResources.ArtifactsListRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.ContentResources.ArtifactsMoveResponse> Move(global::Dokime.Clients.ContentResources.ArtifactsMoveRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
@@ -218,6 +236,26 @@ namespace Dokime.Clients.ContentResources;
         return CallInvoker.AsyncUnaryCall(__Method_List, null, options, request);
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.ContentResources.ArtifactsMoveResponse Move(global::Dokime.Clients.ContentResources.ArtifactsMoveRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Move(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.ContentResources.ArtifactsMoveResponse Move(global::Dokime.Clients.ContentResources.ArtifactsMoveRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Move, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.ContentResources.ArtifactsMoveResponse> MoveAsync(global::Dokime.Clients.ContentResources.ArtifactsMoveRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return MoveAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.ContentResources.ArtifactsMoveResponse> MoveAsync(global::Dokime.Clients.ContentResources.ArtifactsMoveRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Move, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual grpc::AsyncServerStreamingCall<global::Dokime.Clients.ContentResources.ArtifactsWatchResponse> Watch(global::Dokime.Clients.ContentResources.ArtifactsWatchRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
         return Watch(request, new grpc::CallOptions(headers, deadline, cancellationToken));
@@ -244,6 +282,7 @@ namespace Dokime.Clients.ContentResources;
           .AddMethod(__Method_Get, serviceImpl.Get)
           .AddMethod(__Method_Create, serviceImpl.Create)
           .AddMethod(__Method_List, serviceImpl.List)
+          .AddMethod(__Method_Move, serviceImpl.Move)
           .AddMethod(__Method_Watch, serviceImpl.Watch).Build();
     }
 
@@ -257,6 +296,7 @@ namespace Dokime.Clients.ContentResources;
       serviceBinder.AddMethod(__Method_Get, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ContentResources.ArtifactsGetRequest, global::Dokime.Clients.ContentResources.ArtifactsGetResponse>(serviceImpl.Get));
       serviceBinder.AddMethod(__Method_Create, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ContentResources.ArtifactsCreateRequest, global::Dokime.Clients.ContentResources.ArtifactsCreateResponse>(serviceImpl.Create));
       serviceBinder.AddMethod(__Method_List, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ContentResources.ArtifactsListRequest, global::Dokime.Clients.ContentResources.ArtifactsListResponse>(serviceImpl.List));
+      serviceBinder.AddMethod(__Method_Move, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ContentResources.ArtifactsMoveRequest, global::Dokime.Clients.ContentResources.ArtifactsMoveResponse>(serviceImpl.Move));
       serviceBinder.AddMethod(__Method_Watch, serviceImpl == null ? null : new grpc::ServerStreamingServerMethod<global::Dokime.Clients.ContentResources.ArtifactsWatchRequest, global::Dokime.Clients.ContentResources.ArtifactsWatchResponse>(serviceImpl.Watch));
     }
 

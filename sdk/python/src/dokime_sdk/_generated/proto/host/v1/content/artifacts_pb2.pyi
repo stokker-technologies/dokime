@@ -88,6 +88,26 @@ class ArtifactsListResponse(_message.Message, metaclass=GeneratedProtocolMessage
     def __init__(self, artifacts: _Optional[_Iterable[_Union[_evidence_pb2.ArtifactMetadata, _Mapping]]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 @final
+class ArtifactsMoveRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    FILENAME_FIELD_NUMBER: _ClassVar[int]
+    REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    filename: str
+    request_id: str
+    def __init__(self, name: _Optional[str] = ..., filename: _Optional[str] = ..., request_id: _Optional[str] = ...) -> None: ...
+
+@final
+class ArtifactsMoveResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    ARTIFACT_FIELD_NUMBER: _ClassVar[int]
+    RECEIPT_FIELD_NUMBER: _ClassVar[int]
+    artifact: _evidence_pb2.ArtifactMetadata
+    receipt: _receipt_pb2.Receipt
+    def __init__(self, artifact: _Optional[_Union[_evidence_pb2.ArtifactMetadata, _Mapping]] = ..., receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
+
+@final
 class ArtifactsWatchRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     SCOPE_FIELD_NUMBER: _ClassVar[int]

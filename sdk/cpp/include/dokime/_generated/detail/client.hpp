@@ -387,6 +387,15 @@ namespace dokime::host::content {
 using ::dokime::host::v1::content::Artifacts;
 }
 namespace dokime::host::content {
+using ::dokime::host::v1::content::ArtifactsMoveRequest;
+}
+namespace dokime::host::content {
+using ::dokime::host::v1::content::ArtifactsMoveResponse;
+}
+namespace dokime::host::content {
+using ::dokime::host::v1::content::Artifacts;
+}
+namespace dokime::host::content {
 using ::dokime::host::v1::content::ArtifactsWatchRequest;
 }
 namespace dokime::host::content {

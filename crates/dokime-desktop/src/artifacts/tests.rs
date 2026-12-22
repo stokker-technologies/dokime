@@ -91,6 +91,97 @@ fn file_tree(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn folders(cx: &mut TestAppContext) {
+    use gpui_kit::{ExternalPaths, FileDropEvent, InputEvent, MouseButton, component::WindowExt as _, test::TestEventExt};
+    let dir = dokime_test_support::credentials::tempdir().unwrap();
+    let (_, session, runtime) = cx.update(|cx| connected(dir.path(), cx));
+    let scope = || dokime_sdk::EvidenceScope {
+        execution_id: Some("test".into()),
+        ..Default::default()
+    };
+    let (handle, view) = open(cx, |w, cx| Artifacts::new(session.clone(), scope(), w.window_handle(), cx));
+    let load = |view: &gpui_kit::Entity<Artifacts>, writable: bool, cx: &mut TestAppContext| {
+        let files = view.read_with(cx, |v, _| v.files.clone());
+        files.update(cx, |f, cx| {
+            f.error = None;
+            f.value = Some(Arc::new(Listing {
+                writable,
+                files: ["logs/a.txt", "b.txt"]
+                    .map(|name| ArtifactMetadata {
+                        artifact_id: name.into(),
+                        filename: name.into(),
+                        ..Default::default()
+                    })
+                    .into(),
+            }));
+            cx.notify()
+        })
+    };
+    load(&view, true, cx);
+    // A folder can be made at the top level and inside the selected one, never under a taken name.
+    act(handle, cx, |w, cx| w.click("new-folder", cx));
+    act(handle, cx, |w, cx| {
+        w.input("logs", cx);
+        w.click("create-folder", cx);
+        assert!(shown(w, "An item with this name already exists here."));
+        w.input(" 2", cx);
+        w.press("enter", cx)
+    });
+    act(handle, cx, |w, cx| {
+        assert!(shown(w, "logs 2"));
+        w.click("new-folder", cx)
+    });
+    act(handle, cx, |w, cx| {
+        w.input("inner", cx);
+        w.click("create-folder", cx)
+    });
+    act(handle, cx, |w, _| assert!(w.find("/logs 2/inner").bounds().top() > w.find("/logs 2").bounds().top()));
+    // Each transfer has its own notice by the path it goes to, so a drop on a folder and one beside it leave two.
+    let paths = ExternalPaths(vec![dir.path().join("note.txt")].into());
+    std::fs::write(dir.path().join("note.txt"), "x").unwrap();
+    for (target, notices) in [("new-folder", 1), ("/logs", 2)] {
+        let paths = paths.clone();
+        act(handle, cx, |w, cx| {
+            let bounds = w.find(target).bounds();
+            // Left of the New Folder button is the card's own header.
+            let position = if target == "new-folder" { bounds.origin + gpui_kit::point(px(-40.), px(8.)) } else { bounds.center() };
+            for event in
+                [FileDropEvent::Entered { position, paths }, FileDropEvent::Pending { position }, FileDropEvent::Submit { position }]
+            {
+                w.dispatch_event(event.to_platform_input(), cx);
+            }
+        });
+        act(handle, cx, |w, cx| assert_eq!(w.notifications(cx).len(), notices));
+    }
+    let drag = |w: &mut Window, cx: &mut gpui_kit::App, from: &'static str, to: &'static str| {
+        let (from, to) = (w.find(from).bounds().center(), w.find(to).bounds().center());
+        w.pointer_down(from, MouseButton::Left, cx);
+        w.pointer_move(from + gpui_kit::point(px(8.), px(8.)), Some(MouseButton::Left), cx);
+        w.pointer_move(to, Some(MouseButton::Left), cx);
+        w.pointer_up(to, MouseButton::Left, cx);
+    };
+    // The host answers the drag; it does not know this execution's file, which stays where it was.
+    act(handle, cx, |w, cx| drag(w, cx, "b.txt", "/logs 2"));
+    let mut notices = 0;
+    for _ in 0..1000 {
+        act(handle, cx, |w, cx| notices = w.notifications(cx).len());
+        if notices == 3 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(notices, 3);
+    // Folders made survive leaving the page, and a read-only execution offers none of this.
+    let (handle, view) = open(cx, |w, cx| Artifacts::new(session.clone(), scope(), w.window_handle(), cx));
+    load(&view, true, cx);
+    act(handle, cx, |w, _| assert!(shown(w, "inner")));
+    load(&view, false, cx);
+    act(handle, cx, |w, _| assert!(w.try_find("new-folder").is_none() && w.try_find("upload").is_none()));
+    let desktop = session.read_with(cx, |s, _| s.desktop.clone());
+    runtime.block_on(desktop.shutdown()).unwrap();
+}
+
+#[gpui_kit::test]
 fn image_controls(cx: &mut TestAppContext) {
     let (window, picture) = open(cx, |_, _| Picture {
         thumb: false,

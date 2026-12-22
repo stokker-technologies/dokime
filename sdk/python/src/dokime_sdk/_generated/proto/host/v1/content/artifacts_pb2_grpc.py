@@ -57,6 +57,11 @@ class ArtifactsStub:
                 request_serializer=dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsListRequest.SerializeToString,
                 response_deserializer=dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsListResponse.FromString,
                 _registered_method=True)
+        self.Move = channel.unary_unary(
+                '/dokime.host.v1.content.Artifacts/Move',
+                request_serializer=dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsMoveRequest.SerializeToString,
+                response_deserializer=dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsMoveResponse.FromString,
+                _registered_method=True)
         self.Watch = channel.unary_stream(
                 '/dokime.host.v1.content.Artifacts/Watch',
                 request_serializer=dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsWatchRequest.SerializeToString,
@@ -95,6 +100,13 @@ class ArtifactsServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Move(self, request, context):
+        """Move an artifact to another path within its execution or cycle; admission and policy are owned by the executor.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def Watch(self, request, context):
         """Observe durable changes to the Artifacts resource; admission and policy are owned by the executor.
         """
@@ -119,6 +131,11 @@ def add_ArtifactsServicer_to_server(servicer, server):
                     servicer.List,
                     request_deserializer=dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsListRequest.FromString,
                     response_serializer=dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsListResponse.SerializeToString,
+            ),
+            'Move': grpc.unary_unary_rpc_method_handler(
+                    servicer.Move,
+                    request_deserializer=dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsMoveRequest.FromString,
+                    response_serializer=dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsMoveResponse.SerializeToString,
             ),
             'Watch': grpc.unary_stream_rpc_method_handler(
                     servicer.Watch,
@@ -214,6 +231,33 @@ class Artifacts:
             '/dokime.host.v1.content.Artifacts/List',
             dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsListRequest.SerializeToString,
             dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsListResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Move(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dokime.host.v1.content.Artifacts/Move',
+            dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsMoveRequest.SerializeToString,
+            dokime_dot_host_dot_v1_dot_content_dot_artifacts__pb2.ArtifactsMoveResponse.FromString,
             options,
             channel_credentials,
             insecure,

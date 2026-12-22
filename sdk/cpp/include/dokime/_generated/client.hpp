@@ -161,6 +161,10 @@ struct ContentArtifactsListOptions {
   std::optional<::harmos::PageRequest> page;
   std::shared_ptr<grpc::ClientContext> context;
 };
+struct ContentArtifactsMoveOptions {
+  std::optional<std::string> request_id;
+  std::shared_ptr<grpc::ClientContext> context;
+};
 struct ContentArtifactsWatchOptions {
   std::optional<::harmos::ReadCut> at;
   std::optional<::harmos::PageRequest> page;
@@ -685,6 +689,20 @@ struct ContentArtifactsResource {
     const auto status = detail::packages::dokime::host::content::Artifacts::NewStub(channel)->List(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("content.artifacts.list", status, *context);
+    }
+    return response;
+  }
+  ::dokime::client::ArtifactsMoveResponse move(const std::string &name, const std::string &filename,
+                                               client::ContentArtifactsMoveOptions options = {}) {
+    detail::packages::dokime::host::content::ArtifactsMoveRequest request;
+    request.set_name(name);
+    request.set_filename(filename);
+    request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
+    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
+    detail::packages::dokime::host::content::ArtifactsMoveResponse response;
+    const auto status = detail::packages::dokime::host::content::Artifacts::NewStub(channel)->Move(context.get(), request, &response);
+    if (!status.ok()) {
+      throw ::dokime::detail::rpc_error("content.artifacts.move", status, *context);
     }
     return response;
   }

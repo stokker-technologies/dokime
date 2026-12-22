@@ -29,6 +29,7 @@ use prost::Message;
 use sha2::Digest;
 use sha2::Sha256;
 use tokio::time;
+use tonic::Code;
 use tonic::transport::Endpoint;
 use zip::ZipArchive;
 
@@ -39,6 +40,7 @@ use dokime::MapValue;
 use dokime_client_internal::Client;
 use dokime_client_internal::ContentArtifactsCreateOptions;
 use dokime_client_internal::ContentArtifactsListOptions;
+use dokime_client_internal::ContentArtifactsMoveOptions;
 use dokime_client_internal::EvidenceSubject;
 use dokime_client_internal::FilesDeleteOptions;
 use dokime_client_internal::FilesReadOptions;
@@ -49,7 +51,7 @@ use dokime_client_internal::FilesUploadsResumeOptions;
 use dokime_client_internal::FilesWatchOptions;
 use dokime_protocol::host::content::ArtifactsCreateRequest;
 use dokime_protocol::host::evidence_subject;
-use dokime_protocol::model::{Metadata, Value, value};
+use dokime_protocol::model::{ArtifactMetadata, Metadata, Value, value};
 use dokime_runtime::Host;
 use dokime_runtime::PluginProcess;
 use dokime_storage::CONTENT_CHUNK_BYTES;
@@ -354,6 +356,37 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                 actual.extend(client.files.read(stored.clone(), actual.len() as u64, CONTENT_CHUNK_BYTES as u64).await?.data);
             }
             assert_eq!(actual, bytes);
+            // Move It Into a Folder: Its File Stays, and Neither Its Creation Nor the Move Runs Twice
+            let id = attached.artifact_id.clone();
+            let once = || ContentArtifactsMoveOptions {
+                request_id: Some("move".into()),
+                ..Default::default()
+            };
+            let moved = artifacts.move_with(id.clone(), "logs/attached.bin", once()).await?.artifact.unwrap();
+            assert_eq!(
+                moved,
+                ArtifactMetadata {
+                    filename: "logs/attached.bin".into(),
+                    ..attached
+                }
+            );
+            assert_eq!(artifacts.move_with(id.clone(), "logs/attached.bin", once()).await?.artifact.as_ref(), Some(&moved));
+            let replay = || ContentArtifactsCreateOptions {
+                scope: request.scope.clone(),
+                request_id: Some(request.request_id.clone()),
+                metadata: request.metadata.clone(),
+                ..Default::default()
+            };
+            let file = request.file.clone().unwrap();
+            assert_eq!(artifacts.create_with(file, "attached.bin", "application/octet-stream", replay()).await?, committed);
+            let listed = artifacts.list(request.scope.clone().unwrap()).await?.artifacts;
+            assert_eq!(listed.iter().filter(|artifact| artifact.artifact_id == id).collect::<Vec<_>>(), [&moved]);
+            assert_eq!(artifacts.get(id.clone()).await?.file, Some(stored));
+            // Refuse Another Artifact's Path and a Path That Leaves Its Folder
+            assert_eq!(artifacts.r#move(id.clone(), "capture.bin").await.unwrap_err().code(), Code::Aborted);
+            for path in ["", "../attached.bin", "logs//attached.bin", "logs\\attached.bin"] {
+                assert_eq!(artifacts.r#move(id.clone(), path).await.unwrap_err().code(), Code::InvalidArgument, "{path}");
+            }
             // Seal Both Runs Before Verifying Retained Evidence Across Restart.
             for id in &executions {
                 let mut progress = client.executions.progress.watch(id.clone()).await?;
@@ -363,6 +396,8 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                 while progress.next().await?.is_some() {}
             }
 
+            // A Sealed Run Keeps Every Artifact in Its Place
+            assert_eq!(artifacts.r#move(id.clone(), "attached.bin").await.unwrap_err().code(), Code::FailedPrecondition);
             let evidence =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .evidence
@@ -394,8 +429,8 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                 )
                 .await?;
             assert_eq!(replay, committed);
-            let restored = artifacts.get(attached.artifact_id.clone()).await?;
-            assert_eq!(restored.metadata, Some(attached));
+            let restored = artifacts.get(id).await?;
+            assert_eq!(restored.metadata, Some(moved));
             assert_eq!(restored.file.unwrap().sha256, reference.sha256);
             process.close().await?;
             plugin.close().await?;

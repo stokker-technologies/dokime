@@ -41,6 +41,10 @@ service Artifacts {
   rpc List(.dokime.host.v1.content.ArtifactsListRequest) returns (.dokime.host.v1.content.ArtifactsListResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
   }
+  // Move an artifact to another path within its execution or cycle; admission and policy are owned by the executor.
+  rpc Move(.dokime.host.v1.content.ArtifactsMoveRequest) returns (.dokime.host.v1.content.ArtifactsMoveResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
   // Observe durable changes to the Artifacts resource; admission and policy are owned by the executor.
   rpc Watch(.dokime.host.v1.content.ArtifactsWatchRequest) returns (stream .dokime.host.v1.content.ArtifactsWatchResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
@@ -94,6 +98,22 @@ message ArtifactsListResponse {
   repeated .dokime.model.v1.ArtifactMetadata artifacts = 1;
   .harmos.model.v1.ReadCut resolved_at = 90;
   string next_page_token = 91;
+}
+
+// ArtifactsMoveRequest for Artifacts.Move.
+// The artifact keeps its identity and published file; only its path changes, its folders separated by '/'.
+// A growing artifact, an ended owner and a path another artifact holds refuse. Later content from its writer follows it.
+message ArtifactsMoveRequest {
+  string name = 1;
+  string filename = 2;
+  string request_id = 3;
+}
+
+// ArtifactsMoveResponse for Artifacts.Move.
+// Moving an artifact to the path it already has changes nothing, so its receipt names no position.
+message ArtifactsMoveResponse {
+  .dokime.model.v1.ArtifactMetadata artifact = 1;
+  .harmos.model.v1.Receipt receipt = 2;
 }
 
 // ArtifactsWatchRequest for Artifacts.Watch.

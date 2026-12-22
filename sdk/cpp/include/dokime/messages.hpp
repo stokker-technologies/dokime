@@ -426,6 +426,7 @@ using ::dokime::detail::payloads::client::AbsoluteTimeFormat;
 using ::dokime::detail::payloads::client::AnnotationSelection;
 using ::dokime::detail::payloads::client::ArtifactsGetResponse;
 using ::dokime::detail::payloads::client::ArtifactsListResponse;
+using ::dokime::detail::payloads::client::ArtifactsMoveResponse;
 using ::dokime::detail::payloads::client::ArtifactsWatchResponse;
 using ::dokime::detail::payloads::client::CASE_STATUS_BLOCKED;
 using ::dokime::detail::payloads::client::CASE_STATUS_FAILED;

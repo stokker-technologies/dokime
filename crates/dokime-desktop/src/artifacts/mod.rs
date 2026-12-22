@@ -6,6 +6,7 @@
 //
 // ***
 
+mod folders;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -106,13 +107,13 @@ impl Artifacts {
         });
     }
 
-    fn upload(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+    fn upload(&mut self, folder: &str, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let Some(execution) = &self.execution else { return };
         let Some(host) = self.session.read(cx).client.clone() else { return };
         for path in paths {
-            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let name = folders::join(folder, &path.file_name().unwrap_or_default().to_string_lossy());
             self.notify_transfer(name.clone(), Notification::info("Uploading…").autohide(false), cx);
-            client::unary(cx, transfer::upload(host.clone(), execution.clone(), path), move |this, result, cx| {
+            client::unary(cx, transfer::upload(host.clone(), execution.clone(), folder.to_owned(), path), move |this, result, cx| {
                 let note = match result {
                     Ok(()) => {
                         this.session.update(cx, |s, cx| s.invalidate(Change::Runtime, cx));
@@ -129,6 +130,7 @@ impl Artifacts {
     }
 
     fn choose(&mut self, cx: &mut Context<Self>) {
+        let folder = self.folder(cx);
         let dialog = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -137,7 +139,7 @@ impl Artifacts {
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = dialog.await {
-                let _ = this.update(cx, |this, cx| this.upload(paths, cx));
+                let _ = this.update(cx, |this, cx| this.upload(&folder, paths, cx));
             }
         })
         .detach();

@@ -411,8 +411,8 @@ impl Capture {
             Err(error) => return Err(error),
         };
         let artifact = content::overwrite(&context, scope, &name, sources::media_type(&name), published).await?;
-        // The Result Holds Each File's One Artifact at Its Latest Size.
-        self.artifacts.retain(|captured| captured.artifact != artifact.filename);
+        // The Result Holds Each File's One Artifact at Its Latest Size and Place.
+        self.artifacts.retain(|captured| captured.artifact != artifact.filename && captured.artifact != name);
         self.artifacts.push(CapturedArtifact {
             artifact: artifact.filename,
             size_bytes: artifact.size_bytes,
