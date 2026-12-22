@@ -378,7 +378,8 @@ const auto observer = Observer::from<SupplyObserver>({.interval = std::chrono::m
 
 using namespace dokime::documents;
 const Trace current{.y = Supply::field(&Supply::current), .axis = dokime::TRACE_AXIS_RIGHT};
-const TimeSeries rails{.label = "Supply Rails", .y = {Supply::field(&Supply::voltage), current}, .markers = {Fault::record()}, .columns = 6};
+const TimeSeries rails{
+    .label = "Supply Rails", .y = {Supply::field(&Supply::voltage), current}, .columns = 6, .markers = {Fault::record()}};
 const Section supply{.label = "Supply", .cards = {rails, Records{}}};
 ```
 

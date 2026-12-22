@@ -89,7 +89,11 @@ TEST_CASE("Declared Rows Name Their Streams, Records and Document References Und
 
   // Every Reference in a Document Is Stored Under the Name the Host Knows; Another Plugin's Stream Keeps Its Own.
   const auto suites = section<Suites>(description);
-  const auto &plot = suites.suites(0).templates(0).execution_document().sections(0).cards(0).plot();
+  const auto &item = suites.suites(0).templates(0);
+  const auto &cards = item.execution_document().sections(0);
+  REQUIRE(item.cycle_document().SerializeAsString() == item.execution_document().SerializeAsString());
+  REQUIRE(cards.cards(1).summary().tiles(0).value().aggregate().input().record().identifier() == "bench.trip");
+  const auto &plot = cards.cards(0).plot();
   REQUIRE(plot.traces(0).y().stream().identifier() == "bench.rail");
   REQUIRE(plot.traces(1).y().arithmetic().left().stream().identifier() == "bench.fast");
   REQUIRE(plot.traces(2).y().transform().at().record_type() == "bench.trip");

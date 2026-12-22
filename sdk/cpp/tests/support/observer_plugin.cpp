@@ -23,6 +23,7 @@ using dokime::Plugin;
 using dokime::documents::Document;
 using dokime::documents::field;
 using dokime::documents::Section;
+using dokime::documents::Summary;
 using dokime::documents::TimeSeries;
 using dokime::operations::OperationValue;
 using dokime::operations::Secret;
@@ -105,9 +106,11 @@ public:
         .label = "Rail",
         .y = {voltage, fast.field(&Rail::voltage) * 2, voltage.at(Trip::record(), milliseconds(500)), field("other.stream", "value")},
         .markers = {Trip::record()}};
-    const Document report{.label = "Sweep Report", .sections = {Section{.label = "Rail", .cards = {plot}}}};
+    const Summary summary{.tiles = {{.label = "Last Trip", .value = Trip::field(&Trip::reason).last()}}};
+    const Document report{.label = "Sweep Report", .sections = {Section{.label = "Rail", .cards = {plot, summary}}}};
     return Template::from<SweepTestTemplate>(
         {}, {.execution_document = report,
+             .cycle_document = report,
              .observers = {Observer::from<RailObserver>({.interval = milliseconds(50), .records = {Trip::record()}}),
                            Observer::from<FastObserver>({.stream = fast, .interval = milliseconds(1)})}});
   }
