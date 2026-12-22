@@ -198,28 +198,30 @@ impl host::Host for State {
         let entries = self.plugins().await?;
         let entry = entries
             .iter()
-            .find(|entry| entry.name == plugin && entry.state == PluginState::Ready as i32)
-            .ok_or_else(|| Error::Precondition(format!("Materialize {plugin}/{template}: Wait for the Plugin to Become Ready")))?;
-        let description = entry
-            .description
-            .as_ref()
-            .ok_or_else(|| Error::Precondition(format!("Materialize {plugin}/{template}: Discover the Plugin")))?;
+            .find(|entry| entry.name == plugin)
+            .ok_or_else(|| Error::Precondition("Materialize Test Case: Install or Enable Its Plugin".into()))?;
+        if entry.state != PluginState::Ready as i32 {
+            let label = dokime_protocol::model::plugin_label(entry);
+            return Err(Error::Precondition(format!("Materialize Test Case: Wait for {label} to Become Ready")));
+        }
+        let description =
+            entry.description.as_ref().ok_or_else(|| Error::Precondition("Materialize Test Case: Discover the Plugin".into()))?;
         let catalog = description
             .declarations
             .as_ref()
-            .ok_or_else(|| Error::Precondition(format!("Materialize {plugin}/{template}: Discover Its Declarations")))?;
+            .ok_or_else(|| Error::Precondition("Materialize Test Case: Discover Its Declarations".into()))?;
         let section = catalog
             .sections
             .iter()
             .find(|section| section.r#type == "dokime.model.v1.Suites")
-            .ok_or_else(|| Error::Precondition(format!("Materialize {plugin}/{template}: Declare Its Suite")))?;
+            .ok_or_else(|| Error::Precondition("Materialize Test Case: Declare Its Suite".into()))?;
         let suites = Suites::decode(section.payload.as_slice())?;
         let definition = suites
             .suites
             .iter()
             .flat_map(|suite| &suite.templates)
             .find(|candidate| candidate.metadata.as_ref().is_some_and(|metadata| metadata.identifier == template))
-            .ok_or_else(|| Error::NotFound(format!("Materialize {plugin}/{template}: Select a Declared Template")))?;
+            .ok_or_else(|| Error::NotFound("Materialize Test Case: Select a Declared Template".into()))?;
         let action = definition.materialize.clone();
         let payload = self
             .operations
@@ -234,16 +236,16 @@ impl host::Host for State {
             .await
             .map_err(|source| Error::Native { action: "Materialize Test Case", source })?;
         let response = TestCasesMaterializeResponse::decode(payload.as_slice())?;
-        let test_case =
-            response.test_case.ok_or_else(|| Error::Precondition(format!("Materialize {plugin}/{template}: Return the Frozen Case")))?;
+        let test_case = response.test_case.ok_or_else(|| Error::Precondition("Materialize Test Case: Return the Frozen Case".into()))?;
         if test_case.parameters != parameters {
-            return Err(Error::Invalid(format!("Materialize {plugin}/{template}: Preserve the Resolved Parameters")));
+            return Err(Error::Invalid("Materialize Test Case: Preserve the Resolved Parameters".into()));
         }
         for operation in
             test_case.steps.iter().map(|step| &step.operation).chain(test_case.criteria.iter().map(|criterion| &criterion.operation))
         {
             if !catalog.operations.iter().any(|contract| &contract.id == operation && contract.visibility == Visibility::Protected as i32) {
-                return Err(Error::Invalid(format!("Materialize {plugin}/{template}: Declare {operation} as Protected")));
+                tracing::warn!(plugin, template, %operation, "Materialize Test Case: Operation Not Declared as Protected");
+                return Err(Error::Invalid("Materialize Test Case: Declare Its Step and Criterion Operations as Protected".into()));
             }
         }
         let run = PluginRun {

@@ -63,7 +63,7 @@ pub(crate) async fn require_open(context: &Context, cycle: Option<&str>, executi
     let cycle = if let Some(execution) = execution {
         let owner = require_open_execution(context, execution)?;
         if cycle.is_some_and(|cycle| cycle != owner) {
-            return Err(Error::Invalid(format!("{action}: Select Execution {execution} in Its Own Cycle {owner}")));
+            return Err(Error::Invalid(format!("{action}: Select the Execution in Its Own Cycle")));
         }
         owner
     } else {
@@ -72,12 +72,12 @@ pub(crate) async fn require_open(context: &Context, cycle: Option<&str>, executi
     let store = context.host.store();
     if let Some(summary) = crate::host::cycles::stored::get(context, &cycle).await? {
         if summary.sealed {
-            return Err(Error::Invalid(format!("{action}: Cycle {cycle} Is Sealed; Create a New Cycle for New Evidence")));
+            return Err(Error::Invalid(format!("{action}: The Cycle Is Sealed; Create a New Cycle for New Evidence")));
         }
         return Ok(());
     }
     if store.cycle_execution_page(&cycle, "", NonZeroUsize::MIN)?.is_empty() {
-        return Err(Error::NotFound(format!("{action}: Select an Existing Cycle {cycle}")));
+        return Err(Error::NotFound(format!("{action}: Select an Existing Cycle")));
     }
     Ok(())
 }

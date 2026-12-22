@@ -126,8 +126,11 @@ pub(crate) async fn set_object<O: StoredObject>(
             let value = catalog().decode::<O>(&value, bound(context)?).map_err(|cause| invalid("Set Administration", cause))?;
             Ok((value, applied.revision, receipt))
         }
-        Some(Outcome::Conflict(_)) => Err(Error::Conflict(format!("Set {key}: Refresh Its Revision Before Saving"))),
-        None => Err(Error::Precondition(format!("Set {key}: Return the Mutation Outcome"))),
+        Some(Outcome::Conflict(_)) => Err(Error::Conflict("Set Administration: Refresh Its Revision Before Saving".into())),
+        None => {
+            tracing::warn!(key, "Set Administration: Mutation Outcome Missing");
+            Err(Error::Precondition("Set Administration: Return the Mutation Outcome".into()))
+        }
     }
 }
 /// Every Native Object of One Shape, at Its Latest Revision, Decoded Page by Page at One Cut.
@@ -276,7 +279,8 @@ pub async fn retain<T: Message + Default>(context: &Context, key: &str, scope: I
         Err(Error::Conflict(_)) => {
             let (saved, revision) = message::<T>(context, key).await?;
             if revision.is_empty() {
-                return Err(Error::Precondition(format!("Retain {key}: Restore Its Published Value")));
+                tracing::warn!(key, "Retain Administration: Published Value Missing");
+                return Err(Error::Precondition("Retain Administration: Restore Its Published Value".into()));
             }
             Ok(saved)
         }

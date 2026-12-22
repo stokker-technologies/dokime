@@ -111,10 +111,10 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             let scope = ArtifactScope { cycle_id: Some(name.clone()), execution_id: Some(running.clone()), ..Default::default() };
             client.content.artifacts.create_with(file.clone(), "source.bin", "application/octet-stream", ContentArtifactsCreateOptions { scope: Some(scope.clone()), ..Default::default() }).await?;
 
-            // Refuse Seal While Naming the Running Execution.
+            // Refuse Seal While an Execution Runs, Without Showing Its Identifier.
             let refusal = client.cycles.seal(name.clone()).await.unwrap_err();
             assert_eq!(refusal.code(), Code::FailedPrecondition);
-            assert!(refusal.message().contains(&running));
+            assert!(refusal.message().contains("Wait for") && !refusal.message().contains(&running), "{}", refusal.message());
             client.executions.stop(running.clone()).await?;
             let mut sealed = false;
             while let Some(frame) = progress.next().await? { sealed |= frame.sealed; }
@@ -153,7 +153,7 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             assert!(!not_run.controls.unwrap().can_start);
             assert!(matches!(not_run.outcome.unwrap().attribution, Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32));
             let refusal = client.executions.start(unstarted, ExecutionMode::Automatic, "").await.unwrap_err();
-            assert!(refusal.message().contains(&name));
+            assert!(refusal.message().contains("Its Cycle Is Sealed") && !refusal.message().contains(&name), "{}", refusal.message());
             assert!(client.evidence.notes.create(cycle_owner, NoteWritable { message: "late".into() }).await.is_err());
             assert!(client.content.artifacts.create_with(file, "late-cycle.bin", "application/octet-stream", ContentArtifactsCreateOptions { scope: Some(scope), ..Default::default() }).await.is_err());
             assert!(client.files.uploads.create(FileMetadata { scope: Some(format!("cycle/{name}")), ..Default::default() }).await.is_err());

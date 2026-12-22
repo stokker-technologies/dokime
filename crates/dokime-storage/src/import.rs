@@ -138,9 +138,11 @@ impl Store {
                         archive,
                     });
                 }
-                return Err(Error::Conflict(format!(
-                    "Import Execution: Execution {identifier} Is Already Stored With Different Evidence; Delete It Before Importing This Archive"
-                )));
+                tracing::warn!(execution = %identifier, "Import Execution: Stored With Different Evidence");
+                return Err(Error::Conflict(
+                    "Import Execution: The Execution Is Already Stored With Different Evidence; Delete It Before Importing This Archive"
+                        .into(),
+                ));
             }
         }
         let provenance = Provenance {

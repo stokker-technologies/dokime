@@ -113,7 +113,7 @@ async fn scoped(context: &Context, owner: &AnnotationOwner) -> Result<EvidenceSc
     let execution = context.resolve_execution(selected.map(|selected| selected.execution_id.as_str()).filter(|id| !id.is_empty()), ID)?;
     let cycle = execution_state::read(context, execution)?.execution.cycle;
     if selected.is_some_and(|selected| !selected.cycle_id.is_empty() && selected.cycle_id != cycle) {
-        return Err(Error::Invalid(format!("Create Note: Select Execution {execution} in Its Own Cycle {cycle}")));
+        return Err(Error::Invalid("Create Note: Select the Execution in Its Own Cycle".into()));
     }
     Ok(EvidenceScope {
         cycle_id: Some(cycle),

@@ -440,7 +440,7 @@ pub(crate) fn owner(context: &Context, request: &mut ArtifactsCreateRequest) -> 
     {
         let cycle = context.host.store().metadata(execution)?.execution.cycle;
         if selected.cycle_id.as_ref().is_some_and(|selected| selected != &cycle) {
-            return Err(Error::Invalid(format!("Create Artifact: Select Execution {execution} in Its Own Cycle {cycle}")));
+            return Err(Error::Invalid("Create Artifact: Select the Execution in Its Own Cycle".into()));
         }
         selected.cycle_id = Some(cycle);
     }

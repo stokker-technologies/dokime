@@ -111,7 +111,7 @@ pub async fn handle(context: &Context, request: EvidenceArchiveRequest) -> Resul
 pub async fn freeze(context: &Context, execution: &str) -> Result<FileReference> {
     let cut = context.host.store().cut(execution)?;
     if cut.state != ExecutionState::Sealed {
-        return Err(Error::Precondition(format!("Download Evidence: Wait until Execution {execution} Is Sealed")));
+        return Err(Error::Precondition("Download Evidence: Wait Until the Execution Is Sealed".into()));
     }
     // The Report Is Published First, So Building the Archive Only Reads It.
     crate::host::reports::create::freeze(context, execution).await?;
@@ -132,7 +132,7 @@ pub async fn freeze_cycle(context: &Context, cycle: &str) -> Result<FileReferenc
         .await?
         .ok_or_else(|| Error::NotFound("Download Evidence: Select an Existing Cycle".into()))?;
     if !saved.sealed {
-        return Err(Error::Precondition(format!("Download Evidence: Seal Cycle {cycle} First")));
+        return Err(Error::Precondition("Download Evidence: Seal the Cycle First".into()));
     }
     let key = format!("cycle-evidence/{cycle}");
     let (saved, revision) = administration::message::<FileReference>(context, &key).await?;

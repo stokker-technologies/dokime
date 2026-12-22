@@ -53,7 +53,7 @@ impl Store {
             .reader()?
             .query_row("SELECT cycle,state FROM executions WHERE id=?1", [execution], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?
-            .ok_or_else(|| Error::NotFound(format!("Inspect Execution: Select an Existing Execution {execution}")))?;
+            .ok_or_else(|| Error::NotFound("Inspect Execution: Select an Existing Execution".into()))?;
         Ok((cycle, ExecutionState::stored(state)?))
     }
 

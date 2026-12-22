@@ -310,6 +310,10 @@ pub(super) fn checkpoints(state: &mut State, checkpoints: &[FileCheckpoint]) -> 
     for checkpoint in checkpoints {
         state.history.check(&checkpoint.session.history)?;
         checkpoint.sha256()?;
+        let refuse = |reason: String| {
+            tracing::warn!(file = %checkpoint.session.id, reason, "Checkpoint File Production");
+            Error::backend("Checkpoint File Production", BackendFailure::Conflict, io::Error::other(reason))
+        };
         let (generation, length, prior, abandoned): (u64, u64, Option<Vec<u8>>, bool) = tx
             .query_row(
                 "SELECT generation,length,checkpoint,abandoned FROM storage_file_sessions JOIN storage_files USING(id) WHERE id=?1 AND metadata=?2",
@@ -322,24 +326,16 @@ pub(super) fn checkpoints(state: &mut State, checkpoints: &[FileCheckpoint]) -> 
             continue;
         }
         if generation != checkpoint.session.generation {
-            return Err(Error::backend(
-                "Checkpoint File Production",
-                BackendFailure::Conflict,
-                io::Error::other(format!(
-                    "File '{}': Writer Generation {} Differs from Current Generation {generation}; Stop the Fenced Writer and Use the Latest Returned Upload Writer",
-                    checkpoint.session.id, checkpoint.session.generation,
-                )),
-            ));
+            return Err(refuse(format!(
+                "Writer Generation {} Differs from Current Generation {generation}; Stop the Fenced Writer and Use the Latest Returned Upload Writer",
+                checkpoint.session.generation
+            )));
         }
         if checkpoint.length > length {
-            return Err(Error::backend(
-                "Checkpoint File Production",
-                BackendFailure::Conflict,
-                io::Error::other(format!(
-                    "File '{}': Checkpoint Length {} Exceeds Stored Length {length}; Append the Missing Bytes Before Saving Its Checkpoint",
-                    checkpoint.session.id, checkpoint.length,
-                )),
-            ));
+            return Err(refuse(format!(
+                "Checkpoint Length {} Exceeds Stored Length {length}; Append the Missing Bytes Before Saving Its Checkpoint",
+                checkpoint.length
+            )));
         }
         // A Captured Batch Can Outlive Abandonment; Never Restore Its Recovery State.
         if abandoned {
@@ -352,15 +348,10 @@ pub(super) fn checkpoints(state: &mut State, checkpoints: &[FileCheckpoint]) -> 
                 continue;
             }
             if prior.length == checkpoint.length && prior.hash_state != checkpoint.hash_state {
-                return Err(Error::backend(
-                    "Checkpoint File Production",
-                    BackendFailure::Conflict,
-                    io::Error::other(format!(
-                        "File '{}': Checkpoint Hash Differs at Durable Length {length}; Read the Accepted Bytes and Rebuild Its Checkpoint",
-                        checkpoint.session.id,
-                        length = checkpoint.length,
-                    )),
-                ));
+                return Err(refuse(format!(
+                    "Checkpoint Hash Differs at Durable Length {length}; Read the Accepted Bytes and Rebuild Its Checkpoint",
+                    length = checkpoint.length
+                )));
             }
         }
         tx.execute(
@@ -601,7 +592,7 @@ mod tests {
         let beyond = checkpoint(&file, metadata.clone(), b"abcdef");
         let error = backend.set_file_production_checkpoints(StorageBatch::new(vec![beyond])).await.unwrap_err();
         assert!(matches!(error, Error::Backend { kind: BackendFailure::Conflict, .. }));
-        assert!(error.to_string().contains(file.id.as_str()));
+        assert!(!error.to_string().contains(file.id.as_str()));
 
         // Append the Remaining Bytes Before Capturing the Newer Snapshot.
         backend.append_file_bytes(&file, 3, FileChunk::new(b"def".to_vec())).await.unwrap();
@@ -651,7 +642,7 @@ mod tests {
         unissued.session.generation = 3;
         let error = backend.set_file_production_checkpoints(StorageBatch::new(vec![unissued])).await.unwrap_err();
         assert!(matches!(error, Error::Backend { kind: BackendFailure::Conflict, .. }));
-        assert!(error.to_string().contains(file.id.as_str()));
+        assert!(!error.to_string().contains(file.id.as_str()));
 
         // Persist the Same Prefix Through the Current Writer Generation.
         let mut resumed = newer;

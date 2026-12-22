@@ -82,7 +82,7 @@ impl Store {
         self.close_streams(execution)?;
         self.remove(execution, |_, state, payload, _| {
             if state == 2 || Execution::decode(payload)?.provenance.is_none() {
-                return Err(Error::Invalid(format!("Discard Import: Execution {execution} Is Not an Interrupted Import")));
+                return Err(Error::Invalid("Discard Import: Select an Interrupted Import".into()));
             }
             Ok(())
         })

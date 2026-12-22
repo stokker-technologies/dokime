@@ -62,10 +62,9 @@ pub async fn handle(context: &Context, request: CyclesSealRequest) -> Result<Cyc
                     || controls.running
                     || row.state != ExecutionState::Sealed && context.host.store().cut(execution)?.frontier != 0
                 {
-                    return Err(Error::Precondition(format!(
-                        "Seal Cycle {}: Wait for Running Execution {execution} to Seal",
-                        request.name
-                    )));
+                    let (_, label, _) = context.host.store().execution_presentation(execution)?;
+                    let running = if label.is_empty() { "Its Running Execution".into() } else { format!("Execution {label}") };
+                    return Err(Error::Precondition(format!("Seal Cycle: Wait for {running} to Seal")));
                 }
             }
             let now = crate::host::projection::timestamp(context.host.now_ns());
