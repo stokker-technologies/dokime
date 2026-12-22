@@ -942,7 +942,7 @@ mod tests {
     use crate::wire::host::executions::{ProgressGetResponse, ProgressSetRequest, ProgressSetResponse};
     use crate::wire::host::{DocumentsAppendPartsRequest, DocumentsAppendPartsResponse};
     use crate::{
-        Error, Origin, PluginRun, Record, Result, Row, SettingValue, SettingValues, Severity, TestCase, Value, origin, setting_value,
+        Error, Origin, PluginRun, Result, Row, SettingValue, SettingValues, Severity, TestCase, Value, origin, setting_value,
     };
 
     #[derive(dokime::Record)]
