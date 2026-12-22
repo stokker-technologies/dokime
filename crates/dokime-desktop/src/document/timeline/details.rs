@@ -12,13 +12,13 @@
 use super::{Entry, Timeline, context, level};
 use crate::{
     client,
-    components::{Cell, Column, CompactTable, Copyable, Row, SCROLL_GUTTER, Width, detail_width, whole_quantity},
+    components::{Cell, Column, CompactTable, Copyable, Row, Width, detail_width, whole_quantity},
     connection::host,
 };
 use dokime_client_internal as api;
 use dokime_presentation::{quantity::Quantity, records};
 use gpui_kit::{
-    base::{SelectableText, TestSupportExt, TestTextExt},
+    base::{SelectableText, TestSupportExt, TestTextExt, actions::Cancel},
     component::{
         ActiveTheme, Disableable, IconName, Sizable, WindowExt,
         button::{Button, ButtonVariants},
@@ -34,6 +34,9 @@ use std::{
     collections::HashMap,
     sync::{Arc, atomic::Ordering},
 };
+
+/// The dialog component's own padding.
+const DIALOG_PADDING: Pixels = px(16.);
 
 /// The execution a record belongs to, as read when its first record was opened.
 #[derive(Default)]
@@ -97,7 +100,7 @@ pub(super) fn open(index: usize, entry: Arc<Entry>, timeline: WeakEntity<Timelin
     window.open_dialog(cx, move |dialog, w, _| {
         let timeline = timeline.clone();
         // Kept at the top rather than centered, so the buttons stay put between records.
-        dialog.width(detail_width(w)).child(view.clone()).on_close(move |_, _, cx| {
+        dialog.width(detail_width(w)).close_button(false).child(view.clone()).on_close(move |_, _, cx| {
             _ = timeline.update(cx, |timeline, cx| {
                 timeline.dialog = false;
                 cx.notify()
@@ -210,8 +213,6 @@ impl Details {
         h_flex()
             .w_full()
             .gap_2()
-            // Room for the dialog's own close button.
-            .pr_6()
             .child(level(&entry, cx).flex_none().text_xs().font_weight(FontWeight::SEMIBOLD))
             .child(
                 div()
@@ -224,28 +225,43 @@ impl Details {
                     .test_text(entry.title.clone()),
             )
             .child(
-                h_flex().flex_none().gap_1().child(newer).child(older).child(
-                    // Named for its record: it stays checked for a moment, and only for the copied one.
-                    Clipboard::new(SharedString::from(format!("copy-{}", entry.record.record_id)))
-                        .small()
-                        .tooltip("Copy as JSON")
-                        .accessibility_label("Copy as JSON")
-                        .value_fn(move |_, _| {
-                            let payload = entry.payload();
-                            records::json(&records::Decoded {
-                                record: &entry.record,
-                                schema: entry.schema(),
-                                payload: payload.as_ref(),
-                            })
-                            .into()
-                        }),
-                ),
+                h_flex()
+                    .flex_none()
+                    .gap_1()
+                    .child(newer)
+                    .child(older)
+                    .child(
+                        // Named for its record: it stays checked for a moment, and only for the copied one.
+                        Clipboard::new(SharedString::from(format!("copy-{}", entry.record.record_id)))
+                            .small()
+                            .tooltip("Copy as JSON")
+                            .accessibility_label("Copy as JSON")
+                            .value_fn(move |_, _| {
+                                let payload = entry.payload();
+                                records::json(&records::Decoded {
+                                    record: &entry.record,
+                                    schema: entry.schema(),
+                                    payload: payload.as_ref(),
+                                })
+                                .into()
+                            }),
+                    )
+                    .child(
+                        // Closes as Escape does: `close_dialog` would skip the dialog's `on_close`.
+                        Button::new("close")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Close)
+                            .tooltip("Close (Escape)")
+                            .accessibility_label("Close")
+                            .on_click(|_, window, cx| window.dispatch_action(Box::new(Cancel), cx)),
+                    ),
             )
     }
 
     fn facts(&self, columns: u16, cx: &App) -> Div {
         let muted = cx.theme().muted_foreground;
-        div().grid().grid_cols(columns).gap_x_6().gap_y_1().children(self.shown.context.iter().map(|(label, value)| {
+        div().grid().grid_cols(columns).gap_x_4().gap_y_1().children(self.shown.context.iter().map(|(label, value)| {
             let text = SharedString::from(value.to_string());
             Copyable {
                 row: h_flex()
@@ -253,7 +269,7 @@ impl Details {
                     .min_w_0()
                     .items_start()
                     .gap_2()
-                    .child(div().flex_none().w(rems(7.5)).text_color(muted).child(*label))
+                    .child(div().flex_none().w(rems(6.25)).text_color(muted).child(*label))
                     .child(whole_quantity(value, cx).flex_1().test_text(text.clone())),
                 id: (*label).into(),
                 label: (*label).into(),
@@ -294,8 +310,11 @@ impl Details {
                     el.child(div().text_xs().text_color(theme.muted_foreground).child(field.description.clone()))
                 });
             let text = SharedString::from(field.value.to_string());
-            let current =
-                value(&field.value).when(!field.change.is_empty(), |el| el.font_weight(FontWeight::SEMIBOLD)).test_text(text.clone());
+            let current = value(&field.value)
+                // In the last column, room for the row's copy icon.
+                .when(!compared, |el| el.pr_6())
+                .when(!field.change.is_empty(), |el| el.font_weight(FontWeight::SEMIBOLD))
+                .test_text(text.clone());
             // Only the label and the value are named: a click on the row copies the value.
             let mut cells =
                 vec![Cell::Named(label.into_any_element(), field.label.clone().into()), Cell::Named(current.into_any_element(), text)];
@@ -328,7 +347,7 @@ impl Render for Details {
             .overflow_y_scrollbar()
             // Each record starts at its top, wherever the last one was scrolled to.
             .id(SharedString::from(self.entry.record.record_id.clone()))
-            .pr(SCROLL_GUTTER)
+            .pr(DIALOG_PADDING)
             .gap_4()
             .when(!shown.description.is_empty(), |el| {
                 el.child(div().text_color(muted).whitespace_normal().child(shown.description.clone()))
@@ -353,7 +372,8 @@ impl Render for Details {
             .gap_3()
             .text_sm()
             .child(self.header(cx))
-            .child(body)
+            // The scrollbar sits in the dialog's padding, so the body is as wide as the header.
+            .child(div().mr(-DIALOG_PADDING).child(body))
             .test_support()
             .aria_label("Record Details")
     }

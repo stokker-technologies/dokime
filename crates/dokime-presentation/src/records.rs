@@ -298,7 +298,8 @@ pub fn details(source: &Decoded<'_>, place: &Place<'_>) -> Details {
         ("Since Step Start", step.and_then(|s| elapsed(s.started_at.as_ref(), at))),
         ("Of This Type", Some(format!("{} of {}", place.number, place.count).into())),
         ("Since Previous", place.previous.as_ref().and_then(|p| elapsed(p.record.timestamp.as_ref(), at))),
-        ("Received After", elapsed(at, r.received_at.as_ref())),
+        // Most records are received the moment they are taken; only a delay says something.
+        ("Received After", elapsed(at, r.received_at.as_ref()).filter(|t| *t != Quantity::new("0", "s"))),
         ("Test", test.map(|t| t.join(" · ").into()).filter(|s: &Quantity| !s.is_empty())),
     ];
     let previous = place.previous.as_ref().filter(|p| p.payload.is_some());
