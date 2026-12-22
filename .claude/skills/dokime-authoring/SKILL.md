@@ -31,7 +31,7 @@ Riccardo's blanket rule for every SDK and public API: composition, never nesting
 - Offer exactly one way to write each thing; never add a chained form beside the
   composed one.
 - Methods that derive a new value from an existing one, such as expression
-  transforms and arithmetic (`.mean()`, `.at("status")`, `voltage - voltage.median()`), are fine. Methods that fill
+  transforms and arithmetic (`.mean()`, `.at(Status)`, `voltage - voltage.median()`), are fine. Methods that fill
   in a value under construction are not.
 
 ```python
@@ -98,39 +98,71 @@ state, model clock and locks private behind top-level device interfaces; cleanup
 powers down and the execution's resource store releases the instance. A manual
 charger used by public operations may be plugin-lived and uses plugin stop cleanup.
 
-Compose values by value, with no authoring macros or plugin-local catalog
-shorthands. The SDK's protocol-backed values preserve typed lists, Cartesian
-sweeps and exact unsigned integers:
+Streams, records and parameters are structs with derives; everything else is a value
+composed by value, with no plugin-local catalog shorthands. Each field states its label
+and unit once and documents read them, so do not repeat either on a plot. The struct name
+gives the identifier; state `identifier` only to keep a stored name:
 
 ```rust
-use dokime::parameters::{Count, Number, Numbers, Sweep};
+#[derive(dokime::Stream)]
+#[dokime(package = "obc.streams")]
+struct Output {
+    #[dokime(label = "Output Voltage", unit = "V")]
+    voltage: f64,
+}
 
-let voltage = Number { unit: "V".into(), default: Some(230.0), min: Some(0.0), max: Some(300.0), ..Number::new("ac_voltage_v", "AC RMS Voltage") };
-let samples = Count { default: Some(100), ..Count::new("samples", "Samples") };
-let loads = Sweep { values: vec![80.0, 100.0], ..Sweep::new("load_ohm", "Load Resistance") };
-let ladder = Numbers { values: vec![100.0, 50.0], min_items: Some(1), max_items: Some(16), ..Numbers::new("steps", "Steps") };
+#[derive(dokime::Record)]
+#[dokime(package = "obc.records")]
+struct Fault {
+    #[dokime(label = "Fault Code")]
+    code: u64,
+}
+
+#[derive(dokime::Parameters)]
+struct LoadParameters {
+    #[dokime(label = "AC RMS Voltage", unit = "V", default = 230.0, min = 0.0, max = 300.0)]
+    ac_voltage_v: f64,
+    #[dokime(label = "Load Resistance", unit = "Ω", sweep = [80.0, 100.0])]
+    load_ohm: f64,
+}
+
+impl Schedule for OutputObserver {
+    const INTERVAL: Duration = Duration::from_millis(50);
+}
+impl Observer for OutputObserver {
+    type Streams = Output;
+
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<Output> {
+        Ok(Output { voltage: self.supply.voltage().await? })
+    }
+}
 ```
 
+`type Streams = (Output, Option<Fan>, Vec<Channel>)` feeds several streams from one read.
+Refer to fields as `Output::voltage()`, filter with `Fault::code().eq(3_u64)` and align with
+`Output::voltage().at(Fault::record(), Duration::from_millis(500))`.
+`Output::named("Channel 2", "channel_2")` declares the same fields again.
+
 Templates, steps, criteria, prompts, suites, plugins and operations are structs
-with public fields, filled with struct literals over a `new`/`of` default:
+with public fields, filled with struct literals over a `new`/`of` default. A template's
+`observers` bring their own streams and records; `streams` lists only other data:
 
 ```rust
 let template = Template {
-    id: "load".into(),
+    identifier: "load".into(),
     label: "Load Test".into(),
-    parameters: [voltage.into(), loads.into()].into_iter().collect::<TemplateParameters>(),
-    streams: vec![TemplateStream::observer::<Measurement>()],
-    records: vec![fault().into()],
+    parameters: TemplateParameters::of::<LoadParameters>(),
+    observers: vec![ObserverType::of::<OutputObserver>()],
+    records: vec![Fault::record().into()],
     initialize: Some(Handler::new(initialize)),
-    steps: vec![Step { id: "apply".into(), ..Step::new("Apply Load", apply) }],
+    steps: vec![Step { identifier: "apply".into(), ..Step::new("Apply Load", apply) }],
     criteria: vec![Criterion::new("Within Limit", within_limit)],
     execution_document: Some(document.clone().into()),
     cycle_document: Some(document.into()),
     ..Template::of::<()>()
 };
-let suite = Suite { id: "obc.load".into(), label: "Load".into(), templates: vec![template], ..Suite::of::<()>() };
+let suite = Suite { identifier: "obc.load".into(), label: "Load".into(), templates: vec![template], ..Suite::of::<()>() };
 Plugin {
-    streams: vec![PluginStream::observer::<Measurement>()],
     operations: operations::catalog(),
     suites: vec![suite],
     ..Plugin::of::<Obc>(env!("CARGO_PKG_VERSION"))
@@ -138,9 +170,10 @@ Plugin {
 .run()
 ```
 
-`TemplateParameters::of(defaults)` declares one parameter per field of a
-`#[derive(Parameters)]` struct. Test with `Harness { parameters, answers, start,
-..Harness::new(plugin, "obc.load.load") }.run()`. File captures take their interval
+Handlers read `ctx.parameters::<LoadParameters>()?` and write `ctx.record(Fault { code: 3 }).await?`.
+Create cases with one value each: `client.cases().create::<T>([LoadParameters { .. }])`, or `[()]`
+for the template's defaults. Test with `Harness { parameters: Case::of(LoadParameters { .. }),
+answers, start, ..Harness::new(plugin, "obc.load.load") }.run()`. File captures take their interval
 as an argument: `ctx.stream(source, "logs", Duration::from_secs(1))` or
 `Interval::Setting("capture_interval".into())`.
 
@@ -149,20 +182,18 @@ Documents are plain structs in `dokime::documents`, composed with struct literal
 ```rust
 use dokime::documents::{Document, Records, Section, TimeSeries, Trace, TraceAxis};
 
-let current = Trace { axis: TraceAxis::Right, ..Trace::from(current) };
+let current = Trace { axis: TraceAxis::Right, ..Trace::from(Output::current()) };
 let rails = TimeSeries {
     label: "Supply Rails".into(),
-    unit: "V".into(),
     columns: Some(6),
-    y: vec![voltage.into(), current],
+    y: vec![Output::voltage().into(), current],
     ..Default::default()
 };
 let supply = Section { cards: vec![rails.into(), Records::default().into()], ..Section::new("Supply") };
 let document = Document { sections: vec![supply], ..Document::new("Load Test") };
 ```
 
-Every parameter value converts into a canonical `Parameter`; `Flag` declares a boolean.
-IDs use `<plugin>.<suite>.<template>`; OBC deliberately has no aliases for retired
+Identifiers use `<plugin>.<suite>.<template>`; OBC deliberately has no aliases for retired
 suites. Single- and three-phase templates take resistance and reactance, test
 conversion efficiency and power factor, and share the Measurement sampler.
 Balanced three-phase readings expose per-phase RMS values and total input/DC power.
