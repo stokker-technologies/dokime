@@ -109,6 +109,14 @@ void protect(const fs::path &path) {
 
 /* === Public Functions === */
 
+File File::shipped(string asset) {
+  FileValue value;
+  value.set_name(std::move(asset));
+  File file(std::move(value));
+  file.asset_ = true;
+  return file;
+}
+
 File File::uploaded(string name, harmos::FileReference reference) {
   FileValue value;
   value.set_name(std::move(name));
@@ -132,17 +140,6 @@ fs::path File::path() const {
   return cache(value_);
 }
 
-std::optional<File> File::read(const TestCase &test_case, const string &identifier, bool execution) {
-  const auto it = test_case.parameters().find(identifier);
-  if (it == test_case.parameters().end())
-    return std::nullopt;
-  if (!it->second.has_file())
-    throw invalid_argument("Read Parameter " + identifier + ": Supply a File");
-  File file(it->second.file());
-  file.execution_ = execution;
-  return file;
-}
-
 string detail::media_type(const fs::path &path) {
   auto extension = path.extension().u8string();
   for (auto &letter : extension)
@@ -159,7 +156,7 @@ string detail::media_type(const fs::path &path) {
   return "application/octet-stream";
 }
 
-void detail::register_inputs(Registrar &registrar, const string &identifier, Suites &suites) {
+void detail::register_inputs(Registrar &registrar, const string &identifier, payloads::Suites &suites) {
   std::map<string, fs::path> assets;
   for (auto &suite : *suites.mutable_suites())
     for (auto &item : *suite.mutable_templates())

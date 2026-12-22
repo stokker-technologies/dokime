@@ -26,7 +26,7 @@
 
 /* === Public Declarations === */
 
-namespace dokime::authoring {
+namespace dokime::operations {
 struct TraceabilityEntry {
   std::string identifier;
   Value value;
@@ -34,7 +34,7 @@ struct TraceabilityEntry {
   std::string unit;
   std::string section;
 };
-} // namespace dokime::authoring
+} // namespace dokime::operations
 
 namespace dokime {
 using harmos::LaneDeclaration;
@@ -84,15 +84,7 @@ struct Suite : templates::Declaration {
 
 class Plugin;
 using FailureMapper = std::function<std::optional<harmos::OperationError>(std::exception_ptr)>;
-using TraceabilityHandler = std::function<std::vector<authoring::TraceabilityEntry>(operations::Context &)>;
-// A Record Type the Plugin Writes Outside Any Template.
-struct PluginRecord {
-  template <class T> PluginRecord(templates::Record<T> record);
-
-private:
-  friend class Plugin;
-  std::function<void(Plugin &)> apply;
-};
+using TraceabilityHandler = std::function<std::vector<operations::TraceabilityEntry>(operations::Context &)>;
 // An Operation the Plugin Serves.
 struct PluginOperation {
   template <class Q, class R> PluginOperation(operations::OperationValue<Q, R> operation);
@@ -125,11 +117,12 @@ struct PluginContents {
   std::map<std::string, Scalar> attributes;
   std::vector<Suite> suites;
   std::vector<Lane> lanes;
-  std::vector<PluginRecord> records;
+
   std::vector<PluginOperation> operations;
   std::vector<PluginSettings> settings;
   std::vector<PluginResource> resources;
-  SecretsDeclarations secrets;
+  /// The credentials it reads with `context.secret`.
+  std::vector<operations::Secret> secrets;
   FailureMapper failure;
   TraceabilityHandler traceability{};
 };
@@ -160,7 +153,6 @@ public:
   void serve();
 
 private:
-  friend struct PluginRecord;
   friend struct PluginOperation;
   friend struct PluginSettings;
   friend struct PluginResource;
@@ -191,22 +183,15 @@ private:
     Registrar registrar(native_);
     registrar.add(operation.native(plugin_));
   }
-  template <class T> void record(templates::Record<T> record) {
-    const auto identity = templates::build_identifier(record.name, record.identifier, identifier());
-    if (!plugin_->records.emplace(record.key, identity).second)
-      throw std::invalid_argument("Declare Plugin Records: List Each Record Once");
-    auto *contract = records_.add_records();
-    contract->mutable_metadata()->set_identifier(identity);
-    contract->mutable_metadata()->set_label(record.label.empty() ? identity : record.label);
-    contract->set_message(decltype(templates::detail::payload_message<T>())::descriptor()->full_name());
-    native_.add([](harmos::plugin::Registrar &registrar) {
-      registrar.add(harmos::plugin::Descriptor<decltype(templates::detail::payload_message<T>())>{});
-    });
-  }
   friend class Plugins;
   friend class Client;
   friend class RegisteredPlugin;
   friend class Cases;
+  // Registers What a Template Captures and Writes, Once Each However Many Templates List It.
+  void capture(const templates::TemplateOptions &members);
+  std::string feed(const templates::AnyStream &stream, std::type_index observer);
+  void store(const templates::AnyRecord &record);
+  std::string member(const std::string &local) const;
   Plugin &context_operations();
   Metadata metadata_;
   std::string version_;
@@ -219,18 +204,16 @@ private:
                                               std::string item, std::shared_ptr<detail::PluginState> plugin);
   harmos::plugin::Plugin compose() const;
   harmos::plugin::Plugin native_;
-  dokime::Suites suites_;
+  detail::payloads::Suites suites_;
   PromptDefinitions prompts_;
-  RecordContracts records_;
-  SecretsDeclarations secrets_;
+  detail::payloads::RecordContracts records_;
+  detail::payloads::StreamContracts streams_;
+  detail::payloads::SecretsDeclarations secrets_;
+  std::unordered_map<std::string, std::type_index> fed_;
+  std::unordered_map<std::string, templates::AnyRecord> stored_;
   TraceabilityHandler traceability_;
   std::shared_ptr<templates::detail::Executions> executions_;
 };
-template <class T> PluginRecord::PluginRecord(templates::Record<T> record) {
-  apply = [record = std::move(record)](Plugin &plugin) {
-    plugin.record(record);
-  };
-}
 template <class Q, class R> PluginOperation::PluginOperation(operations::OperationValue<Q, R> operation) {
   apply = [operation = std::move(operation)](Plugin &plugin) {
     plugin.operation(operation);

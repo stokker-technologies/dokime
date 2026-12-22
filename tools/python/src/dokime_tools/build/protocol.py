@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # Third Party Imports
+from google.protobuf.descriptor_pb2 import FileDescriptorSet
+
 # Local Imports
 from dokime_tools.build import cargo
 from dokime_tools.package.staging import sync_output
@@ -55,6 +58,8 @@ SELECTORS = {
     "dokime.host.v1.evidence.SamplesWatchRequest": ("scope", "streams"),
 }
 CPP_STYLE = "{BasedOnStyle: LLVM, ColumnLimit: 140, AllowShortFunctionsOnASingleLine: Empty, AllowShortLambdasOnASingleLine: None}"
+# The Model Files Whose Messages Each SDK's Own Declarations Replace for Its Authors.
+AUTHORED = ("documents", "expressions", "parameters", "plots", "record_contracts", "secrets", "suites")
 WIRE = ("proto/**/*_pb2.py", "proto/**/*_pb2.pyi", "proto/**/*_pb2_grpc.py")
 NUGET = "https://api.nuget.org/v3-flatcontainer"
 
@@ -322,23 +327,33 @@ def _render(root: Path, executable: Path, language: str, scratch: Path) -> None:
                 "ResultStatus",
             ],
         )
-        # Authors Compose the SDK's Own Documents, Expressions and Declarations, So Their Protocol Messages Stay Internal.
-        for name in ("documents", "expressions", "parameters", "plots", "record_contracts", "secrets", "suites"):
+        # Authors Compose the SDK's Own Declarations, So Their Protocol Messages Stay Internal.
+        for name in AUTHORED:
             for path in (scratch / "Wire/dokime/model/v1" / name).glob("*.cs"):
                 source = path.read_text(encoding="utf-8")
-                path.write_text(source.replace("public sealed partial class ", "internal sealed partial class "), encoding="utf-8", newline="\n")
+                path.write_text(
+                    source.replace("public sealed partial class ", "internal sealed partial class "), encoding="utf-8", newline="\n"
+                )
     elif language == "cpp":
         # The Author Surface Wraps the Transport and Raises Call Failures; Templates Own the Host Resources.
         projection = [
             "--client-transport",
             "--rpc-error",
             "::dokime::detail::rpc_error",
-            "--omit-export",
-            "Suite",
             "--host-namespace",
             "templates",
         ]
+        # Authors Compose the SDK's Own Declarations, So Their Protocol Messages Stay Internal.
+        descriptors = FileDescriptorSet.FromString((root / DESCRIPTORS).read_bytes())
+        authored = {f"dokime/model/v1/{name}.proto" for name in AUTHORED}
+        names = sorted({message.name for file in descriptors.file if file.name in authored for message in file.message_type})
+        projection += [argument for name in names for argument in ("--omit-export", name, "--omit-export", f"model::{name}")]
         _run(root, [str(executable), "codegen", "cpp", *common, *excluded, *projection])
+        # The Host Resources Still Send Some of Them, Under Their Internal Names.
+        internal = re.compile(rf"::dokime::(model::)?({'|'.join(names)})\b")
+        for path in scratch.rglob("host.?pp"):
+            source = path.read_text(encoding="utf-8")
+            path.write_text(internal.sub(r"::dokime::detail::payloads::\1\2", source), encoding="utf-8", newline="\n")
         sources = [str(path) for path in scratch.rglob("*") if path.suffix in (".hpp", ".cpp")]
         _run(root, [_venv_tool("clang-format"), f"--style={CPP_STYLE}", "-i", *sources])
 

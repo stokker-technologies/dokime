@@ -58,6 +58,19 @@ using std::string;
 /* === Classes === */
 
 namespace {
+struct Confirmation : dokime::templates::Record<Confirmation> {
+  bool value = false;
+  static dokime::templates::Row definition() {
+    return {.label = "Confirmation", .fields = {dokime::templates::Field::of<&Confirmation::value>("Confirmed")}, .package = "example"};
+  }
+};
+struct Ready : dokime::templates::Stream<Ready> {
+  bool value = false;
+  static dokime::templates::Row definition() {
+    return {
+        .label = "Ready", .identifier = "samples", .fields = {dokime::templates::Field::of<&Ready::value>("Ready")}, .package = "example"};
+  }
+};
 class CasesService final : public dokime::host::v1::Cases::Service {
 public:
   dokime::host::v1::CasesCreateRequest created;
@@ -154,6 +167,7 @@ public:
     value.mutable_summary()->set_case_id(wrong_case ? "wrong" : request->executions(0).case_id());
     value.mutable_admitted_suite()->set_identifier("example.capture");
     value.mutable_admitted_template()->set_identifier("example.capture.confirmation");
+    value.mutable_origin()->mutable_plugin_run()->set_plugin("example");
     value.mutable_origin()->mutable_plugin_run()->mutable_test_case()->add_streams("example.samples");
     *response->add_executions() = value;
     return Status::OK;
@@ -207,14 +221,15 @@ public:
   google::protobuf::FileDescriptorSet types;
   dokime::host::v1::FrozenSchemas bindings;
   SchemasService() {
-    google::protobuf::BoolValue::descriptor()->file()->CopyTo(types.add_file());
+    Confirmation::record().shape->row->file()->CopyTo(types.add_file());
+    Ready::stream().shape->row->file()->CopyTo(types.add_file());
     bindings.set_digest(harmos::plugin::detail::sha256(types.SerializeAsString()));
     auto *record = bindings.add_records();
-    record->set_record_type("example.capture.confirmation.confirmation");
-    record->set_message_name(google::protobuf::BoolValue::descriptor()->full_name());
+    record->set_record_type("example.confirmation");
+    record->set_message_name("example.Confirmation");
     auto *stream = bindings.add_streams();
     stream->set_stream("example.samples");
-    stream->set_message_name(google::protobuf::BoolValue::descriptor()->full_name());
+    stream->set_message_name("example.Ready");
   }
   Status Get(ServerContext *, const dokime::host::v1::executions::SchemasGetRequest *,
              dokime::host::v1::executions::SchemasGetResponse *response) override {
@@ -414,7 +429,7 @@ TEST_CASE("Plugin Handles Register Watch Read and Delete Product Entries") {
   client.close();
 }
 
-TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
+TEST_CASE("Bound Handles Create Cases, Run Lazily and Seal") {
   Host host;
   dokime::ConnectionSettings settings;
   settings.remote = host.endpoint;
@@ -425,9 +440,8 @@ TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
   reference.set_sha256(string(32, 'a'));
   reference.set_length(42);
   const auto project = dokime::File::uploaded("project.xml", reference);
-  const auto cases =
-      client.cases().materialize("example.capture.confirmation", "example", "example.capture",
-                                 {{"limit", {dokime::Scalar{UINT64_MAX}}}, {"project", {dokime::Scalar{project}}}}, "case-request");
+  const auto cases = client.cases().create("example.capture.confirmation", "example", "example.capture",
+                                           {{{"limit", dokime::Scalar{UINT64_MAX}}, {"project", dokime::Scalar{project}}}}, "case-request");
   REQUIRE(cases.size() == 1);
   REQUIRE(host.cycles.created.operator_() == "Ada");
   REQUIRE(host.cycles.created.origins().empty());
@@ -518,25 +532,24 @@ TEST_CASE("Bound Readers Decode Frozen Types and Retain Evidence Cuts") {
   auto execution = cycle.execution(test_case);
   host.records.execution = execution.identifier();
   host.samples.execution = execution.identifier();
-  const dokime::templates::Record<bool> confirmation{"confirmation"};
-  auto records = execution.records(confirmation);
+  auto records = execution.records<Confirmation>();
   REQUIRE(records.count() == 2);
-  REQUIRE(records.last());
+  REQUIRE(records.last().value);
   REQUIRE(records.read(2).size() == 2);
   auto record_pages = records.pages(1);
   REQUIRE(record_pages.next()->size() == 1);
   REQUIRE(record_pages.next()->size() == 1);
   REQUIRE_FALSE(record_pages.next());
   REQUIRE(host.schemas.reads == 1);
-  const dokime::templates::Stream<bool> stream{"samples"};
-  auto samples = execution.samples(stream);
+  auto samples = execution.samples<Ready>();
   const auto rows = samples.collect();
   REQUIRE(rows.size() == 2);
-  REQUIRE(rows.front().value);
+  REQUIRE(rows.front().value.value);
   REQUIRE(rows.front().stream == "example.samples");
   REQUIRE(host.schemas.reads == 1);
   REQUIRE_THROWS_AS(samples.collect(1), std::invalid_argument);
-  auto wrong_type = execution.records<string>("example.capture.confirmation.confirmation");
+  REQUIRE(execution.records<Confirmation>("example.confirmation").count() == 2);
+  auto wrong_type = execution.records<Confirmation>("example.samples");
   REQUIRE_THROWS_AS(wrong_type.last(), std::invalid_argument);
   host.records.outside = true;
   REQUIRE_THROWS_AS(records.last(), std::runtime_error);

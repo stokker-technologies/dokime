@@ -12,7 +12,6 @@
 #include "plugin.hpp"
 #include "plugin/operations/echo.hpp"
 #include "plugin/suites/capture/capture.hpp"
-#include "plugin/suites/capture/confirmation.hpp"
 
 using dokime::Plugin;
 using dokime::PluginSettings;
@@ -31,7 +30,6 @@ ExamplePlugin::ExamplePlugin()
     : Plugin(Plugin::from<ExamplePlugin>(
           "0.1.0",
           {.suites = {CaptureSuite::definition()},
-           .records = {ConfirmationTestTemplate::confirmation},
            .operations = {OperationValue<string, string>{.identifier = "starter_project.echo", .handler = echo}},
            .settings = {PluginSettings::of<ConnectionSettings>()}},
           // The Plugin Identifier Owns Its Operations, Streams and Records; `dokime plugin new` Names It

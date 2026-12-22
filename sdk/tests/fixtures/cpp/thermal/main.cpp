@@ -10,55 +10,119 @@
 /* === Imports === */
 
 // Standard Library Imports
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <exception>
+#include <format>
 #include <iostream>
+#include <string>
 #include <utility>
+#include <vector>
 
 // Third Party Imports
+#include <google/protobuf/wrappers.pb.h>
 #include <grpc/event_engine/event_engine.h>
 
 // Local Imports
 #include "dokime/dokime.hpp"
-#include "thermal.pb.h"
 
 using dokime::Plugin;
-using dokime::authoring::Number;
+using dokime::PluginSettings;
 using dokime::operations::OperationPolicy;
+using dokime::operations::OperationValue;
 using dokime::operations::RetryPolicy;
+using dokime::operations::Settings;
+using dokime::templates::Case;
 using dokime::templates::Context;
 using dokime::templates::Criterion;
+using dokime::templates::Field;
 using dokime::templates::Observer;
+using dokime::templates::Parameter;
 using dokime::templates::Record;
+using dokime::templates::Row;
+using dokime::templates::SampleWindow;
 using dokime::templates::Step;
 using dokime::templates::Stream;
 using dokime::templates::Template;
 using dokime::templates::TestTemplate;
-using dokime::templates::WindowObserver;
-using dokime::templates::sampling::Window;
-using google::protobuf::Duration;
+using google::protobuf::BytesValue;
 using grpc_event_engine::experimental::ShutdownDefaultEventEngine;
 using std::cerr;
 using std::exception;
+using std::format;
 using std::move;
+using std::string;
 using std::uint64_t;
+using std::vector;
+using std::chrono::duration;
 using std::chrono::milliseconds;
-using thermal::v1::Counter;
-using thermal::v1::CounterColumns;
-using thermal::v1::Door;
-using thermal::v1::Temperature;
+
+/* === Constants === */
+
+/* === Types === */
+
+struct Temperature : Stream<Temperature> {
+  double celsius = 0;
+  static Row definition() {
+    return {.fields = {Field::of<&Temperature::celsius>("Temperature", {.unit = "°C"})}, .package = "thermal"};
+  }
+};
+struct Counter : Stream<Counter> {
+  uint64_t value = 0;
+  static Row definition() {
+    return {.label = "Exact Counter", .fields = {Field::of<&Counter::value>("Count")}, .package = "thermal"};
+  }
+};
+struct Door : Record<Door> {
+  bool closed = false;
+  static Row definition() {
+    return {.label = "Door Check", .fields = {Field::of<&Door::closed>("Closed")}, .package = "thermal"};
+  }
+};
+struct CycleParameters {
+  double limit = 85.0;
+  static vector<Parameter> definition() {
+    return {Parameter::of<&CycleParameters::limit>("Temperature Limit", {.unit = "°C"})};
+  }
+};
+struct LoadParameters {
+  bool burst = false;
+  static vector<Parameter> definition() {
+    return {Parameter::of<&LoadParameters::burst>("Single Stream")};
+  }
+};
 
 /* === Classes === */
 
-class ThermalTestTemplate : public TestTemplate {
+class ThermalSettings : public Settings {
 public:
-  inline static const Record<Door> door{"door", "Door Check"};
-  inline static const Stream<Temperature> temperature_stream{"temperature", "Temperature [°C]"};
-  inline static const Stream<Counter> counter_stream{"counter", "Exact Counter"};
+  using Settings::Settings;
+  const duration<double> load_interval = setting("Load Interval", "load_interval", duration<double>(0.001));
+};
+// Approaches the Chamber Target on Each Granted Sample.
+class TemperatureObserver {
+public:
+  Temperature sample(dokime::operations::Context &) {
+    celsius_ += (84.0 - celsius_) * 0.25;
+    return {.celsius = celsius_};
+  }
+
+private:
+  double celsius_ = 23.0;
+};
+// A 1 kHz Stream Answers Each Host Window at Once.
+class CounterObserver {
+public:
+  vector<Counter> sample(dokime::operations::Context &, const SampleWindow &window) {
+    return vector<Counter>(window.count, Counter{.value = 1152921504606847975ULL});
+  }
+};
+class CycleTestTemplate : public TestTemplate {
+public:
+  CycleParameters parameters;
 
   void initialize(Context &ctx) {
-    limit_ = ctx.parameters().at("limit").number();
     ctx.log("Initialized");
   }
   void ramp(Context &ctx) {
@@ -66,59 +130,58 @@ public:
   }
   void hold(Context &ctx) {
     const auto answer = ctx.prompt("Is the Door Closed?", {"Yes", "No"});
-    Door reading;
-    reading.set_closed(answer == "Yes");
-    ctx.record(door, reading);
+    ctx.record(Door{.closed = answer == "Yes"});
     ctx.sleep(milliseconds(2500));
     ctx.progress(2, 2, "Hold");
   }
   bool within_limit(Context &ctx) {
-    const auto statistics = ctx.statistics<&ThermalTestTemplate::hold>(temperature_stream, "celsius");
-    const auto reading = ctx.records<&ThermalTestTemplate::hold>(door).last();
+    const auto statistics = ctx.statistics<&CycleTestTemplate::hold>(Temperature::field(&Temperature::celsius));
+    const auto door = ctx.records<Door, &CycleTestTemplate::hold>().last();
     const bool has_samples = statistics.count() > 0 && statistics.has_max() && statistics.max().has_number();
-    return has_samples && statistics.max().number() <= limit_ && reading.closed();
+    return has_samples && statistics.max().number() <= parameters.limit && door.closed;
   }
   void cleanup(Context &ctx) {
     ctx.log("Cleaned Up");
   }
-  Temperature sample_temperature(Context &) {
-    // Approach the Chamber Target on Each Granted Sample.
-    celsius_ += (84.0 - celsius_) * 0.25;
-    Temperature sample;
-    sample.set_celsius(celsius_);
-    return sample;
-  }
-  CounterColumns sample_counter(Context &, const Window &window) {
-    CounterColumns columns;
-    for (uint64_t index = 0; index < window.count; ++index)
-      columns.add_value(1152921504606847975ULL);
-    return columns;
-  }
   static Template definition() {
     const OperationPolicy retried{.retries = RetryPolicy{.total_attempts = 3, .initial = milliseconds(100)}};
-    auto ramp_step =
-        Step::method<&ThermalTestTemplate::ramp>("Ramp to Target", {.identifier = "ramp", .policy = retried, .replay_safe = true});
-    auto hold_step = Step::method<&ThermalTestTemplate::hold>("Hold", {.identifier = "hold"});
-    auto limit_check = Criterion::method<&ThermalTestTemplate::within_limit>("Temperature Within Limit", {.identifier = "within_limit"});
-    Duration second;
-    second.set_seconds(1);
-    auto temperature_observer = Observer<Temperature>::method<&ThermalTestTemplate::sample_temperature>(temperature_stream, second);
-    // A 1 kHz Stream Answers Each Host Window at Once.
-    Duration millisecond;
-    millisecond.set_nanos(1000000);
-    auto counter_observer =
-        WindowObserver<Counter, CounterColumns>::method<&ThermalTestTemplate::sample_counter>(counter_stream, millisecond);
-    return Template::from<ThermalTestTemplate>("Thermal Cycle",
-                                               {.identifier = "cycle",
-                                                .parameters = {Number{.id = "limit", .label = "Limit", .default_value = 85}},
-                                                .steps = {ramp_step, hold_step},
-                                                .criteria = {limit_check},
-                                                .streams = {temperature_observer, counter_observer}});
+    return Template::from<CycleTestTemplate>(
+        "Thermal Cycle",
+        {.steps = {Step::method<&CycleTestTemplate::ramp>("Ramp to Target", {.policy = retried, .replay_safe = true}),
+                   Step::method<&CycleTestTemplate::hold>("Hold")},
+         .criteria = {Criterion::method<&CycleTestTemplate::within_limit>("Temperature Within Limit")},
+         .observers = {Observer::from<TemperatureObserver>(), Observer::from<CounterObserver>({.interval = milliseconds(1)})},
+         .records = {Door::record()}});
   }
+};
+// Captures 128 Counters at Once, or the One Whose Interval a Benchmark Lowers.
+class LoadTestTemplate : public TestTemplate {
+public:
+  LoadParameters parameters;
 
-private:
-  double limit_ = 0;
-  double celsius_ = 23.0;
+  void materialize(Case &test_case) {
+    auto &streams = *test_case.message.mutable_streams();
+    const auto unselected = std::remove_if(streams.begin(), streams.end(), [this](const string &stream) {
+      return stream.ends_with(".burst") != parameters.burst;
+    });
+    streams.erase(unselected, streams.end());
+  }
+  void initialize(Context &ctx) {
+    ctx.progress(0, 1, "Hold");
+  }
+  void hold(Context &ctx) {
+    ctx.cancelled();
+  }
+  static Template definition() {
+    vector<Observer> observers;
+    for (int index = 0; index < 128; ++index)
+      observers.push_back(Observer::from<CounterObserver>(
+          {.stream = Counter::named(format("Channel {:03}", index), format("channel_{:03}", index)), .interval = milliseconds(1)}));
+    observers.push_back(Observer::from<CounterObserver>(
+        {.stream = Counter::named("Single-Stream Ceiling", "burst"), .interval = milliseconds(1), .interval_setting = "load_interval"}));
+    return Template::from<LoadTestTemplate>("Thermal Load",
+                                            {.steps = {Step::method<&LoadTestTemplate::hold>("Hold")}, .observers = move(observers)});
+  }
 };
 
 /* === Entry Point === */
@@ -126,8 +189,14 @@ private:
 int main() {
   int result = 0;
   try {
-    auto value = ThermalTestTemplate::definition();
-    Plugin plugin("thermal", "1.0.0", {.suites = {{"thermal.thermal", {move(value)}, "Thermal"}}, .records = {ThermalTestTemplate::door}});
+    const OperationValue<BytesValue, BytesValue> echo{.identifier = "thermal.echo",
+                                                      .handler = [](dokime::operations::Context &, BytesValue request) {
+                                                        return request;
+                                                      }};
+    Plugin plugin("thermal", "1.0.0",
+                  {.suites = {{"thermal.thermal", {CycleTestTemplate::definition(), LoadTestTemplate::definition()}, "Thermal"}},
+                   .operations = {echo},
+                   .settings = {PluginSettings::of<ThermalSettings>()}});
     plugin.serve();
   } catch (const exception &error) {
     cerr << error.what() << '\n';

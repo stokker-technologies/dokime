@@ -21,12 +21,12 @@
 #include <fstream>
 #include <future>
 #include <limits>
+#include <optional>
+#include <vector>
 
+using dokime::File;
 using dokime::Plugin;
-using dokime::PromptDefinitions;
-using dokime::RecordContracts;
 using dokime::Suite;
-using dokime::Suites;
 using dokime::operations::OperationPolicy;
 using dokime::operations::OperationValue;
 using dokime::operations::RetryPolicy;
@@ -35,9 +35,13 @@ using dokime::operations::Visibility;
 using dokime::templates::Case;
 using dokime::templates::Context;
 using dokime::templates::Criterion;
+using dokime::templates::Field;
 using dokime::templates::Observer;
+using dokime::templates::Parameter;
 using dokime::templates::PromptDeclaration;
 using dokime::templates::Record;
+using dokime::templates::Row;
+using dokime::templates::SampleWindow;
 using dokime::templates::Step;
 using dokime::templates::Stream;
 using dokime::templates::Template;
@@ -61,11 +65,27 @@ using std::chrono::seconds;
 /* === Classes === */
 
 namespace {
+struct AcceptedReading : Record<AcceptedReading> {
+  bool accepted = false;
+  static Row definition() {
+    return {.label = "Unrelated Label", .fields = {Field::of<&AcceptedReading::accepted>("Accepted")}};
+  }
+};
+struct OutletTemperature : Stream<OutletTemperature> {
+  double value = 0;
+  static Row definition() {
+    return {.label = "Unrelated Temperature Label", .fields = {Field::of<&OutletTemperature::value>("Outlet Temperature", {.unit = "°C"})}};
+  }
+};
+class OutletObserver {
+public:
+  OutletTemperature sample(dokime::operations::Context &) {
+    return {.value = 20.0};
+  }
+};
 class HTTPAccuracyTestTemplate : public dokime::templates::TestTemplate {
 public:
-  inline static const Record<bool> accepted_reading{"accepted_reading", "Unrelated Label"};
   inline static const PromptDeclaration question{"operator_choice", "Proceed?", {"Yes", "No"}};
-  inline static const Stream<double> temperature{"outlet_temperature", "Unrelated Temperature Label"};
   void readVoltage(Context &) {}
   bool readingOK(Context &) {
     return true;
@@ -75,27 +95,106 @@ public:
         "Completely Different Label",
         {.policy = OperationPolicy{.retries = RetryPolicy{.total_attempts = 3, .initial = milliseconds(100)}}, .replay_safe = true});
     auto ok = Criterion::method<&HTTPAccuracyTestTemplate::readingOK>("Another Label");
-    Observer<double> observer{temperature,
-                              [](Context &) {
-                                return 20.0;
-                              },
-                              {},
-                              {},
-                              {}};
-    observer.interval.set_seconds(1);
-    return Template::from<HTTPAccuracyTestTemplate>(
-        {}, {.steps = {read}, .criteria = {ok}, .records = {accepted_reading}, .streams = {observer}, .prompts = {question}});
+    return Template::from<HTTPAccuracyTestTemplate>({}, {.steps = {read},
+                                                         .criteria = {ok},
+                                                         .observers = {Observer::from<OutletObserver>()},
+                                                         .records = {AcceptedReading::record()},
+                                                         .prompts = {question}});
   }
 };
 class VoltageTestTemplate : public dokime::templates::TestTemplate {
 public:
-  inline static const Record<int64_t> reading{"reading", "Reading", "exact"};
   void read_voltage(Context &) {}
   static Template definition() {
     auto read = Step::method<&VoltageTestTemplate::read_voltage>("Read", {.identifier = "take"});
-    return Template::from<VoltageTestTemplate>({}, {.steps = {read}, .records = {reading}});
+    return Template::from<VoltageTestTemplate>({}, {.steps = {read}, .records = {AcceptedReading::named("Reading", "exact")}});
   }
 };
+
+struct Unlabelled : Stream<Unlabelled> {
+  double value = 0;
+  static Row definition() {
+    return {.fields = {Field::of<&Unlabelled::value>(" ")}};
+  }
+};
+struct Twice : Record<Twice> {
+  double value = 0;
+  static Row definition() {
+    return {.fields = {Field::of<&Twice::value>("Value"), Field::of<&Twice::value>("Value")}};
+  }
+};
+struct Partial : Record<Partial> {
+  double listed = 0;
+  double forgotten = 0;
+  static Row definition() {
+    return {.fields = {Field::of<&Partial::listed>("Listed")}};
+  }
+};
+struct Gauge : Stream<Gauge> {
+  std::optional<double> pressure;
+  static Row definition() {
+    return {.label = "Gauge", .fields = {Field::of<&Gauge::pressure>("Pressure")}};
+  }
+};
+struct GaugeObserver {
+  Gauge sample(dokime::operations::Context &) {
+    return {};
+  }
+};
+struct FastObserver {
+  std::vector<OutletTemperature> sample(dokime::operations::Context &, const SampleWindow &window) {
+    return std::vector<OutletTemperature>(window.count);
+  }
+};
+struct SupplyParameters {
+  double voltage = 230.0;
+  std::uint64_t samples = UINT64_MAX;
+  std::int32_t offset = -3;
+  bool enabled = true;
+  double load = 80.0;
+  std::vector<double> ladder{10.0, 20.0};
+  std::optional<string> note;
+  double measured = 0;
+  static std::vector<Parameter> definition() {
+    return {Parameter::of<&SupplyParameters::voltage>("Voltage", {.unit = "V", .min = 0.0, .max = 300.0}),
+            Parameter::of<&SupplyParameters::samples>("Samples"),
+            Parameter::of<&SupplyParameters::offset>("Offset", {.identifier = "shift", .choices = {-3, 3}}),
+            Parameter::of<&SupplyParameters::enabled>("Enabled"),
+            Parameter::of<&SupplyParameters::load>("Load", {.sweep = {80.0, 100.0}}),
+            Parameter::of<&SupplyParameters::ladder>("Ladder", {.min_items = 1, .max_items = 8}),
+            Parameter::of<&SupplyParameters::note>("Note"),
+            Parameter::of<&SupplyParameters::measured>("Measured", {.required = true})};
+  }
+};
+struct Drifting {
+  double load = 5.0;
+  static std::vector<Parameter> definition() {
+    return {Parameter::of<&Drifting::load>("Load", {.sweep = {80.0, 100.0}})};
+  }
+};
+struct Infinite {
+  double load = numeric_limits<double>::infinity();
+  static std::vector<Parameter> definition() {
+    return {Parameter::of<&Infinite::load>("Load")};
+  }
+};
+struct ProjectParameters {
+  File project = File::shipped(shipped);
+  static std::vector<Parameter> definition() {
+    return {Parameter::of<&ProjectParameters::project>("Project File", {.media_types = {"application/xml"}})};
+  }
+  inline static string shipped;
+};
+struct ProjectTestTemplate : dokime::templates::TestTemplate {
+  ProjectParameters parameters;
+};
+
+// Declares One Template Holding These Members, as a Plugin Would.
+Plugin declare(dokime::templates::TemplateOptions members) {
+  Template value("Declared");
+  value.members = std::move(members);
+  return Plugin("bench", "1.0.0", {.suites = {{"bench.suite", {value}}}});
+}
 } // namespace
 
 /* === Templates === */
@@ -135,7 +234,7 @@ TEST_CASE("Author Classes Describe Explicit Suite and Template Membership") {
   REQUIRE(value.suites.at(0).templates.at(0).identifier == "example.accuracy.http_accuracy");
   REQUIRE(value.suites.at(0).templates.at(0).label == "HTTP Accuracy");
   REQUIRE(value.suites.at(0).templates.at(0).steps.at(0).identifier == "example.accuracy.http_accuracy.read_voltage");
-  REQUIRE(value.records.at(0).identifier == "example.accuracy.http_accuracy.accepted_reading");
+  REQUIRE(value.records.at(0).identifier == "example.accepted_reading");
 }
 
 TEST_CASE("Plugin Metadata Requires a Label and Derives It Only When Absent") {
@@ -147,27 +246,10 @@ TEST_CASE("Plugin Metadata Requires a Label and Derives It Only When Absent") {
   REQUIRE_THROWS_WITH(Plugin("meter", "1.0.0", {.label = " "}), "Declare Plugin meter: Give It a Label");
 }
 
-TEST_CASE("Both Template Documents Qualify Streams and Preserve Section and Card Identifiers") {
-  using namespace dokime::documents;
-  const TimeSeries plot{.id = "temperature", .y = {Trace{.y = dokime::authoring::field("outlet_temperature", "value")}}};
-  const Section section{.id = "measurements", .cards = {plot}};
-  const dokime::Document report = Document{.label = "Report", .sections = {section}};
-  auto value = Template::from<HTTPAccuracyTestTemplate>({}, {.execution_document = report, .cycle_document = report});
-  dokime::TestCaseTemplate definition;
-  dokime::templates::detail::bind_documents(value, definition, {{"outlet_temperature", "example.outlet_temperature"}});
-  for (const auto *document : {&definition.execution_document(), &definition.cycle_document()}) {
-    REQUIRE(document->sections_size() == 1);
-    const auto &measurements = document->sections(0);
-    REQUIRE(measurements.metadata().identifier() == "measurements");
-    REQUIRE(measurements.cards(0).metadata().identifier() == "temperature");
-    REQUIRE(measurements.cards(0).plot().traces(0).y().stream().identifier() == "example.outlet_temperature");
-  }
-}
-
 TEST_CASE("Member Spelling Variants Produce the Same Operation Identity") {
   for (const auto &name : {"ReadVoltage", "readVoltage", "read_voltage"}) {
     Template value("VoltageTestTemplate");
-    value.steps.push_back(Step(name, "Unrelated Label", [](Context &) {
+    value.members.steps.push_back(Step(name, "Unrelated Label", [](Context &) {
     }));
     const Plugin plugin("names", "1.0.0", {.suites = {{"names.accuracy", {value}}}});
     REQUIRE(plugin.describe().suites.at(0).templates.at(0).steps.at(0).identifier == "names.accuracy.voltage.read_voltage");
@@ -185,7 +267,7 @@ TEST_CASE("Structured Prompts Keep Fields Actions and Independent Template Bindi
   const PromptDeclaration question("question", definition);
   definition.clear_fields();
   Template local("ReadingTestTemplate");
-  local.prompts.push_back(question);
+  local.members.prompts.push_back(question);
   const Plugin first("one", "1.0.0", {.suites = {{"one.accuracy", {local}}}});
   const Plugin second("two", "1.0.0", {.suites = {{"two.production", {local}}}});
   const auto first_prompts = first.describe().prompts;
@@ -206,27 +288,12 @@ TEST_CASE("Grouped Templates Bind Independently and Explicit Identifiers Win") {
   const auto first_suites = first.describe().suites;
   REQUIRE(first_suites.at(0).templates.at(0).identifier == "one.accuracy.voltage");
   REQUIRE(first_suites.at(0).templates.at(0).steps.at(0).identifier == "one.accuracy.voltage.take");
-  REQUIRE(first.describe().records.at(0).identifier == "one.accuracy.voltage.exact");
-  REQUIRE(second.describe().records.at(0).identifier == "two.production.voltage.exact");
+  REQUIRE(first.describe().records.at(0).identifier == "one.exact");
+  REQUIRE(second.describe().records.at(0).identifier == "two.exact");
   REQUIRE_FALSE(local.identifier.has_value());
-  REQUIRE(VoltageTestTemplate::reading.identifier == "exact");
 }
 
-TEST_CASE("Duplicate Empty and Lifecycle Declaration Collisions Are Refused") {
-  Template repeated("Repeated");
-  repeated.records = {Record<bool>("first", {}, "same"), Record<string>("second", {}, "same")};
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {repeated}}}}), invalid_argument);
-  Template empty("Empty");
-  empty.records = {Record<int64_t>("reading", {}, "")};
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {empty}}}}), invalid_argument);
-  Template cross_kind("CrossKind");
-  cross_kind.records = {Record<bool>("reading", {}, "measure")};
-  cross_kind.steps.push_back(Step("measure", "Measure", [](Context &) {
-  }));
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {cross_kind}}}}), invalid_argument);
-  Template lifecycle("Lifecycle");
-  lifecycle.records = {Record<bool>("cleanup")};
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {lifecycle}}}}), invalid_argument);
+TEST_CASE("Duplicate and Empty Template Identifiers Are Refused") {
   const auto value = VoltageTestTemplate::definition();
   REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {value, value}}}}), invalid_argument);
   REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {value}, {}, ""}}}), invalid_argument);
@@ -234,7 +301,84 @@ TEST_CASE("Duplicate Empty and Lifecycle Declaration Collisions Are Refused") {
   REQUIRE_NOTHROW(Plugin("valid", "1.0.0", {.suites = {{"valid.suite", {value}}}}).describe());
 }
 
-TEST_CASE("Primitive Payloads Share Record and Operation Contracts") {
+TEST_CASE("One Declared Record Is Stored Once and Two Never Share a Name") {
+  const auto accepted = AcceptedReading::record();
+  const auto described = declare({.records = {accepted, accepted, AcceptedReading::named("Second Reading", "second")}}).describe();
+  REQUIRE(described.records.size() == 2);
+  REQUIRE(described.records.at(0).identifier == "bench.accepted_reading");
+  REQUIRE(described.records.at(0).label == "Unrelated Label");
+  REQUIRE(described.records.at(1).identifier == "bench.second");
+  REQUIRE_THROWS_WITH(
+      declare({.records = {accepted, AcceptedReading::named("Other", "accepted_reading")}}),
+      "Declare Record \"Other\" (AcceptedReading): \"Unrelated Label\" (AcceptedReading) Already Uses bench.accepted_reading; "
+      "State Another Identifier");
+  REQUIRE_THROWS_AS(declare({.records = {AcceptedReading::named("Unnamed", "")}}), invalid_argument);
+}
+
+TEST_CASE("Rows Name Their Mistakes Where They Are Declared") {
+  REQUIRE_THROWS_WITH(Unlabelled::stream(), "Declare Unlabelled: Label value");
+  REQUIRE_THROWS_WITH(Twice::record(), "Declare Twice: List value Once");
+  REQUIRE(Partial::record().label == "Partial");
+  REQUIRE_THROWS_WITH(Partial::field(&Partial::forgotten), "Read a Field of Partial: List the Member in Its definition()");
+}
+
+TEST_CASE("Observers Feed Plain Fields and Each Stream Once") {
+  const auto outlet = Observer::from<OutletObserver>();
+  REQUIRE_NOTHROW(declare(
+      {.observers = {outlet, Observer::from<OutletObserver>({.stream = OutletTemperature::named("Second Outlet", "second_outlet")})}}));
+  REQUIRE_THROWS_WITH(declare({.observers = {outlet, Observer::from<FastObserver>()}}),
+                      "Declare Observer of outlet_temperature: Feed Each Stream From One Observer");
+  REQUIRE_THROWS_WITH(Observer::from<OutletObserver>({.stream = Gauge::stream()}),
+                      "Declare Observer of Gauge: Name a Stream of OutletTemperature");
+  REQUIRE_THROWS_WITH(declare({.streams = {OutletTemperature::stream()}}),
+                      "Capture Stream Unrelated Temperature Label: Feed It From an Observer of This Plugin");
+  REQUIRE_THROWS_AS(declare({.observers = {Observer::from<GaugeObserver>()}}), invalid_argument);
+}
+
+TEST_CASE("Parameters Take Their Types and Defaults From the Struct") {
+  using Codec = dokime::templates::ParametersCodec<SupplyParameters>;
+  const auto declared = Codec::declare();
+  REQUIRE(declared.size() == 8);
+  REQUIRE(declared[0].metadata().identifier() == "voltage");
+  REQUIRE(declared[0].expression().literal().number() == 230.0);
+  REQUIRE(declared[0].unit() == "V");
+  REQUIRE(declared[0].max() == 300.0);
+  REQUIRE_FALSE(declared[1].has_max());
+  REQUIRE(declared[1].expression().literal().unsigned_integer() == UINT64_MAX);
+  REQUIRE(declared[2].metadata().identifier() == "shift");
+  REQUIRE(declared[2].choices(1).integer() == 3);
+  REQUIRE(declared[3].expression().literal().boolean());
+  REQUIRE(declared[4].expansion().cartesian());
+  REQUIRE(declared[4].expression().array().values(1).literal().number() == 100.0);
+  REQUIRE(declared[5].element_type() == dokime::VALUE_TYPE_NUMBER);
+  REQUIRE(declared[5].expression().literal().list().values(1).number() == 20.0);
+  REQUIRE(declared[5].max_items() == 8);
+  REQUIRE_FALSE(declared[6].required());
+  REQUIRE_FALSE(declared[6].has_expression());
+  REQUIRE(declared[7].required());
+  REQUIRE_FALSE(declared[7].has_expression());
+
+  // A Case Reads Back Exactly the Values It States, and Refuses One Its Member Cannot Hold.
+  google::protobuf::Map<string, dokime::Value> values;
+  for (const auto &[name, value] : Codec::write({.offset = 3, .note = "Bench 2", .measured = 1.5}))
+    values[name] = value;
+  const auto read = Codec::read(values, true);
+  REQUIRE(read.samples == UINT64_MAX);
+  REQUIRE(read.offset == 3);
+  REQUIRE(read.ladder == std::vector<double>{10.0, 20.0});
+  REQUIRE(read.note == "Bench 2");
+  REQUIRE(read.measured == 1.5);
+  values["shift"].set_integer(numeric_limits<int64_t>::max());
+  REQUIRE_THROWS_WITH(Codec::read(values, true), "Read Parameter shift: Supply a Value of Its Declared Type");
+}
+
+TEST_CASE("Parameters Refuse Quiet Mistakes") {
+  REQUIRE_THROWS_WITH(dokime::templates::ParametersCodec<Drifting>::declare(),
+                      "Declare Parameter Load: Start Its Member at the First Value of sweep");
+  REQUIRE_THROWS_WITH(dokime::templates::ParametersCodec<Infinite>::declare(), "Declare Parameter Load: Supply Finite Numbers");
+}
+
+TEST_CASE("Primitive Payloads Share One Operation Contract") {
   roundtrip(false);
   roundtrip(true);
   roundtrip(string("a value"));
@@ -247,25 +391,15 @@ TEST_CASE("Primitive Payloads Share Record and Operation Contracts") {
   google::protobuf::BoolValue structured;
   structured.set_value(true);
   REQUIRE(dokime::templates::detail::decode<google::protobuf::BoolValue>(structured.SerializeAsString()).value());
-  Template value("ValuesTestTemplate");
-  value.records = {Record<string>("text"), Record<bool>("flag"), Record<int64_t>("count"), Record<double>("number")};
   const Plugin plugin("values", "1.0.0",
-                      {.suites = {{"values.values", {value}}},
-                       .operations = {echo<string>("values.echo"), echo<bool>("values.flag"), echo<int64_t>("values.count"),
+                      {.operations = {echo<string>("values.echo"), echo<bool>("values.flag"), echo<int64_t>("values.count"),
                                       echo<double>("values.number")}});
-  const auto declarations = plugin.describe();
-  const auto &contracts = declarations.records;
   size_t matched = 0;
-  for (const auto &operation : declarations.operations) {
-    if (operation.visibility != Visibility::Public)
-      continue;
-    for (const auto &record : contracts) {
-      if (record.message != operation.request)
-        continue;
-      REQUIRE(operation.response == record.message);
+  for (const auto &operation : plugin.describe().operations)
+    if (operation.visibility == Visibility::Public && operation.identifier.starts_with("values.")) {
+      REQUIRE(operation.request == operation.response);
       ++matched;
     }
-  }
   REQUIRE(matched == 4);
 }
 
@@ -330,12 +464,13 @@ TEST_CASE("Typed Settings Preserve Signed Durations and Inclusive Bounds") {
   class ClockSettings : public Settings {
   public:
     using Settings::Settings;
-    const duration<double> offset = setting<duration<double>>("offset", "Clock Offset", duration<double>(-1.25), seconds(-2), seconds(0));
+    const duration<double> offset =
+        setting("Clock Offset", "offset", duration<double>(-1.25), {.minimum = seconds(-2), .maximum = seconds(0)});
   };
   class RequiredSettings : public Settings {
   public:
     using Settings::Settings;
-    const string mode = setting<string>("mode", "Mode", "first", {}, {}, "", {"first", "second"}, true);
+    const string mode = setting<string>("Mode", "mode", "first", {.choices = {"first", "second"}, .required = true});
   };
   const RequiredSettings required;
   REQUIRE(required.declarations().front().required());
@@ -354,20 +489,6 @@ TEST_CASE("Typed Settings Preserve Signed Durations and Inclusive Bounds") {
   REQUIRE(snapshot.offset.count() == -1.5);
 }
 
-TEST_CASE("Plugin Records Share One Contract Across Templates and Observers") {
-  const Record<bool> event("event", "Event");
-  const OperationValue<bool, bool> write{.identifier = "events.write",
-                                         .handler = [event](dokime::operations::Context &context, bool value) {
-                                           context.record(event, value);
-                                           return value;
-                                         }};
-  const Plugin plugin("events", "1.0.0", {.records = {event}, .operations = {write}});
-  const auto description = plugin.describe();
-  REQUIRE(description.records.size() == 1);
-  REQUIRE(description.records.front().identifier == "events.event");
-  REQUIRE_THROWS_AS(Plugin("events", "1.0.0", {.records = {event, event}}), invalid_argument);
-}
-
 TEST_CASE("Author Declares a Project and Runs With a Verified Copy") {
   namespace fs = std::filesystem;
   const auto root = fs::current_path() / dokime::detail::mutation_identity({});
@@ -379,24 +500,13 @@ TEST_CASE("Author Declares a Project and Runs With a Verified Copy") {
   REQUIRE(setenv("DOKIME_PLUGIN_ROOT", root.c_str(), 1) == 0);
   REQUIRE(setenv("XDG_CACHE_HOME", root.c_str(), 1) == 0);
 #endif
-  Template item("Project");
-  dokime::authoring::FileParameter project{.id = "project", .label = "Project File", .media_types = {"application/xml"}};
-  item.parameters = {project};
-  REQUIRE(item.parameters.front().required());
-  project.required = false;
-  item.parameters = {project};
-  REQUIRE_FALSE(item.parameters.front().required());
-  const auto describe = [&] {
-    return Plugin("inputs", "1.0.0", {.suites = {{"inputs.suite", {item}}}}).describe();
+  const auto describe = [&](const string &shipped) {
+    ProjectParameters::shipped = shipped;
+    return Plugin("inputs", "1.0.0", {.suites = {{"inputs.suite", {Template::from<ProjectTestTemplate>()}}}}).describe();
   };
-  auto declarations = describe();
-  for (const auto &op : declarations.operations)
-    REQUIRE(op.identifier != "inputs.inputs.read");
   for (const auto name : {"assets/project.xml", "assets/../private.xml", "/private.xml", "assets\\project.xml", "private.xml"}) {
-    project.default_value = name;
-    item.parameters = {project};
     try {
-      describe();
+      describe(name);
       FAIL("Invalid Default Was Accepted");
     } catch (const invalid_argument &error) {
       REQUIRE(string(error.what()).find("Parameter project") != string::npos);
@@ -405,9 +515,7 @@ TEST_CASE("Author Declares a Project and Runs With a Verified Copy") {
   }
   const string bytes = "<project/>";
   std::ofstream(root / "assets/project.XML") << bytes;
-  project.default_value = "assets/project.XML";
-  item.parameters = {project};
-  declarations = describe();
+  const auto declarations = describe("assets/project.XML");
   REQUIRE(dokime::detail::media_type("project.XML") == "application/xml");
   REQUIRE(std::any_of(declarations.operations.begin(), declarations.operations.end(), [](const auto &op) {
     return op.identifier == "inputs.inputs.read" && op.visibility == Visibility::Protected &&
@@ -420,14 +528,15 @@ TEST_CASE("Author Declares a Project and Runs With a Verified Copy") {
   input.mutable_file()->set_length(bytes.size());
   input.mutable_file()->set_sha256(input.sha256());
   input.set_source(dokime::model::v1::FILE_SOURCE_DEFAULT);
-  Case planned({}, {}, {});
-  (*planned.message.mutable_parameters())["project"].mutable_file()->CopyFrom(input);
-  REQUIRE_FALSE(planned.file("optional"));
-  const auto file = planned.file("project");
-  REQUIRE(file->value().SerializeAsString() == input.SerializeAsString());
-  REQUIRE_THROWS_AS(file->path(), std::logic_error);
-
-  const auto path = root / "dokime/inputs" / file->digest() / file->name();
+  using Codec = dokime::templates::ParametersCodec<ProjectParameters>;
+  // The Declared Default Stays the Host's to Resolve; a File Opens Only Once an Execution Holds It.
+  REQUIRE(Codec::write({}).empty());
+  google::protobuf::Map<string, dokime::Value> values;
+  *values["project"].mutable_file() = input;
+  const auto file = Codec::read(values, false).project;
+  REQUIRE(file.value().SerializeAsString() == input.SerializeAsString());
+  REQUIRE_THROWS_AS(file.path(), std::logic_error);
+  const auto path = root / "dokime/inputs" / file.digest() / file.name();
   REQUIRE_THROWS_AS(dokime::detail::download_input(input,
                                                    [](auto) {
                                                      return "!project/>";
@@ -451,6 +560,7 @@ TEST_CASE("Author Declares a Project and Runs With a Verified Copy") {
   dokime::detail::download_input(input, [&](auto offset) {
     return bytes.substr(offset, 3);
   });
+  REQUIRE(Codec::read(values, true).project.path() == path);
   REQUIRE((fs::status(path).permissions() & fs::perms::owner_write) == fs::perms::none);
   dokime::detail::download_input(input, {});
   fs::permissions(path, fs::perms::owner_write, fs::perm_options::add);

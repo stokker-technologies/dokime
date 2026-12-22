@@ -110,8 +110,7 @@ private:
       throw std::invalid_argument("Read Records: Supply a Nonempty Record Type");
   }
   RecordsListResponse page(int size, const std::string &token) {
-    const auto message = templates::detail::payload_message<T>();
-    detail::validate_schema(execution_, name_, message.GetDescriptor()->full_name());
+    detail::validate_schema(execution_, name_, templates::detail::shape<T>().row->full_name());
     client::EvidenceRecordsListOptions options;
     CapturedRecordSelection selection;
     selection.mutable_scope()->set_execution_id(execution_->detail.summary().execution_id());
@@ -137,7 +136,7 @@ private:
             row.record_type(),
             row.schema_version(),
             row.source(),
-            templates::detail::decode<T>(row.payload())};
+            templates::detail::read<T>(row.payload())};
   }
   std::shared_ptr<detail::ExecutionState> execution_;
   std::string name_;
@@ -185,8 +184,7 @@ private:
       *between_.mutable_end() = detail::timestamp(*between.second);
   }
   client::SamplesListResponse page(int size, const std::string &token) {
-    const auto message = templates::detail::payload_message<T>();
-    detail::validate_schema(execution_, name_, message.GetDescriptor()->full_name());
+    detail::validate_schema(execution_, name_, templates::detail::shape<T>().row->full_name());
     client::EvidenceSamplesListOptions options;
     options.page.emplace().set_page_size(size);
     options.page->set_page_token(token);
@@ -210,7 +208,7 @@ private:
                         row.stream(),
                         row.schema_version(),
                         row.source(),
-                        templates::detail::decode<T>(row.payload()),
+                        templates::detail::read<T>(row.payload()),
                         {}};
     for (const auto &[name, value] : row.values().values())
       result.values.emplace(name, detail::decode_scalar(value));
@@ -227,42 +225,16 @@ private:
 /* === Templates === */
 
 namespace dokime {
-template <class T> RecordsQuery<T> Execution::records(const templates::Record<T> &declaration, const std::string &step) {
-  const auto identity =
-      templates::build_identifier(declaration.name, declaration.identifier, state_->detail.admitted_template().identifier());
-  return records<T>(identity, step);
+template <class T> RecordsQuery<T> Execution::records(const std::optional<EvidenceName> &record, const std::string &step) {
+  return RecordsQuery<T>(state_, stored(record ? *record : EvidenceName(T::record())), step);
 }
-template <class T> RecordsQuery<T> Execution::records(const std::string &record_type, const std::string &step) {
-  return RecordsQuery<T>(state_, record_type, step);
-}
+
 template <class T>
-SamplesQuery<T> Execution::samples(const templates::Stream<T> &stream, const std::vector<std::string> &fields,
+SamplesQuery<T> Execution::samples(const std::optional<EvidenceName> &stream, const std::vector<std::string> &fields,
                                    std::pair<std::optional<std::chrono::sys_time<std::chrono::nanoseconds>>,
                                              std::optional<std::chrono::sys_time<std::chrono::nanoseconds>>>
                                        between) {
-  // Streams Belong to the Plugin: Select the One Frozen Case Stream Named by the Declaration.
-  const auto local = templates::build_identifier(stream.name, stream.identifier);
-  const auto &streams = state_->detail.origin().plugin_run().test_case().streams();
-  std::optional<std::string> identity;
-  if (std::find(streams.begin(), streams.end(), local) != streams.end())
-    identity = local;
-  for (const auto &candidate : streams) {
-    if (identity == local || !candidate.ends_with("." + local))
-      continue;
-    if (identity)
-      throw std::invalid_argument("Read Samples: Name the Qualified Stream of " + local);
-    identity = candidate;
-  }
-  if (!identity)
-    throw std::invalid_argument("Read Samples: Select a Stream of This Execution's Frozen Case: " + local);
-  return samples<T>(*identity, fields, between);
-}
-template <class T>
-SamplesQuery<T> Execution::samples(const std::string &stream, const std::vector<std::string> &fields,
-                                   std::pair<std::optional<std::chrono::sys_time<std::chrono::nanoseconds>>,
-                                             std::optional<std::chrono::sys_time<std::chrono::nanoseconds>>>
-                                       between) {
-  return SamplesQuery<T>(state_, stream, fields, between);
+  return SamplesQuery<T>(state_, stored(stream ? *stream : EvidenceName(T::stream())), fields, between);
 }
 } // namespace dokime
 

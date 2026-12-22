@@ -68,10 +68,12 @@ using std::invalid_argument;
 using std::lock_guard;
 using std::make_shared;
 using std::move;
+using std::runtime_error;
 using std::set;
 using std::shared_ptr;
 using std::string;
 using std::uint32_t;
+using std::chrono::seconds;
 
 /* === Macros === */
 
@@ -99,6 +101,39 @@ google::protobuf::Timestamp timestamp(std::chrono::sys_time<nanoseconds> value) 
   result.set_nanos(static_cast<int>(fraction));
   return result;
 }
+std::chrono::sys_time<nanoseconds> instant(const google::protobuf::Timestamp &value) {
+  return std::chrono::sys_time<nanoseconds>(seconds(value.seconds()) + nanoseconds(value.nanos()));
+}
+Scalar decode_scalar(const Value &value) {
+  if (value.has_file())
+    return Scalar{File(value.file())};
+  if (value.has_null())
+    return {};
+  if (value.has_boolean())
+    return Scalar{value.boolean()};
+  if (value.has_integer())
+    return Scalar{value.integer()};
+  if (value.has_unsigned_integer())
+    return Scalar{value.unsigned_integer()};
+  if (value.has_number())
+    return Scalar{value.number()};
+  if (value.has_text())
+    return Scalar{value.text()};
+  if (value.has_data())
+    return Scalar{vector<std::uint8_t>(value.data().begin(), value.data().end())};
+  if (value.has_exact())
+    return Scalar{Scalar::Exact{value.exact().numerator(), value.exact().denominator(), value.exact().negative()}};
+  if (value.has_datetime())
+    return Scalar{instant(value.datetime())};
+  if (value.has_list()) {
+    vector<Scalar> values;
+    for (const auto &item : value.list().values())
+      values.push_back(decode_scalar(item));
+    return Scalar{move(values)};
+  }
+  throw runtime_error("Decode Scalar: Read a Supported Host Value");
+}
+
 Value encode_scalar(const Scalar &value) {
   Value result;
   std::visit(
@@ -134,9 +169,47 @@ Value encode_scalar(const Scalar &value) {
       value.value);
   return result;
 }
-} // namespace dokime::detail
 
+void StoredNames::qualify(google::protobuf::Message &message) const {
+  const auto rename = [](const auto &names, const string &local) {
+    const auto found = names.find(local);
+    return found == names.end() ? local : found->second;
+  };
+  if (auto *expression = dynamic_cast<payloads::DataExpression *>(&message)) {
+    if (expression->has_stream())
+      expression->mutable_stream()->set_identifier(rename(streams, expression->stream().identifier()));
+    if (expression->has_record())
+      expression->mutable_record()->set_identifier(rename(records, expression->record().identifier()));
+  } else if (auto *transform = dynamic_cast<payloads::TransformExpression *>(&message)) {
+    if (transform->has_at())
+      transform->mutable_at()->set_record_type(rename(records, transform->at().record_type()));
+    if (transform->has_time_between())
+      transform->set_time_between(rename(records, transform->time_between()));
+  } else if (auto *plot = dynamic_cast<payloads::Plot *>(&message)) {
+    for (auto &marker : *plot->mutable_marker_records())
+      marker = rename(records, marker);
+  }
+  const auto *reflection = message.GetReflection();
+  vector<const google::protobuf::FieldDescriptor *> fields;
+  reflection->ListFields(message, &fields);
+  for (const auto *field : fields) {
+    if (field->cpp_type() != google::protobuf::FieldDescriptor::CPPTYPE_MESSAGE)
+      continue;
+    if (!field->is_repeated())
+      qualify(*reflection->MutableMessage(&message, field));
+    else
+      for (int index = 0; index < reflection->FieldSize(message, field); ++index)
+        qualify(*reflection->MutableRepeatedMessage(&message, field, index));
+  }
+}
+} // namespace dokime::detail
 namespace dokime::templates {
+SampleWindow detail::window(const harmos::plugin::Window &value) {
+  return {dokime::detail::instant(value.start), seconds(value.period.seconds()) + nanoseconds(value.period.nanos()), value.count};
+}
+invalid_argument detail::miscounted(const string &stream, std::uint64_t due, size_t returned) {
+  return invalid_argument("Observe " + stream + ": Return " + to_string(due) + " Rows, One per Sample, Not " + to_string(returned));
+}
 
 Metadata metadata(string identifier, string label) {
   Metadata value;
@@ -254,41 +327,8 @@ void Case::criterion(const Criterion &criterion, string label, optional<string> 
   *value->mutable_metadata() = metadata(identity, move(label));
   value->set_operation(operation);
 }
-namespace {
-void qualify_streams(google::protobuf::Message &message, const unordered_map<string, string> &streams) {
-  if (auto *expression = dynamic_cast<DataExpression *>(&message); expression && expression->has_stream()) {
-    const auto found = streams.find(expression->stream().identifier());
-    if (found != streams.end())
-      expression->mutable_stream()->set_identifier(found->second);
-    return;
-  }
-  const auto *reflection = message.GetReflection();
-  vector<const google::protobuf::FieldDescriptor *> fields;
-  reflection->ListFields(message, &fields);
-  for (const auto *field : fields) {
-    if (field->cpp_type() != google::protobuf::FieldDescriptor::CPPTYPE_MESSAGE)
-      continue;
-    if (field->is_repeated()) {
-      for (int i = 0; i < reflection->FieldSize(message, field); ++i)
-        qualify_streams(*reflection->MutableRepeatedMessage(&message, field, i), streams);
-    } else {
-      qualify_streams(*reflection->MutableMessage(&message, field), streams);
-    }
-  }
-}
-} // namespace
-void detail::bind_documents(Template &value, TestCaseTemplate &definition, const unordered_map<string, string> &streams) {
-  auto bind = [&](Document &document) {
-    if (!streams.empty())
-      qualify_streams(document, streams);
-    return move(document);
-  };
-  if (value.execution_document)
-    *definition.mutable_execution_document() = bind(*value.execution_document);
-  if (value.cycle_document)
-    *definition.mutable_cycle_document() = bind(*value.cycle_document);
-}
 } // namespace dokime::templates
+
 namespace dokime {
 namespace {
 // Apply an Author's Declared Policy and Replay Safety; the Host Validates Both When the Plugin Registers.
@@ -305,6 +345,7 @@ using templates::Declaration;
 using templates::HostOperation;
 using templates::metadata;
 using templates::Template;
+namespace payloads = detail::payloads;
 
 template <class Q>
 templates::Context Plugin::execution_context(harmos::plugin::Context &transport, const Q &request, const string &template_id,
@@ -327,7 +368,7 @@ templates::Context Plugin::execution_context(harmos::plugin::Context &transport,
 }
 Plugin::Plugin(string identifier, string version, PluginContents contents)
     : metadata_(metadata(identifier, contents.label ? move(*contents.label) : templates::build_label(identifier))), version_(version),
-      plugin_(make_shared<dokime::detail::PluginState>()), native_(move(identifier), move(version)), secrets_(move(contents.secrets)),
+      plugin_(make_shared<dokime::detail::PluginState>()), native_(move(identifier), move(version)),
       traceability_(move(contents.traceability)), executions_(make_shared<templates::detail::Executions>()) {
   if (metadata_.label().find_first_not_of(" \t\r\n\f\v") == string::npos)
     throw invalid_argument("Declare Plugin " + metadata_.identifier() + ": Give It a Label");
@@ -346,13 +387,70 @@ Plugin::Plugin(string identifier, string version, PluginContents contents)
     resource.apply(*this);
   for (const auto &settings : contents.settings)
     settings.apply(*this);
-  for (const auto &record : contents.records)
-    record.apply(*this);
+  for (auto &secret : contents.secrets) {
+    if (!plugin_->secrets.insert(secret.identifier).second)
+      throw invalid_argument("Declare Secret " + secret.label + ": State Another Identifier; " + secret.identifier + " Is Already Used");
+    auto *declared = secrets_.add_secrets();
+    *declared->mutable_metadata() = metadata(build_identifier({}, move(secret.identifier)), move(secret.label));
+    declared->set_required(secret.required);
+  }
+  // Every Name Is Known Before a Document or Another Template Reads It.
+  for (const auto &suite : contents.suites)
+    for (const auto &value : suite.templates)
+      capture(value.members);
   for (auto &suite : contents.suites)
     this->suite(move(suite));
   for (const auto &operation : contents.operations)
     operation.apply(*this);
 }
+void Plugin::capture(const templates::TemplateOptions &members) {
+  Registrar registrar(native_);
+  for (const auto &observer : members.observers) {
+    const auto &stream = observer.stream_;
+    const auto known = plugin_->names.streams.find(stream.identifier);
+    if (known == plugin_->names.streams.end() || fed_.at(known->second) != observer.type_)
+      observer.register_(registrar, feed(stream, observer.type_), plugin_);
+    for (const auto &record : observer.records_)
+      store(record);
+  }
+  for (const auto &record : members.records)
+    store(record);
+}
+
+string Plugin::feed(const templates::AnyStream &stream, std::type_index observer) {
+  if (stream.label.find_first_not_of(" \t\r\n") == string::npos)
+    throw invalid_argument("Declare Stream " + stream.identifier + ": Give It a Label");
+  const auto identity = member(stream.identifier);
+  if (!fed_.emplace(identity, observer).second)
+    throw invalid_argument("Declare Observer of " + stream.identifier + ": Feed Each Stream From One Observer");
+  plugin_->names.streams.emplace(stream.identifier, identity);
+  auto *contract = streams_.add_streams();
+  contract->set_identifier(identity);
+  stream.shape->contracts(*contract->mutable_fields());
+  return identity;
+}
+
+void Plugin::store(const templates::AnyRecord &record) {
+  const auto identity = member(record.identifier);
+  plugin_->names.records.emplace(record.identifier, identity);
+  if (const auto [known, inserted] = stored_.emplace(identity, record); !inserted) {
+    if (known->second.shape != record.shape || known->second.label != record.label)
+      throw invalid_argument("Declare Record \"" + record.label + "\" (" + record.shape->name + "): \"" + known->second.label + "\" (" +
+                             known->second.shape->name + ") Already Uses " + identity + "; State Another Identifier");
+    return;
+  }
+  auto *contract = records_.add_records();
+  *contract->mutable_metadata() = metadata(identity, record.label);
+  contract->set_message(record.shape->row->full_name());
+  record.shape->contracts(*contract->mutable_fields());
+  record.shape->declare(native_);
+}
+
+// An Identifier Already Under the Plugin Stays as Written.
+string Plugin::member(const string &local) const {
+  return local.starts_with(identifier() + ".") ? local : build_identifier({}, local, identifier());
+}
+
 void Plugin::suite(Suite suite) {
   const auto suite_id = build_identifier(suite.name, suite.identifier, {}, true);
   for (const auto &existing : suites_.suites())
@@ -380,46 +478,33 @@ void Plugin::suite(Suite suite) {
       if (!names.insert(identity).second || !bindings->identifiers.emplace(member.key, identity).second)
         throw invalid_argument("Build Plugin: Give Every Template Member a Unique Declaration and Identifier: " + identity);
     };
-    for (const auto &step : value.steps) {
+    for (const auto &step : value.members.steps) {
       bind(step, id);
       if (!step.run)
         throw invalid_argument("Declare Step: Supply a Handler");
     }
-    for (const auto &criterion : value.criteria) {
+    for (const auto &criterion : value.members.criteria) {
       bind(criterion, id);
       if (!criterion.evaluate)
         throw invalid_argument("Declare Criterion: Supply a Handler");
     }
-    for (const auto &record : value.records)
-      bind(record.declaration, id);
-    // Streams Belong to the Plugin; an Identifier Already Under the Plugin Stays as Written.
-    for (const auto &stream : value.streams) {
-      const auto &stream_id = stream.declaration.identifier;
-      bind(stream.declaration, stream_id && stream_id->starts_with(identifier() + ".") ? string() : identifier());
-    }
-    for (const auto &prompt : value.prompts)
+    for (const auto &prompt : value.members.prompts)
       bind(prompt, id);
     if (value.type != typeid(void))
       bindings_[value.type].emplace_back(suite_id, id);
     bound.push_back(move(bindings));
   }
   Registrar registrar(native_);
-  dokime::detail::payloads::Suite declaration;
+  payloads::Suite declaration;
   *declaration.mutable_metadata() = metadata(suite_id, suite.label.empty() ? templates::build_label(suite.name) : suite.label);
   size_t index = 0;
   for (auto &value : suite.templates) {
     const auto bindings = bound[index++];
     const auto id = bindings->template_id;
-    TestCaseTemplate definition;
+    payloads::TestCaseTemplate definition;
     *definition.mutable_metadata() = metadata(id, value.label.empty() ? templates::build_label(value.name) : value.label);
     definition.mutable_parameters()->Assign(value.parameters.begin(), value.parameters.end());
-    for (auto &record : value.records) {
-      const auto identity = bindings->identifiers.at(record.declaration.key);
-      *record.contract.mutable_metadata() = metadata(identity, record.declaration.label.empty() ? identity : record.declaration.label);
-      *records_.add_records() = move(record.contract);
-      record.message(registrar);
-    }
-    for (auto &prompt : value.prompts) {
+    for (auto &prompt : value.members.prompts) {
       const auto identity = bindings->identifiers.at(prompt.key);
       prompt.value.mutable_metadata()->set_identifier(identity);
       prompt.value.set_owner_suite(suite_id);
@@ -430,7 +515,7 @@ void Plugin::suite(Suite suite) {
     const auto state = executions_;
     const auto plugin = plugin_;
     TestCase test_case;
-    for (auto &step : value.steps) {
+    for (auto &step : value.members.steps) {
       const auto operation_id = bindings->identifiers.at(step.key);
       auto *declared = test_case.add_steps();
       *declared->mutable_metadata() = metadata(operation_id, step.label);
@@ -452,7 +537,7 @@ void Plugin::suite(Suite suite) {
       declare(operation, step.policy, step.replay_safe);
       registrar.add(operation);
     }
-    for (auto &criterion : value.criteria) {
+    for (auto &criterion : value.members.criteria) {
       const auto operation_id = bindings->identifiers.at(criterion.key);
       auto *declared = test_case.add_criteria();
       *declared->mutable_metadata() = metadata(operation_id, criterion.label);
@@ -475,19 +560,36 @@ void Plugin::suite(Suite suite) {
       declare(evaluation, criterion.policy, criterion.replay_safe);
       registrar.add(evaluation);
     }
-    unordered_map<string, string> streams;
-    for (const auto &stream : value.streams) {
-      const auto &member = stream.declaration;
-      const auto &identity = bindings->identifiers.at(member.key);
-      streams.emplace(build_identifier(member.name, member.identifier), identity);
-      test_case.add_streams(identity);
-      stream.register_(registrar, bindings, state, plugin);
+    for (const auto &observer : value.members.observers)
+      test_case.add_streams(plugin->names.streams.at(observer.stream_.identifier));
+    for (const auto &source : value.members.streams) {
+      if (source.label.empty()) {
+        test_case.add_streams(source.identifier);
+        continue;
+      }
+      const auto found = plugin->names.streams.find(source.identifier);
+      if (found == plugin->names.streams.end())
+        throw invalid_argument("Capture Stream " + source.label + ": Feed It From an Observer of This Plugin");
+      test_case.add_streams(found->second);
     }
-    templates::detail::bind_documents(value, definition, streams);
+    const auto bind_document = [&](const optional<documents::Document> &document,
+                                   payloads::Document &(*target)(payloads::TestCaseTemplate &)) {
+      if (!document)
+        return;
+      auto message = documents::detail::document(*document);
+      plugin->names.qualify(message);
+      target(definition) = move(message);
+    };
+    bind_document(value.members.execution_document, [](payloads::TestCaseTemplate &target) -> payloads::Document & {
+      return *target.mutable_execution_document();
+    });
+    bind_document(value.members.cycle_document, [](payloads::TestCaseTemplate &target) -> payloads::Document & {
+      return *target.mutable_cycle_document();
+    });
     definition.set_materialize(build_identifier("materialize", {}, id));
     registrar.add(Operation<TestCasesMaterializeRequest, TestCasesMaterializeResponse>(
         build_identifier("materialize", {}, id), VISIBILITY_PROTECTED,
-        [id, test_case, bindings, steps = value.steps, criteria = value.criteria,
+        [id, test_case, bindings, steps = value.members.steps, criteria = value.members.criteria,
          materialize = move(value.materialize)](harmos::plugin::Context &transport, TestCasesMaterializeRequest request) {
           try {
             transport.scope();
@@ -504,7 +606,7 @@ void Plugin::suite(Suite suite) {
             templates::Case custom(bindings, steps, criteria);
             *custom.message.mutable_parameters() = request.parameters();
             *custom.message.mutable_streams() = result.streams();
-            materialize(custom, request.parameters());
+            materialize(custom);
             const auto &resolved = custom.message.parameters();
             if (resolved.size() != request.parameters().size() || std::any_of(resolved.begin(), resolved.end(), [&](const auto &entry) {
                   auto original = request.parameters().find(entry.first);
@@ -517,7 +619,7 @@ void Plugin::suite(Suite suite) {
           *response.mutable_test_case() = move(result);
           return response;
         }));
-    if (value.initialize || std::any_of(value.parameters.begin(), value.parameters.end(), [](const Parameter &item) {
+    if (value.initialize || std::any_of(value.parameters.begin(), value.parameters.end(), [](const payloads::Parameter &item) {
           return item.type() == VALUE_TYPE_FILE;
         })) {
       definition.set_initialize(build_identifier("initialize", {}, id));
@@ -644,6 +746,8 @@ harmos::plugin::Plugin Plugin::compose() const {
     registrar.add(Contribution{prompts_});
   if (records_.records_size())
     registrar.add(Contribution{records_});
+  if (streams_.streams_size())
+    registrar.add(Contribution{streams_});
   if (secrets_.secrets_size())
     registrar.add(Contribution{secrets_});
   return result;
@@ -683,7 +787,8 @@ PluginDescription Plugin::describe() const {
 Plugin::Plugin(Plugin &&other) noexcept
     : metadata_(move(other.metadata_)), version_(move(other.version_)), plugin_(move(other.plugin_)), bindings_(move(other.bindings_)),
       native_(move(other.native_)), suites_(move(other.suites_)), prompts_(move(other.prompts_)), records_(move(other.records_)),
-      secrets_(move(other.secrets_)), traceability_(move(other.traceability_)), executions_(move(other.executions_)) {
+      streams_(move(other.streams_)), secrets_(move(other.secrets_)), fed_(move(other.fed_)), stored_(move(other.stored_)),
+      traceability_(move(other.traceability_)), executions_(move(other.executions_)) {
   plugin_->plugin = this;
 }
 } // namespace dokime

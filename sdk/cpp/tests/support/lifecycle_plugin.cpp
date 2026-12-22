@@ -24,8 +24,8 @@ using dokime::PluginResource;
 using dokime::PluginSettings;
 using dokime::Suite;
 using dokime::Value;
-using dokime::authoring::TraceabilityEntry;
 using dokime::operations::OperationValue;
+using dokime::operations::TraceabilityEntry;
 using dokime::templates::Template;
 using dokime::templates::TestTemplate;
 using std::runtime_error;
@@ -46,8 +46,9 @@ using std::chrono::seconds;
 class ConnectionSettings : public dokime::operations::Settings {
 public:
   using Settings::Settings;
-  const string api_address = setting<string>("api_address", "Remote API Address", "127.0.0.1:30059");
-  const duration<double> dll_timeout = setting<duration<double>>("dll_timeout", "DLL Host Timeout", seconds(5), seconds(0), seconds(30));
+  const string api_address = setting<string>("Remote API Address", "api_address", "127.0.0.1:30059");
+  const duration<double> dll_timeout =
+      setting("DLL Host Timeout", "dll_timeout", duration<double>(5), {.minimum = seconds(0), .maximum = seconds(30)});
 };
 class Transport : public dokime::operations::Resource {
 public:

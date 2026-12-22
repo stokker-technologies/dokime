@@ -11,8 +11,9 @@
 
 /* === Imports === */
 
-#include "dokime/declarations.hpp"
+#include "dokime/documents.hpp"
 #include "dokime/operations.hpp"
+#include "dokime/parameters.hpp"
 #include "dokime/values.hpp"
 #include <mutex>
 #include <optional>
@@ -43,42 +44,8 @@ class Context;
 struct Step;
 struct Criterion;
 struct Template;
-struct TemplateStream;
-
 struct HostRoot;
 enum class HostOperation;
-
-template <class T> struct Stream : Declaration {
-  using Declaration::Declaration;
-};
-// One Host Grant: Sample i Is Due at start + i * period. Window Names the Evidence Time Selection.
-namespace sampling {
-struct Window {
-  google::protobuf::Timestamp start;
-  google::protobuf::Duration period;
-  std::uint64_t count = 0;
-  std::uint64_t sequence = 0;
-};
-} // namespace sampling
-// Samples One Row per Call; Each Host Window Calls It Once per Sample, in Order.
-template <class T> struct Observer {
-  Stream<T> stream;
-  std::function<T(Context &)> sample;
-  google::protobuf::Duration interval;
-  std::string interval_setting;
-  // A Plugin Duration Setting That Replaces the Host's Window Length for This Stream.
-  std::string window_setting;
-  template <auto Method> static Observer method(Stream<T> stream, google::protobuf::Duration interval);
-};
-// Answers a Whole Host Window per Call; C Repeats Every Field of T With One Value per Sample.
-template <class T, class C> struct WindowObserver {
-  Stream<T> stream;
-  std::function<C(Context &, const sampling::Window &)> sample;
-  google::protobuf::Duration interval;
-  std::string interval_setting;
-  std::string window_setting;
-  template <auto Method> static WindowObserver method(Stream<T> stream, google::protobuf::Duration interval);
-};
 
 namespace detail {
 struct Resources {
@@ -102,12 +69,6 @@ class Context : public operations::Context {
 
 public:
   using operations::Context::operation;
-  std::optional<File> file(const std::string &identifier) const {
-    return File::read(test_case_, identifier, true);
-  }
-  const google::protobuf::Map<std::string, Value> &parameters() const {
-    return test_case_.parameters();
-  }
   std::optional<Termination> termination() const {
     return termination_;
   }
@@ -126,58 +87,67 @@ public:
     declaration.key = detail::Member<Method>::key;
     return resolve(declaration);
   }
-  void log(std::string text, Severity severity = SEVERITY_INFO, std::optional<std::string> request_id = {});
-  void progress(std::uint64_t completed, std::uint64_t total, std::string label = {}, std::optional<std::string> request_id = {});
+  void log(std::string text, Severity severity = SEVERITY_INFO);
+  void progress(std::uint64_t completed, std::uint64_t total, std::string label = {});
   void traceability(std::string identifier, Value value, std::string label = {}, std::string source = {}, std::string unit = {},
-                    std::string section = {}, std::optional<std::string> request_id = {});
-  void document(model::Section part, std::string section = {}, std::optional<std::string> request_id = {});
-  void document(Card part, std::string section = {}, std::optional<std::string> request_id = {});
-  Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream",
-                    std::optional<std::string> request_id = {});
+                    std::string section = {});
+  /// Adds a section, or one card, to the execution's document while it runs.
+  void document(const documents::Section &part, std::string section = {});
+  void document(const documents::Card &part, std::string section = {});
+  Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream");
   Environment environment();
   std::string prompt(std::string text, std::vector<std::string> choices = {});
   std::string prompt(Prompt definition);
   std::string prompt(const PromptDeclaration &declaration);
-  template <class T>
-  std::uint64_t record(const Record<T> &declaration, const std::type_identity_t<T> &value, std::optional<std::string> request_id = {});
   template <class T> class RecordsQuery {
   public:
-    RecordsQuery(Context &context, const Record<T> &declaration, std::string step)
-        : context_(context), declaration_(declaration), step_(std::move(step)) {}
     T last();
     std::uint64_t count();
 
   private:
+    friend class Context;
+    RecordsQuery(Context &context, std::string record, std::string step)
+        : context_(context), record_(std::move(record)), step_(std::move(step)) {}
     CapturedRecordSelection selection() const;
-
     Context &context_;
-    Record<T> declaration_;
+    std::string record_;
     std::string step_;
   };
-  template <class T> RecordsQuery<T> records(const Record<T> &declaration) {
-    resolve(declaration);
-    return RecordsQuery<T>(*this, declaration, {});
+  /// The records of one type this execution holds, as in `context.records<Trip>()`; a step handler, as in
+  /// `context.records<Trip, &SweepTestTemplate::sweep>()`, keeps the ones that step wrote.
+  template <class T, auto Method = nullptr> RecordsQuery<T> records(const std::optional<RecordType<T>> &record = {}) {
+    return RecordsQuery<T>(*this, stored(record.value_or(T::record())), step<Method>());
   }
-  template <auto Method, class T> RecordsQuery<T> records(const Record<T> &declaration) {
-    resolve(declaration);
-    return RecordsQuery<T>(*this, declaration, resolve<Method>());
+  /// Statistics over one captured field, as in `context.statistics(Rail::field(&Rail::voltage))`.
+  template <auto Method = nullptr> Statistics statistics(const documents::Expression &field) {
+    return statistics_of(field, step<Method>());
   }
-  template <class T> Statistics statistics(const Stream<T> &stream, std::string field = {});
-  template <auto Method, class T> Statistics statistics(const Stream<T> &stream, std::string field = {});
 
 private:
   friend class dokime::Plugin;
   friend struct Step;
   friend struct Criterion;
   friend struct Template;
-  friend struct TemplateStream;
-  template <class T> friend struct Observer;
-  template <class T, class C> friend struct WindowObserver;
+
+  std::string scope() const override {
+    return execution();
+  }
+  template <auto Method> std::string step() const {
+    if constexpr (std::is_null_pointer_v<decltype(Method)>)
+      return {};
+    else
+      return resolve<Method>();
+  }
+  Statistics statistics_of(const documents::Expression &field, const std::string &step);
   template <class T> std::shared_ptr<T> instance() {
     std::lock_guard lock(resources_->mutex);
     auto &instance = resources_->values[typeid(T)];
-    if (!instance)
-      instance = std::make_shared<T>();
+    if (!instance) {
+      auto created = std::make_shared<T>();
+      if constexpr (detail::Parameterized<T>)
+        created->parameters = ParametersCodec<decltype(T::parameters)>::read(test_case_.parameters(), true);
+      instance = std::move(created);
+    }
     return std::static_pointer_cast<T>(instance);
   }
   template <class Q, class R>
@@ -226,36 +196,6 @@ private:
 #include "dokime/_generated/host.hpp"
 
 namespace dokime::templates {
-template <class T> template <auto Method> Observer<T> Observer<T>::method(Stream<T> stream, google::protobuf::Duration interval) {
-  return {std::move(stream),
-          [](Context &context) {
-            auto instance = context.instance<decltype(detail::member_owner(Method))>();
-            return ((*instance).*Method)(context);
-          },
-          std::move(interval),
-          {},
-          {}};
-}
-template <class T, class C>
-template <auto Method>
-WindowObserver<T, C> WindowObserver<T, C>::method(Stream<T> stream, google::protobuf::Duration interval) {
-  return {std::move(stream),
-          [](Context &context, const sampling::Window &window) {
-            auto instance = context.instance<decltype(detail::member_owner(Method))>();
-            return ((*instance).*Method)(context, window);
-          },
-          std::move(interval),
-          {},
-          {}};
-}
-template <class T>
-std::uint64_t Context::record(const Record<T> &declaration, const std::type_identity_t<T> &value, std::optional<std::string> request_id) {
-  const auto kind = resolve(declaration);
-  const auto message = detail::pack<T>(value);
-  HostEvidenceRecordsAppendOptions options;
-  options.request_id = dokime::detail::mutation_identity(std::move(request_id));
-  return host().evidence.records.append(execution(), kind, message.SerializeAsString(), transport_.now(), options).ordinal();
-}
 template <class T> CapturedRecordSelection Context::RecordsQuery<T>::selection() const {
   CapturedRecordSelection selection;
   if (!step_.empty())
@@ -263,18 +203,12 @@ template <class T> CapturedRecordSelection Context::RecordsQuery<T>::selection()
   return selection;
 }
 template <class T> T Context::RecordsQuery<T>::last() {
-  const auto response = context_.host().evidence.records.list(context_.resolve(declaration_), {}, {}, selection(), false);
+  const auto response = context_.host().evidence.records.list(record_, {}, {}, selection(), false);
   if (!response.has_last())
     throw std::invalid_argument("Read Last Record: Append a Matching Record Before Reading It");
-  return detail::decode<T>(response.last().payload());
+  return detail::read<T>(response.last().payload());
 }
 template <class T> std::uint64_t Context::RecordsQuery<T>::count() {
-  return context_.host().evidence.records.list(context_.resolve(declaration_), {}, {}, selection(), false).count();
-}
-template <class T> Statistics Context::statistics(const Stream<T> &stream, std::string field) {
-  return host().evidence.statistics(resolve(stream), {}, {}, {}, field, {}).statistics();
-}
-template <auto Method, class T> Statistics Context::statistics(const Stream<T> &stream, std::string field) {
-  return host().evidence.statistics(resolve(stream), {}, {}, {}, field, resolve<Method>()).statistics();
+  return context_.host().evidence.records.list(record_, {}, {}, selection(), false).count();
 }
 } // namespace dokime::templates

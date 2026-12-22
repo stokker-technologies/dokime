@@ -45,6 +45,16 @@ struct EvidenceRows;
 std::string invoke_public(const std::shared_ptr<ClientState> &client, const std::string &identifier, const std::string &fingerprint,
                           const std::string &payload);
 } // namespace detail
+/// Which evidence to read: a declared stream or record, or the identifier another plugin stores one under.
+struct EvidenceName {
+  std::string identifier;
+  // Whether the Execution's Own Plugin Declares It, and So Stores It Under Its Name.
+  bool declared = false;
+  EvidenceName(const templates::AnyStream &stream) : identifier(stream.identifier), declared(true) {}
+  EvidenceName(const templates::AnyRecord &record) : identifier(record.identifier), declared(true) {}
+  EvidenceName(std::string identifier) : identifier(std::move(identifier)) {}
+  EvidenceName(const char *identifier) : identifier(identifier) {}
+};
 class Client;
 class Plugins;
 class RegisteredPlugin;
@@ -87,24 +97,40 @@ private:
   explicit Case(std::shared_ptr<detail::CaseState> state);
   std::shared_ptr<detail::CaseState> state_;
 };
+/// Which registration of a template to create cases of, when more than one plugin or suite holds it.
+struct CaseOptions {
+  std::optional<std::string> plugin{};
+  std::optional<std::string> suite{};
+  std::optional<std::string> request_id{};
+};
 class Cases {
 public:
+  /// Creates one case per parameters value, as in `create<SweepTestTemplate>({{.nominal = 12.0}, {.nominal = 24.0}})`.
   template <class T>
-  std::vector<Case> materialize(std::optional<std::string> plugin = {}, std::optional<std::string> suite = {},
-                                const std::map<std::string, std::vector<Scalar>> &parameters = {},
-                                std::optional<std::string> request_id = {}) {
-    return materialize_type(typeid(T), std::move(plugin), std::move(suite), parameters, std::move(request_id));
+  std::vector<Case> create(const std::vector<typename templates::detail::ParametersOf<T>::Type> &cases, CaseOptions options = {}) {
+    using Codec = templates::ParametersCodec<typename templates::detail::ParametersOf<T>::Type>;
+    std::vector<Values> stated;
+    for (const auto &value : cases)
+      stated.push_back(Codec::write(value));
+    return create_type(typeid(T), stated, std::move(options));
   }
-  std::vector<Case> materialize(const std::string &template_id, const std::string &plugin, const std::string &suite,
-                                const std::map<std::string, std::vector<Scalar>> &parameters = {},
-                                std::optional<std::string> request_id = {});
+  /// Creates the cases the template's own defaults and sweeps decide.
+  template <class T> std::vector<Case> create(CaseOptions options = {}) {
+    return create_type(typeid(T), {{}}, std::move(options));
+  }
+  /// Creates cases of a template this program does not hold, one per map of values by parameter identifier; an empty map leaves
+  /// its defaults and sweeps to decide.
+  std::vector<Case> create(const std::string &template_id, const std::string &plugin, const std::string &suite,
+                           const std::vector<std::map<std::string, Scalar>> &cases, std::optional<std::string> request_id = {});
   Case get(const std::string &identifier, const std::string &cycle = "");
 
 private:
   friend class Client;
   explicit Cases(std::shared_ptr<detail::ClientState> client);
-  std::vector<Case> materialize_type(std::type_index type, std::optional<std::string> plugin, std::optional<std::string> suite,
-                                     const std::map<std::string, std::vector<Scalar>> &parameters, std::optional<std::string> request_id);
+  using Values = std::vector<std::pair<std::string, Value>>;
+  std::vector<Case> create_type(std::type_index type, const std::vector<Values> &cases, CaseOptions options);
+  std::vector<Case> send(const std::string &template_id, const std::string &plugin, const std::string &suite,
+                         const std::vector<Values> &cases, std::optional<std::string> request_id);
   std::shared_ptr<detail::ClientState> client_;
 };
 class Cycle {
@@ -152,15 +178,11 @@ public:
   Note note(const std::string &text, std::optional<std::string> request_id = {});
   Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream",
                     std::optional<std::string> request_id = {});
-  template <class T> RecordsQuery<T> records(const templates::Record<T> &declaration, const std::string &step = "");
-  template <class T> RecordsQuery<T> records(const std::string &record_type, const std::string &step = "");
+  /// The records of one type, as in `execution.records<Trip>()`; `record` names one `Trip::named(...)` returned or another plugin's.
+  template <class T> RecordsQuery<T> records(const std::optional<EvidenceName> &record = {}, const std::string &step = "");
+  /// The samples of one stream, as in `execution.samples<Rail>()`; `stream` names one `Rail::named(...)` returned or another plugin's.
   template <class T>
-  SamplesQuery<T> samples(const templates::Stream<T> &stream, const std::vector<std::string> &fields = {},
-                          std::pair<std::optional<std::chrono::sys_time<std::chrono::nanoseconds>>,
-                                    std::optional<std::chrono::sys_time<std::chrono::nanoseconds>>>
-                              between = {});
-  template <class T>
-  SamplesQuery<T> samples(const std::string &stream, const std::vector<std::string> &fields = {},
+  SamplesQuery<T> samples(const std::optional<EvidenceName> &stream = {}, const std::vector<std::string> &fields = {},
                           std::pair<std::optional<std::chrono::sys_time<std::chrono::nanoseconds>>,
                                     std::optional<std::chrono::sys_time<std::chrono::nanoseconds>>>
                               between = {});
@@ -171,6 +193,7 @@ private:
   template <class T> friend class RecordsQuery;
   template <class T> friend class SamplesQuery;
   explicit Execution(std::shared_ptr<detail::ExecutionState> state);
+  std::string stored(const EvidenceName &name) const;
   std::shared_ptr<detail::ExecutionState> state_;
 };
 class Executions {

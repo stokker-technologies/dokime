@@ -50,9 +50,10 @@ Settings use typed classes and synchronous activation snapshots:
 class ConnectionSettings : public dokime::operations::Settings {
 public:
   using Settings::Settings;
-  const std::string api_address = setting<std::string>("api_address", "Remote API Address", "127.0.0.1:30059");
-  const std::chrono::duration<double> dll_timeout = setting<std::chrono::duration<double>>(
-      "dll_timeout", "DLL Host Timeout", std::chrono::seconds(5), std::chrono::seconds(0), std::chrono::seconds(30));
+  const std::string api_address = setting<std::string>("Remote API Address", "api_address", "127.0.0.1:30059");
+  const std::chrono::duration<double> dll_timeout =
+      setting("DLL Host Timeout", "dll_timeout", std::chrono::duration<double>(5),
+              {.minimum = std::chrono::seconds(0), .maximum = std::chrono::seconds(30)});
 };
 ```
 
@@ -61,31 +62,46 @@ List it with `.settings = {dokime::PluginSettings::of<ConnectionSettings>()}` an
 saved values before plugin initialization; Retry or restart refreshes the snapshot.
 Settings use the library's defaults and inclusive bounds. Supported field types are
 `bool`, `std::int64_t`, `double`, `std::string`, and `std::chrono::duration<double>`.
-The `setting` declaration accepts `choices` and `required`, enforced by the host. Secret declarations and
-`ctx.secret("api_token")` remain independent of resource and settings classes.
+Its options are `description`, `minimum`, `maximum`, `choices` and `required`, enforced by the host.
+
+Declare a credential once, list it with `.secrets = {api_token}` in the plugin's contents, and read it with
+`ctx.secret(api_token)`:
+
+```cpp
+const dokime::operations::Secret api_token{.label = "Remote API Token", .identifier = "api_token"};
+```
 
 ```cpp
 #include <dokime/documents.hpp>
 #include <dokime/plugin.hpp>
 
+struct Confirmation : dokime::templates::Record<Confirmation> {
+  bool confirmed = false;
+  static dokime::templates::Row definition() {
+    return {.label = "Confirmation", .fields = {dokime::templates::Field::of<&Confirmation::confirmed>("Confirmed")}};
+  }
+};
+
 class ConfirmationTestTemplate : public dokime::templates::TestTemplate {
 public:
-  inline static const dokime::templates::Record<bool> confirmation{"confirmation", "Confirmation"};
-
   void confirm(dokime::templates::Context &ctx) {
     const auto answer = ctx.prompt("Continue?", {"Yes", "No"});
-    ctx.record(confirmation, answer == "Yes");
+    ctx.record(Confirmation{.confirmed = answer == "Yes"});
   }
   bool confirmed(dokime::templates::Context &ctx) {
-    return ctx.records<&ConfirmationTestTemplate::confirm>(confirmation).last();
+    return ctx.records<Confirmation, &ConfirmationTestTemplate::confirm>().last().confirmed;
   }
   static dokime::templates::Template definition() {
     const dokime::documents::Section section{.label = "Confirmation", .cards = {dokime::documents::Records{}}};
-    const dokime::Document report = dokime::documents::Document{.label = "Confirmation Report", .sections = {section}};
+    const dokime::documents::Document report{.label = "Confirmation Report", .sections = {section}};
     auto confirm = dokime::templates::Step::method<&ConfirmationTestTemplate::confirm>("Confirm");
     auto confirmed = dokime::templates::Criterion::method<&ConfirmationTestTemplate::confirmed>("Confirmed");
     return dokime::templates::Template::from<ConfirmationTestTemplate>(
-        {}, {.execution_document = report, .cycle_document = report, .steps = {confirm}, .criteria = {confirmed}, .records = {confirmation}});
+        {}, {.execution_document = report,
+             .cycle_document = report,
+             .steps = {confirm},
+             .criteria = {confirmed},
+             .records = {Confirmation::record()}});
   }
 };
 
@@ -112,13 +128,13 @@ Each template can declare one optional document per scope. The execution documen
 shows one run. The cycle document covers all runs of the template in the cycle,
 or just the selected case's runs. Plots draw a trace per run and summaries show
 a row per run. Reuse the same document for both scopes to share the layout.
-Use `ctx.document(part, "confirmation")` to extend the execution document.
+Use `ctx.document(section, "confirmation")` to extend the execution document.
 
 The suite is `capture`, the template is `capture.confirmation`, and its record is
-`capture.confirmation.confirmation`. Class names lose their `Plugin`, `Suite` or
-`TestTemplate` suffix. Identifiers use snake case, while labels use Title Case.
-Explicit identifiers and labels override the derived values. Empty identifiers,
-duplicate declarations and lifecycle-name collisions fail during composition.
+`confirmation`, each stored under the plugin's identifier. Class names lose their `Plugin`, `Suite`
+or `TestTemplate` suffix. Identifiers use snake case, while labels use Title Case.
+Explicit identifiers and labels override the derived values. Empty identifiers
+and duplicate declarations fail when the plugin is built.
 
 `PluginContents` accepts `label`, `description`, `tags` and `attributes` before
 `suites`. Omit `label` to derive it from the class name or, for the direct
@@ -128,6 +144,99 @@ constructor, the identifier. An explicit label cannot be blank.
 compiler-signature facility on MSVC, GCC and Clang. Declaration functions return
 complete values; suites explicitly list their templates. `plugin.describe()`
 returns product description values without starting a listener.
+
+## Streams, Records and Observers
+
+A struct is the stream or the record. Its `definition()` states each field's label and unit once; plots, tiles,
+tables and reports take them from there:
+
+```cpp
+using namespace dokime::templates;
+
+struct Rail : Stream<Rail> {
+  double voltage = 0;
+  double current = 0;
+  static Row definition() {
+    return {.label = "Output Rail",
+            .fields = {Field::of<&Rail::voltage>("Output Voltage", {.unit = "V"}),
+                       Field::of<&Rail::current>("Load Current", {.unit = "A"})}};
+  }
+};
+struct Trip : Record<Trip> {
+  std::string reason;
+  static Row definition() {
+    return {.label = "Protection Trip", .fields = {Field::of<&Trip::reason>("Reason")}};
+  }
+};
+```
+
+A field is a `bool`, a 32 or 64 bit integer, `float`, `double`, `std::string` or `std::vector<std::uint8_t>`. Records also
+hold `std::optional` and `std::vector` of these. Only the members listed in `.fields` are stored, so list each one. The
+identifier comes from the struct's name unless `.identifier` states it, and never from a label.
+
+An observer is a class whose `sample` returns the row its stream captures. One instance serves a sampling period; its
+members hold the device and its destructor releases it:
+
+```cpp
+class RailObserver {
+public:
+  Rail sample(dokime::operations::Context &ctx) {
+    const auto reading = supply_.read();
+    if (reading.tripped)
+      ctx.record(Trip{.reason = reading.fault});
+    return {.voltage = reading.voltage, .current = reading.current};
+  }
+
+private:
+  Supply supply_;
+};
+
+const auto rail = Observer::from<RailObserver>({.interval = std::chrono::milliseconds(50), .records = {Trip::record()}});
+```
+
+For a fast stream, write `std::vector<Rail> sample(dokime::operations::Context &, const SampleWindow &window)` and return
+exactly `window.count` rows. A template that lists the observer in `.observers` captures its stream and holds its records
+without listing them again; `.streams` names only streams that no observer listed there feeds. Several streams with the
+same fields each take a name, as in `.stream = Rail::named("Channel 2", "channel_2")`.
+
+Documents and queries name fields through the struct, so a mistyped one does not compile:
+
+```cpp
+using namespace dokime::documents;
+
+const auto voltage = Rail::field(&Rail::voltage);
+const TimeSeries plot{.label = "Rail", .y = {voltage}, .filters = {voltage > 0.5}, .markers = {Trip::record()}};
+const Tile minimum{.label = "Minimum Voltage", .value = voltage.min()};
+const auto at_trip = voltage.at(Trip::record(), std::chrono::milliseconds(500));
+```
+
+A comparison builds a filter that the host evaluates; using one in an `if` does not compile. Use
+`field("other_plugin.stream", "value")` only for a stream another plugin owns or a name decided at run time.
+
+## Parameters
+
+A template's `parameters` member is a struct whose initializers are the defaults:
+
+```cpp
+struct SweepParameters {
+  double nominal = 12.0;
+  std::vector<double> loads{0.0, 1.0};
+  static std::vector<Parameter> definition() {
+    return {Parameter::of<&SweepParameters::nominal>("Nominal Voltage", {.unit = "V", .min = 0.0}),
+            Parameter::of<&SweepParameters::loads>("Loads", {.unit = "A"})};
+  }
+};
+class SweepTestTemplate : public TestTemplate {
+public:
+  SweepParameters parameters;
+  static Template definition();
+};
+```
+
+Handlers read `parameters.nominal`. Each parameters value creates one case, as in
+`client.cases().create<SweepTestTemplate>({{.nominal = 12.0}, {.nominal = 24.0}})`. State `.required = true` for a value
+the operator must supply. `.sweep = {5.0, 12.0}` runs one case per value; start its member at the first of them. A
+`dokime::File` member starts at `File::shipped("assets/project.xml")` when the plugin ships a default.
 
 ## State and Contexts
 
@@ -152,10 +261,10 @@ Template contexts also capture files, manage continuous capture, publish artifac
 and read the host process environment. Artifact uploads share the client's fenced
 transfer implementation.
 
-Template records use primitive C++ values or generated message values.
-`ctx.record` returns the acknowledged ordinal. `ctx.records(record).last()`
-refuses an empty selection; `count()` reports the population. Method-qualified
-queries select one declared step. Statistics return the statistics value.
+`ctx.record` returns the acknowledged ordinal. `ctx.records<Confirmation>().last()`
+refuses an empty selection; `count()` reports the population. Name a step, as in
+`ctx.records<Confirmation, &ConfirmationTestTemplate::confirm>()`, to read only what it wrote.
+`ctx.statistics(Rail::field(&Rail::voltage))` summarizes a captured field, and takes a step the same way.
 
 ## Plain Operations
 
@@ -180,15 +289,15 @@ returning a `google::protobuf::Struct`. The library owns JSON conversion, valida
 
 `dokime::Lane` re-exports the library declaration. Create `auto instrument = Lane::serial("instrument");`, assign it with `OperationValue{..., .lane = instrument}`, and list it in the plugin's `.lanes = {instrument}`. `Lane::concurrent("workers", 4)` bounds concurrency; `Lane::unbounded("independent")` is unbounded. Plugin descriptions retain lane declarations and operation references; the library rejects undeclared references.
 
-## Operation Failures and Shared Records
+## Operation Failures and Records
 
 Operation calls throw the library's `harmos::OperationError`, retaining kind, code,
 message, action, operation and retry evidence. The plugin's `.failure = mapper` accepts an
 exception mapper returning `std::optional<harmos::OperationError>`; unmapped exceptions
 become Permanent with their text and handler identity.
 
-Declare shared records in the plugin's `.records = {record}`. Template and operation contexts
-write them with `ctx.record(record, value)`. Observer writes reach every execution
+Template and operation contexts write a record with `ctx.record(row)`, once a template or one of its
+observers lists its type. A record written outside an execution reaches every execution
 in the host call's capture set and no other execution.
 
 ## Configuration
@@ -211,7 +320,7 @@ connection budget, retaining certificate pinning, credentials and host identity.
 
 auto client = dokime::connect();
 client.plugins().register_plugin(ExamplePlugin{});
-auto cases = client.cases().materialize("capture.confirmation", "example", "capture");
+auto cases = client.cases().create<ConfirmationTestTemplate>();
 auto cycle = client.cycle("Capture");
 for (const auto &test_case : cases) {
   auto execution = cycle.execution(test_case);

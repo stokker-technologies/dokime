@@ -58,8 +58,8 @@ struct HostContentArtifactsCreateOptions {
   std::optional<::harmos::OperationPolicy> policy;
 };
 struct HostDocumentsAppendPartsOptions {
-  std::optional<::dokime::model::Section> subsection;
-  std::optional<::dokime::Card> card;
+  std::optional<::dokime::detail::payloads::model::Section> subsection;
+  std::optional<::dokime::detail::payloads::Card> card;
   std::optional<std::string> request_id;
   std::optional<::harmos::OperationPolicy> policy;
 };

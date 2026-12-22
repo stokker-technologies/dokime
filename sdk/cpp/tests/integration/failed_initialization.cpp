@@ -26,9 +26,9 @@
 #include "dokime/plugin/v1/test_cases.pb.h"
 #include "dokime/plugin/v1/traceability.pb.h"
 
-using dokime::Suites;
 using dokime::TERMINATION_FAILED;
 using dokime::TraceabilityContribution;
+using dokime::detail::payloads::Suites;
 using dokime::plugin::v1::ExecutionsCleanupRequest;
 using dokime::plugin::v1::ExecutionsCleanupResponse;
 using dokime::plugin::v1::ExecutionsInitializeRequest;
