@@ -148,6 +148,7 @@ class Plugin:
         for suite in self._suites:
             for template in suite.templates:
                 template._identifiers.update(self._record_identities)
+                template._matches = self._matches
         self._operations = tuple(self.operations)
         plugin_methods: dict[str, object] = {}
         for cls in reversed(type(self).__mro__):

@@ -26,7 +26,13 @@ from harmos.plugin import decode, message_class
 
 # Local Imports
 from dokime_sdk import Plugin, Suite
-from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendRequest, RecordsAppendResponse
+from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import (
+    CapturedRecord,
+    RecordsAppendRequest,
+    RecordsAppendResponse,
+    RecordsListRequest,
+    RecordsListResponse,
+)
 from dokime_sdk._generated.proto.host.v1.files.captures_pb2 import (
     CapturesCopyRequest,
     CapturesCopyResponse,
@@ -48,6 +54,7 @@ from dokime_sdk._generated.proto.host.v1.files.follows_pb2 import (
 )
 from dokime_sdk._generated.proto.model.v1 import files_pb2
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
+from dokime_sdk._payloads import pack
 from dokime_sdk.operations import Context as ObserverContext
 from dokime_sdk.templates import (
     BinaryObserver,
@@ -58,6 +65,7 @@ from dokime_sdk.templates import (
     CaptureResult,
     Context,
     LogMatch,
+    Observer,
     Source,
     TestTemplate,
     TextObserver,
@@ -235,6 +243,44 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
             Frames.source = several
             with self.assertRaisesRegex(ValueError, "One File, a Path Without Includes"):
                 DevicePlugin()
+
+    async def test_records_of_a_text_observer_are_its_matches(self) -> None:
+        class DeviceLog(TextObserver):
+            source = LOGS
+            patterns = {"fault": r"FAULT"}
+
+        class Voltage(Observer[float]):
+            row = float
+
+            async def sample(self, ctx: ObserverContext) -> float:
+                return 1.0
+
+        class SoakTestTemplate(TestTemplate):
+            streams = (DeviceLog, Voltage)
+
+        class SoakSuite(Suite):
+            templates = (SoakTestTemplate,)
+
+        class SoakPlugin(Plugin):
+            version = "1.0.0"
+            suites = (SoakSuite,)
+
+        match = LogMatch(pattern="fault", file="a.log", line="FAULT", groups={})
+
+        def reply(request: Message) -> Message:
+            assert isinstance(request, RecordsListRequest)
+            row = CapturedRecord(
+                record_type=request.record_type, scope={"execution_id": "execution"}, payload=pack(LogMatch, match).SerializeToString()
+            )
+            return RecordsListResponse(last=row, count=1)
+
+        author = SoakPlugin()
+        transport, requests = _transport(reply, scope="execution")
+        ctx = Context(transport, author, {}, author._suites[0].templates[0])
+        self.assertEqual(await ctx.records(DeviceLog).last(), match)
+        self.assertEqual([cast(Any, request).record_type for request in requests], ["soak.device_log.match"])
+        with self.assertRaisesRegex(TypeError, "Read Records: Select a Record or Text Observer"):
+            ctx.records(cast(Any, Voltage))
 
 
 class _Follows:

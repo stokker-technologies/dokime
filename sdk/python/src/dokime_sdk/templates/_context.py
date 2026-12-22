@@ -15,7 +15,7 @@ from collections import ChainMap
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, overload
 
 # Third Party Imports
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -36,6 +36,7 @@ from .._transfers import publish_artifact
 from .._values import Artifact, File, Note, Scalar, Statistics, Termination, decode
 from ._captures import Capture, CaptureResult, Environment, Source
 from ._documents import Section
+from ._observers import LogMatch, TextObserver
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -124,8 +125,14 @@ class Context(operations.Context):
         )
         return response.ordinal
 
-    def records[T: Payload](self, declaration: Record[T], *, step: Callable[..., object] | None = None) -> "RecordsQuery[T]":
-        self._resolve(declaration)
+    @overload
+    def records[T: Payload](self, declaration: Record[T], *, step: Callable[..., object] | None = None) -> "RecordsQuery[T]": ...
+
+    @overload
+    def records(self, declaration: type[TextObserver], *, step: Callable[..., object] | None = None) -> "RecordsQuery[LogMatch]": ...
+
+    def records(self, declaration: Any, *, step: Callable[..., object] | None = None) -> "RecordsQuery[Any]":
+        """Read a Record's Rows, or a Text Observer's Matches."""
         return RecordsQuery._for_context(self, declaration, step=self._resolve(step) if step is not None else "")
 
     async def statistics(
@@ -207,7 +214,7 @@ class Context(operations.Context):
         return Capture(await self._host.files.captures.stream(source.message, output, interval_ms))
 
     async def mirror(self, source: Source, output: str, *, interval_ms: int = 1000, interval_setting: str = "") -> Capture:
-        """Add a Complete Artifact for Every New or Changed File Every Interval Until the Capture Stops, Keeping Every Version."""
+        """Copy Every New or Changed File Whole Every Interval Until the Capture Stops, Keeping One Artifact per File With Its Latest Version."""
         interval_ms = await self._interval_ms(interval_ms, interval_setting)
         return Capture(await self._host.files.captures.mirror(source.message, output, interval_ms))
 

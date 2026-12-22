@@ -345,31 +345,57 @@ fn validate_parameter(parameter: &Parameter, value: &Value) -> Result<()> {
 fn parameter_error(parameter: &Parameter, value: &Value) -> Error {
     let metadata = parameter.metadata.as_ref().unwrap();
     let label = if metadata.label.is_empty() { &metadata.identifier } else { &metadata.label };
-    let (kind, minimum, maximum) = match ValueType::try_from(parameter.r#type) {
-        Ok(ValueType::UnsignedInteger) => ("unsigned integer", "0", "18446744073709551615"),
-        Ok(ValueType::Integer) => ("signed integer", "-9223372036854775808", "9223372036854775807"),
-        Ok(ValueType::Number) => ("number", "unbounded", "unbounded"),
-        Ok(ValueType::Boolean) => ("boolean", "unbounded", "unbounded"),
-        Ok(ValueType::Text) => ("text", "unbounded", "unbounded"),
-        Ok(ValueType::Bytes) => ("bytes", "unbounded", "unbounded"),
-        Ok(ValueType::File) => ("file", "unbounded", "unbounded"),
-        Ok(ValueType::Datetime) => ("datetime", "unbounded", "unbounded"),
-        Ok(ValueType::List) => ("list with the declared element type and item bounds", "unbounded", "unbounded"),
-        _ => ("declared value type", "unbounded", "unbounded"),
+    let kind = match ValueType::try_from(parameter.r#type) {
+        Ok(ValueType::UnsignedInteger) => "unsigned integer",
+        Ok(ValueType::Integer) => "signed integer",
+        Ok(ValueType::Number) => "number",
+        Ok(ValueType::Boolean) => "boolean",
+        Ok(ValueType::Text) => "text",
+        Ok(ValueType::Bytes) => "bytes",
+        Ok(ValueType::File) => "file",
+        Ok(ValueType::Datetime) => "datetime",
+        Ok(ValueType::List) => "list with the declared element type and item bounds",
+        _ => "declared value type",
     };
-    let minimum = parameter.min.map_or_else(|| minimum.into(), |value| value.to_string());
-    let maximum = parameter.max.map_or_else(|| maximum.into(), |value| value.to_string());
-    let choices = if parameter.choices.is_empty() { String::new() } else { format!(", choices {:?}", parameter.choices) };
+    let range = match (parameter.min, parameter.max) {
+        (Some(min), Some(max)) => format!(" from {min} to {max}"),
+        (Some(min), None) => format!(" of at least {min}"),
+        (None, Some(max)) => format!(" of at most {max}"),
+        (None, None) => String::new(),
+    };
+    let choices = if parameter.choices.is_empty() { String::new() } else { format!(", one of {}", readable(&parameter.choices)) };
     let received = match &value.kind {
-        Some(value::Kind::Integer(value)) => format!("signed integer {value}"),
-        Some(value::Kind::UnsignedInteger(value)) => format!("unsigned integer {value}"),
-        Some(value::Kind::Number(value)) => format!("number {value}"),
-        Some(value::Kind::Text(value)) => format!("text {value:?}"),
-        Some(value::Kind::Boolean(value)) => format!("boolean {value}"),
-        Some(value) => format!("{value:?}"),
+        Some(value::Kind::Integer(_)) => "signed integer ",
+        Some(value::Kind::UnsignedInteger(_)) => "unsigned integer ",
+        Some(value::Kind::Number(_)) => "number ",
+        Some(value::Kind::Text(_)) => "text ",
+        Some(value::Kind::Boolean(_)) => "boolean ",
+        Some(value::Kind::List(_)) => "list ",
+        _ => "",
+    };
+    let value = readable(std::slice::from_ref(value));
+    Error::Invalid(format!("Plan Selection: Enter {kind} for {label}{range}{choices}; received {received}{value}"))
+}
+
+/// Values as a Person Writes Them, Separated by Commas.
+fn readable(values: &[Value]) -> String {
+    let text = |value: &Value| match &value.kind {
+        Some(value::Kind::Null(_)) => "null".into(),
+        Some(value::Kind::Boolean(value)) => value.to_string(),
+        Some(value::Kind::Integer(value)) => value.to_string(),
+        Some(value::Kind::UnsignedInteger(value)) => value.to_string(),
+        Some(value::Kind::Number(value)) => value.to_string(),
+        Some(value::Kind::Text(value)) => format!("{value:?}"),
+        Some(value::Kind::Data(value)) => format!("{} bytes", value.len()),
+        Some(value::Kind::List(list)) => format!("[{}]", readable(&list.values)),
+        Some(value::Kind::Datetime(value)) => value.to_string(),
+        Some(value::Kind::Exact(value)) => {
+            format!("{}{}/{}", if value.negative { "-" } else { "" }, value.numerator, value.denominator)
+        }
+        Some(value::Kind::File(value)) => format!("file {:?}", value.name),
         None => "untyped value".into(),
     };
-    Error::Invalid(format!("Plan Selection: Enter {kind} for {label} in range [{minimum}, {maximum}]{choices}; received {received}"))
+    values.iter().map(text).collect::<Vec<_>>().join(", ")
 }
 
 fn numeric(value: &Value) -> Option<f64> {
@@ -620,6 +646,33 @@ mod tests {
             ..Default::default()
         };
         assert!(matches!(expand(&template, &selection, 1), Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn parameter_errors_read_as_values_and_omit_an_absent_range() {
+        let text = |value: &str| Value {
+            kind: Some(value::Kind::Text(value.into())),
+        };
+        let metadata = Some(Metadata::new("mode", "Mode"));
+        let parameter = Parameter {
+            metadata: metadata.clone(),
+            r#type: ValueType::Text as i32,
+            choices: vec![text("fast"), text("slow")],
+            ..Default::default()
+        };
+        let message = validate_parameter(&parameter, &text("f")).unwrap_err().to_string();
+        assert_eq!(message, r#"Plan Selection: Enter text for Mode, one of "fast", "slow"; received text "f""#);
+        let parameter = Parameter {
+            metadata,
+            r#type: ValueType::Number as i32,
+            min: Some(1.5),
+            ..Default::default()
+        };
+        let list = Value {
+            kind: Some(value::Kind::List(ValueList { values: vec![text("a"), text("b")] })),
+        };
+        let message = validate_parameter(&parameter, &list).unwrap_err().to_string();
+        assert_eq!(message, r#"Plan Selection: Enter number for Mode of at least 1.5; received list ["a", "b"]"#);
     }
 
     #[test]

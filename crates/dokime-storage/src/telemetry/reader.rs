@@ -331,12 +331,12 @@ impl Store {
             let mut kind = codec.schema.field(1).data_type();
             for component in column.split('.') {
                 let DataType::Struct(fields) = kind else {
-                    return Err(Error::Data("select a scalar field path from the frozen stream"));
+                    return Err(Error::Declaration("Evaluate Expression: Select a Scalar Field Path from the Frozen Stream".into()));
                 };
                 kind = fields
                     .iter()
                     .find(|f| f.name() == component)
-                    .ok_or(Error::Data("declare every projected column in the frozen stream"))?
+                    .ok_or(Error::Declaration("Evaluate Expression: Declare Every Projected Column in the Frozen Stream".into()))?
                     .data_type();
             }
         }

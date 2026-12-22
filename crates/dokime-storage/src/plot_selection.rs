@@ -151,7 +151,7 @@ impl Store {
                 if !groups.iter().any(|v| v.compare(&value).is_ok_and(|o| o.is_eq())) {
                     groups.push(value);
                     if groups.len() > maximum {
-                        return Err(Error::Data("narrow the grouped window or reduce its groups"));
+                        return Err(Error::Declaration("Evaluate Expression: Narrow the Grouped Window or Reduce Its Groups".into()));
                     }
                 }
             }
@@ -236,7 +236,7 @@ impl Store {
             };
             let input = match expression.kind.as_mut() {
                 Some(data_expression::Kind::Aggregate(a)) => {
-                    a.input.as_deref_mut().ok_or(Error::Data("supply the plot aggregate input"))?
+                    a.input.as_deref_mut().ok_or(Error::Declaration("Evaluate Expression: Supply the Plot Aggregate Input".into()))?
                 }
                 _ => expression,
             };

@@ -69,7 +69,7 @@ impl Context {
         })
     }
 
-    /// Copy the Selection Now, Then Every New or Changed File Whole as a New Artifact, Keeping Every Version.
+    /// Copy the Selection Now, Then Every New or Changed File Whole, Keeping One Artifact per File With Its Latest Version.
     pub async fn mirror(&self, source: Source, output: impl Into<String>, interval: impl Into<Interval>) -> Result<Capture> {
         let output = output.into();
         let interval_ms = self.interval_ms(&output, interval.into()).await?;

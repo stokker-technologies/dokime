@@ -179,6 +179,7 @@ class _Template:
     _identifiers: dict[int, str] = field(default_factory=dict, init=False, repr=False)
     _lifecycle: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     _prompts: dict[int, Prompt] = field(default_factory=dict, init=False, repr=False)
+    _matches: Mapping[Any, Record[Any]] = field(default_factory=dict, init=False, repr=False)
     _root: str = field(default="", init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -300,6 +301,13 @@ class _Template:
         if identity is None:
             raise ValueError("Resolve Declaration: Supply a Member of This Template")
         return identity
+
+    def record(self, declaration: object) -> Record[Any]:
+        """The Record to Read: a Text Observer Stands for the Matches It Writes."""
+        record = self._matches.get(declaration) if isinstance(declaration, type) else declaration
+        if not isinstance(record, Record):
+            raise TypeError("Read Records: Select a Record or Text Observer This Plugin Declares; Other Observers Write Samples Only")
+        return record
 
     def definition(self) -> TestCaseTemplate:
         value = TestCaseTemplate(

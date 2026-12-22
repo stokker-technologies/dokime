@@ -334,8 +334,12 @@ pub(crate) fn numeric<'a>(batch: &'a RecordBatch, path: &str) -> Result<Numeric<
     let mut array = batch.column_by_name("payload").ok_or(Error::Corrupt("payload column missing"))?;
     let mut nulls = array.nulls().cloned();
     for name in path.split('.') {
-        let structure = array.as_any().downcast_ref::<StructArray>().ok_or(Error::Data("select a scalar field path"))?;
-        array = structure.column_by_name(name).ok_or(Error::Data("declare the selected scalar column"))?;
+        let structure = array
+            .as_any()
+            .downcast_ref::<StructArray>()
+            .ok_or(Error::Declaration("Evaluate Expression: Select a Scalar Field Path".into()))?;
+        array =
+            structure.column_by_name(name).ok_or(Error::Declaration("Evaluate Expression: Declare the Selected Scalar Column".into()))?;
         nulls = NullBuffer::union(nulls.as_ref(), array.nulls());
     }
     fn widened<T: ArrowPrimitiveType, U: Clone>(array: &dyn Array, map: impl Fn(T::Native) -> U) -> Option<Cow<'static, [U]>> {
@@ -361,7 +365,7 @@ pub(crate) fn numeric<'a>(batch: &'a RecordBatch, path: &str) -> Result<Numeric<
     } else if let Some(values) = widened::<Float32Type, _>(array.as_ref(), f64::from) {
         Values::Float(values)
     } else {
-        return Err(Error::Data("select a numeric value column"));
+        return Err(Error::Declaration("Evaluate Expression: Select a Numeric Value Column".into()));
     };
     Ok(Numeric { values, nulls })
 }

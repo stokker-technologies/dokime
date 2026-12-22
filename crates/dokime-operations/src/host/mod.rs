@@ -360,7 +360,7 @@ fn storage_code(error: &dokime_storage::Error) -> Code {
         Error::Permission(_) => Code::PermissionDenied,
         Error::Conflict(_) => Code::Aborted,
         Error::AlreadyExists(_) => Code::AlreadyExists,
-        Error::Invalid(_) => Code::InvalidArgument,
+        Error::Invalid(_) | Error::Declaration(_) => Code::InvalidArgument,
         Error::Budget { .. } => Code::ResourceExhausted,
         Error::Data(_) | Error::Incompatible(_) | Error::Settings { .. } => Code::FailedPrecondition,
         Error::Corrupt(_) => Code::DataLoss,
