@@ -870,7 +870,7 @@ pub(crate) fn saved_position(connection: &Connection, execution: &str) -> Result
     Ok(records::last(connection, execution)?.max(samples))
 }
 /// Take a Store Lock; a Wait Hands This Tokio Worker's Other Tasks to Another Thread Instead of Stalling Them.
-fn wait_lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
+pub(crate) fn wait_lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
     let failed = || Error::Invalid("Restart the Host After the Evidence Store Lock Failed".into());
     match mutex.try_lock() {
         Ok(guard) => Ok(guard),
