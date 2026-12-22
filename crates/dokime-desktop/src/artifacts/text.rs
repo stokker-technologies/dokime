@@ -331,7 +331,8 @@ impl Viewer {
         let mut viewer = Self::init(header, stream, updates, window, cx);
         if complete {
             viewer.live = false;
-            viewer.scroll.set_follow_mode(FollowMode::Normal);
+            // A list that followed its tail stays anchored there; a finished file opens at its start.
+            viewer.scroll = ListState::new(0, ListAlignment::Top, px(80.));
         }
         viewer
     }
@@ -546,7 +547,7 @@ impl Viewer {
             }
             let mut content =
                 SelectableText::new(("text", line), text.clone()).document_order(line as u64).highlights(overlay(styles, matches));
-            let mut row = h_flex().items_start().min_h(line_height).w_full();
+            let mut row = h_flex().items_start().min_h(line_height).w_full().pr_4();
             let active = current.is_some();
             if let Some(range) = current {
                 content = content.reveal_range(range);
