@@ -37,6 +37,22 @@ pub(crate) fn act(handle: WindowHandle<Root>, cx: &mut TestAppContext, action: i
     cx.run_until_parked();
 }
 
+/// Draws frames until `ready`. What it waits for comes from other threads, which a busy machine may
+/// take long to run, so the limit is only there to end a test that hangs.
+#[track_caller]
+pub(crate) fn wait(handle: WindowHandle<Root>, cx: &mut TestAppContext, what: &str, mut ready: impl FnMut(&mut Window, &mut App) -> bool) {
+    let start = std::time::Instant::now();
+    loop {
+        let mut done = false;
+        act(handle, cx, |w, cx| done = ready(w, cx));
+        if done {
+            return;
+        }
+        assert!(start.elapsed() < std::time::Duration::from_secs(60), "missing {what}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 pub(crate) fn connected(
     root: &std::path::Path, cx: &mut App,
 ) -> (crate::connection::ConnectionSession, Entity<crate::state::Session>, tokio::runtime::Runtime) {
