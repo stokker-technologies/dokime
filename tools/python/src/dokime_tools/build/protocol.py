@@ -322,6 +322,11 @@ def _render(root: Path, executable: Path, language: str, scratch: Path) -> None:
                 "ResultStatus",
             ],
         )
+        # Authors Compose the SDK's Own Documents, Expressions and Declarations, So Their Protocol Messages Stay Internal.
+        for name in ("documents", "expressions", "parameters", "plots", "record_contracts", "secrets", "suites"):
+            for path in (scratch / "Wire/dokime/model/v1" / name).glob("*.cs"):
+                source = path.read_text(encoding="utf-8")
+                path.write_text(source.replace("public sealed partial class ", "internal sealed partial class "), encoding="utf-8", newline="\n")
     elif language == "cpp":
         # The Author Surface Wraps the Transport and Raises Call Failures; Templates Own the Host Resources.
         projection = [

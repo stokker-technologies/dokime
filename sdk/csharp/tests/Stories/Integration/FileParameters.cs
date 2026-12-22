@@ -47,27 +47,33 @@ public sealed class FileParameters : IDisposable
     public override IReadOnlyList<Type> Templates => [typeof(ProjectTemplate)];
   }
 
-  private sealed class ProjectTemplate : TestTemplate
+  private sealed class ProjectParameters : Parameters
   {
-    public override IReadOnlyList<Parameter> Parameters =>
-      [new FileParameter("project", "Project File") { Default = "assets/project.XML", MediaTypes = ["application/xml"] },
-       new FileParameter("extra", "Optional Input") { Required = false }];
+    [Parameter("Project File", MediaTypes = ["application/xml"])]
+    public File Project { get; init; } = File.Shipped("assets/project.XML");
+    [Parameter("Optional Input")]
+    public File? Extra
+    {
+      get; init;
+    }
+  }
 
+  private sealed class ProjectTemplate : TestTemplate<ProjectParameters>
+  {
     public override TestCase Materialize(TestCase testCase)
     {
-      Assert.Null(testCase.File("extra"));
-      var project = testCase.File("project")!;
-      Assert.Equal("project.XML", project.Name);
-      Assert.Equal(64, project.Digest.Length);
-      Assert.Contains("Execution Handler", Assert.Throws<InvalidOperationException>(() => project.Path).Message);
+      Assert.Null(Parameters.Extra);
+      Assert.Equal("project.XML", Parameters.Project.Name);
+      Assert.Equal(64, Parameters.Project.Digest.Length);
+      Assert.Contains("Execution Handler", Assert.Throws<InvalidOperationException>(() => Parameters.Project.Path).Message);
       return testCase;
     }
 
     [Step("Read Project")]
     public Task ReadProject(Context context)
     {
-      Assert.Null(context.File("extra"));
-      var file = Assert.IsType<File>(context.Parameters["project"]);
+      Assert.Null(Parameters.Extra);
+      var file = Parameters.Project;
       Assert.Equal("<project/>", IOFile.ReadAllText(file.Path));
       Assert.True(new FileInfo(file.Path).IsReadOnly);
       return Task.CompletedTask;

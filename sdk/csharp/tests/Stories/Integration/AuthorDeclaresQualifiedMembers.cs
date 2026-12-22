@@ -199,7 +199,7 @@ public sealed class AuthorDeclaresQualifiedMembers
     Assert.Equal("example.capture.confirmation", template.Identifier);
     Assert.Equal("example.capture.confirmation.confirm", Assert.Single(template.Steps));
     Assert.Equal("example.capture.confirmation.confirmed", Assert.Single(template.Criteria));
-    Assert.Equal("example.capture.confirmation.confirmation", Assert.Single(template.Records));
+    Assert.Equal("example.confirmation", Assert.Single(template.Records));
     Assert.Equal(0, plugin.Reads);
   }
 

@@ -11,6 +11,7 @@ using System.Reflection;
 using Google.Protobuf;
 using System.Text.Json.Nodes;
 using Dokime.Plugins;
+using Dokime.Templates;
 using Google.Protobuf.WellKnownTypes;
 
 namespace Dokime.Operations;
@@ -24,7 +25,8 @@ public sealed class OperationAttribute(string identifier) : PolicyAttribute
   public string Lane { get; set; } = "";
 }
 
-public sealed record SecretDeclaration(string Identifier, string Label, bool Required = true);
+/// <summary>A credential the operator stores on the host, read with <c>context.SecretAsync</c>.</summary>
+public sealed record Secret(string Label, string Identifier, bool Required = true);
 
 public sealed record TraceabilityEntry
 {
@@ -80,27 +82,40 @@ public class Context
   {
     await new Harmos.Plugins.HostRoot(Transport).Time.Sleep(Duration.FromTimeSpan(duration), cancellationToken: cancellationToken);
   }
-  public async Task<byte[]> SecretAsync(string identifier, CancellationToken cancellationToken = default)
+  public async Task<byte[]> SecretAsync(Secret secret, CancellationToken cancellationToken = default)
   {
-    if (!Plugin.Secrets.Any(secret => secret.Identifier == identifier))
-      throw new ArgumentException("Read Secret: Declare the Secret on This Plugin");
-    var reply = await Host.Secrets.Get(identifier, cancellationToken: cancellationToken);
+    if (!Plugin.Secrets.Contains(secret))
+      throw new ArgumentException($"Read Secret {secret.Label}: List It in the Plugin's Secrets");
+    var reply = await Host.Secrets.Get(secret.Identifier, cancellationToken: cancellationToken);
     return reply.Secret.ToByteArray();
   }
-  public async Task<ulong> RecordAsync<T>(Dokime.Templates.Record<T> record, T value, CancellationToken cancellationToken = default)
+
+  /// <summary>Writes a record a template or observer lists, as in <c>context.RecordAsync(new LoadPoint { Load = 1.0 })</c>.</summary>
+  /// <remarks>Outside an execution it reaches every execution capturing at that time. <paramref name="record"/> names one returned by
+  /// <c>LoadPoint.Named(...)</c>, and <paramref name="sourceAt"/> replaces the host's current time.</remarks>
+  public async Task<ulong> RecordAsync<T>(T value, RecordType<T>? record = null, DateTimeOffset? sourceAt = null, OperationPolicy? policy = null,
+    CancellationToken cancellationToken = default) where T : Record<T>
   {
-    var identity = Plugin.Adapter.RecordIdentity(record)
-      ?? throw new ArgumentException("Write Plugin Record: Declare the Record on This Plugin");
-    var at = await new Harmos.Plugins.HostRoot(Transport).Time.Get(cancellationToken: cancellationToken);
-    var reply = await Host.Evidence.Records.Append("", identity, Payload<T>.Pack(value).ToByteString(), at, Client.Identity(null), cancellationToken: cancellationToken);
+    var identity = Stored(record);
+    var at = sourceAt is null ? await new Harmos.Plugins.HostRoot(Transport).Time.Get(policy?.ToWire(), cancellationToken) : Timestamp.FromDateTimeOffset(sourceAt.Value);
+    var reply = await Host.Evidence.Records.Append(Scope, identity, value.ToByteString(), at, Client.Identity(null), policy?.ToWire(), cancellationToken);
     return reply.Ordinal;
+  }
+
+  /// <summary>The execution this call belongs to; empty in operations and observers.</summary>
+  private protected virtual string Scope => "";
+  private protected string Stored<T>(RecordType<T>? record) where T : Record<T>
+  {
+    RecordType named = record is null ? typeof(T) : record;
+    return Plugin.Adapter.Names.Records.GetValueOrDefault(named.Identifier)
+      ?? throw new ArgumentException($"Find Record {named.Label}: List It in the Records of a Template or Observer");
   }
   public Task<T> Resource<T>() where T : Resource, new() => Plugin.Adapter.Resource<T>(this);
   public T Settings<T>() where T : Settings => Plugin.Adapter.Settings<T>();
   public BoundOperation<TRequest, TResponse> Operation<TRequest, TResponse>(Operation<TRequest, TResponse> operation) => new(this, operation);
   public Task<JsonNode?> Operation(string identifier, object? payload = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default) =>
     Transport.Operation(identifier, payload, policy?.ToWire(), cancellationToken);
-  public Task<StreamSubscription<T>> SubscribeAsync<T>(Dokime.Templates.Stream<T> stream, CancellationToken cancellationToken = default)
+  public Task<StreamSubscription<T>> SubscribeAsync<T>(StreamType<T>? stream = null, CancellationToken cancellationToken = default) where T : Stream<T>
     =>
     throw new InvalidOperationException("Subscribe to Samples: Upgrade the Library to Provide Scoped Sample Demand, Cancellation and Subscription Close");
   internal Task<TResponse> CallAsync<TRequest, TResponse>(Harmos.Plugins.Operation<TRequest, TResponse> operation, TRequest request)

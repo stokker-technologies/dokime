@@ -131,7 +131,7 @@ namespace Dokime;
 
   #region Messages
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class DataExpression : pb::IMessage<DataExpression>
+  internal sealed partial class DataExpression : pb::IMessage<DataExpression>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -836,7 +836,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class FieldReference : pb::IMessage<FieldReference>
+  internal sealed partial class FieldReference : pb::IMessage<FieldReference>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -1071,7 +1071,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class AggregateExpression : pb::IMessage<AggregateExpression>
+  internal sealed partial class AggregateExpression : pb::IMessage<AggregateExpression>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -1352,7 +1352,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class ArithmeticExpression : pb::IMessage<ArithmeticExpression>
+  internal sealed partial class ArithmeticExpression : pb::IMessage<ArithmeticExpression>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -1642,7 +1642,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class TransformExpression : pb::IMessage<TransformExpression>
+  internal sealed partial class TransformExpression : pb::IMessage<TransformExpression>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2091,7 +2091,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class AtExpression : pb::IMessage<AtExpression>
+  internal sealed partial class AtExpression : pb::IMessage<AtExpression>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2343,7 +2343,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class DocumentFilter : pb::IMessage<DocumentFilter>
+  internal sealed partial class DocumentFilter : pb::IMessage<DocumentFilter>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif

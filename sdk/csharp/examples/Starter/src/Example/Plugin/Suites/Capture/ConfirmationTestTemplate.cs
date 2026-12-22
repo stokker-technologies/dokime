@@ -9,29 +9,41 @@
 
 /* === Imports === */
 
+using Dokime.Documents;
 using Dokime.Templates;
 
 namespace Example.Plugin.Suites.Capture;
 
 /* === Classes === */
 
+public sealed class Confirmation : Record<Confirmation>
+{
+  [Field("Accepted")]
+  public bool Accepted
+  {
+    get; init;
+  }
+}
+
 public sealed class ConfirmationTestTemplate : TestTemplate
 {
-  private static readonly Dokime.Documents.Section Confirmation = new("Confirmation") { Cards = [new Dokime.Documents.Records()] };
-  private static readonly Dokime.Document Report = new Dokime.Documents.Document("Confirmation Report") { Sections = [Confirmation] };
-  public override Dokime.Document ExecutionDocument => Report;
-  public override Dokime.Document CycleDocument => Report;
+  private static readonly Section Evidence = new("Confirmation") { Cards = [new Records()] };
+  private static readonly Document Report = new("Confirmation Report") { Sections = [Evidence] };
+  public override Document ExecutionDocument => Report;
+  public override Document CycleDocument => Report;
+  public override IReadOnlyList<RecordType> Records => [typeof(Confirmation)];
 
   [Step("Confirm")]
   public async Task Confirm(Context context)
   {
     var answer = await context.PromptAsync("Continue?", choices: ["Yes", "No"]);
-    await context.RecordAsync(ExamplePlugin.Confirmation, answer == "Yes");
+    await context.RecordAsync(new Confirmation { Accepted = answer == "Yes" });
   }
 
   [Criterion("Confirmed")]
-  public Task<bool> Confirmed(Context context)
+  public async Task<bool> Confirmed(Context context)
   {
-    return context.Records(ExamplePlugin.Confirmation, step: Confirm).LastAsync();
+    var confirmation = await context.Records<Confirmation>(step: Confirm).LastAsync();
+    return confirmation.Accepted;
   }
 }

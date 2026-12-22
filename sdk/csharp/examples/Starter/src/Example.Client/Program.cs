@@ -29,7 +29,7 @@ var started = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
 var cycle = await client.CycleAsync(label: $"Capture {started}");
 
 // Initialize Test Cases
-var cases = await client.Cases.MaterializeAsync<ConfirmationTestTemplate>();
+var cases = await client.Cases.CreateAsync<ConfirmationTestTemplate>();
 foreach (var testCase in cases)
 {
   // Initialize Test Execution

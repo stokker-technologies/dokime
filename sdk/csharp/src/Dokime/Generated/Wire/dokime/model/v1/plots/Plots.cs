@@ -286,7 +286,7 @@ namespace Dokime;
 
   #region Messages
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Plot : pb::IMessage<Plot>
+  internal sealed partial class Plot : pb::IMessage<Plot>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -1530,7 +1530,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Trace : pb::IMessage<Trace>
+  internal sealed partial class Trace : pb::IMessage<Trace>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -1903,7 +1903,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class GridAxisEntry : pb::IMessage<GridAxisEntry>
+  internal sealed partial class GridAxisEntry : pb::IMessage<GridAxisEntry>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2226,7 +2226,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class GridHighlight : pb::IMessage<GridHighlight>
+  internal sealed partial class GridHighlight : pb::IMessage<GridHighlight>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2516,7 +2516,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class GridChart : pb::IMessage<GridChart>
+  internal sealed partial class GridChart : pb::IMessage<GridChart>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2930,7 +2930,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class ReferenceLine : pb::IMessage<ReferenceLine>
+  internal sealed partial class ReferenceLine : pb::IMessage<ReferenceLine>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -3211,7 +3211,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class ReferenceBand : pb::IMessage<ReferenceBand>
+  internal sealed partial class ReferenceBand : pb::IMessage<ReferenceBand>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -3630,7 +3630,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class PlotFftOptions : pb::IMessage<PlotFftOptions>
+  internal sealed partial class PlotFftOptions : pb::IMessage<PlotFftOptions>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -4149,7 +4149,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class PlotFilter : pb::IMessage<PlotFilter>
+  internal sealed partial class PlotFilter : pb::IMessage<PlotFilter>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -4439,7 +4439,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class PlotHistogramOptions : pb::IMessage<PlotHistogramOptions>
+  internal sealed partial class PlotHistogramOptions : pb::IMessage<PlotHistogramOptions>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -4688,7 +4688,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class PlotIntervalOptions : pb::IMessage<PlotIntervalOptions>
+  internal sealed partial class PlotIntervalOptions : pb::IMessage<PlotIntervalOptions>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif

@@ -108,17 +108,9 @@ public sealed class PluginCollection
       }
       if (registered.State != "Ready")
         throw new InvalidDataException("Register Plugin: Reconnect; Readiness Observation Ended Before Ready");
-      foreach (var suiteType in plugin.Suites)
-      {
-        var suite = (Suite)Activator.CreateInstance(suiteType)!;
-        foreach (var type in suite.Templates)
-        {
-          var template = (Templates.TestTemplate)Activator.CreateInstance(type)!;
-          var identifier = $"{suite.Identifier}.{template.Identifier}";
-          var contract = plugin.Adapter.Suites.Single(value => value.Metadata.Identifier == suite.Identifier).Templates.Single(value => value.Definition.Metadata.Identifier == identifier);
-          Bindings.Add(new TemplateBinding(type, registered.Identifier, suite.Identifier, identifier, contract));
-        }
-      }
+      var bound = plugin.Adapter.Suites.Zip(plugin.Suites, (suite, type) => (suite, ((Suite)Activator.CreateInstance(type)!).Templates));
+      foreach (var (suite, types) in bound)
+        Bindings.AddRange(suite.Templates.Zip(types, (template, type) => new TemplateBinding(type, registered.Identifier, suite.Metadata.Identifier, template, plugin.Adapter.Names)));
       return registered;
     }
     catch (Exception failure)
@@ -221,7 +213,10 @@ public sealed class RegisteredPlugin : IAsyncDisposable
   public async ValueTask DisposeAsync() => await ReleaseAsync();
 }
 
-internal sealed record TemplateBinding(Type Type, string Plugin, string Suite, string Template, Templates.Template Contract);
+internal sealed record TemplateBinding(Type Type, string Plugin, string Suite, Templates.Template Contract, Templates.StoredNames Names)
+{
+  internal string Template => Contract.Definition.Metadata.Identifier;
+}
 
 internal sealed class PluginEndpoint(Listener listener) : IAsyncDisposable
 {

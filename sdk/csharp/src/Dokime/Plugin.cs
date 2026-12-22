@@ -15,8 +15,10 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
   private readonly Harmos.Plugins.Plugin transport = new(identifier, version);
   private readonly ConcurrentDictionary<string, Lazy<Task<ExecutionResource>>> resources = new();
   private readonly RecordContracts records = new();
-  private readonly Dictionary<IRecord, string> recordIdentities = new();
-  internal string? RecordIdentity(IRecord record) => recordIdentities.GetValueOrDefault(record);
+  private readonly Dictionary<string, RecordType> stored = new(StringComparer.Ordinal);
+  private readonly StreamContracts streams = new();
+  private readonly Dictionary<string, System.Type?> fed = new(StringComparer.Ordinal);
+  internal StoredNames Names { get; } = new(identifier);
   private readonly SecretsDeclarations secrets = new();
   private readonly PromptDefinitions prompts = new();
   private bool built;
@@ -84,23 +86,18 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     if (failures.Count > 0)
       throw new AggregateException("Close Plugin Resources: Resolve the Release Failures, Then Restart", failures);
   }
-  public IReadOnlyList<SuiteBinding> Suites { get; } = BindSuites(identifier, suites);
+  public IReadOnlyList<SuiteBinding> Suites { get; } = Check(suites);
 
-  private static IReadOnlyList<SuiteBinding> BindSuites(string plugin, SuiteBinding[] suites)
+  private static SuiteBinding[] Check(SuiteBinding[] suites)
   {
     var identifiers = new HashSet<string>(StringComparer.Ordinal);
-    var bound = new List<SuiteBinding>();
     foreach (var suite in suites)
     {
-      var identity = Identifiers.Build("", suite.Metadata.Identifier);
-      Unique(identifiers, identity);
-      var templates = suite.Templates.Select(template => template.Bind(plugin, identity)).ToArray();
-      var templateIdentifiers = new HashSet<string>(StringComparer.Ordinal);
-      foreach (var template in templates)
-        Unique(templateIdentifiers, template.Definition.Metadata.Identifier);
-      bound.Add(new SuiteBinding(suite.Metadata, templates));
+      Unique(identifiers, suite.Metadata.Identifier);
+      foreach (var template in suite.Templates)
+        Unique(identifiers, template.Definition.Metadata.Identifier);
     }
-    return bound;
+    return suites;
   }
 
   internal void Lane(Dokime.Lane lane) => transport.Lane(lane.Native);
@@ -126,17 +123,17 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     snapshots.TryGetValue(typeof(T), out var value) ? (T)value
       : throw new ArgumentException("Read Settings: Declare the Settings Class on the Plugin");
 
-  public Plugin Secret(string name, string label, bool required = true)
+  public Plugin Secret(Dokime.Operations.Secret secret)
   {
     if (built)
       throw new InvalidOperationException("Declare Secret: Plugin Is Already Built");
-    ArgumentException.ThrowIfNullOrWhiteSpace(name);
-    if (secrets.Secrets.Any(item => item.Metadata.Identifier == name))
-      throw new ArgumentException($"Declare Secret: Duplicate Name {name}");
+    ArgumentException.ThrowIfNullOrWhiteSpace(secret.Identifier);
+    if (secrets.Secrets.Any(item => item.Metadata.Identifier == secret.Identifier))
+      throw new ArgumentException($"Declare Secret {secret.Label}: State Another Identifier; {secret.Identifier} Is Already Used");
     secrets.Secrets.Add(new SecretDeclaration
     {
-      Metadata = new Metadata { Identifier = name, Label = label },
-      Required = required
+      Metadata = new Metadata { Identifier = secret.Identifier, Label = secret.Label },
+      Required = secret.Required
     });
     return this;
   }
@@ -186,25 +183,19 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
           reference.Declare(registrar);
     foreach (var operation in System.Enum.GetValues<HostOperation>())
       this.Requires(operation);
-    var identifiers = new HashSet<string>(StringComparer.Ordinal);
-    foreach (var record in author.Records)
-    {
-      if (string.IsNullOrEmpty(record.Identifier))
-        throw new ArgumentException("Declare Plugin Record: Supply an Identifier");
-      var identity = Identifiers.Build("", record.Identifier, identifier);
-      Unique(identifiers, identity);
-      recordIdentities.Add(record, identity);
-      record.Register(registrar, records, identity);
-    }
+    // Name Every Stream and Record First, So Any Document May Read What Another Template Declares.
+    foreach (var template in Suites.SelectMany(suite => suite.Templates))
+      Register(registrar, template);
+    foreach (var stream in Suites.SelectMany(suite => suite.Templates).SelectMany(template => template.Streams).OfType<PluginStream>())
+      if (!fed.ContainsKey(Names.Stream(stream.Stream.Identifier)))
+        throw new ArgumentException($"Capture Stream {stream.Stream.Label}: Feed It From an Observer or Producer of This Plugin");
     var section = new Suites();
     foreach (var suite in Suites)
     {
-      Unique(identifiers, suite.Metadata.Identifier);
       var definition = new Dokime.SuiteDefinition { Metadata = suite.Metadata.Clone() };
       foreach (var template in suite.Templates)
       {
-        Unique(identifiers, template.Definition.Metadata.Identifier);
-        Register(registrar, template, definition, identifiers);
+        Register(registrar, template, definition);
       }
       section.Suites_.Add(definition);
     }
@@ -213,6 +204,8 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       Inputs.Register(registrar, identifier, section);
       registrar.Register(section);
     }
+    if (streams.Streams.Count > 0)
+      registrar.Register(streams);
     if (records.Records.Count > 0)
       registrar.Register(records);
     if (prompts.Prompts.Count > 0)
@@ -279,23 +272,75 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     });
   }
 
-  private void Register(Registrar registrar, Template template, Dokime.SuiteDefinition suite, HashSet<string> identifiers)
+  /// <summary>Register what a template captures and writes, once each however many templates list it.</summary>
+  private void Register(Registrar registrar, Template template)
+  {
+    foreach (var (index, observer) in template.Observers.Index())
+    {
+      var stream = observer.Observed;
+      if (fed.GetValueOrDefault(Names.Stream(stream.Identifier)) != observer.GetType())
+      {
+        var identity = Feed(stream, observer.GetType());
+        observer.Register(registrar, identity, () => template.Create().Observers[index], Operations);
+      }
+      foreach (var record in observer.Records)
+        Store(registrar, record);
+    }
+    foreach (var producer in template.Streams.OfType<Producer>())
+      producer.Register(registrar, Feed(producer.Fed, null), Operations);
+    foreach (var record in template.Records)
+      Store(registrar, record);
+
+    Dokime.Operations.Context Operations(Harmos.Plugins.Context raw) => new(author, raw);
+  }
+
+  private string Feed(StreamType stream, System.Type? observer)
+  {
+    if (string.IsNullOrWhiteSpace(stream.Label))
+      throw new ArgumentException($"Declare Stream {stream.Identifier}: Give It a Label");
+    var identity = Names.Stream(stream.Identifier);
+    if (!fed.TryAdd(identity, observer))
+      throw new ArgumentException($"Declare Observer of {stream.Identifier}: Feed Each Stream From One Observer");
+    streams.Streams.Add(new StreamContract { Identifier = identity, Fields = { stream.Shape.Fields } });
+    return identity;
+  }
+
+  private void Store(Registrar registrar, RecordType record)
+  {
+    var identity = Names.Record(record.Identifier);
+    if (stored.TryGetValue(identity, out var known))
+    {
+      if (known.Shape != record.Shape || known.Label != record.Label)
+        throw new ArgumentException($"Declare Record \"{record.Label}\" ({record.Shape.Type.Name}): \"{known.Label}\" ({known.Shape.Type.Name}) "
+          + $"Already Uses {identity}; State Another Identifier");
+      return;
+    }
+    stored.Add(identity, record);
+    record.Shape.Register(registrar);
+    records.Records.Add(new RecordContract
+    {
+      Metadata = new Metadata { Identifier = identity, Label = record.Label },
+      Message = record.Shape.Descriptor.FullName,
+      Fields = { record.Shape.Fields }
+    });
+  }
+
+  private void Register(Registrar registrar, Template template, Dokime.SuiteDefinition suite)
   {
     var name = template.Definition.Metadata.Identifier;
-    var definition = template.Definition.Clone();
+    var definition = template.Definition;
+    definition.ExecutionDocument = template.ExecutionDocument is { } execution ? Names.Qualify(execution.ToMessage()) : null;
+    definition.CycleDocument = template.CycleDocument is { } cycle ? Names.Qualify(cycle.ToMessage()) : null;
     definition.Materialize = Identifiers.Build("", "materialize", name);
     // Cleanup Always Exists to Release SDK-Owned Resources.
     definition.Cleanup = Identifiers.Build("", "cleanup", name);
-    if (template.InitializeBody is not null || definition.Parameters.Any(item => item.Type == Dokime.ValueType.File))
-      definition.Initialize = Identifiers.Build("", "initialize", name);
+    definition.Initialize = Identifiers.Build("", "initialize", name);
     suite.Templates.Add(definition);
 
     var testCase = new TestCase();
-    var local = new HashSet<string>(StringComparer.Ordinal);
     foreach (var step in template.Steps)
     {
       var operation = template.Resolve(step);
-      Unique(local, operation);
       testCase.Steps.Add(new Dokime.Step { Metadata = new Metadata { Identifier = operation, Label = step.Label }, Operation = operation, Repeatable = step.Repeatable });
       // Declare the Procedure on the Template So Catalogs Show It Before Materialization.
       definition.Steps.Add(testCase.Steps[^1].Clone());
@@ -312,7 +357,6 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     foreach (var criterion in template.Criteria)
     {
       var operation = template.Resolve(criterion);
-      Unique(local, operation);
       testCase.Criteria.Add(new Dokime.Criterion { Metadata = new Metadata { Identifier = operation, Label = criterion.Label }, Operation = operation });
       registrar.Register(new Operation<CriteriaEvaluateRequest, CriteriaEvaluateResponse>(operation, Visibility.Protected, policy: criterion.Policy, replaySafe: criterion.ReplaySafe), async (raw, request) =>
       {
@@ -323,23 +367,16 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
         return new CriteriaEvaluateResponse { Passed = await criterion.Evaluate(context) };
       });
     }
-    foreach (var stream in template.Streams)
+    testCase.Streams.Add(template.Observers.Select(observer => Names.Streams[observer.Observed.Identifier]).Concat(template.Streams.Select(stream => stream switch
     {
-      var identity = template.Resolve(stream);
-      Unique(identifiers, identity);
-      testCase.Streams.Add(identity);
-      stream.Register(registrar, identity, template.Observers.GetValueOrDefault(stream), raw => ObserverContext(raw, template));
-    }
-    foreach (var record in template.Records)
-    {
-      var identity = template.Resolve(record);
-      Unique(identifiers, identity);
-      record.Register(registrar, records, identity);
-    }
+      Producer producer => Names.Streams[producer.Fed.Identifier],
+      PluginStream owned => Names.Streams[owned.Stream.Identifier],
+      ExternalStream external => external.Identifier,
+      _ => throw new ArgumentException($"Declare Streams of {name}: List a Producer, a Stream or an Identifier")
+    })));
     foreach (var prompt in template.Prompts)
     {
       var identity = template.Resolve(prompt);
-      Unique(identifiers, identity);
       var value = prompt.Definition.Clone();
       value.Metadata ??= new Metadata();
       value.Metadata.Identifier = identity;
@@ -347,7 +384,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       value.Template = name;
       prompts.Prompts.Add(value);
     }
-    registrar.Register(new Operation<TestCasesMaterializeRequest, TestCasesMaterializeResponse>(definition.Materialize, Visibility.Protected, policy: template.MaterializePolicy), (raw, request) =>
+    registrar.Register(new Operation<TestCasesMaterializeRequest, TestCasesMaterializeResponse>(definition.Materialize, Visibility.Protected), (raw, request) =>
     {
       try
       {
@@ -359,7 +396,9 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
         throw new ArgumentException($"{definition.Materialize}: Materialization Requires the Named Template and No Execution Scope");
       var result = testCase.Clone();
       result.Parameters.Add(request.Parameters.ToDictionary(item => item.Key, item => item.Value.Clone()));
-      result = ((TestTemplate)template.CreateInstance()!).Materialize(result);
+      var instance = template.Create();
+      instance.Load(result, execution: false);
+      result = instance.Materialize(result);
       if (result.Parameters.Count != request.Parameters.Count ||
           request.Parameters.Any(item => !result.Parameters.TryGetValue(item.Key, out var value) || !value.Equals(item.Value)))
         throw new ArgumentException($"{definition.Materialize}: Materialization Cannot Change Resolved Parameters");
@@ -382,16 +421,14 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
         throw new ArgumentException($"{definition.Materialize}: Materialized Case Refers to an Unregistered Operation or Stream");
       return Task.FromResult(new TestCasesMaterializeResponse { TestCase = result });
     });
-    if (definition.HasInitialize)
-      registrar.Register(new Operation<ExecutionsInitializeRequest, ExecutionsInitializeResponse>(definition.Initialize, Visibility.Protected, policy: template.InitializePolicy), async (raw, request) =>
+    registrar.Register(new Operation<ExecutionsInitializeRequest, ExecutionsInitializeResponse>(definition.Initialize, Visibility.Protected), async (raw, request) =>
       {
         Validate(raw, request.Execution, name, request.TestCase, request.Origin, definition.Initialize);
         var context = await GetContextAsync(raw, template, request.TestCase);
-        if (template.InitializeBody is not null)
-          await template.InitializeBody(context);
+        await context.Instance.InitializeAsync(context, context.CancellationToken);
         return new ExecutionsInitializeResponse();
       });
-    registrar.Register(new Operation<ExecutionsCleanupRequest, ExecutionsCleanupResponse>(definition.Cleanup, Visibility.Protected, policy: template.CleanupPolicy), async (raw, request) =>
+    registrar.Register(new Operation<ExecutionsCleanupRequest, ExecutionsCleanupResponse>(definition.Cleanup, Visibility.Protected), async (raw, request) =>
     {
       Validate(raw, request.Execution, name, request.TestCase, request.Origin, definition.Cleanup);
       var key = $"{name}/{raw.Scope()}";
@@ -400,12 +437,8 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       try
       {
         owned = pending is null ? null : await pending.Value;
-        if (template.CleanupBody is not null)
-        {
-          if (owned is null)
-            await Inputs.PrepareAsync(raw, request.TestCase);
-          await template.CleanupBody(new Dokime.Templates.Context(author, raw, request.TestCase, template, owned?.Instance, request.Termination));
-        }
+        var context = owned is null ? await PrepareAsync() : new Dokime.Templates.Context(author, raw, template, owned.Instance, request.Termination);
+        await context.Instance.CleanupAsync(context, context.CancellationToken);
       }
       finally
       {
@@ -413,31 +446,29 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
           await resource.DisposeAsync();
       }
       return new ExecutionsCleanupResponse();
+
+      // Nothing Ran Before This Cleanup, So It Opens an Instance of Its Own.
+      async Task<Dokime.Templates.Context> PrepareAsync() =>
+        new(author, raw, template, (await OpenAsync(raw, template, request.TestCase)).Instance, request.Termination);
     });
   }
 
   private async Task<Dokime.Templates.Context> GetContextAsync(Harmos.Plugins.Context raw, Template template, TestCase testCase)
   {
     var key = $"{template.Definition.Metadata.Identifier}/{raw.Scope()}";
-    var pending = resources.GetOrAdd(key, _ => new Lazy<Task<ExecutionResource>>(async () =>
-    {
-      await Inputs.PrepareAsync(raw, testCase);
-      return new ExecutionResource(testCase.Clone(), template.CreateInstance());
-    }));
+    var pending = resources.GetOrAdd(key, _ => new Lazy<Task<ExecutionResource>>(() => OpenAsync(raw, template, testCase)));
     var owned = await pending.Value;
     if (!owned.TestCase.Equals(testCase))
       throw new ArgumentException("Read Execution Resource: Frozen Case Changed Within the Same Scope");
-    return new Dokime.Templates.Context(author, raw, testCase, template, owned.Instance);
+    return new Dokime.Templates.Context(author, raw, template, owned.Instance);
   }
 
-  private Dokime.Templates.Context ObserverContext(Harmos.Plugins.Context raw, Template template)
+  private static async Task<ExecutionResource> OpenAsync(Harmos.Plugins.Context raw, Template template, TestCase testCase)
   {
-    if (resources.TryGetValue($"{template.Definition.Metadata.Identifier}/{raw.Scope()}", out var pending) && pending.IsValueCreated && pending.Value.IsCompletedSuccessfully)
-    {
-      var owned = pending.Value.Result;
-      return new Dokime.Templates.Context(author, raw, owned.TestCase, template, owned.Instance);
-    }
-    return new Dokime.Templates.Context(author, raw, new TestCase(), template: template, instance: template.CreateInstance());
+    await Inputs.PrepareAsync(raw, testCase);
+    var instance = template.Create();
+    instance.Load(testCase, execution: true);
+    return new ExecutionResource(testCase.Clone(), instance);
   }
 
   private void Validate(Harmos.Plugins.Context raw, string execution, string template, TestCase testCase, Origin origin, string action)
@@ -475,5 +506,5 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     if (!identifiers.Add(identifier))
       throw new ArgumentException($"Build Plugin: Duplicate Identifier {identifier}");
   }
-  private sealed record ExecutionResource(TestCase TestCase, object? Instance);
+  private sealed record ExecutionResource(TestCase TestCase, TestTemplate Instance);
 }

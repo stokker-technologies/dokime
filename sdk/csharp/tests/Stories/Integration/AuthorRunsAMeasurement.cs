@@ -39,8 +39,8 @@ public sealed class AuthorRunsAMeasurement
         stored = RecordsAppendRequest.Parser.ParseFrom(child.Payload);
         return new RecordsAppendResponse { Ordinal = 1 }.ToByteString();
       });
-    Assert.Equal("example.capture.confirmation.confirmation", stored!.Kind);
-    Assert.True(BoolValue.Parser.ParseFrom(stored.Payload).Value);
+    Assert.Equal("example.confirmation", stored!.Kind);
+    Assert.True(Payload<Confirmation>.Unpack(stored.Payload).Accepted);
     var outcome = await server.Wire.InvokeAsync<CriteriaEvaluateResponse>(description, testCase.Criteria[0].Operation,
       new CriteriaEvaluateRequest { Execution = "capture-run", Criterion = testCase.Criteria[0].Metadata.Identifier, TestCase = testCase, Origin = origin }, "capture-run", child =>
       {
