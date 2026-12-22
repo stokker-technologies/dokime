@@ -1862,6 +1862,61 @@ async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn telemetry_at_records_leaves_out_samples_older_than_the_tolerance() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    let contracts = RecordContracts {
+        records: vec![RecordContract {
+            metadata: Some(Metadata {
+                identifier: "status".into(),
+                ..Default::default()
+            }),
+            message: "fixture.Row".into(),
+            ..Default::default()
+        }],
+    };
+    catalog.sections.push(Default::default());
+    let section = catalog.sections.last_mut().unwrap();
+    section.r#type = "dokime.model.v1.RecordContracts".into();
+    section.payload = contracts.encode_to_vec();
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    store.open_stream("execution", "readings")?;
+
+    // One Sample at 1 s; Records Before It, Soon After, Exactly at the Limit and One Nanosecond Past It.
+    let mut samples = fixture::samples(1);
+    samples[0].source_ns = 1_000_000_000;
+    store.append_samples("execution", &samples).await?;
+    for source_ns in [500_000_000, 1_200_000_000, 1_500_000_000, 1_500_000_001] {
+        store
+            .append(
+                "execution",
+                Evidence {
+                    kind: "record:status".into(),
+                    source_ns,
+                    payload: RecordsAppendRequest::default().encode_to_vec(),
+                    ..Default::default()
+                },
+            )
+            .await?;
+    }
+    let cut = store.cut("execution")?;
+    let held = FieldReference::new("readings").field("value").at("status");
+    for (expression, count) in [
+        (held.clone(), 3),
+        (held.clone().within_s(0.5), 2),
+        (held.clone().within_s(0.0), 0),
+        // Arithmetic and Every Plot of the Same Stream Keep Their Own Tolerance.
+        (held.clone().within_s(0.2) - held.within_s(0.5), 1),
+    ] {
+        assert_eq!(store.document_value(&cut, &expression.count())?.kind, Some(value::Kind::Integer(count)));
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> Result<()> {
     let root = tempfile::tempdir()?;
     let (store, _attached) = Store::open_attached(root.path()).await?;

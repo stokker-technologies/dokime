@@ -600,8 +600,14 @@ impl Evaluation<'_> {
                         self.bound_value(&input, batch, row, depth + 1, binding)?
                     }
                     Some(transform_expression::Kind::PerCase(true)) => self.value(input, batch, row, depth + 1)?,
-                    Some(transform_expression::Kind::At(_)) => {
+                    Some(transform_expression::Kind::At(at)) => {
                         let reference = telemetry_field(input)?;
+                        // A Sample Older Than the Tolerance Reads Like a Record Without an Earlier Sample.
+                        if let Some(within_s) = at.within_s
+                            && self.sampled_age(&reference, batch, row)?.is_none_or(|age| age as f64 > (within_s * 1e9).round())
+                        {
+                            return Ok(ScalarValue::Null);
+                        }
                         self.bound_value(input, batch, row, depth + 1, Some(&reference.field))?
                     }
                     Some(transform_expression::Kind::TimeBetween(previous)) => {
@@ -664,6 +670,19 @@ impl Evaluation<'_> {
                 if number.is_finite() { ScalarValue::Float(number) } else { ScalarValue::Null }
             }
             _ => return Err(Error::Declaration("Evaluate Expression: Select an Expression".into())),
+        })
+    }
+    /// Nanoseconds From the Sample Joined for `reference` to the Row It Was Joined to; None When No Sample Precedes It.
+    fn sampled_age(&self, reference: &FieldReference, batch: &RecordBatch, row: usize) -> Result<Option<i128>> {
+        let binding = ((false, reference.identifier.clone()), Some(reference.field.clone()));
+        let joined = self.attached.get(&binding).ok_or(Error::Declaration("Evaluate Expression: Bind the Expression Source".into()))?;
+        let sampled = FieldPath {
+            fields: vec![joined.clone(), "_storage".into(), "source_time".into()],
+        };
+        let time = storage_column::<TimestampNanosecondArray>(batch, "source_time")?.value(row);
+        Ok(match sampled.value(batch, row)? {
+            ScalarValue::Datetime(sampled) => Some(i128::from(time) - sampled),
+            _ => None,
         })
     }
     fn field(

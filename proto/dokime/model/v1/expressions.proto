@@ -74,7 +74,7 @@ message TransformExpression {
 // Samples telemetry at each occurrence of the named record type.
 message AtExpression {
   string record_type = 1;
-  // Select the nearest row within this tolerance instead of the last preceding row.
+  // Leave the value missing when the last preceding row is older than this many seconds.
   optional double within_s = 2;
 }
 

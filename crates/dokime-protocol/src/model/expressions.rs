@@ -201,8 +201,8 @@ impl DataExpression {
                     if at.record_type.is_empty() {
                         return Err(invalid("Name the Record Type for at"));
                     }
-                    if at.within_s.is_some() {
-                        return Err(invalid("Remove within_s Until the Pinned Library Supports Nearest-Within Merging"));
+                    if at.within_s.is_some_and(|within| !within.is_finite() || within < 0.0) {
+                        return Err(invalid("Set within to Zero or More Seconds"));
                     }
                 }
                 input.validate_at(depth + 1)
@@ -366,7 +366,10 @@ mod tests {
         assert_eq!(sampled.at_record().unwrap().within_s, None);
         assert!(input.at_record().is_none());
         assert!(sampled.validate().is_ok());
-        assert!(bounded.validate().unwrap_err().contains("Pinned Library"));
+        assert!(bounded.validate().is_ok());
+        for refused in [-0.5, f64::NAN, f64::INFINITY] {
+            assert!(sampled.clone().within_s(refused).validate().unwrap_err().contains("Zero or More Seconds"));
+        }
     }
 
     #[test]

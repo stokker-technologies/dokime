@@ -84,8 +84,9 @@ and queries, so a misspelled field fails where it is written. Fields take `float
 Comparing a field builds a filter: `LinkChange.event == "connected"`, `Rail.voltage > 12`,
 `LinkChange.event.contains("lost")` or `LinkChange.event.exists()`. A comparison is a
 filter, never true or false, so an `if` refuses it.
-`Rail.voltage.at(LinkChange, within=0.5)` reads the nearest sample to each record,
-within that many seconds or a `timedelta`.
+`Rail.voltage.at(LinkChange)` reads the value held when each record was written, its
+last sample at or before the record. `within=0.5` leaves out a sample older than that
+many seconds, or than a `timedelta`.
 
 `Rail.named("Channel 2", identifier="channel_2")` declares the same fields under
 another name, as for the channels of one instrument:
