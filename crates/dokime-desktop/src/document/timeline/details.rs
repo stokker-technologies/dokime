@@ -294,11 +294,11 @@ impl Details {
                     el.child(div().text_xs().text_color(theme.muted_foreground).child(field.description.clone()))
                 });
             let text = SharedString::from(field.value.to_string());
-            let current = value(&field.value)
-                .when(!field.change.is_empty(), |el| el.font_weight(FontWeight::SEMIBOLD))
-                .test_text(text.clone());
+            let current =
+                value(&field.value).when(!field.change.is_empty(), |el| el.font_weight(FontWeight::SEMIBOLD)).test_text(text.clone());
             // Only the label and the value are named: a click on the row copies the value.
-            let mut cells = vec![Cell::Named(label.into_any_element(), field.label.clone().into()), Cell::Named(current.into_any_element(), text)];
+            let mut cells =
+                vec![Cell::Named(label.into_any_element(), field.label.clone().into()), Cell::Named(current.into_any_element(), text)];
             if compared {
                 let previous = value(&field.previous).text_color(theme.muted_foreground).test_text(field.previous.to_string());
                 cells.push(Cell::Element(previous.into_any_element()));

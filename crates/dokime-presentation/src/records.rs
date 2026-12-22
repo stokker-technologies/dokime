@@ -563,16 +563,21 @@ mod tests {
             ]
             .map(|(label, value)| (label, value.to_owned()))
         );
-        let rows: Vec<_> = details.fields.iter().map(|f| [f.label.clone(), f.value.to_string(), f.previous.to_string(), f.change.to_string()]).collect();
-        assert_eq!(rows, [["Lines", "67", "40", "+27"], ["State", "up", "idle", "Changed"], ["Port · Speed", "", "7", "Removed"]].map(|row| row.map(str::to_owned)));
+        let rows: Vec<_> =
+            details.fields.iter().map(|f| [f.label.clone(), f.value.to_string(), f.previous.to_string(), f.change.to_string()]).collect();
+        assert_eq!(
+            rows,
+            [["Lines", "67", "40", "+27"], ["State", "up", "idle", "Changed"], ["Port · Speed", "", "7", "Removed"]]
+                .map(|row| row.map(str::to_owned))
+        );
         assert_eq!(details.fields[0].description, "Lines Read So Far");
         let json: serde_json::Value = serde_json::from_str(&json(&source)).unwrap();
         assert_eq!(json["fields"]["lines"], 67);
         // Values Read in Full, and Whole Numbers Subtract Without Rounding.
         assert_eq!(display_value(&Value::F64(868_100_000.), UtcOffset::UTC, true), "868100000");
         assert_eq!(display_value(&Value::F32(48.123_455), UtcOffset::UTC, true), "48.123455");
-        assert_eq!(change(&Value::U64(u64::MAX - 1), &Value::U64(u64::MAX)), "+1");
-        assert_eq!(change(&Value::F64(f64::NAN), &Value::F64(f64::NAN)), "");
+        assert_eq!(change(&Value::U64(u64::MAX - 1), &Value::U64(u64::MAX), "").to_string(), "+1");
+        assert_eq!(change(&Value::F64(f64::NAN), &Value::F64(f64::NAN), ""), Quantity::default());
         assert_eq!(json["time"], "1970-01-01T00:01:42.005Z");
     }
 }

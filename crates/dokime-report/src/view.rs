@@ -335,13 +335,15 @@ fn log(r: Saved, s: Page, scope: Option<&EvidenceScope>) -> AnyView {
 /// beside those of the previous record of its type.
 fn record(details: dokime_presentation::records::Details) -> AnyView {
     let text = [details.description, details.message].into_iter().filter(|s| !s.is_empty()).map(|s| view! {<p>{s}</p>}).collect_view();
-    let context = details.context.into_iter().map(|(label, value)| view! {<div><dt>{label}</dt><dd>{quantity(&value)}</dd></div>}).collect_view();
+    let context =
+        details.context.into_iter().map(|(label, value)| view! {<div><dt>{label}</dt><dd>{quantity(&value)}</dd></div>}).collect_view();
     let compared = details.compared;
     let rows = details
         .fields
         .into_iter()
         .map(|f| {
-            let compare = compared.then(|| view! {<td title=f.previous.to_string()>{quantity(&f.previous)}</td><td>{quantity(&f.change)}</td>});
+            let compare =
+                compared.then(|| view! {<td title=f.previous.to_string()>{quantity(&f.previous)}</td><td>{quantity(&f.change)}</td>});
             view! {<tr data-changed=(!f.change.is_empty()).to_string()><td>{f.label}<small>{f.description}</small></td>
             <td title=f.value.to_string()>{quantity(&f.value)}</td>{compare}</tr>}
         })
