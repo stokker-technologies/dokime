@@ -643,12 +643,14 @@ impl Cycle {
             .w_full()
             .min_h_0()
             .flex_1()
-            .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))))
+            .id("sections")
             .child(content.flex_none().pb_6())
             .test_support()
             // A gutter for the scrollbar, so cards and row actions never sit under it.
             .pr(components::SCROLL_GUTTER)
             .overflow_y_scrollbar()
+            // Executions do not share one scroll position.
+            .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))))
             .into_any_element()
     }
 

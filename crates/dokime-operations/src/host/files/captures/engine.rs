@@ -36,7 +36,7 @@ use crate::host::files::sources::{self, Change, Chunk, Cursor, Source, SourceFil
 use crate::host::files::transfer::Production;
 use crate::{Error, Result};
 use dokime_protocol::host::files::{CapturesCopyResponse, CapturesStopResponse};
-use dokime_protocol::model::{ArtifactScope, CaptureGap, CaptureGapReason, CapturedArtifact};
+use dokime_protocol::model::{ArtifactMetadata, ArtifactScope, CaptureGap, CaptureGapReason, CapturedArtifact};
 
 /* === Constants === */
 
@@ -59,7 +59,7 @@ pub(crate) struct Capture {
     output: String,
     mode: Mode,
     files: BTreeMap<String, Tracked>,
-    artifacts: Vec<CapturedArtifact>,
+    artifacts: Vec<ArtifactMetadata>,
     gaps: Vec<CaptureGap>,
     failing: bool,
     /// Whether the Source Has Outgrown the File Limit, So Only Its Newest Files Are Read.
@@ -151,7 +151,7 @@ impl Capture {
             return Err(Error::NotFound(format!("{}: Name an Existing Source File", self.action)));
         }
         Ok(CapturesCopyResponse {
-            artifacts: self.artifacts,
+            artifacts: captured(self.artifacts),
             gaps: self.gaps,
         })
     }
@@ -203,10 +203,7 @@ impl Capture {
                 Err(error) => (String::new(), Err(Error::Invalid(format!("Close Streamed Artifact: {error}")))),
             };
             match result {
-                Ok(artifact) => closed.push(CapturedArtifact {
-                    artifact: artifact.filename,
-                    size_bytes: artifact.size_bytes,
-                }),
+                Ok(artifact) => closed.push(artifact),
                 // Sealing Closes an Artifact Left Growing With Every Byte It Holds.
                 Err(error) => {
                     if let Err(error) = self.lost(&path, error).await {
@@ -215,12 +212,12 @@ impl Capture {
                 }
             }
         }
-        closed.sort_by(|a, b| a.artifact.cmp(&b.artifact));
+        closed.sort_by(|a, b| a.filename.cmp(&b.filename));
         for artifact in closed {
             self.report(artifact);
         }
         CapturesStopResponse {
-            artifacts: self.artifacts,
+            artifacts: captured(self.artifacts),
             gaps: self.gaps,
         }
     }
@@ -411,26 +408,18 @@ impl Capture {
             Err(error) => return Err(error),
         };
         let artifact = content::overwrite(&context, scope, &name, sources::media_type(&name), published).await?;
-        // The Result Holds Each File's One Artifact at Its Latest Size.
-        self.artifacts.retain(|captured| captured.artifact != artifact.filename);
-        self.artifacts.push(CapturedArtifact {
-            artifact: artifact.filename,
-            size_bytes: artifact.size_bytes,
-        });
+        self.report(artifact);
         self.files.entry(file.path.clone()).or_default().copied = Some(file.clone());
         Ok(())
     }
     async fn close(&mut self, artifact: GrowingArtifact) -> Result<()> {
         let closed = artifact.close().await?;
-        self.report(CapturedArtifact {
-            artifact: closed.filename,
-            size_bytes: closed.size_bytes,
-        });
+        self.report(closed);
         Ok(())
     }
-    // The Result Holds Each Artifact Once, at Its Latest Size.
-    fn report(&mut self, artifact: CapturedArtifact) {
-        self.artifacts.retain(|captured| captured.artifact != artifact.artifact);
+    // The Result Holds Each Artifact Once, at Its Latest Size and Place.
+    fn report(&mut self, artifact: ArtifactMetadata) {
+        self.artifacts.retain(|captured| captured.artifact_id != artifact.artifact_id);
         self.artifacts.push(artifact);
     }
     // Closes a Stream File's Artifact So a Quiet File Holds No Writer, and Keeps Its Cursor; Its Next Bytes Continue the
@@ -520,6 +509,14 @@ impl Capture {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+fn captured(artifacts: Vec<ArtifactMetadata>) -> Vec<CapturedArtifact> {
+    let captured = |artifact: ArtifactMetadata| CapturedArtifact {
+        artifact: artifact.filename,
+        size_bytes: artifact.size_bytes,
+    };
+    artifacts.into_iter().map(captured).collect()
+}
 
 // Ends Once the Capture Is Told to Stop or Its Registry Entry Is Gone.
 async fn stopped(stop: &mut watch::Receiver<bool>) {

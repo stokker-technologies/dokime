@@ -51,7 +51,7 @@ pub use clock::{ControlledClock, SchedulerClock};
 pub use dokime_operations::host::credentials;
 pub use dokime_operations::host::credentials::CredentialNamespace;
 pub use dokime_operations::host::files::captures::CaptureSettings;
-pub use dokime_storage::{StorageSettings, storage_defaults};
+pub use dokime_storage::{StorageSettings, is_relative_path, storage_defaults};
 pub use error::{Error, failure_text, status_failure};
 pub use execution::{Cycle, CycleResult, RunState};
 pub use host::{Host, HostSettings};

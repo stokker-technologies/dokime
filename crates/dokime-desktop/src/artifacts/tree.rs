@@ -6,7 +6,7 @@
 //
 // ***
 
-use super::*;
+use super::{folders::Dragged, *};
 use dokime_presentation::format;
 
 #[derive(Clone)]
@@ -15,6 +15,19 @@ struct Row {
     name: String,
     depth: usize,
     file: Option<ArtifactMetadata>,
+}
+
+impl Row {
+    /// Its path from the top level.
+    fn path(&self) -> String {
+        self.file.as_ref().map_or_else(|| self.key[1..].to_owned(), |file| artifacts::display_path(&file.filename))
+    }
+
+    /// The folder something dropped on it goes into: itself, or the one a file is in.
+    fn folder(&self) -> String {
+        let path = self.path();
+        if self.file.is_some() { folders::parent(&path).to_owned() } else { path }
+    }
 }
 
 fn flatten(folder: &Folder<'_>, path: &str, depth: usize, closed: &HashSet<String>, rows: &mut Vec<Row>) {
@@ -100,7 +113,7 @@ impl Artifacts {
             })
     }
 
-    fn row(&self, row: &Row, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn row(&self, row: &Row, writable: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let closed = self.closed.contains(&row.key);
         let selected = self.selected.as_ref() == Some(&row.key);
@@ -157,6 +170,31 @@ impl Artifacts {
                 )
                 .child(self.actions(file, cx))
         }
+        if writable {
+            let folder = row.folder();
+            let highlight = theme.ring.opacity(0.35);
+            let execution = self.execution.clone();
+            let dragged = Dragged {
+                execution: execution.clone(),
+                path: row.path(),
+                file: row.file.as_ref().map(|file| file.artifact_id.clone()),
+            };
+            line = line
+                .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                .drag_over::<Dragged>({
+                    let folder = folder.clone();
+                    move |style, dragged, _, _| if dragged.moves(&execution, &folder) { style.bg(highlight) } else { style }
+                })
+                .on_drop({
+                    let folder = folder.clone();
+                    cx.listener(move |this, dragged: &Dragged, _, cx| this.relocate(dragged, &folder, cx))
+                });
+            if row.file.is_none() {
+                line = line
+                    .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(highlight))
+                    .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| this.upload(&folder, paths.paths().to_vec(), cx)));
+            }
+        }
         line.test_support()
     }
 
@@ -205,7 +243,11 @@ impl Render for Artifacts {
         let files = data.value.clone();
         let writable = files.as_ref().is_some_and(|l| l.writable);
         let items = files.as_ref().map_or(&[][..], |l| &l.files[..]);
-        let (tree, media) = artifacts::tree(items);
+        let (mut tree, media) = artifacts::tree(items);
+        for path in self.made(cx) {
+            path.split('/').fold(&mut tree, |folder, name| folder.folders.entry(name.into()).or_default());
+        }
+        let folder = self.folder(cx);
         let theme = cx.theme();
         let mut card = v_flex()
             .w_full()
@@ -214,7 +256,16 @@ impl Render for Artifacts {
             .border_color(theme.border)
             .rounded(cx.theme().radius)
             .overflow_hidden()
-            .when(writable, |d| d.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.upload(paths.paths().to_vec(), cx))))
+            .when(writable, |d| {
+                let ring = theme.ring;
+                let execution = self.execution.clone();
+                d.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ring))
+                    .drag_over::<Dragged>(
+                        move |style, dragged, _, _| if dragged.moves(&execution, "") { style.border_color(ring) } else { style },
+                    )
+                    .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.upload("", paths.paths().to_vec(), cx)))
+                    .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| this.relocate(dragged, "", cx)))
+            })
             .child(
                 h_flex()
                     .p_2()
@@ -234,8 +285,30 @@ impl Render for Artifacts {
                         }),
                     ))
                     .child(div().flex_1())
+                    // Where uploads and new folders go, unless it is the top level.
+                    .when(writable && !folder.is_empty(), |d| {
+                        d.child(
+                            Button::new("leave-folder")
+                                .ghost()
+                                .h(crate::settings_page::control_height(cx))
+                                .icon(IconName::X)
+                                .label(format!("In {folder}"))
+                                .tooltip("Use the Top Level Instead")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.selected = None;
+                                    cx.notify()
+                                })),
+                        )
+                    })
                     .when(writable, |d| {
                         d.child(
+                            Button::new("new-folder")
+                                .h(crate::settings_page::control_height(cx))
+                                .icon(IconName::FolderPlus)
+                                .label("New Folder")
+                                .on_click(cx.listener(|this, _, w, cx| this.new_folder(w, cx))),
+                        )
+                        .child(
                             Button::new("upload")
                                 .h(crate::settings_page::control_height(cx))
                                 .icon(IconName::Upload)
@@ -258,7 +331,7 @@ impl Render for Artifacts {
                 } else {
                     self.gallery(media, cx).into_any_element()
                 });
-            } else if items.is_empty() {
+            } else if tree.files.is_empty() && tree.folders.is_empty() {
                 body = body.child(crate::components::notice_with(
                     crate::components::Notice::Empty("No Files".into()),
                     writable.then(|| "Drop files here to upload them.".into()),
@@ -283,7 +356,7 @@ impl Render for Artifacts {
                                 "artifact-rows",
                                 rows.len(),
                                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                                    visible[range].iter().map(|row| this.row(row, cx)).collect::<Vec<_>>()
+                                    visible[range].iter().map(|row| this.row(row, writable, cx)).collect::<Vec<_>>()
                                 }),
                             )
                             .track_scroll(&self.scroll)

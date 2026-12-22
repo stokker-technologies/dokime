@@ -31,7 +31,7 @@ use dokime::templates::{Context, Step, Template};
 use dokime::{Plugin, Suite};
 use dokime_operations::host::ClientSettings;
 use dokime_operations::host::content::{artifacts, growing};
-use dokime_protocol::host::content::ArtifactsListRequest;
+use dokime_protocol::host::content::{ArtifactsListRequest, ArtifactsMoveRequest};
 use dokime_protocol::model::{ArtifactMetadata, ArtifactScope, ArtifactState, CaptureGap, CaptureGapReason, Origin, PluginRun, origin};
 use dokime_storage::{Execution, ExecutionState, storage_defaults};
 use dokime_test_support::credentials;
@@ -176,6 +176,57 @@ fn a_growing_artifact_is_listed_with_its_live_size_until_it_closes() -> Proof {
             (complete[0].state, complete[0].size_bytes, complete[0].sha256.clone()),
             (ArtifactState::Complete as i32, 11, hex(&Sha256::digest(b"boot\nready\n")))
         );
+        drop(context);
+        host.shutdown().await?;
+        Ok(())
+    }))
+}
+
+#[test]
+fn a_moved_artifact_waits_for_its_writer_and_later_content_follows_it() -> Proof {
+    credentials::run(Box::pin(async {
+        // Refuse to Move an Artifact While It Grows
+        let root = credentials::tempdir()?;
+        let host = Host::open(root.path(), settings(), operations()).await?;
+        admit(&host)?;
+        let context = host.assembly.as_ref().unwrap().context.clone();
+        let mut artifact = growing::continue_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
+        artifact.append(b"boot\n").await?;
+        let moved = |filename: &str, request: &str| ArtifactsMoveRequest {
+            name: String::new(),
+            filename: filename.into(),
+            request_id: request.into(),
+        };
+        let name = listed(&host, "execution").await?[0].artifact_id.clone();
+        let request = ArtifactsMoveRequest {
+            name: name.clone(),
+            ..moved("logs/console.log", "early")
+        };
+        assert!(matches!(artifacts::move_to::handle(&context, request).await, Err(dokime_operations::Error::Precondition(_))));
+
+        // Move It Once Complete; Only Its Path Changes
+        let closed = artifact.close().await?;
+        let request = ArtifactsMoveRequest {
+            name: name.clone(),
+            ..moved("logs/console.log", "move")
+        };
+        let answer = artifacts::move_to::handle(&context, request.clone()).await?.artifact.unwrap();
+        assert_eq!(
+            answer,
+            ArtifactMetadata {
+                filename: "logs/console.log".into(),
+                ..closed
+            }
+        );
+        assert_eq!(listed(&host, "execution").await?, vec![answer.clone()]);
+        assert_eq!(artifacts::move_to::handle(&context, request).await?.artifact, Some(answer));
+
+        // The Source's Next Bytes Continue It in Its New Place
+        let mut artifact = growing::continue_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
+        artifact.append(b"ready\n").await?;
+        let continued = artifact.close().await?;
+        assert_eq!((continued.artifact_id, continued.filename.as_str(), continued.size_bytes), (name, "logs/console.log", 11));
+        assert_eq!(listed(&host, "execution").await?.len(), 1);
         drop(context);
         host.shutdown().await?;
         Ok(())

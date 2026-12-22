@@ -212,7 +212,12 @@ impl Render for Picker {
         let Some(rows) = &data.value else { return notice_card(Notice::Loading, cx).into_any_element() };
         if rows.is_empty() {
             let empty = "No Open Cycles. Create one to add these cases.";
-            return div().id("empty-cycles").aria_label(empty).child(notice_card(Notice::Empty(empty.into()), cx)).into_any_element();
+            return div()
+                .id("empty-cycles")
+                .aria_label(empty)
+                .child(notice_card(Notice::Empty(empty.into()), cx))
+                .test_support()
+                .into_any_element();
         }
         let query = self.search.read(cx).value().trim().to_lowercase();
         let shown: Vec<_> = rows.iter().filter(|c| matches_cycle(c, &query)).collect();

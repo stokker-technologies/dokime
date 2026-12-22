@@ -150,12 +150,16 @@ pub async fn continue_artifact(context: &Context, scope: ArtifactScope, filename
         let durable = durable(context, &continued.upload, continued.length, |_| {});
         crate::host::complete("Continue Artifact", context.settings.watch_timeout, durable).await?;
         continued.artifact.size_bytes = continued.length;
+        let _guard = context.administration.lock().await;
+        // It May Have Been Moved While Its Bytes Were Copied.
+        if let Some(current) = super::artifact(context, &identifier).await?.artifact {
+            continued.artifact.filename = current.filename;
+        }
         let stored = StoredArtifact {
             request: Some(continued.request.clone()),
             artifact: Some(continued.artifact.clone()),
             upload: Some(continued.upload.clone()),
         };
-        let _guard = context.administration.lock().await;
         crate::host::evidence::require_open(context, None, scope.execution_id.as_deref(), "Continue Artifact").await?;
         let key = record_key(&continued.artifact.artifact_id, 1);
         record(context, &key, owner, &stored, &format!("{}/record", continued.writes)).await

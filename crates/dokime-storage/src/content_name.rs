@@ -50,8 +50,8 @@ pub(crate) fn validate_member_path(path: &str) -> Result<()> {
 
 /* === Private Functions === */
 
-// Copied Pure Validation; Delete the Old Domain Owner at Cutover.
-fn is_relative_path(path: &str) -> bool {
+/// Whether Every Folder and File in `path` Keeps Its Name in an Exported Archive on Any System.
+pub fn is_relative_path(path: &str) -> bool {
     if path.is_empty() || path.len() > MAX_PATH_BYTES {
         return false;
     }

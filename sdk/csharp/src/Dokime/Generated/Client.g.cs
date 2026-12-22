@@ -600,6 +600,29 @@ internal sealed class ContentArtifactsResource
     }
     return response;
   }
+  public async Task<global::Dokime.Clients.ContentResources.ArtifactsMoveResponse> Move(string name, string filename, string? requestId = null, CallOptions context = default)
+  {
+    var request = new global::Dokime.Clients.ContentResources.ArtifactsMoveRequest
+    {
+      Name = name,
+      Filename = filename,
+      RequestId = requestId ?? Guid.NewGuid().ToString("N"),
+    };
+    var method = new Method<global::Dokime.Clients.ContentResources.ArtifactsMoveRequest, global::Dokime.Clients.ContentResources.ArtifactsMoveResponse>(MethodType.Unary, "dokime.host.v1.content.Artifacts", "Move",
+        Marshallers.Create<global::Dokime.Clients.ContentResources.ArtifactsMoveRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ContentResources.ArtifactsMoveRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Dokime.Clients.ContentResources.ArtifactsMoveResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ContentResources.ArtifactsMoveResponse.Parser.ParseFrom(bytes)));
+    using var call = invoker.AsyncUnaryCall(method, null, context, request);
+    global::Dokime.Clients.ContentResources.ArtifactsMoveResponse response;
+    try
+    {
+      response = await call.ResponseAsync;
+    }
+    catch (RpcException error)
+    {
+      throw new RpcException(new Status(error.StatusCode, "Call content.artifacts.move: " + error.Status.Detail), error.Trailers);
+    }
+    return response;
+  }
   public async IAsyncEnumerable<global::Dokime.Clients.ContentResources.ArtifactsWatchResponse> Watch(global::Dokime.ArtifactScope scope, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
   {
     var request = new global::Dokime.Clients.ContentResources.ArtifactsWatchRequest

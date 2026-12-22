@@ -141,8 +141,8 @@ pub(crate) async fn publish(host: &Session, scope: Option<String>, media_type: &
     published.upload.ok_or_else(missing)
 }
 
-pub(super) async fn upload(host: Session, id: String, path: PathBuf) -> Result<(), Status> {
-    let name = filename(&path)?;
+pub(super) async fn upload(host: Session, id: String, folder: String, path: PathBuf) -> Result<(), Status> {
+    let name = super::folders::join(&folder, filename(&path)?);
     let file = publish(&host, Some(format!("execution/{id}")), "application/octet-stream", &path).await?;
     let request = file.metadata.as_ref().map(|m| m.id.clone());
     host.client()
@@ -163,6 +163,18 @@ pub(super) async fn upload(host: Session, id: String, path: PathBuf) -> Result<(
             },
         )
         .await?;
+    Ok(())
+}
+
+/// Give each artifact its new filename, in turn.
+pub(super) async fn relocate(host: &Session, moves: Vec<(String, String)>) -> Result<(), Status> {
+    for (id, filename) in moves {
+        let options = api::ContentArtifactsMoveOptions {
+            context: context(host)?,
+            ..Default::default()
+        };
+        host.client().content.artifacts.move_with(id, filename, options).await?;
+    }
     Ok(())
 }
 

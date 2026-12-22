@@ -486,7 +486,9 @@ impl Render for Shell {
             }
         });
         let body = if self.layout.collapsed || narrow {
-            h_flex().items_stretch().size_full().child(self.sidebar(self.layout.collapsed, cx)).child(page).into_any_element()
+            // The open sidebar fills what holds it, so it gets its own width and the page the rest.
+            let held = div().h_full().flex_none().when(!self.layout.collapsed, |held| held.w(px(sidebar)));
+            h_flex().items_stretch().size_full().child(held.child(self.sidebar(self.layout.collapsed, cx))).child(page).into_any_element()
         } else {
             let owner = cx.weak_entity();
             h_resizable(if touch { "touch-frame" } else { "frame" })

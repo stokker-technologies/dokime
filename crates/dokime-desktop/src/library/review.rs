@@ -77,7 +77,7 @@ impl Review {
                 columns,
                 rows,
             };
-            cases = cases.child(table.render(cx));
+            cases = cases.child(table.render(cx).test_support());
         }
         let creating_now = creating.is_some();
         let mut actions = h_flex().gap_2().ml_auto();

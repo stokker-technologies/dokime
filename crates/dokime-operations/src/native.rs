@@ -414,6 +414,7 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<host::prompts::watch::Operation>, settings.watch_timeout),
         (factory::<host::secrets::watch::Operation>, settings.watch_timeout),
         (factory::<host::content::artifacts::create::Operation>, settings.mutation_timeout),
+        (factory::<host::content::artifacts::move_to::Operation>, settings.mutation_timeout),
         (factory::<host::files::captures::copy::Operation>, settings.mutation_timeout),
         (factory::<host::files::captures::mirror::Operation>, settings.mutation_timeout),
         (factory::<host::files::captures::stop::Operation>, settings.mutation_timeout),

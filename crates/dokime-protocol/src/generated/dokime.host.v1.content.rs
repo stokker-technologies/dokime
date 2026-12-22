@@ -70,6 +70,26 @@ pub struct ArtifactsListResponse {
     pub next_page_token: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ArtifactsMoveRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub filename: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub request_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ArtifactsMoveResponse {
+    #[prost(message, optional, tag = "1")]
+    pub artifact: ::core::option::Option<
+        super::super::super::model::v1::ArtifactMetadata,
+    >,
+    #[prost(message, optional, tag = "2")]
+    pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
+}
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ArtifactsWatchRequest {
     #[prost(message, optional, tag = "1")]
@@ -258,6 +278,30 @@ pub mod artifacts_client {
                 .insert(GrpcMethod::new("dokime.host.v1.content.Artifacts", "List"));
             self.inner.unary(req, path, codec).await
         }
+        pub async fn r#move(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ArtifactsMoveRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ArtifactsMoveResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/dokime.host.v1.content.Artifacts/Move",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("dokime.host.v1.content.Artifacts", "Move"));
+            self.inner.unary(req, path, codec).await
+        }
         pub async fn watch(
             &mut self,
             request: impl tonic::IntoRequest<super::ArtifactsWatchRequest>,
@@ -318,6 +362,13 @@ pub mod artifacts_server {
             request: tonic::Request<super::ArtifactsListRequest>,
         ) -> std::result::Result<
             tonic::Response<super::ArtifactsListResponse>,
+            tonic::Status,
+        >;
+        async fn r#move(
+            &self,
+            request: tonic::Request<super::ArtifactsMoveRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ArtifactsMoveResponse>,
             tonic::Status,
         >;
         /// Server streaming response type for the Watch method.
@@ -527,6 +578,51 @@ pub mod artifacts_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = ListSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/dokime.host.v1.content.Artifacts/Move" => {
+                    #[allow(non_camel_case_types)]
+                    struct MoveSvc<T: Artifacts>(pub Arc<T>);
+                    impl<
+                        T: Artifacts,
+                    > tonic::server::UnaryService<super::ArtifactsMoveRequest>
+                    for MoveSvc<T> {
+                        type Response = super::ArtifactsMoveResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ArtifactsMoveRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Artifacts>::r#move(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = MoveSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

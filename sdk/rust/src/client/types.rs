@@ -216,6 +216,7 @@ pub use crate::wire::host::backend::SyncStatus;
 pub use crate::wire::host::backend::SyncStore;
 pub use crate::wire::host::content::ArtifactsGetResponse;
 pub use crate::wire::host::content::ArtifactsListResponse;
+pub use crate::wire::host::content::ArtifactsMoveResponse;
 pub use crate::wire::host::content::ArtifactsWatchResponse;
 pub use crate::wire::host::document_binding_result;
 pub use crate::wire::host::document_card_body;

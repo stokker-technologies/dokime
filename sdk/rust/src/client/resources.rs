@@ -137,6 +137,8 @@ use dokime_protocol::host::content::ArtifactsGetRequest;
 use dokime_protocol::host::content::ArtifactsGetResponse;
 use dokime_protocol::host::content::ArtifactsListRequest;
 use dokime_protocol::host::content::ArtifactsListResponse;
+use dokime_protocol::host::content::ArtifactsMoveRequest;
+use dokime_protocol::host::content::ArtifactsMoveResponse;
 use dokime_protocol::host::content::ArtifactsWatchRequest;
 use dokime_protocol::host::content::ArtifactsWatchResponse;
 use dokime_protocol::host::evidence::AnnotationOwner;
@@ -881,6 +883,22 @@ impl Clone for ContentArtifactsListOptions {
         Self {
             at: self.at.clone(),
             page: self.page.clone(),
+            context: CallOptions {
+                metadata: self.context.metadata.clone(),
+                timeout: self.context.timeout,
+            },
+        }
+    }
+}
+#[derive(Default)]
+pub struct ContentArtifactsMoveOptions {
+    pub request_id: Option<String>,
+    pub context: CallOptions,
+}
+impl Clone for ContentArtifactsMoveOptions {
+    fn clone(&self) -> Self {
+        Self {
+            request_id: self.request_id.clone(),
             context: CallOptions {
                 metadata: self.context.metadata.clone(),
                 timeout: self.context.timeout,
@@ -2852,6 +2870,33 @@ impl ContentArtifacts {
             )
             .await
             .map_err(|error| action_error("content.artifacts.list", error))?;
+        let response = response.into_inner();
+        Ok(response)
+    }
+    pub async fn r#move(&self, name: impl Into<String>, filename: impl Into<String>) -> Result<ArtifactsMoveResponse, tonic::Status> {
+        self.r#move_with(name, filename, ContentArtifactsMoveOptions::default()).await
+    }
+    pub async fn r#move_with(
+        &self, name: impl Into<String>, filename: impl Into<String>, options: ContentArtifactsMoveOptions,
+    ) -> Result<ArtifactsMoveResponse, tonic::Status> {
+        let value = ArtifactsMoveRequest {
+            name: name.into(),
+            filename: filename.into(),
+            request_id: match options.request_id {
+                Some(value) => value,
+                None => request_id()?,
+            },
+        };
+        let request = options.context.request(value);
+        let response = self
+            .client
+            .unary::<ArtifactsMoveRequest, ArtifactsMoveResponse>(
+                PathAndQuery::from_static("/dokime.host.v1.content.Artifacts/Move"),
+                request,
+                ArtifactsMoveResponse::default().descriptor(),
+            )
+            .await
+            .map_err(|error| action_error("content.artifacts.move", error))?;
         let response = response.into_inner();
         Ok(response)
     }

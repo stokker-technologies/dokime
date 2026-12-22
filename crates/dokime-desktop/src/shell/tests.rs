@@ -79,6 +79,7 @@ fn palette(cx: &mut TestAppContext) {
         });
         // A narrow window keeps the sidebar in place; its one toggle folds it to a rail of icons.
         assert!(w.find("toggle-cycles").visible());
+        assert!(w.find("sidebar-brand").bounds().right() < px(400.));
         w.click("toggle-sidebar", cx);
     });
     act(handle, cx, |w, cx| {

@@ -54,6 +54,7 @@ pub use attached::Attached;
 pub use backend::{Backend, BackendLease};
 pub use client_reads::EvidenceOwner;
 pub use content::{ArchivedContent, ArchivedNativeFile, CONTENT_CHUNK_BYTES, StoredArtifact};
+pub use content_name::is_relative_path;
 pub use error::Error;
 pub use execution::{CycleRow, Evidence, Execution, ExecutionSnapshot, ExecutionState, Sample};
 pub use frozen::{FrozenCatalog, frozen_schemas};

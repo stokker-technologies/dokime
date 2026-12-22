@@ -632,6 +632,7 @@ inline constexpr auto CASE_STATUS_NOT_RUN = static_cast<::dokime::host::v1::Case
 inline constexpr auto CASE_STATUS_STOPPED = static_cast<::dokime::host::v1::CaseStatus>(12);
 using ::dokime::host::v1::content::ArtifactsGetResponse;
 using ::dokime::host::v1::content::ArtifactsListResponse;
+using ::dokime::host::v1::content::ArtifactsMoveResponse;
 using ::dokime::host::v1::content::ArtifactsWatchResponse;
 using ::dokime::host::v1::plots::ContourGrid;
 using ::dokime::host::v1::plots::GridCell;

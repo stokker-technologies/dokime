@@ -101,6 +101,8 @@ from dokime_sdk._generated.proto.host.v1.content.artifacts_pb2 import (
     ArtifactsGetResponse,
     ArtifactsListRequest,
     ArtifactsListResponse,
+    ArtifactsMoveRequest,
+    ArtifactsMoveResponse,
     ArtifactsWatchRequest,
     ArtifactsWatchResponse,
 )
@@ -573,6 +575,29 @@ class ContentArtifactsResource:
             timeout=timeout,
             credentials=credentials,
             action="content.artifacts.list",
+        )
+        return response
+
+    async def move(
+        self,
+        name: str,
+        filename: str,
+        *,
+        request_id: str | None = None,
+        call_metadata: Metadata | None = None,
+        timeout: float | None = None,
+        credentials: CallCredentials | None = None,
+    ) -> ArtifactsMoveResponse:
+        request = ArtifactsMoveRequest(name=name, filename=filename, request_id=request_id if request_id is not None else str(uuid4()))
+        response = await unary(
+            self._channel,
+            "/dokime.host.v1.content.Artifacts/Move",
+            request,
+            ArtifactsMoveResponse,
+            metadata=call_metadata,
+            timeout=timeout,
+            credentials=credentials,
+            action="content.artifacts.move",
         )
         return response
 
