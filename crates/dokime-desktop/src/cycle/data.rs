@@ -34,7 +34,7 @@ impl Node {
         self.execution.as_ref().and_then(|e| e.summary.as_ref()).is_some_and(|s| s.state() == api::ExecutionState::Sealed)
     }
     pub fn can_create(&self, cycle: &api::CycleSummary) -> bool {
-        self.newest && !cycle.sealed && (self.execution.is_none() || self.sealed())
+        !cycle.sealed && (self.execution.is_none() || self.sealed())
     }
     pub fn id(&self) -> Option<&str> {
         Some(&self.execution.as_ref()?.summary.as_ref()?.execution_id)

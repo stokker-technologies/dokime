@@ -668,7 +668,7 @@ impl Cycle {
             1 => "1 Execution".to_owned(),
             n => format!("{n} Executions"),
         }));
-        if newest.can_create(&plan.cycle) {
+        if runs.iter().any(|n| n.can_create(&plan.cycle)) {
             let case = first.case.case_id.clone();
             let stale = self.session.read(cx).stale;
             header = header.child(
@@ -765,7 +765,7 @@ fn started(seconds: i64) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn only_latest_finished_case_can_run_again() {
+    fn every_finished_execution_can_run_again() {
         use super::{Node, api};
         let mut cycle = api::CycleSummary::default();
         let mut node = Node {
@@ -787,8 +787,7 @@ mod tests {
         node.execution.as_mut().unwrap().summary.as_mut().unwrap().state = api::ExecutionState::Sealed as i32;
         assert!(node.can_create(&cycle));
         node.newest = false;
-        assert!(!node.can_create(&cycle));
-        node.newest = true;
+        assert!(node.can_create(&cycle));
         cycle.sealed = true;
         assert!(!node.can_create(&cycle));
     }

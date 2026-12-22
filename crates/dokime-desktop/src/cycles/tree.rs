@@ -829,7 +829,7 @@ impl Shell {
                     .hover(|d| d.bg(cx.theme().muted))
                     .child(Icon::new(if waiting { IconName::CircleAlert } else { icon }).small().text_color(color))
                     .child(div().ml_1().flex_1().min_w_0().truncate().child(name));
-                if n.is_some_and(|n| execution.is_none() && n.can_create(item.cycle.unwrap())) {
+                if n.is_some_and(|n| n.can_create(item.cycle.unwrap())) {
                     row = row.child(button("new", IconName::Plus).tooltip("Re-Run"));
                 }
                 let suffix = if !full && n.is_none() || item.cycle.is_none() {
