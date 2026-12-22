@@ -16,59 +16,102 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::any::TypeId;
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
+use std::{iter, time::Duration};
 
 // Third Party Imports
-use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor};
-use prost_types::FileDescriptorSet;
+use ::harmos::plugin::{self, CollectionOutput, Publisher};
+use prost::Message;
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
 
 // Local Imports
-use crate::authoring;
+use crate::columns::Columns;
+use crate::follow::{self, BinaryObserver, TextObserver};
 use crate::operation::FutureResult;
 use crate::operations;
-use crate::{Context, DataExpression, Error, FieldReference, Message, Payload, Result, context::Executions};
-use ::harmos::plugin;
-
-use ::harmos::plugin::Publisher;
+use crate::rows::{Named, RecordType, Stream, StreamType};
+use crate::{Context, Error, Result, context::Executions};
 
 /* === Constants === */
 
 /* === Macros === */
 
+/// A Tuple of Rows: Each Position Names and Publishes Its Own Stream.
+macro_rules! streams {
+    ($($rows:ident $position:tt),+) => {
+        impl<$($rows: Rows),+> Streams for ($($rows,)+) {
+            type Names = ($(Named<$rows::Row>,)+);
+            type Native = ($(plugin::Stream<$rows::Row>,)+);
+
+            fn names() -> Self::Names {
+                ($(<$rows::Row as Stream>::stream(),)+)
+            }
+            fn types(names: &Self::Names) -> Vec<StreamType> {
+                vec![$(StreamType::from(&names.$position)),+]
+            }
+            fn native(names: &Self::Names, plugin: &str) -> Result<Self::Native> {
+                Ok(($(names.$position.native(plugin)?,)+))
+            }
+            fn publish(self, streams: &Self::Native, output: &CollectionOutput) {
+                $(for row in self.$position.rows() {
+                    output.publish(&streams.$position, row);
+                })+
+            }
+            fn answer(self, answer: &mut dyn FnMut(usize, Vec<u8>)) {
+                $(for row in self.$position.rows() {
+                    answer($position, row.encode_to_vec());
+                })+
+            }
+            fn observe<H>(streams: Self::Native, sample: H) -> Sampling
+            where
+                H: for<'a> AsyncFn(&'a plugin::Context) -> Result<Self> + Send + Sync + 'static,
+            {
+                let collection = collect::<Self, H>(streams.clone(), sample);
+                Sampling::Collection(collection$(.stream(streams.$position))+)
+            }
+        }
+    };
+}
+
 /* === Type Aliases === */
 
 pub(crate) type Registration = Box<dyn FnOnce(plugin::Plugin, Executions, &str) -> Result<plugin::Plugin> + Send>;
 
+type Register = Box<dyn FnOnce(plugin::Plugin) -> ::harmos::Result<plugin::Plugin>>;
+
 /* === Structs === */
 
-// An execution or plugin-wide stream with one protobuf message per sample.
-/// A typed plugin stream; compose it with `..Stream::new(identifier, label)`.
-pub struct Stream<T: Message> {
-    pub identifier: String,
-    pub description: String,
-    pub producer: Option<Producer<T>>,
+/// A stream fed by a handler that publishes its rows while someone listens, as in `Producer::new(Rail::stream(), publish)`.
+pub struct Producer {
+    pub(crate) stream: StreamType,
+    pub(crate) register: Registration,
 }
 
-/// Publishes a stream's rows while it has a listener.
-pub struct Producer<T: Message>(Box<dyn FnOnce(plugin::Stream<T>, Executions) -> plugin::Stream<T> + Send>);
+/// An observer a template or plugin lists, as in `observers: vec![ObserverType::of::<RailObserver>()]`.
+///
+/// Its streams and records come with it, and it is registered once however many templates list it.
+pub struct ObserverType {
+    pub(crate) kind: TypeId,
+    pub(crate) streams: Vec<StreamType>,
+    pub(crate) records: Vec<RecordType>,
+    pub(crate) declare: Box<dyn FnOnce(&follow::Retired) -> Result<(Sampler, Registration)> + Send>,
+}
 
 // The Same Observer Instance, Retained for In-Process Sampling Without a Host.
 #[derive(Clone)]
 pub(crate) struct Sampler {
-    pub stream: String,
+    pub streams: Vec<StreamType>,
     pub interval: Duration,
-    pub types: FileDescriptorSet,
-    pub name: String,
     pub sample: Arc<dyn Sample>,
 }
 
-/// Answers One Granted Window With One Encoded Row per Sample, Until Sampling Stops.
-pub(crate) trait Sample: Send + Sync {
-    fn rows<'a>(&'a self, context: &'a Context, window: &'a plugin::Window) -> FutureResult<'a, Vec<Vec<u8>>>;
-    fn stop(&self) -> FutureResult<'_, ()>;
+/// One Encoded Row an Observer Answered: Its Stream's Position and Its Sample's Offset in the Window.
+pub(crate) struct Answer {
+    pub stream: usize,
+    pub offset: u64,
+    pub row: Vec<u8>,
 }
 
 /// One Observer's Sampling State: Created on Its First Window, Closed When Sampling Stops.
@@ -83,108 +126,268 @@ struct Windows<T>(Arc<Instance<T>>);
 
 /* === Enums === */
 
+/// The Library's Side of an Observer: One Stream Sampled in Windows, or Several Streams Sampled Together.
+#[doc(hidden)]
+pub enum Sampling {
+    Stream(Register, plugin::Observer),
+    Collection(plugin::Collection),
+}
+
 /* === Traits === */
 
-/// An Observer's Stream: Its Row, Identity, Schedule and End of Sampling.
+/// Answers One Granted Window With Its Encoded Rows, Until Sampling Stops.
+pub(crate) trait Sample: Send + Sync {
+    fn rows<'a>(&'a self, context: &'a Context, window: &'a plugin::Window) -> FutureResult<'a, Vec<Answer>>;
+    fn stop(&self) -> FutureResult<'_, ()>;
+}
+
+/// The rows of one stream that one sample answers: exactly one row, an `Option` of one, or a `Vec` of any number.
+pub trait Rows: Send + 'static {
+    type Row: Stream;
+    /// Whether every sample answers exactly one row, so its stream can be read in windows.
+    #[doc(hidden)]
+    const ONE: bool = false;
+
+    #[doc(hidden)]
+    fn rows(self) -> impl Iterator<Item = Self::Row>;
+}
+
+/// What one sample answers: the rows of one stream, or a tuple with the rows of each stream it reads.
 ///
-/// The identifier derives from the type name like a Python observer's; `IDENTIFIER` overrides it.
-pub trait Sampling: Send + 'static {
-    type Row: Payload;
-    const IDENTIFIER: Option<&'static str> = None;
-    const LABEL: Option<&'static str> = None;
+/// `type Streams = (Rail, Option<Trip>, Vec<Network>);` reads all three from one call to the instrument.
+pub trait Streams: Sized + Send + 'static {
+    /// Each stream under its identifier and label.
+    type Names: Clone + Send + Sync + 'static;
+    #[doc(hidden)]
+    type Native: Clone + Send + Sync + 'static;
+
+    /// Each stream as its struct declares it.
+    fn names() -> Self::Names;
+    #[doc(hidden)]
+    fn types(names: &Self::Names) -> Vec<StreamType>;
+    #[doc(hidden)]
+    fn native(names: &Self::Names, plugin: &str) -> Result<Self::Native>;
+    #[doc(hidden)]
+    fn publish(self, streams: &Self::Native, output: &CollectionOutput);
+    #[doc(hidden)]
+    fn answer(self, answer: &mut dyn FnMut(usize, Vec<u8>));
+    #[doc(hidden)]
+    fn observe<H>(streams: Self::Native, sample: H) -> Sampling
+    where
+        H: for<'a> AsyncFn(&'a plugin::Context) -> Result<Self> + Send + Sync + 'static;
+}
+
+/// When an observer samples, what else it writes, and how it ends.
+pub trait Schedule: Send + 'static {
     const INTERVAL: Duration = Duration::from_secs(1);
-    /// A Plugin Duration Setting That Gives the Interval Instead.
+    /// A plugin duration setting that gives the interval instead.
     const INTERVAL_SETTING: &'static str = "";
-    /// End the Execution at the First Failed Sample; by Default a Failed Sample Stays a Noted Hole and Sampling Continues.
+    /// End the execution at the first failed sample; by default a failed sample stays a noted hole and sampling continues.
     const STRICT: bool = false;
 
-    /// Release What This Sampling Period Held; the Next Period Starts a Fresh Instance.
+    /// The records this observer writes with `ctx.record`, declared with it.
+    fn records() -> Vec<RecordType> {
+        Vec::new()
+    }
+
+    /// Release what this sampling period held; the next period starts a fresh instance.
     fn close(&mut self) -> impl Future<Output = Result<()>> {
         async { Ok(()) }
     }
-
-    /// The Plugin-Local Stream Identifier.
-    fn identifier() -> String
-    where
-        Self: Sized,
-    {
-        Self::IDENTIFIER.map_or_else(|| authoring::code_name::<Self>(true), str::to_owned)
-    }
-
-    /// Reference One Row Field in Documents; Templates Qualify It Under the Plugin.
-    fn field(name: impl Into<String>) -> DataExpression
-    where
-        Self: Sized,
-    {
-        FieldReference::new(Self::identifier()).field(name)
-    }
 }
 
-/// Plugin Sampling State, Created Anew for Each Sampling Period; Each Call Answers One Sample.
-pub trait Observer: Sampling {
-    fn sample(&mut self, ctx: &operations::Context) -> impl Future<Output = Result<Self::Row>>;
+/// Plugin sampling state, created anew for each sampling period; each call answers one sample.
+pub trait Observer: Schedule {
+    type Streams: Streams;
+
+    /// The streams this observer feeds; override it to feed `Rail::named(...)` instead of `Rail::stream()`.
+    fn streams() -> <Self::Streams as Streams>::Names {
+        Self::Streams::names()
+    }
+
+    fn sample(&mut self, ctx: &operations::Context) -> impl Future<Output = Result<Self::Streams>>;
 }
 
-/// An Observer Answering a Whole Window per Call; `Columns` Repeats Every Field of `Row` With Its Number and Type.
+/// An observer answering a whole window per call, one row per sample.
 ///
 /// Sample `i` of the window is due at `window.start + i * window.period`.
-pub trait WindowObserver: Sampling {
-    type Columns: Message;
-    /// A Plugin Duration Setting That Overrides the Host's Window Length.
+pub trait WindowObserver: Schedule {
+    type Stream: Stream;
+    /// A plugin duration setting that overrides the host's window length.
     const WINDOW_SETTING: &'static str = "";
 
-    fn sample(&mut self, ctx: &operations::Context, window: &plugin::Window) -> impl Future<Output = Result<Self::Columns>>;
+    /// The stream this observer feeds; override it to feed `Rail::named(...)` instead of `Rail::stream()`.
+    fn stream() -> Named<Self::Stream> {
+        Self::Stream::stream()
+    }
+
+    fn sample(&mut self, ctx: &operations::Context, window: &plugin::Window) -> impl Future<Output = Result<Vec<Self::Stream>>>;
 }
 
 /* === Implementations === */
 
-impl<T: Message> Stream<T> {
-    pub fn new(identifier: impl Into<String>, label: impl Into<String>) -> Self {
-        let identifier = identifier.into();
-        Self {
-            description: label.into(),
-            identifier,
-            producer: None,
-        }
-    }
-    pub fn identifier(&self) -> &str {
-        &self.identifier
-    }
-    pub(crate) fn registration(self) -> Registration {
-        Box::new(move |plugin, executions, prefix| {
-            let identifier = authoring::plugin_member(prefix, &self.identifier);
-            labelled(&identifier, &self.description)?;
-            let stream = plugin::Stream::new(identifier).description(self.description);
-            let stream = match self.producer {
-                Some(producer) => (producer.0)(stream, executions),
-                None => stream,
-            };
-            plugin.register(|registrar| registrar.register(stream))
-        })
+impl<T: Stream> Rows for T {
+    type Row = T;
+    const ONE: bool = true;
+
+    fn rows(self) -> impl Iterator<Item = T> {
+        iter::once(self)
     }
 }
 
-impl<T: Message> Producer<T> {
-    pub fn new<H>(handler: H) -> Self
+impl<T: Stream> Rows for Option<T> {
+    type Row = T;
+
+    fn rows(self) -> impl Iterator<Item = T> {
+        self.into_iter()
+    }
+}
+
+impl<T: Stream> Rows for Vec<T> {
+    type Row = T;
+
+    fn rows(self) -> impl Iterator<Item = T> {
+        self.into_iter()
+    }
+}
+
+impl<R: Rows> Streams for R {
+    type Names = Named<R::Row>;
+    type Native = plugin::Stream<R::Row>;
+
+    fn names() -> Self::Names {
+        R::Row::stream()
+    }
+    fn types(names: &Self::Names) -> Vec<StreamType> {
+        vec![StreamType::from(names)]
+    }
+    fn native(names: &Self::Names, plugin: &str) -> Result<Self::Native> {
+        names.native(plugin)
+    }
+    fn publish(self, stream: &Self::Native, output: &CollectionOutput) {
+        for row in self.rows() {
+            output.publish(stream, row);
+        }
+    }
+    fn answer(self, answer: &mut dyn FnMut(usize, Vec<u8>)) {
+        for row in self.rows() {
+            answer(0, row.encode_to_vec());
+        }
+    }
+    fn observe<H>(stream: Self::Native, sample: H) -> Sampling
+    where
+        H: for<'a> AsyncFn(&'a plugin::Context) -> Result<Self> + Send + Sync + 'static,
+    {
+        if !R::ONE {
+            return Sampling::Collection(collect::<Self, H>(stream.clone(), sample).stream(stream));
+        }
+        let observer = plugin::Observer::new(&stream, async move |transport: &plugin::Context| {
+            Ok(sample(transport).await?.rows().next().expect("One Row per Sample"))
+        });
+        Sampling::Stream(Box::new(move |plugin| plugin.register(|registrar| registrar.register(stream))), observer)
+    }
+}
+
+streams!(A 0, B 1);
+streams!(A 0, B 1, C 2);
+streams!(A 0, B 1, C 2, D 3);
+streams!(A 0, B 1, C 2, D 3, E 4);
+streams!(A 0, B 1, C 2, D 3, E 4, F 5);
+streams!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
+streams!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
+streams!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
+streams!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
+streams!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
+streams!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
+streams!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12);
+
+impl Producer {
+    pub fn new<T: Stream, H>(stream: Named<T>, handler: H) -> Self
     where
         H: for<'a> AsyncFn(&'a Context, Publisher<T>) -> Result<()> + Send + Sync + 'static,
     {
-        Self(Box::new(move |stream, executions| {
-            stream.publish_on(async move |transport: &plugin::Context, publisher| {
-                let context = Context::publication(transport, &executions)?;
-                handler(&context, publisher).await
-            })
-        }))
+        Self {
+            stream: StreamType::from(&stream),
+            register: Box::new(move |plugin, executions, prefix| {
+                let stream = stream.native(prefix)?.publish_on(async move |transport: &plugin::Context, publisher| {
+                    let context = Context::publication(transport, &executions)?;
+                    handler(&context, publisher).await
+                });
+                plugin.register(|registrar| registrar.register(stream))
+            }),
+        }
     }
 }
 
-impl<T: Message> AsRef<str> for Stream<T> {
-    fn as_ref(&self) -> &str {
-        &self.identifier
+impl ObserverType {
+    /// An observer answering one sample per call.
+    pub fn of<T: Observer + Default>() -> Self {
+        Self::named(T::streams(), T::default)
+    }
+
+    /// An observer built by `create`, feeding the streams given here, as in
+    /// `ObserverType::named(Rail::named("Channel 2", "channel_2"), || RailObserver { channel: 2 })`.
+    pub fn named<T: Observer>(streams: <T::Streams as Streams>::Names, create: impl Fn() -> T + Send + Sync + 'static) -> Self {
+        Self::new::<T>(T::Streams::types(&streams), T::records(), move |_| observer(streams, create))
+    }
+
+    /// An observer over the lines its files gain, with the record of its matches.
+    pub fn text<T: TextObserver + Default>() -> Self {
+        let mut records = T::records();
+        records.push(T::matches().into());
+        Self::new::<T>(vec![StreamType::from(&T::stream())], records, follow::text_observer::<T>)
+    }
+
+    /// An observer over the bytes its file gains.
+    pub fn binary<T: BinaryObserver + Default>() -> Self {
+        Self::new::<T>(T::Streams::types(&T::streams()), T::records(), follow::binary_observer::<T>)
+    }
+
+    /// An observer answering a whole window per call.
+    pub fn window<T: WindowObserver + Default>() -> Self {
+        Self::window_named(T::stream(), T::default)
+    }
+
+    /// A window observer built by `create`, feeding the stream given here.
+    pub fn window_named<T: WindowObserver>(stream: Named<T::Stream>, create: impl Fn() -> T + Send + Sync + 'static) -> Self {
+        Self::new::<T>(vec![StreamType::from(&stream)], T::records(), move |_| window_observer(stream, create))
+    }
+
+    fn new<T: 'static>(
+        streams: Vec<StreamType>, records: Vec<RecordType>,
+        declare: impl FnOnce(&follow::Retired) -> Result<(Sampler, Registration)> + Send + 'static,
+    ) -> Self {
+        Self {
+            kind: TypeId::of::<T>(),
+            streams,
+            records,
+            declare: Box::new(declare),
+        }
     }
 }
 
-impl<T: Sampling> Instance<T> {
+impl Sampling {
+    /// Sample on `T`'s Schedule and Close Its Instance When Sampling Stops.
+    fn register<T: Schedule>(
+        self, plugin: plugin::Plugin, interval: prost_types::Duration, instance: Arc<Instance<T>>,
+    ) -> Result<plugin::Plugin> {
+        let stop = async move |_: &plugin::Context| instance.stop().await;
+        match self {
+            Self::Stream(register, observer) => {
+                let observer = if T::STRICT { observer.strict() } else { observer };
+                let observer = observer.every(interval).interval_setting(T::INTERVAL_SETTING).on_stop(stop);
+                register(plugin)?.register(|registrar| registrar.register(observer))
+            }
+            Self::Collection(collection) => {
+                let collection = if T::STRICT { collection.strict() } else { collection };
+                let collection = collection.every(interval).interval_setting(T::INTERVAL_SETTING).on_stop(stop);
+                plugin.register(|registrar| registrar.register(collection))
+            }
+        }
+    }
+}
+
+impl<T: Schedule> Instance<T> {
     fn new(create: impl Fn() -> T + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
             current: Mutex::new(None),
@@ -207,13 +410,13 @@ impl<T: Sampling> Instance<T> {
 }
 
 impl<T: Observer> Sample for Samples<T> {
-    fn rows<'a>(&'a self, context: &'a Context, window: &'a plugin::Window) -> FutureResult<'a, Vec<Vec<u8>>> {
+    fn rows<'a>(&'a self, context: &'a Context, window: &'a plugin::Window) -> FutureResult<'a, Vec<Answer>> {
         Box::pin(async move {
             let context = operations::Context::from_inner(context.clone());
             let mut current = self.0.current().await;
-            let mut rows = Vec::with_capacity(usize::try_from(window.count).unwrap_or_default());
-            for _ in 0..window.count {
-                rows.push(prost::Message::encode_to_vec(&current.sample(&context).await?.into_message()));
+            let mut rows = Vec::new();
+            for offset in 0..window.count {
+                current.sample(&context).await?.answer(&mut |stream, row| rows.push(Answer { stream, offset, row }));
             }
             Ok(rows)
         })
@@ -224,11 +427,18 @@ impl<T: Observer> Sample for Samples<T> {
 }
 
 impl<T: WindowObserver> Sample for Windows<T> {
-    fn rows<'a>(&'a self, context: &'a Context, window: &'a plugin::Window) -> FutureResult<'a, Vec<Vec<u8>>> {
+    fn rows<'a>(&'a self, context: &'a Context, window: &'a plugin::Window) -> FutureResult<'a, Vec<Answer>> {
         Box::pin(async move {
             let context = operations::Context::from_inner(context.clone());
-            let columns = self.0.current().await.sample(&context, window).await?;
-            columns_rows::<<T::Row as Payload>::Message, T::Columns>(&prost::Message::encode_to_vec(&columns), window.count)
+            let rows = self.0.current().await.sample(&context, window).await?;
+            // Encode as a Host Would, So a Test Refuses the Window a Host Refuses.
+            Columns::of(&rows, window.count)?;
+            let answer = |(offset, row): (u64, &T::Stream)| Answer {
+                stream: 0,
+                offset,
+                row: row.encode_to_vec(),
+            };
+            Ok((0..).zip(&rows).map(answer).collect())
         })
     }
     fn stop(&self) -> FutureResult<'_, ()> {
@@ -238,106 +448,74 @@ impl<T: WindowObserver> Sample for Windows<T> {
 
 /* === Public Functions === */
 
-/// An Observer's Label, Derived From Its Type Name Like a Python Observer's Unless Declared.
-pub(crate) fn label<T: Sampling>() -> String {
-    T::LABEL.map_or_else(authoring::type_label::<T>, str::to_owned)
-}
-
 /// Declare an Observer Answering One Sample per Call.
 pub(crate) fn observer<T: Observer>(
-    identifier: String, label: String, create: impl Fn() -> T + Send + Sync + 'static,
+    names: <T::Streams as Streams>::Names, create: impl Fn() -> T + Send + Sync + 'static,
 ) -> Result<(Sampler, Registration)> {
     let instance = Instance::new(create);
-    declare(identifier, label, instance.clone(), Samples(instance), |stream, instance, executions| {
-        plugin::Observer::new(stream, async move |transport: &plugin::Context| {
-            let context = operations::Context::invocation(transport, &executions)?;
-            let mut current = instance.current().await;
-            Ok(current.sample(&context).await?.into_message())
-        })
-    })
-}
-
-/// Declare an Observer Answering a Whole Window per Call.
-pub(crate) fn window_observer<T: WindowObserver>(
-    identifier: String, label: String, create: impl Fn() -> T + Send + Sync + 'static,
-) -> Result<(Sampler, Registration)> {
-    let instance = Instance::new(create);
-    declare(identifier, label, instance.clone(), Windows(instance), |stream, instance, executions| {
-        plugin::Observer::window(stream, async move |transport: &plugin::Context, window: &plugin::Window| {
-            let context = operations::Context::invocation(transport, &executions)?;
-            let mut current = instance.current().await;
-            current.sample(&context, window).await
-        })
-        .window_setting(T::WINDOW_SETTING)
-    })
-}
-
-/* === Private Functions === */
-
-/// Every Stream Carries a Label, So Views and Reports Never Show a Bare Identifier.
-fn labelled(identifier: &str, label: &str) -> Result<()> {
-    if label.trim().is_empty() {
-        return Err(Error::Invalid(format!("Declare Stream {identifier}: Give It a Label")));
-    }
-    Ok(())
-}
-
-/// Register an Observer's Stream; `observe` Builds the Library Observer Around the Shared Instance.
-fn declare<T: Sampling>(
-    identifier: String, label: String, instance: Arc<Instance<T>>, sample: impl Sample + 'static,
-    observe: impl FnOnce(&plugin::Stream<<T::Row as Payload>::Message>, Arc<Instance<T>>, Executions) -> plugin::Observer + Send + 'static,
-) -> Result<(Sampler, Registration)> {
-    let interval = prost_types::Duration::try_from(T::INTERVAL)
-        .ok()
-        .filter(|_| !T::INTERVAL.is_zero())
-        .ok_or_else(|| Error::Invalid(format!("Declare Observer {identifier}: Supply a Positive Interval")))?;
+    let streams = T::Streams::types(&names);
+    let interval = interval::<T>(&streams)?;
     let sampler = Sampler {
-        stream: identifier.clone(),
+        streams,
         interval: T::INTERVAL,
-        types: <<T::Row as Payload>::Message as ::harmos::Message>::types(),
-        name: <<T::Row as Payload>::Message as ::harmos::Message>::name(),
-        sample: Arc::new(sample),
+        sample: Arc::new(Samples(instance.clone())),
     };
     let registration: Registration = Box::new(move |plugin, executions, prefix| {
-        let identifier = authoring::plugin_member(prefix, &identifier);
-        labelled(&identifier, &label)?;
-        let stream = plugin::Stream::new(identifier).description(label);
-        let stopping = instance.clone();
-        let observer = observe(&stream, instance, executions);
-        let observer = (if T::STRICT { observer.strict() } else { observer })
-            .every(interval)
-            .interval_setting(T::INTERVAL_SETTING)
-            .on_stop(async move |_: &plugin::Context| stopping.stop().await);
-        plugin.register(|registrar| {
-            registrar.register(stream)?;
-            registrar.register(observer)
-        })
+        let sampled = instance.clone();
+        let sampling = T::Streams::observe(T::Streams::native(&names, prefix)?, async move |transport: &plugin::Context| {
+            let context = operations::Context::invocation(transport, &executions)?;
+            sampled.current().await.sample(&context).await
+        });
+        sampling.register(plugin, interval, instance)
     });
     Ok((sampler, registration))
 }
 
-/// Split Encoded Columns Into One Encoded Row per Sample, Refusing a Column of Another Length.
-fn columns_rows<T: Message, C: Message>(columns: &[u8], count: u64) -> Result<Vec<Vec<u8>>> {
-    let invalid = |error: String| Error::Invalid(format!("Answer Sample Window: {error}"));
-    let descriptor = |types, name: String| -> Result<MessageDescriptor> {
-        let pool = DescriptorPool::from_file_descriptor_set(types).map_err(|error| invalid(error.to_string()))?;
-        pool.get_message_by_name(&name).ok_or_else(|| invalid(format!("declare the message {name}")))
+/* === Private Functions === */
+
+/// Declare an Observer Answering a Whole Window per Call.
+fn window_observer<T: WindowObserver>(
+    stream: Named<T::Stream>, create: impl Fn() -> T + Send + Sync + 'static,
+) -> Result<(Sampler, Registration)> {
+    let instance = Instance::new(create);
+    let streams = vec![StreamType::from(&stream)];
+    let interval = interval::<T>(&streams)?;
+    let sampler = Sampler {
+        streams,
+        interval: T::INTERVAL,
+        sample: Arc::new(Windows(instance.clone())),
     };
-    let (row, layout) = (descriptor(T::types(), T::name())?, descriptor(C::types(), C::name())?);
-    let columns = DynamicMessage::decode(layout.clone(), columns).map_err(|error| invalid(error.to_string()))?;
-    let count = usize::try_from(count).map_err(|error| invalid(error.to_string()))?;
-    let mut rows = vec![DynamicMessage::new(row); count];
-    for field in layout.fields() {
-        let value = columns.get_field(&field);
-        let Some(values) = value.as_list().filter(|values| values.len() == count) else {
-            return Err(invalid(format!("send {count} values in column `{}`", field.name())));
-        };
-        for (row, value) in rows.iter_mut().zip(values) {
-            row.try_set_field_by_number(field.number(), value.clone()).map_err(|error| invalid(error.to_string()))?;
-        }
-    }
-    let rows = rows.iter().map(prost::Message::encode_to_vec).collect();
-    Ok(rows)
+    let registration: Registration = Box::new(move |plugin, executions, prefix| {
+        let stream = stream.native(prefix)?;
+        let sampled = instance.clone();
+        let observer = plugin::Observer::window(&stream, async move |transport: &plugin::Context, window: &plugin::Window| {
+            let context = operations::Context::invocation(transport, &executions)?;
+            let rows = sampled.current().await.sample(&context, window).await?;
+            Columns::of(&rows, window.count)
+        })
+        .window_setting(T::WINDOW_SETTING);
+        let register: Register = Box::new(move |plugin| plugin.register(|registrar| registrar.register(stream)));
+        Sampling::Stream(register, observer).register(plugin, interval, instance)
+    });
+    Ok((sampler, registration))
+}
+
+/// Publish Every Row of Each Sample to Its Stream.
+fn collect<T: Streams, H>(streams: T::Native, sample: H) -> plugin::Collection
+where
+    H: for<'a> AsyncFn(&'a plugin::Context) -> Result<T> + Send + Sync + 'static,
+{
+    plugin::Collection::operation(async move |transport: &plugin::Context, output: CollectionOutput| {
+        sample(transport).await?.publish(&streams, &output);
+        Ok(())
+    })
+}
+
+fn interval<T: Schedule>(streams: &[StreamType]) -> Result<prost_types::Duration> {
+    prost_types::Duration::try_from(T::INTERVAL).ok().filter(|_| !T::INTERVAL.is_zero()).ok_or_else(|| {
+        let names = streams.iter().map(|stream| stream.identifier.as_str()).collect::<Vec<_>>().join(", ");
+        Error::Invalid(format!("Declare Observer of {names}: Supply a Positive Interval"))
+    })
 }
 
 /* === Tests === */
@@ -346,21 +524,24 @@ fn columns_rows<T: Message, C: Message>(columns: &[u8], count: u64) -> Result<Ve
 mod tests {
     use std::time::Duration;
 
-    use super::{Observer, Sampling, WindowObserver};
-    use crate::operations;
+    use super::{Observer, ObserverType, Schedule, WindowObserver};
     use crate::plugin::Window;
-    use crate::templates::{Context, Step, Template, TemplateStream};
+    use crate::rows::{Named, Row, Stream};
+    use crate::templates::{Context, Step, Template};
     use crate::testing::Harness;
-    use crate::{Plugin, Result, Suite, card, data_expression, documents};
+    use crate::{Plugin, Result, StreamContracts, Suite, card, data_expression, documents, operations};
 
-    #[derive(crate::Row)]
+    #[derive(dokime::Stream)]
+    #[dokime(identifier = "shared.reading", label = "Shared Reading")]
     struct Reading {
+        #[dokime(label = "Value")]
         value: u32,
     }
 
-    #[derive(crate::Message)]
-    struct Columns {
-        value: Vec<u32>,
+    #[derive(dokime::Stream)]
+    struct Alarm {
+        #[dokime(label = "Code")]
+        code: u32,
     }
 
     struct State {
@@ -378,16 +559,22 @@ mod tests {
         sampled: u32,
     }
 
+    /// Reads Two Streams From One Call, the Second Only on Even Samples.
+    #[derive(Default)]
+    struct SupplyObserver {
+        sampled: u32,
+    }
+
     #[derive(Default)]
     struct HTTPProbeObserver;
 
-    impl Sampling for SharedReading {
-        type Row = Reading;
-        const IDENTIFIER: Option<&'static str> = Some("shared.reading");
+    impl Schedule for SharedReading {
         const INTERVAL: Duration = Duration::from_millis(1);
     }
 
     impl Observer for SharedReading {
+        type Streams = Reading;
+
         async fn sample(&mut self, ctx: &operations::Context) -> Result<Reading> {
             self.sampled += 1;
             Ok(Reading {
@@ -396,91 +583,123 @@ mod tests {
         }
     }
 
-    impl Sampling for SharedWindow {
-        type Row = Reading;
-        const IDENTIFIER: Option<&'static str> = Some("shared.reading");
+    impl Schedule for SharedWindow {
         const INTERVAL: Duration = Duration::from_millis(1);
     }
 
     impl WindowObserver for SharedWindow {
-        type Columns = Columns;
+        type Stream = Reading;
 
-        async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<Columns> {
+        async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<Vec<Reading>> {
             let base = ctx.plugin::<State>()?.value + self.sampled;
             self.sampled += window.count as u32;
-            Ok(Columns {
-                value: (1..=window.count as u32).map(|offset| base + offset).collect(),
-            })
+            Ok((1..=window.count as u32).map(|offset| Reading { value: base + offset }).collect())
         }
     }
 
-    impl Sampling for HTTPProbeObserver {
-        type Row = Reading;
+    impl Schedule for SupplyObserver {
+        const INTERVAL: Duration = Duration::from_millis(1);
     }
 
+    impl Observer for SupplyObserver {
+        type Streams = (Reading, Option<Alarm>);
+
+        async fn sample(&mut self, _: &operations::Context) -> Result<(Reading, Option<Alarm>)> {
+            self.sampled += 1;
+            let alarm = (self.sampled % 2 == 0).then_some(Alarm { code: self.sampled });
+            Ok((Reading { value: self.sampled }, alarm))
+        }
+    }
+
+    impl Schedule for HTTPProbeObserver {}
+
     impl Observer for HTTPProbeObserver {
+        type Streams = Reading;
+
+        fn streams() -> Named<Reading> {
+            Reading::named("HTTP Probe", "http_probe")
+        }
+
         async fn sample(&mut self, _: &operations::Context) -> Result<Reading> {
             Ok(Reading { value: 0 })
         }
     }
 
-    #[tokio::test]
-    async fn plugin_observers_keep_one_instance_per_sampling_period_beside_an_idle_native_collection() -> Result<()> {
-        for windowed in [false, true] {
-            let unused = ::harmos::plugin::Collection::operation(async |_, _| panic!("An Unobserved Collection Must Stay Idle"))
-                .stream(::harmos::plugin::Stream::<Reading>::new("observer.unused"))
-                .every(prost_types::Duration { seconds: 0, nanos: 1_000_000 });
-            let observer =
-                if windowed { TemplateStream::window_observer::<SharedWindow>() } else { TemplateStream::observer::<SharedReading>() };
-            let template = Template {
+    /// A Plugin Whose One Template Waits Three Milliseconds While Its Observer Samples.
+    fn waiting(observer: ObserverType) -> Plugin {
+        let template = Template {
+            id: "sample".into(),
+            observers: vec![observer],
+            steps: vec![Step {
                 id: "sample".into(),
-                streams: vec![observer],
-                steps: vec![Step {
-                    id: "sample".into(),
-                    ..Step::new("Sample", async |context: &Context| context.sleep(Duration::from_millis(3)).await)
-                }],
-                ..Template::of::<()>()
-            };
-            let plugin = Plugin {
-                id: "observer".into(),
-                state: crate::plugin::State::new(State { value: 23 }),
-                streams: vec![unused.into()],
-                suites: vec![Suite {
-                    id: "observer.capture".into(),
-                    templates: vec![template],
-                    ..Suite::of::<()>()
-                }],
-                ..Plugin::of::<()>("1.0.0")
-            };
-            let report = Harness::new(plugin, "observer.capture.sample").run().await?;
+                ..Step::new("Sample", async |context: &Context| context.sleep(Duration::from_millis(3)).await)
+            }],
+            ..Template::of::<()>()
+        };
+        Plugin {
+            id: "observer".into(),
+            state: crate::plugin::State::new(State { value: 23 }),
+            suites: vec![Suite {
+                id: "observer.capture".into(),
+                templates: vec![template],
+                ..Suite::of::<()>()
+            }],
+            ..Plugin::of::<()>("1.0.0")
+        }
+    }
+
+    #[tokio::test]
+    async fn plugin_observers_keep_one_instance_per_sampling_period() -> Result<()> {
+        for windowed in [false, true] {
+            let observer = if windowed { ObserverType::window::<SharedWindow>() } else { ObserverType::of::<SharedReading>() };
+            let report = Harness::new(waiting(observer), "observer.capture.sample").run().await?;
             assert!(report.failure().is_none(), "{report:?}");
-            let samples = report.samples::<Reading>("observer.shared.reading")?;
+            let samples = report.samples(Reading::stream())?;
             assert_eq!(samples.iter().map(|sample| sample.value.value).collect::<Vec<_>>(), [24, 25, 26]);
         }
         Ok(())
     }
 
+    #[tokio::test]
+    async fn one_sample_feeds_every_stream_its_observer_lists() -> Result<()> {
+        let report = Harness::new(waiting(ObserverType::of::<SupplyObserver>()), "observer.capture.sample").run().await?;
+        assert!(report.failure().is_none(), "{report:?}");
+        let readings = report.samples(Reading::stream())?;
+        assert_eq!(readings.iter().map(|sample| sample.value.value).collect::<Vec<_>>(), [1, 2, 3]);
+        let alarms = report.samples(Alarm::stream())?;
+        assert_eq!(alarms.iter().map(|sample| (sample.at, sample.value.code)).collect::<Vec<_>>(), [(readings[1].at, 2)]);
+
+        // The Host Samples Both Streams Together and Reads Their Labels From One Declaration.
+        let declarations = waiting(ObserverType::of::<SupplyObserver>()).declarations()?;
+        assert_eq!(declarations.streams.len(), 2);
+        assert!(!declarations.streams[0].collection.is_empty());
+        assert_eq!(declarations.streams[0].collection, declarations.streams[1].collection);
+        let section = declarations.sections.iter().find(|section| section.r#type.ends_with(".StreamContracts")).expect("Stream Contracts");
+        let contracts = <StreamContracts as prost::Message>::decode(section.payload.as_slice()).expect("Stream Contracts").streams;
+        let labels = contracts.iter().map(|stream| (stream.identifier.as_str(), stream.fields[0].label.as_str())).collect::<Vec<_>>();
+        assert_eq!(labels, [("observer.alarm", "Code"), ("observer.shared.reading", "Value")]);
+        Ok(())
+    }
+
     #[test]
-    fn observer_types_take_python_identifiers_and_qualify_their_document_fields() -> Result<()> {
-        // Python's build_identifier("HTTPProbeObserver", class_name=True) Splits the Acronym Before the Next Word.
-        assert_eq!(HTTPProbeObserver::identifier(), "http_probe_observer");
+    fn a_named_stream_is_registered_once_and_its_document_fields_are_qualified() -> Result<()> {
         let plot = documents::TimeSeries {
-            y: vec![documents::Trace::from(HTTPProbeObserver::field("value"))],
+            y: vec![documents::Trace::from(HTTPProbeObserver::streams().field(Reading::value()))],
             ..Default::default()
         };
         let probe = documents::Section {
-            id: "probe.section".into(),
+            identifier: "probe.section".into(),
             cards: vec![plot.into()],
             ..documents::Section::new("Probe")
         };
         let document = documents::Document {
-            id: "probe.report".into(),
+            identifier: "probe.report".into(),
             sections: vec![probe],
             ..documents::Document::new("Probe")
         };
         let template = Template {
             id: "probe".into(),
-            streams: vec![TemplateStream::observer::<HTTPProbeObserver>()],
+            observers: vec![ObserverType::of::<HTTPProbeObserver>()],
             execution_document: Some(document.clone().into()),
             cycle_document: Some(document.into()),
             ..Template::of::<()>()
@@ -496,7 +715,7 @@ mod tests {
             ..Plugin::of::<()>("1.0.0")
         }
         .declarations()?;
-        assert!(declarations.streams.iter().any(|stream| stream.id == "probe.http_probe_observer"));
+        assert!(declarations.streams.iter().any(|stream| stream.id == "probe.http_probe"));
         let section = declarations.sections.iter().find(|section| section.r#type.ends_with(".Suites")).expect("Declared Suites");
         let suites = <crate::Suites as prost::Message>::decode(section.payload.as_slice()).expect("Suites");
         let template = &suites.suites[0].templates[0];
@@ -504,34 +723,7 @@ mod tests {
         let document = template.execution_document.as_ref().unwrap();
         let Some(card::Body::Plot(plot)) = &document.sections[0].cards[0].body else { panic!("Plot Card") };
         let Some(data_expression::Kind::Stream(reference)) = &plot.traces[0].y.as_ref().unwrap().kind else { panic!("Stream Field") };
-        assert_eq!(reference.identifier, "probe.http_probe_observer");
+        assert_eq!(reference.identifier, "probe.http_probe");
         Ok(())
-    }
-
-    #[tokio::test]
-    async fn the_harness_refuses_native_collection_sampling_without_a_product_host() {
-        let collection = ::harmos::plugin::Collection::operation(async |_, _| Ok(()))
-            .stream(::harmos::plugin::Stream::<Reading>::new("collector.native"))
-            .every(prost_types::Duration { seconds: 0, nanos: 1_000_000 });
-        let template = Template {
-            id: "sample".into(),
-            streams: vec![TemplateStream::external("collector.native")],
-            steps: vec![Step {
-                id: "sample".into(),
-                ..Step::new("Sample", async |context: &Context| context.sleep(Duration::from_millis(1)).await)
-            }],
-            ..Template::of::<()>()
-        };
-        let plugin = Plugin {
-            id: "collector".into(),
-            streams: vec![collection.into()],
-            suites: vec![Suite {
-                id: "collector.capture".into(),
-                templates: vec![template],
-                ..Suite::of::<()>()
-            }],
-            ..Plugin::of::<()>("1.0.0")
-        };
-        assert!(Harness::new(plugin, "collector.capture.sample").run().await.is_err());
     }
 }

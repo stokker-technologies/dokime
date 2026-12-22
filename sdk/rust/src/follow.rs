@@ -30,8 +30,9 @@ use regex::Regex;
 
 // Local Imports
 use crate::plugin::FollowedChunk;
-use crate::stream::{self, Observer, Sampler, Sampling};
-use crate::{CaptureGapReason, Error, Record, Result, Source, operations};
+use crate::rows::{Named, Record, Row, RowField, Stream};
+use crate::stream::{self, Observer, Sampler, Schedule, Streams};
+use crate::{CaptureGapReason, DataExpression, Error, Result, Source, authoring, operations};
 
 /* === Constants === */
 
@@ -69,6 +70,14 @@ pub struct LogMatch {
     pub groups: HashMap<String, String>,
 }
 
+/// What a text observer samples: how many pattern hits the new lines held.
+#[derive(dokime::Stream)]
+#[dokime(package = "dokime.sdk")]
+pub struct LogHits {
+    #[dokime(label = "Matches")]
+    pub hits: i64,
+}
+
 /// A Host Follow Opened on the First Sample and Retired When Sampling Stops.
 struct Follow {
     id: Option<u64>,
@@ -94,33 +103,50 @@ struct Binary<T> {
 
 /* === Traits === */
 
-/// An Observer Over the Complete Lines Its Source Files Gain; Each Sample Answers the Number of Pattern Hits.
+/// An observer over the complete lines its source files gain; each sample answers the number of pattern hits.
 ///
-/// Lines decode lossily as UTF-8. By default every hit of a `PATTERNS` regular expression becomes one
-/// `<observer>.match` record; override `sample` to handle the lines another way.
-pub trait TextObserver: Sampling<Row = i64> + Sized {
-    /// Pattern Names With the Regular Expressions Searched in Every Line.
+/// Lines decode lossily as UTF-8. By default every hit of a `PATTERNS` regular expression becomes one record of
+/// `matches()`; override `sample` to handle the lines another way.
+pub trait TextObserver: Schedule + Sized {
+    /// The identifier and label of its stream; by default the observer's own name.
+    const IDENTIFIER: Option<&'static str> = None;
+    const LABEL: Option<&'static str> = None;
+    /// Pattern names with the regular expressions searched in every line.
     const PATTERNS: &'static [(&'static str, &'static str)] = &[];
 
-    /// The Files This Observer Follows.
+    /// The files this observer follows.
     fn source(&self) -> Source;
 
-    fn sample(&mut self, ctx: &operations::Context, lines: Vec<Line>) -> impl Future<Output = Result<i64>> {
+    fn sample(&mut self, ctx: &operations::Context, lines: Vec<Line>) -> impl Future<Output = Result<LogHits>> {
         record_matches::<Self>(ctx, lines)
     }
 
-    /// The Record the Plugin Declares for This Observer's Hits.
-    fn matches() -> Record<LogMatch> {
-        Record::new(format!("{}.match", Self::identifier()), format!("{} Match", stream::label::<Self>()))
+    /// The hits this observer samples, as in `DeviceLog::stream().field(LogHits::hits())`.
+    fn stream() -> Named<LogHits> {
+        let label = Self::LABEL.map_or_else(authoring::type_label::<Self>, str::to_owned);
+        LogHits::named(label, Self::IDENTIFIER.map_or_else(|| authoring::code_name::<Self>(false), str::to_owned))
+    }
+
+    /// The matches this observer writes, as in `ctx.records(DeviceLog::matches())`.
+    fn matches() -> Named<LogMatch> {
+        let stream = Self::stream();
+        LogMatch::named(format!("{} Match", stream.label()), format!("{}.match", stream.identifier()))
     }
 }
 
-/// An Observer Over the Bytes Its One Source File Gained Since the Previous Sample.
-pub trait BinaryObserver: Sampling + Sized {
-    /// The One File This Observer Follows: a Path Without Includes, or `newest()` of One Include.
+/// An observer over the bytes its one source file gained since the previous sample.
+pub trait BinaryObserver: Schedule + Sized {
+    type Streams: Streams;
+
+    /// The streams this observer feeds; override it to feed `Rail::named(...)` instead of `Rail::stream()`.
+    fn streams() -> <Self::Streams as Streams>::Names {
+        Self::Streams::names()
+    }
+
+    /// The one file this observer follows: a path without includes, or `newest()` of one include.
     fn source(&self) -> Source;
 
-    fn sample(&mut self, ctx: &operations::Context, data: Bytes) -> impl Future<Output = Result<Self::Row>>;
+    fn sample(&mut self, ctx: &operations::Context, data: Bytes) -> impl Future<Output = Result<Self::Streams>>;
 }
 
 /* === Implementations === */
@@ -173,6 +199,53 @@ impl ::harmos::Message for LogMatch {
 }
 
 impl crate::Message for LogMatch {}
+
+// Written Out Because a Derived Row Has No Map Field.
+impl Row for LogMatch {
+    const IDENTIFIER: Option<&'static str> = None;
+    const LABEL: Option<&'static str> = None;
+    const FIELDS: &'static [RowField] = &[
+        RowField {
+            identifier: "pattern",
+            label: "Pattern",
+            unit: "",
+        },
+        RowField {
+            identifier: "file",
+            label: "File",
+            unit: "",
+        },
+        RowField {
+            identifier: "line",
+            label: "Line",
+            unit: "",
+        },
+        RowField {
+            identifier: "groups",
+            label: "Groups",
+            unit: "",
+        },
+    ];
+    const RECORD: bool = true;
+}
+
+impl Record for LogMatch {}
+
+impl LogMatch {
+    pub fn pattern() -> DataExpression {
+        Self::reference("pattern")
+    }
+    pub fn file() -> DataExpression {
+        Self::reference("file")
+    }
+    pub fn line() -> DataExpression {
+        Self::reference("line")
+    }
+    /// The named groups; `groups().detail("code")` reads one.
+    pub fn groups() -> DataExpression {
+        Self::reference("groups")
+    }
+}
 
 impl Follow {
     fn new(retired: &Retired) -> Self {
@@ -229,10 +302,10 @@ impl Lines {
     }
 }
 
-impl<T: TextObserver> Sampling for Text<T> {
-    type Row = i64;
+impl<T: TextObserver> Schedule for Text<T> {
     const INTERVAL: Duration = T::INTERVAL;
     const INTERVAL_SETTING: &'static str = T::INTERVAL_SETTING;
+    const STRICT: bool = T::STRICT;
 
     async fn close(&mut self) -> Result<()> {
         self.follow.retire()?;
@@ -241,17 +314,19 @@ impl<T: TextObserver> Sampling for Text<T> {
 }
 
 impl<T: TextObserver> Observer for Text<T> {
-    async fn sample(&mut self, ctx: &operations::Context) -> Result<i64> {
+    type Streams = LogHits;
+
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<LogHits> {
         let chunks = self.follow.read(ctx, || self.observer.source()).await?;
         let lines = self.lines.split(chunks);
         self.observer.sample(ctx, lines).await
     }
 }
 
-impl<T: BinaryObserver> Sampling for Binary<T> {
-    type Row = T::Row;
+impl<T: BinaryObserver> Schedule for Binary<T> {
     const INTERVAL: Duration = T::INTERVAL;
     const INTERVAL_SETTING: &'static str = T::INTERVAL_SETTING;
+    const STRICT: bool = T::STRICT;
 
     async fn close(&mut self) -> Result<()> {
         self.follow.retire()?;
@@ -260,7 +335,9 @@ impl<T: BinaryObserver> Sampling for Binary<T> {
 }
 
 impl<T: BinaryObserver> Observer for Binary<T> {
-    async fn sample(&mut self, ctx: &operations::Context) -> Result<T::Row> {
+    type Streams = T::Streams;
+
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<T::Streams> {
         let chunks = self.follow.read(ctx, || self.observer.source()).await?;
         let data = chunks.into_iter().map(|chunk| chunk.data).collect::<Vec<_>>().concat();
         self.observer.sample(ctx, Bytes::from(data)).await
@@ -273,7 +350,7 @@ impl<T: BinaryObserver> Observer for Binary<T> {
 pub(crate) fn text_observer<T: TextObserver + Default>(retired: &Retired) -> Result<(Sampler, stream::Registration)> {
     patterns::<T>()?;
     let retired = retired.clone();
-    stream::observer(T::identifier(), stream::label::<T>(), move || Text {
+    stream::observer(T::stream(), move || Text {
         observer: T::default(),
         follow: Follow::new(&retired),
         lines: Lines::default(),
@@ -287,11 +364,11 @@ pub(crate) fn binary_observer<T: BinaryObserver + Default>(retired: &Retired) ->
     if !source.include.is_empty() && !(source.newest && source.include.len() == 1) {
         return Err(Error::Invalid(format!(
             "Declare Binary Observer {}: Give It One File, a Path Without Includes or newest With One Include",
-            T::identifier()
+            authoring::type_label::<T>()
         )));
     }
     let retired = retired.clone();
-    stream::observer(T::identifier(), stream::label::<T>(), move || Binary {
+    stream::observer(T::streams(), move || Binary {
         observer: T::default(),
         follow: Follow::new(&retired),
     })
@@ -300,9 +377,9 @@ pub(crate) fn binary_observer<T: BinaryObserver + Default>(retired: &Retired) ->
 /* === Private Functions === */
 
 /// Record One `LogMatch` per Pattern Hit, With the Named Groups That Took Part, and Count the Hits.
-async fn record_matches<T: TextObserver>(ctx: &operations::Context, lines: Vec<Line>) -> Result<i64> {
+async fn record_matches<T: TextObserver>(ctx: &operations::Context, lines: Vec<Line>) -> Result<LogHits> {
     if lines.is_empty() {
-        return Ok(0);
+        return Ok(LogHits { hits: 0 });
     }
     let (patterns, record) = (patterns::<T>()?, T::matches());
     let mut hits = 0;
@@ -320,11 +397,11 @@ async fn record_matches<T: TextObserver>(ctx: &operations::Context, lines: Vec<L
                 line: line.text.clone(),
                 groups,
             };
-            ctx.record(&record, hit).await?;
+            ctx.record_as(&record, hit).await?;
             hits += 1;
         }
     }
-    Ok(hits)
+    Ok(LogHits { hits })
 }
 
 /// Each Text Observer Type's Patterns, Compiled Once.
@@ -338,7 +415,10 @@ fn patterns<T: TextObserver>() -> Result<Patterns> {
         .iter()
         .map(|&(name, pattern)| {
             Regex::new(pattern).map(|regex| (name, regex)).map_err(|error| {
-                Error::Invalid(format!("Declare Text Observer {}: Supply a Valid Regular Expression for {name}: {error}", T::identifier()))
+                Error::Invalid(format!(
+                    "Declare Text Observer {}: Supply a Valid Regular Expression for {name}: {error}",
+                    T::stream().identifier()
+                ))
             })
         })
         .collect::<Result<Patterns>>()?;
@@ -356,9 +436,15 @@ fn poisoned() -> Error {
 mod tests {
     use super::{BinaryObserver, Bytes, LINE_LIMIT_BYTES, Lines, LogMatch, TextObserver};
     use crate::plugin::FollowedChunk;
-    use crate::plugin::PluginStream;
-    use crate::templates::{Line, Sampling};
+    use crate::stream::{ObserverType, Schedule};
+    use crate::templates::Line;
     use crate::{CaptureGapReason, Plugin, RecordContracts, Result, Source, operations};
+
+    #[derive(dokime::Stream)]
+    struct TraceSize {
+        #[dokime(label = "Size", unit = "B")]
+        size: u64,
+    }
 
     #[derive(Default)]
     struct HTTPErrorLogObserver;
@@ -369,9 +455,7 @@ mod tests {
     #[derive(Default)]
     struct TraceObserver;
 
-    impl Sampling for HTTPErrorLogObserver {
-        type Row = i64;
-    }
+    impl Schedule for HTTPErrorLogObserver {}
 
     impl TextObserver for HTTPErrorLogObserver {
         const PATTERNS: &'static [(&'static str, &'static str)] = &[("error", r"ERROR (?P<code>\d+)")];
@@ -384,9 +468,7 @@ mod tests {
         }
     }
 
-    impl Sampling for BrokenObserver {
-        type Row = i64;
-    }
+    impl Schedule for BrokenObserver {}
 
     impl TextObserver for BrokenObserver {
         const PATTERNS: &'static [(&'static str, &'static str)] = &[("open", "(")];
@@ -396,11 +478,11 @@ mod tests {
         }
     }
 
-    impl Sampling for TraceObserver {
-        type Row = i64;
-    }
+    impl Schedule for TraceObserver {}
 
     impl BinaryObserver for TraceObserver {
+        type Streams = TraceSize;
+
         fn source(&self) -> Source {
             Source {
                 include: vec!["*.bin".into()],
@@ -408,8 +490,8 @@ mod tests {
             }
         }
 
-        async fn sample(&mut self, _: &operations::Context, data: Bytes) -> Result<i64> {
-            Ok(data.len() as i64)
+        async fn sample(&mut self, _: &operations::Context, data: Bytes) -> Result<TraceSize> {
+            Ok(TraceSize { size: data.len() as u64 })
         }
     }
 
@@ -458,7 +540,7 @@ mod tests {
     fn text_observers_declare_their_match_record_under_the_python_identity() -> Result<()> {
         let declarations = Plugin {
             id: "probe".into(),
-            streams: vec![PluginStream::text_observer::<HTTPErrorLogObserver>()],
+            observers: vec![ObserverType::text::<HTTPErrorLogObserver>()],
             ..Plugin::of::<()>("1.0.0")
         }
         .declarations()?;
@@ -474,7 +556,7 @@ mod tests {
         assert!(
             Plugin {
                 id: "probe".into(),
-                streams: vec![PluginStream::text_observer::<BrokenObserver>()],
+                observers: vec![ObserverType::text::<BrokenObserver>()],
                 ..Plugin::of::<()>("1.0.0")
             }
             .declarations()
@@ -488,7 +570,7 @@ mod tests {
         assert!(
             Plugin {
                 id: "probe".into(),
-                streams: vec![PluginStream::binary_observer::<TraceObserver>()],
+                observers: vec![ObserverType::binary::<TraceObserver>()],
                 ..Plugin::of::<()>("1.0.0")
             }
             .declarations()

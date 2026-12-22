@@ -22,6 +22,7 @@ mod wire {
 mod authoring;
 mod capture;
 pub mod client;
+mod columns;
 mod configuration;
 mod context;
 mod data;
@@ -40,8 +41,8 @@ pub mod pages;
 pub mod plugin;
 pub mod prelude;
 mod prompt;
-mod record;
 mod resource;
+mod rows;
 mod stream;
 mod suite;
 pub mod sync;
@@ -61,7 +62,7 @@ pub use client::{
 pub use client::{PAIRING_BYTES, Pairing, RegisteredPlugin, ResultStatus};
 use context::Context;
 pub use data::FromValue;
-pub use dokime_derive::{Message, Parameters, Record, Row};
+pub use dokime_derive::{Message, Parameters, Record, Stream};
 pub use dokime_protocol::documents;
 pub use dokime_protocol::parameters;
 pub use exports::*;
@@ -69,8 +70,7 @@ pub use operations::{OperationPolicy, RetryPolicy, Setting, SettingKind, Setting
 pub use payload::Payload;
 
 pub use plugin::Plugin;
-use record::Record;
-use stream::Stream;
+pub use rows::{Named, Record, RecordType, Row, RowField, Stream};
 pub use suite::Suite;
 
 /* === Imports === */

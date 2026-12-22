@@ -1131,7 +1131,7 @@ async fn live_histograms_at_filtered_records_fold_new_records_into_what_one_read
     execution.catalog = catalog.encode_to_vec();
     store.create(&execution)?;
     store.open_stream("execution", "readings")?;
-    let sampled = FieldReference::new("readings").field("value").at("status");
+    let sampled = FieldReference::new("readings").field("value").at("status", None);
     let request = PlotRequest {
         x_expression: Some(sampled.clone()),
         filters: vec![PlotFilter {
@@ -1793,7 +1793,7 @@ async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<
     store.create(&execution)?;
     store.open_stream("execution", "readings")?;
 
-    let sampled = FieldReference::new("readings").field("value").at("status");
+    let sampled = FieldReference::new("readings").field("value").at("status", None);
     for (rows, source_ns, count) in [
         (vec![(1, None, None)], 2, 0),
         (vec![(3, Some(10), None), (4, None, Some(20))], 5, 1),
@@ -1835,7 +1835,7 @@ async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<
     }
 
     // Check Independent Fields and Ordinary Stream Attachments
-    for expression in [FieldReference::new("readings").field("other"), FieldReference::new("readings").field("other").at("status")] {
+    for expression in [FieldReference::new("readings").field("other"), FieldReference::new("readings").field("other").at("status", None)] {
         let filters = [PlotFilter {
             expression: Some(expression),
             operator: FilterOperator::Exists as i32,
@@ -1903,13 +1903,13 @@ async fn telemetry_at_records_leaves_out_samples_older_than_the_tolerance() -> R
             .await?;
     }
     let cut = store.cut("execution")?;
-    let held = FieldReference::new("readings").field("value").at("status");
+    let held = |milliseconds: Option<u64>| FieldReference::new("readings").field("value").at("status", milliseconds.map(Duration::from_millis));
     for (expression, count) in [
-        (held.clone(), 3),
-        (held.clone().within_s(0.5), 2),
-        (held.clone().within_s(0.0), 0),
+        (held(None), 3),
+        (held(Some(500)), 2),
+        (held(Some(0)), 0),
         // Arithmetic and Every Plot of the Same Stream Keep Their Own Tolerance.
-        (held.clone().within_s(0.2) - held.within_s(0.5), 1),
+        (held(Some(200)) - held(Some(500)), 1),
     ] {
         assert_eq!(store.document_value(&cut, &expression.count())?.kind, Some(value::Kind::Integer(count)));
     }
@@ -1973,7 +1973,7 @@ async fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> R
             )
             .await?;
     }
-    let expression = FieldReference::new("readings").field("value").at("status").sum();
+    let expression = FieldReference::new("readings").field("value").at("status", None).sum();
     let live = store.document_value(&store.cut("execution")?, &expression)?;
     assert_eq!(live.kind, Some(value::Kind::UnsignedInteger(2_499_997)));
     store.close_streams("execution")?;

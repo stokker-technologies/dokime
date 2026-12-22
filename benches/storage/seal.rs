@@ -306,7 +306,7 @@ fn document() -> Document {
             reports::plot(
                 format!("{stream}.events"),
                 Histogram {
-                    y: vec![Trace::from(value(&stream).at("event"))],
+                    y: vec![Trace::from(value(&stream).at("event", None))],
                     ..Default::default()
                 },
             ),
@@ -369,8 +369,8 @@ fn document() -> Document {
                     reports::plot(
                         "position.events".into(),
                         Xy {
-                            x: Some(position.field("x").at("event")),
-                            y: vec![Trace::from(position.field("y").at("event"))],
+                            x: Some(position.field("x").at("event", None)),
+                            y: vec![Trace::from(position.field("y").at("event", None))],
                             ..Default::default()
                         },
                     ),

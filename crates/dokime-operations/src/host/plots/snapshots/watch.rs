@@ -617,7 +617,7 @@ mod tests {
             plot(
                 "sampled",
                 PlotRequest {
-                    y_expressions: vec![FieldReference::new("c").field("value").at("event")],
+                    y_expressions: vec![FieldReference::new("c").field("value").at("event", None)],
                     ..Default::default()
                 },
             ),

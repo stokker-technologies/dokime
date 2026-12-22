@@ -408,7 +408,7 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let sampled = FieldReference::new("readings").field("value").at("status");
+        let sampled = FieldReference::new("readings").field("value").at("status", None);
         for sealed in [false, true] {
             if sealed {
                 store.close_streams("sampled-execution").unwrap();

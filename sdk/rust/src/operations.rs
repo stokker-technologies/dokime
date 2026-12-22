@@ -21,7 +21,7 @@ pub use ::harmos::plugin::StateHandle;
 /* === Imports === */
 
 // Standard Library Imports
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 // Third Party Imports
 use ::harmos::{OperationInput, plugin};
@@ -32,7 +32,7 @@ use prost_types::Timestamp;
 use crate::context::{self, Executions};
 use crate::plugin::HostRoot;
 use crate::templates::Environment;
-use crate::{Payload, Record, Result};
+use crate::{Named, Record, Result};
 
 /* === Constants === */
 
@@ -203,12 +203,6 @@ impl From<OperationPolicy> for model::OperationPolicy {
 }
 
 impl Context {
-    /// Bind a Library Collection Invocation to the Same Author State as the Plugin.
-    pub fn from_collection<T: Send + Sync + 'static>(transport: &plugin::Context, state: T) -> Result<Self> {
-        let executions = Executions::new(Arc::new(state), HashSet::new());
-        Self::invocation(transport, &executions)
-    }
-
     pub(crate) fn from_inner(inner: context::Context) -> Self {
         Self { inner }
     }
@@ -259,8 +253,13 @@ impl Context {
     pub async fn delete_secret(&self, identifier: &str) -> Result<()> {
         self.inner.delete_secret(identifier).await
     }
-    pub async fn record<T: Payload>(&self, record: &Record<T>, value: T) -> Result<u64> {
-        self.inner.record(record, value).await
+    /// Write one record, as in `ctx.record(Trip { reason: reading.fault })`.
+    pub async fn record<T: Record>(&self, value: T) -> Result<u64> {
+        self.inner.record(value).await
+    }
+    /// Write one record of a type declared with `named`.
+    pub async fn record_as<T: Record>(&self, record: &Named<T>, value: T) -> Result<u64> {
+        self.inner.record_as(record, value).await
     }
     pub async fn resource<T: Resource>(&self) -> Result<Arc<T>> {
         self.inner.resources.get::<T>(self).await

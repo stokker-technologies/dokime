@@ -16,13 +16,13 @@
 pub use crate::capture::{Capture, Interval};
 pub use crate::client::queries::{RecordRow, SampleRow};
 pub use crate::context::{Context, RecordsQuery, StatisticsQuery};
-pub use crate::follow::{BinaryObserver, Bytes, Line, LogMatch, TextObserver};
+pub use crate::follow::{BinaryObserver, Bytes, Line, LogHits, LogMatch, TextObserver};
 pub use crate::inputs::File;
 pub use crate::operation::Handler;
 pub use crate::prompt::{Prompt, Question};
-pub use crate::record::Record;
-pub use crate::stream::{Observer, Producer, Sampling, Stream, WindowObserver};
-pub use crate::template::{Criterion, Materializer, Step, Template, TemplateParameters, TemplateRecord, TemplateStream};
+pub use crate::rows::{Named, Record, RecordType, Row, Stream};
+pub use crate::stream::{Observer, ObserverType, Producer, Rows, Schedule, Streams, WindowObserver};
+pub use crate::template::{Criterion, Materializer, Step, Template, TemplateParameters, TemplateStream};
 pub use crate::{CaptureGapReason, Source};
 
 /* === Imports === */
@@ -90,33 +90,12 @@ pub struct Environment {
 }
 
 #[derive(Default)]
-pub struct RecordAppendOptions {
-    pub request_id: Option<String>,
-}
-
-#[derive(Default)]
-pub struct ProgressSetOptions {
-    pub request_id: Option<String>,
-}
-
-#[derive(Default)]
-pub struct LogAppendOptions {
-    pub request_id: Option<String>,
-}
-
-#[derive(Default)]
 pub struct TraceabilitySetOptions {
-    pub request_id: Option<String>,
     pub label: String,
     pub source: String,
     pub unit: String,
     /// The heading the entry is shown under.
     pub section: String,
-}
-
-#[derive(Default)]
-pub struct DocumentAppendOptions {
-    pub request_id: Option<String>,
 }
 
 /* === Enums === */

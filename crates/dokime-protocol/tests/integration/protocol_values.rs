@@ -188,7 +188,7 @@ fn composed_plot_values_produce_canonical_document_messages() {
     assert_eq!(model::Plot::from(pie).hole, Some(0.5));
     assert_eq!(model::Plot::from(sigma).interval, Some(XyInterval::Sigma as i32));
     let stable = documents::Contour {
-        id: "stable".into(),
+        identifier: "stable".into(),
         y: vec![documents::Trace {
             z: Some(scan.field("temperature") * 2.0),
             ..Default::default()

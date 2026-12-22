@@ -20,14 +20,14 @@ mod types;
 
 /* === Re-Exports === */
 
-pub use crate::follow::{BinaryObserver, Bytes, Line, LogMatch, TextObserver};
+pub use crate::follow::{BinaryObserver, Bytes, Line, LogHits, LogMatch, TextObserver};
 pub use crate::operation::Handler;
 pub use crate::prompt::{Prompt, Question};
-pub use crate::record::Record;
-pub use crate::stream::{Observer, Producer, Sampling, Stream, WindowObserver};
+pub use crate::rows::{Named, Record, RecordType, Row, Stream};
+pub use crate::stream::{Observer, ObserverType, Producer, Rows, Schedule, Streams, WindowObserver};
 pub use crate::suite::Suite;
-pub use crate::template::{Criterion, Materializer, Step, Template, TemplateParameters, TemplateRecord, TemplateStream};
-pub use ::harmos::plugin::{Collection, CollectionOutput, Publisher, Window};
+pub use crate::template::{Criterion, Materializer, Step, Template, TemplateParameters, TemplateStream};
+pub use ::harmos::plugin::{Publisher, Window};
 pub use types::*;
 include!("host_exports.rs");
 
@@ -36,7 +36,7 @@ include!("host_exports.rs");
 // Standard Library Imports
 use std::{
     any::{Any, TypeId},
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     env, error,
     marker::PhantomData,
     mem,
@@ -58,13 +58,14 @@ use crate::operations;
 use crate::pages::Page;
 use crate::requests::Request;
 use crate::resource::{Resource, Resources};
+use crate::rows::StreamType;
 use crate::stream::{self, Sampler};
 use crate::sync::SyncStore;
 use crate::template::validate_names;
 use crate::testing::Selected;
 pub use crate::traceability::Traceability;
-use crate::{Declarations, Error, Lane, Message, Metadata, Payload, RecordContract, Result, Value};
-use crate::{PromptDefinitions, RecordContracts, Suites};
+use crate::{Declarations, Error, Lane, Metadata, Result, Value};
+use crate::{PromptDefinitions, RecordContracts, StreamContracts, Suites};
 use crate::{Setting, SettingDeclaration};
 use crate::{authoring, client, configuration, follow};
 
@@ -97,8 +98,12 @@ pub struct Plugin {
     pub finalize: Option<Lifecycle>,
     pub suites: Vec<Suite>,
     pub operations: Vec<Operation>,
-    pub records: Vec<PluginRecord>,
-    pub streams: Vec<PluginStream>,
+    /// The records this plugin writes outside templates and observers.
+    pub records: Vec<RecordType>,
+    /// The observers it feeds streams from beside those its templates list.
+    pub observers: Vec<ObserverType>,
+    /// The streams it publishes itself.
+    pub streams: Vec<Producer>,
     pub lanes: Vec<Lane>,
     pub resources: Vec<PluginResource>,
     pub settings: Vec<Setting>,
@@ -117,16 +122,6 @@ pub struct State(Arc<dyn Any + Send + Sync>);
 /// A plugin initialize or finalize hook.
 pub struct Lifecycle(Box<dyn FnOnce(&'static str) -> stream::Registration + Send>);
 
-/// A record type the plugin writes outside templates.
-pub struct PluginRecord(Box<dyn FnOnce(Assembled) -> Assembled + Send>);
-
-/// A plugin stream: a typed stream, a collection or an observer.
-pub struct PluginStream {
-    // An Observer's Local Stream and Type, So Templates Sharing It Register It Once.
-    observer: Option<(String, TypeId)>,
-    apply: Box<dyn FnOnce(Assembled) -> Assembled + Send>,
-}
-
 /// A plugin-lived resource type.
 pub struct PluginResource(Box<dyn FnOnce(Assembled) -> Assembled + Send>);
 
@@ -142,13 +137,14 @@ struct Assembly {
     state: Arc<dyn Any + Send + Sync>,
     failure: Option<FailureMapper>,
     requirements: Vec<&'static str>,
-    samplers: Vec<Sampler>,
+    // Each Stream the Plugin Feeds, With the Observer Type Behind an Observed One.
+    streams: Vec<StreamType>,
     observed: HashMap<String, TypeId>,
+    samplers: Vec<Sampler>,
     follows: follow::Retired,
-    collections: bool,
     dependencies: Vec<DependencyRegistration>,
     suites: Vec<crate::suite::Bound>,
-    records: Vec<RecordContract>,
+    records: Vec<RecordType>,
     settings: Vec<SettingDeclaration>,
     resources: Resources,
     secrets: Vec<SecretDeclaration>,
@@ -240,10 +236,10 @@ impl Assembled {
                 state: Arc::new(()),
                 failure: None,
                 requirements: Vec::new(),
-                samplers: Vec::new(),
+                streams: Vec::new(),
                 observed: HashMap::new(),
+                samplers: Vec::new(),
                 follows: follow::Retired::default(),
-                collections: false,
                 dependencies: Vec::new(),
                 suites: Vec::new(),
                 records: Vec::new(),
@@ -289,30 +285,47 @@ impl Assembled {
         self
     }
 
-    fn record<T: Payload>(mut self, record: Record<T>) -> Self {
-        self.assembly.records.push(record.definition);
-        self.assembly.dependencies.push(Box::new(|registrar| registrar.register(native::Descriptor::<T::Message>::new())));
+    /// Declare a Record Once, However Many Observers Write It.
+    fn record(mut self, record: RecordType) -> Self {
+        let known = |known: &RecordType| known.identifier() == record.identifier() && known.contract.message == record.contract.message;
+        if !self.assembly.records.iter().any(known) {
+            self.assembly.dependencies.push(Box::new(record.register));
+            self.assembly.records.push(record);
+        }
         self
     }
-    // Register the Observers the Suite's Templates Declare, Once Each, Beside the Plugin's Own.
+    // Register the Observers the Suite's Templates List, Once Each, Beside the Plugin's Own.
     fn suite(mut self, suite: Suite) -> Self {
         let mut bound = suite.bind();
-        let declared = bound.templates.iter_mut().flat_map(|template| mem::take(&mut template.declared)).collect::<Vec<_>>();
+        let observers = bound.templates.iter_mut().flat_map(|template| mem::take(&mut template.observers)).collect::<Vec<_>>();
         self.assembly.suites.push(bound);
-        declared.into_iter().fold(self, Assembled::stream_declaration)
+        observers.into_iter().fold(self, Assembled::observer)
     }
-    fn stream_declaration(mut self, stream: PluginStream) -> Self {
-        if let Some((identifier, kind)) = stream.observer {
-            match self.assembly.observed.insert(identifier.clone(), kind) {
-                Some(existing) if existing == kind => return self,
-                Some(_) => {
-                    self.assembly.errors.push(format!("Declare Observer {identifier}: Give Each Stream a Unique Identifier"));
-                    return self;
-                }
-                None => {}
+    fn observer(mut self, observer: ObserverType) -> Self {
+        let assembly = &mut self.assembly;
+        if observer.streams.iter().all(|stream| assembly.observed.get(&stream.identifier) == Some(&observer.kind)) {
+            return self;
+        }
+        for stream in &observer.streams {
+            if assembly.observed.insert(stream.identifier.clone(), observer.kind).is_some() {
+                assembly.errors.push(format!("Declare Observer of {}: Feed Each Stream From One Observer", stream.identifier));
+                return self;
             }
         }
-        (stream.apply)(self)
+        match (observer.declare)(&assembly.follows) {
+            Ok((sampler, registration)) => {
+                assembly.streams.extend(observer.streams);
+                assembly.samplers.push(sampler);
+                assembly.registrations.push(registration);
+            }
+            Err(error) => assembly.errors.push(error.to_string()),
+        }
+        observer.records.into_iter().fold(self, Assembled::record)
+    }
+    fn producer(mut self, producer: Producer) -> Self {
+        self.assembly.streams.push(producer.stream);
+        self.assembly.registrations.push(producer.register);
+        self
     }
     fn lane(mut self, lane: Lane) -> Self {
         self.assembly.lanes.push(lane);
@@ -340,52 +353,6 @@ impl Assembled {
         self.assembly.secrets.push(secret);
         self
     }
-    fn stream<T: Message>(mut self, stream: Stream<T>) -> Self {
-        self.assembly.registrations.push(stream.registration());
-        self
-    }
-    /// Feed Several Streams From One Measurement per Tick, Only While One of Them Has a Listener.
-    fn collection(mut self, collection: Collection) -> Self {
-        self.assembly.collections = true;
-        self.assembly.registrations.push(Box::new(move |plugin, _, _| plugin.register(|registrar| registrar.register(collection))));
-        self
-    }
-    /// Register Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
-    fn observer<T: Observer + Default>(self) -> Self {
-        self.declare(stream::observer(T::identifier(), stream::label::<T>(), T::default))
-    }
-    /// Register Text Observer Type `T` and Its `<observer>.match` Record; Templates Select Its Stream With `uses_observer::<T>()`.
-    fn text_observer<T: TextObserver + Default>(self) -> Self {
-        let declared = follow::text_observer::<T>(&self.assembly.follows);
-        self.record(T::matches()).declare(declared)
-    }
-    /// Register Binary Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
-    fn binary_observer<T: BinaryObserver + Default>(self) -> Self {
-        let declared = follow::binary_observer::<T>(&self.assembly.follows);
-        self.declare(declared)
-    }
-    /// Register Window Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
-    fn window_observer<T: WindowObserver + Default>(self) -> Self {
-        self.window_observer_as(T::identifier(), stream::label::<T>(), T::default)
-    }
-    /// Register One of Many Streams Sharing Window Observer Type `T`, Like Python's Observer Classes Built per Stream.
-    ///
-    /// Templates select each with `uses_stream` and its qualified identifier.
-    fn window_observer_as<T: WindowObserver>(
-        self, identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
-    ) -> Self {
-        self.declare(stream::window_observer(identifier.into(), label.into(), create))
-    }
-    fn declare(mut self, declared: Result<(Sampler, stream::Registration)>) -> Self {
-        match declared {
-            Ok((sampler, registration)) => {
-                self.assembly.samplers.push(sampler);
-                self.assembly.registrations.push(registration);
-            }
-            Err(error) => self.assembly.errors.push(error.to_string()),
-        }
-        self
-    }
     // Select One Template and What an In-Process Host Needs to Run It.
     pub(crate) fn into_testing(self, template: &str) -> Result<Selected> {
         let this = self.with_requirements();
@@ -396,7 +363,7 @@ impl Assembled {
         if !self.assembly.errors.is_empty() {
             return Err(Error::Invalid(self.assembly.errors.join("; ")));
         }
-        self.selected_observers()?;
+        self.selected_streams()?;
         let mut selected = Vec::new();
         for suite in self.assembly.suites {
             selected.extend(suite.templates.into_iter().filter(|candidate| candidate.id() == template));
@@ -406,19 +373,14 @@ impl Assembled {
         }
         let template = selected.remove(0);
         let prompts = template.prompts.clone();
-        let template = template.parts(&self.assembly.identifier)?;
+        let records = bind_records(&self.assembly.identifier, &mut self.assembly.records);
+        let template = template.parts(&self.assembly.identifier, &records)?;
         let mut samplers = self.assembly.samplers;
-        for sampler in &mut samplers {
-            sampler.stream = authoring::plugin_member(&self.assembly.identifier, &sampler.stream);
-        }
-        let needs_collection = template.case.streams.iter().any(|stream| !samplers.iter().any(|sampler| &sampler.stream == stream));
-        if self.assembly.collections && needs_collection {
-            return Err(Error::Invalid(
-                "Test Collection Streams: Register the Plugin With a Product Host to Use Library-Owned Windows".into(),
-            ));
+        for stream in samplers.iter_mut().flat_map(|sampler| &mut sampler.streams) {
+            stream.identifier = authoring::plugin_member(&self.assembly.identifier, &stream.identifier);
         }
         Ok(Selected {
-            records: bind_records(&self.assembly.identifier, &mut self.assembly.records),
+            records,
             plugin: self.assembly.identifier,
             template,
             prompts,
@@ -433,19 +395,19 @@ impl Assembled {
         self.with_requirements().assemble()
     }
 
-    /// Refuse a Template Selecting an Observer the Plugin Does Not Register, as Python Does.
-    fn selected_observers(&self) -> Result<()> {
+    /// Refuse a Template Capturing a Plugin Stream That Nothing in the Plugin Feeds.
+    fn selected_streams(&self) -> Result<()> {
         let member = |local: &str| authoring::plugin_member(&self.assembly.identifier, local);
-        let declared = self.assembly.samplers.iter().map(|sampler| member(&sampler.stream)).collect::<HashSet<_>>();
+        let fed = self.assembly.streams.iter().map(|stream| member(&stream.identifier)).collect::<HashSet<_>>();
         let templates = self.assembly.suites.iter().flat_map(|suite| &suite.templates);
-        match templates.flat_map(|template| &template.observers).find(|local| !declared.contains(&member(local))) {
-            Some(missing) => Err(Error::Invalid(format!("Use Observer {missing}: Declare It on the Plugin"))),
+        match templates.flat_map(|template| &template.plugin_streams).find(|local| !fed.contains(&member(local))) {
+            Some(missing) => Err(Error::Invalid(format!("Capture Stream {missing}: Feed It From the Plugin's streams or observers"))),
             None => Ok(()),
         }
     }
 
     fn assemble(self) -> Result<native::Plugin> {
-        self.selected_observers()?;
+        self.selected_streams()?;
         let Assembly {
             identifier,
             metadata,
@@ -453,10 +415,10 @@ impl Assembled {
             state,
             failure,
             requirements: _,
-            samplers: _,
+            streams: fed,
             observed: _,
+            samplers: _,
             follows: _,
-            collections: _,
             dependencies,
             suites,
             mut records,
@@ -488,6 +450,9 @@ impl Assembled {
         let mut prompts = Vec::new();
         for suite in &suites {
             for template in &suite.templates {
+                for record in &template.records {
+                    inner = inner.register(record.register)?;
+                }
                 records.extend(template.records.iter().cloned());
                 prompts.extend(template.prompts.iter().cloned());
             }
@@ -497,10 +462,7 @@ impl Assembled {
             "Suite",
         )?;
         validate_names(suites.iter().flat_map(|suite| suite.templates.iter().map(|template| template.id())), "Template")?;
-        validate_names(
-            records.iter().filter_map(|record| record.metadata.as_ref().map(|metadata| metadata.identifier.as_str())),
-            "Record",
-        )?;
+        validate_names(records.iter().map(RecordType::identifier), "Record")?;
         validate_names(
             prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())),
             "Prompt",
@@ -534,7 +496,7 @@ impl Assembled {
         executions.resources = Arc::new(resources);
         executions.records = record_bindings;
         let mut definitions = Vec::new();
-        let mut streams = HashMap::new();
+        let mut streams = BTreeMap::new();
         for mut suite in suites {
             for template in suite.templates {
                 let (definition, registered) = template.register(&identifier, inner, executions.clone(), &mut streams)?;
@@ -547,7 +509,18 @@ impl Assembled {
             inner = crate::inputs::register(inner, &identifier, &mut definitions)?;
             inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(Suites { suites: definitions }))))?;
         }
+        for stream in fed {
+            let member = authoring::plugin_member(&identifier, &stream.identifier);
+            if streams.insert(member.clone(), stream).is_some() {
+                return Err(Error::Invalid(format!("Declare Stream {member}: Feed It From One Place")));
+            }
+        }
+        if !streams.is_empty() {
+            let streams = streams.into_values().map(|stream| stream.contract(&identifier)).collect();
+            inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(StreamContracts { streams }))))?;
+        }
         if !records.is_empty() {
+            let records = records.into_iter().map(|record| record.contract).collect();
             inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(RecordContracts { records }))))?;
         }
         if !prompts.is_empty() {
@@ -582,6 +555,7 @@ impl Plugin {
             suites: Vec::new(),
             operations: Vec::new(),
             records: Vec::new(),
+            observers: Vec::new(),
             streams: Vec::new(),
             lanes: Vec::new(),
             resources: Vec::new(),
@@ -609,7 +583,7 @@ impl Plugin {
             assembled = assembled.lane(lane);
         }
         for record in self.records {
-            assembled = (record.0)(assembled);
+            assembled = assembled.record(record);
         }
         for resource in self.resources {
             assembled = (resource.0)(assembled);
@@ -620,8 +594,11 @@ impl Plugin {
         for secret in self.secrets {
             assembled = assembled.secret(secret);
         }
-        for stream in self.streams {
-            assembled = assembled.stream_declaration(stream);
+        for producer in self.streams {
+            assembled = assembled.producer(producer);
+        }
+        for observer in self.observers {
+            assembled = assembled.observer(observer);
         }
         for operation in self.operations {
             assembled = assembled.operation(operation);
@@ -719,55 +696,6 @@ impl Lifecycle {
     }
 }
 
-impl<T: Payload> From<Record<T>> for PluginRecord {
-    fn from(record: Record<T>) -> Self {
-        Self(Box::new(move |plugin| plugin.record(record)))
-    }
-}
-
-impl<T: Message> From<Stream<T>> for PluginStream {
-    fn from(stream: Stream<T>) -> Self {
-        Self::new(None, move |plugin| plugin.stream(stream))
-    }
-}
-
-impl From<Collection> for PluginStream {
-    /// Feed several streams from one measurement per tick, only while one of them has a listener.
-    fn from(collection: Collection) -> Self {
-        Self::new(None, move |plugin| plugin.collection(collection))
-    }
-}
-
-impl PluginStream {
-    /// Observer type `T` for a stream no template declares; a template declares its own with `TemplateStream::observer::<T>()`.
-    pub fn observer<T: Observer + Default>() -> Self {
-        Self::new(Some(Self::key::<T>(T::identifier())), Assembled::observer::<T>)
-    }
-    /// Text observer type `T` and its `<observer>.match` record.
-    pub fn text_observer<T: TextObserver + Default>() -> Self {
-        Self::new(Some(Self::key::<T>(T::identifier())), Assembled::text_observer::<T>)
-    }
-    pub fn binary_observer<T: BinaryObserver + Default>() -> Self {
-        Self::new(Some(Self::key::<T>(T::identifier())), Assembled::binary_observer::<T>)
-    }
-    pub fn window_observer<T: WindowObserver + Default>() -> Self {
-        Self::new(Some(Self::key::<T>(T::identifier())), Assembled::window_observer::<T>)
-    }
-    /// One of many streams sharing window observer type `T`.
-    pub fn window_observer_as<T: WindowObserver>(
-        identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
-    ) -> Self {
-        let (identifier, label) = (identifier.into(), label.into());
-        Self::new(Some(Self::key::<T>(identifier.clone())), move |plugin| plugin.window_observer_as(identifier, label, create))
-    }
-    fn new(observer: Option<(String, TypeId)>, apply: impl FnOnce(Assembled) -> Assembled + Send + 'static) -> Self {
-        Self { observer, apply: Box::new(apply) }
-    }
-    fn key<T: 'static>(identifier: String) -> (String, TypeId) {
-        (identifier, TypeId::of::<T>())
-    }
-}
-
 impl PluginResource {
     pub fn of<T: Resource>() -> Self {
         Self(Box::new(Assembled::resource::<T>))
@@ -779,11 +707,11 @@ impl PluginResource {
 /* === Private Functions === */
 
 /// Qualify Every Plugin Record and Map Its Local Name to That Identity, the Same for a Host and a `Harness`.
-fn bind_records(plugin: &str, records: &mut [RecordContract]) -> Arc<HashMap<String, String>> {
-    let bind = |record: &mut RecordContract| {
-        let metadata = record.metadata.as_mut().expect("Record Metadata");
-        let identity = authoring::plugin_member(plugin, &metadata.identifier);
-        (mem::replace(&mut metadata.identifier, identity.clone()), identity)
+fn bind_records(plugin: &str, records: &mut [RecordType]) -> Arc<HashMap<String, String>> {
+    let bind = |record: &mut RecordType| {
+        let local = record.identifier().to_owned();
+        record.rename(|local| authoring::plugin_member(plugin, local));
+        (local, record.identifier().to_owned())
     };
     Arc::new(records.iter_mut().map(bind).collect())
 }
@@ -822,37 +750,6 @@ mod tests {
         model::{Protobuf, lane_declaration},
         schema,
     };
-
-    #[derive(crate::Row)]
-    struct CollectionReading {
-        value: f64,
-    }
-
-    #[derive(crate::Row)]
-    struct CollectionLink {
-        value: u64,
-    }
-
-    #[test]
-    fn native_collections_register_grouped_members_without_product_producers() -> Result<()> {
-        let first = ::harmos::plugin::Stream::<CollectionReading>::new("native.first");
-        let second = ::harmos::plugin::Stream::<CollectionLink>::new("native.second");
-        let collection = ::harmos::plugin::Collection::operation(async |_, _| Ok(()))
-            .stream(first)
-            .stream(second)
-            .every(prost_types::Duration { seconds: 0, nanos: 25_000_000 });
-        let declarations = Plugin {
-            id: "native".into(),
-            streams: vec![collection.into()],
-            ..Plugin::of::<()>("1.0.0")
-        }
-        .declarations()?;
-        assert_eq!(declarations.streams.len(), 2);
-        let group = &declarations.streams[0].collection;
-        assert!(!group.is_empty());
-        assert!(declarations.streams.iter().all(|member| &member.collection == group));
-        Ok(())
-    }
 
     #[test]
     fn metadata_is_contributed_and_a_label_is_required() -> Result<()> {

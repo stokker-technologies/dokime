@@ -203,24 +203,6 @@ impl From<Numbers> for model::Parameter {
     }
 }
 
-impl From<f64> for value::Kind {
-    fn from(value: f64) -> Self {
-        Self::Number(value)
-    }
-}
-
-impl From<u64> for value::Kind {
-    fn from(value: u64) -> Self {
-        Self::UnsignedInteger(value)
-    }
-}
-
-impl From<bool> for value::Kind {
-    fn from(value: bool) -> Self {
-        Self::Boolean(value)
-    }
-}
-
 /* === Public Functions === */
 
 /* === Private Functions === */

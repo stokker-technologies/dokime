@@ -16,14 +16,17 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::ops::{Add, Div, Mul, Sub};
+use std::{
+    ops::{Add, Div, Mul, Sub},
+    time::Duration,
+};
 
 // Third Party Imports
 
 // Local Imports
 use crate::model::{
-    Aggregate, AggregateExpression, ArithmeticExpression, ArithmeticOperator, AtExpression, DataExpression, FieldReference,
-    TransformExpression, Value, data_expression, transform_expression, value,
+    Aggregate, AggregateExpression, ArithmeticExpression, ArithmeticOperator, AtExpression, DataExpression, DocumentFilter, FieldReference,
+    FilterOperator, TransformExpression, Value, data_expression, transform_expression, value,
 };
 
 /* === Constants === */
@@ -48,9 +51,24 @@ macro_rules! arithmetic {
     };
 }
 
+/// Plain Values Written Straight Into a Filter.
+macro_rules! values {
+    ($($source:ty => $kind:ident),+ $(,)?) => {$(
+        impl From<$source> for value::Kind {
+            fn from(value: $source) -> Self {
+                Self::$kind(value.into())
+            }
+        }
+    )+};
+}
+
 /* === Type Aliases === */
 
 /* === Structs === */
+
+/// The record a value is read at or a marker is drawn from: one an SDK declares, or a name decided at run time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordName(pub String);
 
 /* === Enums === */
 
@@ -107,26 +125,58 @@ impl DataExpression {
         self.transform(transform_expression::Kind::Detail(field.into()))
     }
 
-    pub fn time_between(self, record: impl Into<String>) -> Self {
-        self.transform(transform_expression::Kind::TimeBetween(record.into()))
+    pub fn time_between(self, record: impl Into<RecordName>) -> Self {
+        self.transform(transform_expression::Kind::TimeBetween(record.into().0))
     }
 
-    pub fn at(self, record_type: impl Into<String>) -> Self {
+    /// The value held when each record was written, as in `Rail::voltage().at(LoadPoint::record(), None)`; a record
+    /// whose held value is older than `within` is left out.
+    pub fn at(self, record: impl Into<RecordName>, within: impl Into<Option<Duration>>) -> Self {
         self.transform(transform_expression::Kind::At(AtExpression {
-            record_type: record_type.into(),
-            within_s: None,
+            record_type: record.into().0,
+            within_s: within.into().map(|within| within.as_secs_f64()),
         }))
     }
 
-    pub fn within_s(mut self, tolerance_s: f64) -> Self {
-        let Some(data_expression::Kind::Transform(transform)) = self.kind.as_mut() else {
-            panic!("Set Within Seconds: Apply at Before within_s");
-        };
-        let Some(transform_expression::Kind::At(at)) = transform.kind.as_mut() else {
-            panic!("Set Within Seconds: Apply at Before within_s");
-        };
-        at.within_s = Some(tolerance_s);
-        self
+    /// A filter keeping the rows whose value equals this one, as in `LinkChange::event().eq("connected")`.
+    pub fn eq(self, value: impl Into<value::Kind>) -> DocumentFilter {
+        self.filter(FilterOperator::Eq, Some(value.into()))
+    }
+
+    pub fn ne(self, value: impl Into<value::Kind>) -> DocumentFilter {
+        self.filter(FilterOperator::Ne, Some(value.into()))
+    }
+
+    pub fn gt(self, value: impl Into<value::Kind>) -> DocumentFilter {
+        self.filter(FilterOperator::Gt, Some(value.into()))
+    }
+
+    pub fn ge(self, value: impl Into<value::Kind>) -> DocumentFilter {
+        self.filter(FilterOperator::Ge, Some(value.into()))
+    }
+
+    pub fn lt(self, value: impl Into<value::Kind>) -> DocumentFilter {
+        self.filter(FilterOperator::Lt, Some(value.into()))
+    }
+
+    pub fn le(self, value: impl Into<value::Kind>) -> DocumentFilter {
+        self.filter(FilterOperator::Le, Some(value.into()))
+    }
+
+    pub fn contains(self, value: impl Into<value::Kind>) -> DocumentFilter {
+        self.filter(FilterOperator::Contains, Some(value.into()))
+    }
+
+    pub fn exists(self) -> DocumentFilter {
+        self.filter(FilterOperator::Exists, None)
+    }
+
+    fn filter(self, operator: FilterOperator, value: Option<value::Kind>) -> DocumentFilter {
+        DocumentFilter {
+            expression: Some(self),
+            operator: operator as i32,
+            value: value.map(|kind| Value { kind: Some(kind) }),
+        }
     }
 
     pub fn at_record(&self) -> Option<&AtExpression> {
@@ -337,6 +387,19 @@ impl From<f64> for DataExpression {
     }
 }
 
+impl From<&str> for RecordName {
+    fn from(name: &str) -> Self {
+        Self(name.into())
+    }
+}
+
+impl From<String> for RecordName {
+    fn from(name: String) -> Self {
+        Self(name)
+    }
+}
+
+values!(f64 => Number, i32 => Integer, i64 => Integer, u32 => UnsignedInteger, u64 => UnsignedInteger, bool => Boolean, &str => Text, String => Text);
 arithmetic!(Add, add, Add);
 arithmetic!(Sub, sub, Subtract);
 arithmetic!(Mul, mul, Multiply);
@@ -356,9 +419,9 @@ mod tests {
     #[test]
     fn at_wire_preserves_optional_tolerance_and_owned_operands() {
         let input = FieldReference::new("readings").field("value").label("Distance");
-        let sampled = input.clone().at("status");
+        let sampled = input.clone().at("status", None);
         assert_eq!(sampled.at_record().unwrap().within_s, None);
-        let bounded = sampled.clone().within_s(0.5);
+        let bounded = input.clone().at("status", Duration::from_millis(500));
         let decoded = DataExpression::decode(bounded.encode_to_vec().as_slice()).unwrap();
         assert_eq!(decoded.at_record().unwrap().within_s, Some(0.5));
         assert_eq!(decoded.at_record().unwrap().record_type, "status");
@@ -368,7 +431,11 @@ mod tests {
         assert!(sampled.validate().is_ok());
         assert!(bounded.validate().is_ok());
         for refused in [-0.5, f64::NAN, f64::INFINITY] {
-            assert!(sampled.clone().within_s(refused).validate().unwrap_err().contains("Zero or More Seconds"));
+            let at = AtExpression {
+                record_type: "status".into(),
+                within_s: Some(refused),
+            };
+            assert!(input.clone().transform(transform_expression::Kind::At(at)).validate().unwrap_err().contains("Zero or More Seconds"));
         }
     }
 
@@ -385,11 +452,22 @@ mod tests {
                 label: "Invalid Sample".into(),
                 kind: Some(source),
             }
-            .at("status");
+            .at("status", None);
             let error = expression.validate().unwrap_err();
             assert!(error.contains("Invalid Sample"));
             assert!(error.contains("Telemetry Source"));
         }
-        assert!(FieldReference::new("readings").field("value").at("status").at("status").validate().is_err());
+        assert!(FieldReference::new("readings").field("value").at("status", None).at("status", None).validate().is_err());
+    }
+
+    #[test]
+    fn comparisons_build_document_filters() {
+        let event = FieldReference::new("link_change").record("event");
+        let filter = event.clone().eq("connected");
+        assert_eq!(filter.expression, Some(event.clone()));
+        assert_eq!(filter.operator, FilterOperator::Eq as i32);
+        assert_eq!(filter.value.unwrap().kind, Some(value::Kind::Text("connected".into())));
+        assert_eq!(event.clone().ge(3).value.unwrap().kind, Some(value::Kind::Integer(3)));
+        assert_eq!(event.exists().value, None);
     }
 }

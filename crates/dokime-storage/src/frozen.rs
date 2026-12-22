@@ -356,7 +356,7 @@ mod tests {
         let rail = FieldReference::new("rail");
 
         // Sampling and Aggregation Keep a Field's Unit; Counts and Arithmetic Have None.
-        assert_eq!(frozen.unit(&rail.field("voltage").at("event")), "V");
+        assert_eq!(frozen.unit(&rail.field("voltage").at("event", None)), "V");
         assert_eq!(frozen.unit(&rail.field("ripple").max()), "mV");
         assert_eq!(frozen.unit(&rail.field("voltage").count()), "");
         assert_eq!(frozen.unit(&(rail.field("voltage") - rail.field("ripple"))), "");

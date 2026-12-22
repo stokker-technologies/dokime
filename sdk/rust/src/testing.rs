@@ -29,6 +29,7 @@ use prost_reflect::{DescriptorPool, DynamicMessage};
 use prost_types::{self, Timestamp};
 
 // Local Imports
+use crate::client::queries::Selector;
 use crate::context::{Execution, Local, LocalHost};
 use crate::operation::FutureResult;
 use crate::plugin::Window;
@@ -244,7 +245,6 @@ impl Harness {
             steps,
             criteria,
             materialize,
-            registrations: _,
             producers: _,
         } = template;
         let identifier = definition.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default();
@@ -272,7 +272,7 @@ impl Harness {
         // Observers of the Case's Streams Sample From Their First Due Interval.
         let observers = samplers
             .into_iter()
-            .filter(|sampler| case.streams.contains(&sampler.stream))
+            .filter(|sampler| sampler.streams.iter().any(|stream| case.streams.contains(&stream.identifier)))
             .map(|sampler| {
                 let interval_ns = i64::try_from(sampler.interval.as_nanos()).unwrap_or(i64::MAX).max(1);
                 (sampler, interval_ns)
@@ -411,19 +411,22 @@ impl Report {
     pub fn criteria(&self) -> &[Evaluated] {
         &self.criteria
     }
-    pub fn records<T: crate::Payload>(&self, record_type: &str) -> Result<Vec<T>> {
-        self.records.iter().filter(|record| record.kind == record_type).map(|record| crate::payload::decode(&record.payload)).collect()
+    /// The records written under one declaration, as in `report.records(LoadPoint::record())`.
+    pub fn records<T: crate::Record>(&self, record: impl Selector<T>) -> Result<Vec<T>> {
+        let selector = record.selector();
+        let records = self.records.iter().filter(|record| selects(&selector, &record.kind));
+        records.map(|record| crate::payload::decode(&record.payload)).collect()
     }
-    pub fn samples<T: crate::Message>(&self, stream: &str) -> Result<Vec<Sample<T>>> {
-        self.samples
-            .iter()
-            .filter(|sample| sample.stream == stream)
+    /// The rows observers answered for one stream, as in `report.samples(Rail::stream())`.
+    pub fn samples<T: crate::Stream>(&self, stream: impl Selector<T>) -> Result<Vec<Sample<T>>> {
+        let selector = stream.selector();
+        let samples = self.samples.iter().filter(|sample| selects(&selector, &sample.stream));
+        samples
             .map(|sample| {
                 Ok(Sample {
                     step: sample.step.clone(),
                     at: timestamp(sample.at_ns),
-                    value: T::decode(sample.payload.as_slice())
-                        .map_err(|error| Error::Invalid(format!("Decode Sample {stream}: {error}")))?,
+                    value: crate::payload::decode(&sample.payload)?,
                 })
             })
             .collect()
@@ -504,26 +507,21 @@ impl Memory {
                 count,
                 sequence,
             };
-            let rows = sampler.sample.rows(&self.invocation(1), &window).await?;
-            self.sampled(
-                &step,
-                rows.into_iter().enumerate().map(|(offset, payload)| {
-                    (sampler.stream.clone(), payload, first.saturating_add((offset as i64).saturating_mul(*period)))
-                }),
-            )?;
-        }
-        Ok(())
-    }
-
-    fn sampled(&self, step: &str, rows: impl Iterator<Item = (String, Vec<u8>, i64)>) -> Result<()> {
-        let mut state = self.state.lock().map_err(|_| poisoned())?;
-        for (stream, payload, at_ns) in rows {
-            state.samples.push(Sampled {
-                stream,
-                step: step.to_owned(),
-                payload,
-                at_ns,
-            });
+            let answers = sampler.sample.rows(&self.invocation(1), &window).await?;
+            let mut state = self.state.lock().map_err(|_| poisoned())?;
+            for answer in answers {
+                // A Template May Capture Only Some of the Streams Its Observer Feeds.
+                let stream = &sampler.streams[answer.stream].identifier;
+                if !self.execution.test_case.get().is_some_and(|case| case.streams.contains(stream)) {
+                    continue;
+                }
+                state.samples.push(Sampled {
+                    stream: stream.clone(),
+                    step: step.clone(),
+                    payload: answer.row,
+                    at_ns: first.saturating_add((answer.offset as i64).saturating_mul(*period)),
+                });
+            }
         }
         Ok(())
     }
@@ -724,14 +722,13 @@ impl Memory {
         if field.is_empty() || samples.is_empty() {
             return Ok(statistics);
         }
-        let (types, name) = self
-            .observers
-            .iter()
-            .find(|(sampler, _)| sampler.stream == stream)
-            .map(|(sampler, _)| (&sampler.types, &sampler.name))
-            .ok_or_else(|| Error::Invalid(format!("Testing Host: Observe Stream {stream} Before Reading Its Statistics")))?;
-        let pool = DescriptorPool::from_file_descriptor_set(types.clone()).map_err(|error| Error::Invalid(error.to_string()))?;
-        let descriptor = pool.get_message_by_name(name).ok_or_else(|| Error::Invalid(format!("Missing Descriptor {name}")))?;
+        let declared = self.observers.iter().flat_map(|(sampler, _)| &sampler.streams).find(|declared| declared.identifier == stream);
+        let declared =
+            declared.ok_or_else(|| Error::Invalid(format!("Testing Host: Observe Stream {stream} Before Reading Its Statistics")))?;
+        let pool = DescriptorPool::from_file_descriptor_set(declared.types.clone()).map_err(|error| Error::Invalid(error.to_string()))?;
+        let descriptor = pool
+            .get_message_by_name(&declared.message)
+            .ok_or_else(|| Error::Invalid(format!("Missing Descriptor {}", declared.message)))?;
         let member = descriptor.get_field_by_name(field).ok_or_else(|| Error::Invalid(format!("Statistics: Unknown Field {field}")))?;
         let mut values = Vec::new();
         for sample in samples {
@@ -767,6 +764,11 @@ fn literal(expression: Option<crate::ParameterExpression>) -> Option<Value> {
         crate::parameter_expression::Kind::Literal(value) => Some(value),
         _ => None,
     }
+}
+
+/// Whether a Declaration's Local Name or a Full Name Selects a Stored One.
+fn selects(selector: &str, stored: &str) -> bool {
+    stored == selector || stored.strip_suffix(selector).is_some_and(|parent| parent.ends_with('.'))
 }
 
 fn scoped(execution: &str) -> Result<()> {

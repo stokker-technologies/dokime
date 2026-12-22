@@ -683,9 +683,9 @@ mod tests {
             settings.storage.flush_rows = NonZeroUsize::new(2).unwrap();
             let host = Host::open(root.path(), settings, operations).await?;
             let context = &host.assembly.as_ref().unwrap().context;
-            let sampled = FieldReference::new("fixture.distance").field("meters").at("fixture.status");
+            let sampled = FieldReference::new("fixture.distance").field("meters").at("fixture.status", None);
             let plots = ["connected", "disconnected"].map(|event| Histogram {
-                id: event.into(),
+                identifier: event.into(),
                 y: vec![Trace::from(sampled.clone())],
                 filters: vec![DocumentFilter {
                     expression: Some(sampled.clone().detail("event")),

@@ -35,7 +35,7 @@ use prost_reflect::ReflectMessage;
 use prost_types::Timestamp;
 
 // Local Imports
-use crate::client::{ArtifactCreateOptions, NoteCreateOptions, mutations, queries::Paging};
+use crate::client::{mutations, queries::Paging};
 use crate::operation::FutureResult;
 use crate::operations::SettingType;
 use crate::plugin::{
@@ -44,8 +44,7 @@ use crate::plugin::{
 };
 use crate::resource;
 use crate::templates::{
-    DocumentAppendOptions, DocumentPart, Environment, LogAppendOptions, ProgressSetOptions, PromptAnswer, RecordAppendOptions, RecordRow,
-    StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
+    DocumentPart, Environment, PromptAnswer, RecordRow, StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
 };
 use crate::wire::host::EvidenceStatisticsRequest;
 use crate::wire::host::evidence::{CapturedRecordSelection, LogsAppendRequest, RecordsAppendRequest, RecordsListRequest};
@@ -54,13 +53,18 @@ use crate::{
     ArtifactMetadata,
     transfers::{self, Uploads},
 };
+use crate::{
+    DataExpression, FieldReference,
+    authoring::build_identifier,
+    data_expression, payload,
+    rows::{Named, Record},
+};
 use crate::{Error, Message, Result, data, requests, requests::Wire};
 use crate::{
-    EvidenceScope, ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, Record, RecordsListResponse, Severity, Statistics,
+    EvidenceScope, ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, RecordsListResponse, Severity, Statistics,
     TraceabilityEntry, Value,
 };
 use crate::{Origin, Termination, TestCase, origin};
-use crate::{Payload, authoring::build_identifier, payload};
 
 /* === Constants === */
 
@@ -128,17 +132,16 @@ impl<T: ReflectMessage + Default + 'static> Watching<T> {
 }
 
 /// A Typed Record Selection Within the Current Template.
-pub struct RecordsQuery<'a, T: Payload> {
+pub struct RecordsQuery<'a, T: Record> {
     context: &'a Context,
-    record: &'a Record<T>,
+    record: Named<T>,
     step: String,
 }
 
 /// A Stream Field Summary Within the Current Template.
 pub struct StatisticsQuery<'a> {
     context: &'a Context,
-    stream: String,
-    field: String,
+    field: DataExpression,
     step: String,
 }
 
@@ -568,18 +571,20 @@ impl Context {
             .ok_or_else(|| Error::Invalid("Read Prompt Answer: Choose One of the Declared Actions".into()))
     }
 
-    pub async fn record<T: Payload>(&self, record: &Record<T>, value: T) -> Result<u64> {
-        self.record_with(record, value, RecordAppendOptions::default()).await
+    /// Write one record, as in `ctx.record(LoadPoint { load: 1.0, voltage: 11.98 })`.
+    pub async fn record<T: Record>(&self, value: T) -> Result<u64> {
+        self.record_as(&T::record(), value).await
     }
-    pub async fn record_with<T: Payload>(&self, record: &Record<T>, value: T, options: RecordAppendOptions) -> Result<u64> {
+    /// Write one record of a type declared with `named`.
+    pub async fn record_as<T: Record>(&self, record: &Named<T>, value: T) -> Result<u64> {
         let kind = self.resolve_record(record.identifier())?;
         self.operation_with(
             RecordsAppendRequest {
                 execution: self.execution_id().into(),
                 kind,
-                payload: prost::Message::encode_to_vec(&value.into_message()),
+                payload: prost::Message::encode_to_vec(&value),
                 source_at: None,
-                request_id: mutations::request_id(options.request_id)?,
+                request_id: mutations::request_id(None)?,
             },
             None,
         )
@@ -587,7 +592,8 @@ impl Context {
         .map(|reply| reply.ordinal)
     }
 
-    pub fn records<'a, T: Payload>(&'a self, record: &'a Record<T>) -> RecordsQuery<'a, T> {
+    /// Read back what this execution recorded, as in `ctx.records(LoadPoint::record()).last().await?`.
+    pub fn records<T: Record>(&self, record: Named<T>) -> RecordsQuery<'_, T> {
         RecordsQuery {
             context: self,
             record,
@@ -595,20 +601,17 @@ impl Context {
         }
     }
 
-    /// Summarize One Stream Field Over the Execution; Narrow It to One Step With `.step(..)`.
-    pub fn statistics(&self, stream: impl Into<String>, field: impl Into<String>) -> StatisticsQuery<'_> {
+    /// Summarize one stream field over the execution, as in `ctx.statistics(Rail::voltage())`; narrow it to one step
+    /// with `.step(..)`.
+    pub fn statistics(&self, field: DataExpression) -> StatisticsQuery<'_> {
         StatisticsQuery {
             context: self,
-            stream: stream.into(),
-            field: field.into(),
+            field,
             step: String::new(),
         }
     }
 
     pub async fn progress(&self, completed: u64, total: u64, label: impl Into<String>) -> Result<()> {
-        self.progress_with(completed, total, label, ProgressSetOptions::default()).await
-    }
-    pub async fn progress_with(&self, completed: u64, total: u64, label: impl Into<String>, options: ProgressSetOptions) -> Result<()> {
         let current = self.host().executions.progress.get().await?;
         self.host()
             .executions
@@ -617,7 +620,7 @@ impl Context {
                 ExecutionProgressValue { completed, total, label: label.into() },
                 current.revision,
                 HostExecutionsProgressSetOptions {
-                    request_id: Some(mutations::request_id(options.request_id)?),
+                    request_id: Some(mutations::request_id(None)?),
                     ..Default::default()
                 },
             )
@@ -625,16 +628,13 @@ impl Context {
         Ok(())
     }
     pub async fn log(&self, severity: Severity, message: impl Into<String>) -> Result<()> {
-        self.log_with(severity, message, LogAppendOptions::default()).await
-    }
-    pub async fn log_with(&self, severity: Severity, message: impl Into<String>, options: LogAppendOptions) -> Result<()> {
         self.operation_with(
             LogsAppendRequest {
                 execution: self.execution_id().into(),
                 severity: severity as i32,
                 message: message.into(),
                 at: None,
-                request_id: mutations::request_id(options.request_id)?,
+                request_id: mutations::request_id(None)?,
             },
             None,
         )
@@ -643,10 +643,7 @@ impl Context {
     }
 
     pub async fn artifact(&self, name: &str, data: Vec<u8>, mime: &str) -> Result<ArtifactMetadata> {
-        self.artifact_with(name, data, mime, ArtifactCreateOptions::default()).await
-    }
-    pub async fn artifact_with(&self, name: &str, data: Vec<u8>, mime: &str, options: ArtifactCreateOptions) -> Result<ArtifactMetadata> {
-        let request_id = mutations::request_id(options.request_id)?;
+        let request_id = mutations::request_id(None)?;
         let length = data.len() as u64;
         let file = transfers::upload(Uploads::Template(self), Cursor::new(data), length, &request_id).await?;
         let reply = self
@@ -665,13 +662,10 @@ impl Context {
             .await?;
         reply.artifact.ok_or_else(|| Error::Invalid("Attach Artifact: Return Its Acknowledged Metadata".into()))
     }
+    /// Write a Note on the Calling Execution.
     pub async fn note(&self, text: impl Into<String>) -> Result<OperatorNote> {
-        self.note_with(text, NoteCreateOptions::default()).await
-    }
-    // The Host Writes a Note Without an Owner on the Calling Execution.
-    pub async fn note_with(&self, text: impl Into<String>, options: NoteCreateOptions) -> Result<OperatorNote> {
         let options = HostEvidenceNotesCreateOptions {
-            request_id: Some(mutations::request_id(options.request_id)?),
+            request_id: Some(mutations::request_id(None)?),
             ..Default::default()
         };
         let reply =
@@ -729,7 +723,7 @@ impl Context {
                 current.revision,
                 identifier,
                 HostEvidenceTraceabilitySetOptions {
-                    request_id: Some(mutations::request_id(options.request_id)?),
+                    request_id: Some(mutations::request_id(None)?),
                     ..Default::default()
                 },
             )
@@ -737,11 +731,8 @@ impl Context {
         Ok(())
     }
     pub async fn document(&self, part: DocumentPart, section: impl Into<String>) -> Result<()> {
-        self.document_with(part, section, DocumentAppendOptions::default()).await
-    }
-    pub async fn document_with(&self, part: DocumentPart, section: impl Into<String>, mutation: DocumentAppendOptions) -> Result<()> {
         let mut options = HostDocumentsAppendPartsOptions {
-            request_id: Some(mutations::request_id(mutation.request_id)?),
+            request_id: Some(mutations::request_id(None)?),
             ..Default::default()
         };
         match part {
@@ -760,7 +751,7 @@ impl Context {
     }
 }
 
-impl<T: Payload> RecordsQuery<'_, T> {
+impl<T: Record> RecordsQuery<'_, T> {
     pub fn step(mut self, step: impl Into<Step>) -> Self {
         self.step = step.into().id;
         self
@@ -852,12 +843,15 @@ impl StatisticsQuery<'_> {
     }
 
     pub async fn snapshot(&self, options: StatisticsReadOptions) -> Result<StatisticsSnapshot> {
+        let Some(data_expression::Kind::Stream(FieldReference { identifier, field })) = &self.field.kind else {
+            return Err(Error::Invalid("Read Statistics: Pass a Stream's Own Field, as in Rail::voltage()".into()));
+        };
         let response = self
             .context
             .operation_with(
                 EvidenceStatisticsRequest {
-                    stream: self.context.case_stream(&self.stream)?,
-                    field: self.field.clone(),
+                    stream: self.context.case_stream(identifier)?,
+                    field: field.clone(),
                     at: options.at,
                     step: if self.step.is_empty() { String::new() } else { self.context.resolve(&self.step)? },
                     ..Default::default()
@@ -942,16 +936,22 @@ mod tests {
 
     use super::{Context, Execution, Local, LocalHost};
     use crate::operation::FutureResult;
-    use crate::templates::{
-        DocumentAppendOptions, DocumentPart, LogAppendOptions, ProgressSetOptions, RecordAppendOptions, TraceabilitySetOptions,
-    };
+    use crate::templates::{DocumentPart, TraceabilitySetOptions};
     use crate::wire::host::evidence::{
         LogsAppendRequest, LogsAppendResponse, RecordsAppendRequest, RecordsAppendResponse, TraceabilityGetResponse,
         TraceabilitySetRequest, TraceabilitySetResponse,
     };
     use crate::wire::host::executions::{ProgressGetResponse, ProgressSetRequest, ProgressSetResponse};
     use crate::wire::host::{DocumentsAppendPartsRequest, DocumentsAppendPartsResponse};
-    use crate::{Error, Origin, PluginRun, Record, Result, SettingValue, SettingValues, Severity, TestCase, Value, origin, setting_value};
+    use crate::{
+        Error, Origin, PluginRun, Record, Result, Row, SettingValue, SettingValues, Severity, TestCase, Value, origin, setting_value,
+    };
+
+    #[derive(dokime::Record)]
+    struct Confirmed {
+        #[dokime(label = "Confirmed")]
+        value: bool,
+    }
 
     #[derive(Default)]
     struct Host(Mutex<Vec<String>>);
@@ -1015,7 +1015,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn context_mutations_preserve_explicit_request_identities() -> Result<()> {
+    async fn every_context_write_names_its_own_request() -> Result<()> {
         let host = Arc::new(Host::default());
         let origin = Origin {
             kind: Some(origin::Kind::PluginRun(PluginRun {
@@ -1033,25 +1033,15 @@ mod tests {
             Arc::new(()),
         );
 
-        context
-            .record_with(&Record::<bool>::new("result", "Result"), true, RecordAppendOptions { request_id: Some("record".into()) })
-            .await?;
-        context.progress_with(1, 2, "", ProgressSetOptions { request_id: Some("progress".into()) }).await?;
-        context.log_with(Severity::Info, "", LogAppendOptions { request_id: Some("log".into()) }).await?;
-        context
-            .traceability_with(
-                "serial",
-                Value::default(),
-                TraceabilitySetOptions {
-                    request_id: Some("traceability".into()),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        context
-            .document_with(DocumentPart::Card(Box::default()), "", DocumentAppendOptions { request_id: Some("document".into()) })
-            .await?;
-        assert_eq!(*host.0.lock().unwrap(), ["record", "progress", "log", "traceability", "document"]);
+        context.record(Confirmed { value: true }).await?;
+        context.record_as(&Confirmed::named("Confirmed Again", "confirmed_again"), Confirmed { value: true }).await?;
+        context.progress(1, 2, "").await?;
+        context.log(Severity::Info, "").await?;
+        context.traceability_with("serial", Value::default(), TraceabilitySetOptions::default()).await?;
+        context.document(DocumentPart::Card(Box::default()), "").await?;
+        let requests = host.0.lock().unwrap().clone();
+        assert_eq!(requests.iter().collect::<std::collections::HashSet<_>>().len(), 6);
+        assert!(requests.iter().all(|request| !request.is_empty()));
         Ok(())
     }
 

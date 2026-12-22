@@ -2015,7 +2015,7 @@ mod tests {
             plot_type: kind as i32,
             ..Default::default()
         };
-        let distance = FieldReference::new("readings").field("value").at("status");
+        let distance = FieldReference::new("readings").field("value").at("status", None);
         let sampled = PlotRequest {
             stream: String::new(),
             y_keys: Vec::new(),
@@ -2175,7 +2175,7 @@ mod tests {
                     ..Default::default()
                 }),
                 plot_type: PlotKind::Histogram as i32,
-                x_expression: Some(FieldReference::new("readings").field("value").at("status")),
+                x_expression: Some(FieldReference::new("readings").field("value").at("status", None)),
                 ..Default::default()
             };
             let payload = snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap();
