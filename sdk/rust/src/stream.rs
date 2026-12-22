@@ -64,11 +64,11 @@ macro_rules! streams {
                     answer($position, row.encode_to_vec());
                 })+
             }
-            fn observe<H>(streams: Self::Native, sample: H) -> Sampling
+            fn observe<Handler>(streams: Self::Native, sample: Handler) -> Sampling
             where
-                H: for<'a> AsyncFn(&'a plugin::Context) -> Result<Self> + Send + Sync + 'static,
+                Handler: for<'a> AsyncFn(&'a plugin::Context) -> Result<Self> + Send + Sync + 'static,
             {
-                let collection = collect::<Self, H>(streams.clone(), sample);
+                let collection = collect::<Self, Handler>(streams.clone(), sample);
                 Sampling::Collection(collection$(.stream(streams.$position))+)
             }
         }

@@ -288,9 +288,10 @@ impl Assembled {
     /// Store a Record Once Under the Plugin's Name, However Many Templates and Observers List It.
     fn record(mut self, mut record: RecordType) -> Self {
         let assembly = &mut self.assembly;
+        let name = record.name;
         let metadata = record.metadata_mut();
         if metadata.identifier.is_empty() {
-            assembly.errors.push(format!("Declare Record \"{}\" ({}): Supply a Nonempty identifier", metadata.label, record.name));
+            assembly.errors.push(format!("Declare Record \"{}\" ({}): Supply a Nonempty identifier", metadata.label, name));
             return self;
         }
         let stored = authoring::plugin_member(&assembly.identifier, &metadata.identifier);
@@ -300,7 +301,7 @@ impl Assembled {
             Some(known) => assembly.errors.push(format!(
                 "Declare Record \"{}\" ({}): \"{}\" ({}) Already Uses {}; State Another identifier",
                 record.metadata().label,
-                record.name,
+                name,
                 known.metadata().label,
                 known.name,
                 known.metadata().identifier
@@ -375,7 +376,7 @@ impl Assembled {
         this.select_testing(template)
     }
 
-    fn select_testing(mut self, template: &str) -> Result<Selected> {
+    fn select_testing(self, template: &str) -> Result<Selected> {
         if !self.assembly.errors.is_empty() {
             return Err(Error::Invalid(self.assembly.errors.join("; ")));
         }

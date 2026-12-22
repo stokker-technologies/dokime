@@ -30,7 +30,7 @@ use regex::Regex;
 
 // Local Imports
 use crate::plugin::FollowedChunk;
-use crate::rows::{Named, Record, Row, RowField, Stream};
+use crate::rows::{Named, Record, Row, RowField};
 use crate::stream::{self, Observer, Sampler, Schedule, Streams};
 use crate::{CaptureGapReason, DataExpression, Error, Result, Source, authoring, operations};
 
