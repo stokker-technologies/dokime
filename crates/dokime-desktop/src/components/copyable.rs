@@ -86,6 +86,63 @@ impl RenderOnce for Copyable {
                 });
             })
             .child(icon)
-            .children(note.map(|(at, note)| deferred(anchored().position(at).snap_to_window().child(note))))
+            .children(note.map(|(at, note)| {
+                let note = div().id("copied").aria_label("Copied").test_support().child(note);
+                deferred(anchored().position(at).snap_to_window().child(note))
+            }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SHOWN;
+    use crate::{
+        components::{Cell, Column, CompactTable, Row, Width},
+        testing::{act, open},
+    };
+    use gpui_kit::{App, ClipboardItem, Context, IntoElement, Render, TestAppContext, Window, test::TestWindowExt};
+
+    const VALUE: &str = "A value that is much longer than the narrow column which cuts it off";
+
+    struct Table;
+
+    impl Render for Table {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let column = |label: &'static str| Column {
+                label: label.into(),
+                width: Width::Rems(6.),
+            };
+            CompactTable {
+                id: "table".into(),
+                selected: None,
+                columns: vec![column("Name"), column("Value")],
+                rows: vec![Row {
+                    cells: vec![Cell::Text("Serial".into()), Cell::Text(VALUE.into())],
+                    open: None,
+                }],
+            }
+            .render(cx)
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_click_or_enter_copies_the_full_value_and_says_so(cx: &mut TestAppContext) {
+        let (window, _) = open(cx, |_, _| Table);
+        let copy = |cx: &mut TestAppContext, how: fn(&mut Window, &mut App)| {
+            act(window, cx, |w, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string("Before".into()));
+                assert!(w.try_find("copied").is_none());
+                how(w, cx);
+            });
+            act(window, cx, |w, cx| {
+                assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), VALUE);
+                assert!(w.find("copied").visible());
+            });
+            cx.background_executor.advance_clock(SHOWN);
+            act(window, cx, |w, _| assert!(w.try_find("copied").is_none()));
+        };
+        copy(cx, |w, cx| w.click(("row", 0usize), cx));
+        // The click left the keyboard on the row.
+        copy(cx, |w, cx| w.press("enter", cx));
     }
 }

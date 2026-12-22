@@ -61,12 +61,12 @@ pub fn focus_room<E: gpui_kit::Styled>(container: E) -> E {
     container.m(-FOCUS_ROOM).p(FOCUS_ROOM)
 }
 
-/// A vertically scrolling column with a scrollbar gutter whose focus rings are never cut off.
-/// Its content keeps the place it would have without the room for them.
+/// A vertically scrolling column in a dialog, whose focus rings are never cut off. The scrollbar
+/// stands in the dialog's own right padding, so the content keeps the dialog's full width.
 #[track_caller]
 pub fn scroll_column(column: gpui_kit::Stateful<gpui_kit::Div>) -> gpui_kit::Div {
     use gpui_kit::{component::scroll::ScrollableElement as _, *};
-    div().m(-FOCUS_ROOM).child(column.p(FOCUS_ROOM).pr(SCROLL_GUTTER + FOCUS_ROOM).overflow_y_scrollbar())
+    div().m(-FOCUS_ROOM).mr(-PAGE_EDGE).child(column.p(FOCUS_ROOM).pr(PAGE_EDGE).overflow_y_scrollbar())
 }
 
 mod compact_table;
