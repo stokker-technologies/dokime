@@ -351,12 +351,14 @@ pub enum Plot {
 }
 
 impl Plot {
-    /// Only time series with the same clock share a cursor.
-    pub fn time_axis(&self) -> Option<TimeAxis> {
+    /// The clock of a time axis: the epoch its times count from, if known. Plots with the same one
+    /// share a cursor, wherever their labels start.
+    pub fn clock(&self) -> Option<Option<f64>> {
+        let epoch = |axes: &Axes| axes.time_origin.map(|origin| origin.epoch_offset);
         match self {
-            Self::TimeSeries(plot) => Some(plot.axes.time_origin.unwrap_or(TimeAxis { zero: 0., epoch_offset: 0. })),
-            Self::Xy(plot) => plot.axes.time_origin,
-            Self::Contour(plot) => plot.axes.time_origin,
+            Self::TimeSeries(plot) => Some(epoch(&plot.axes)),
+            Self::Xy(plot) => epoch(&plot.axes).map(Some),
+            Self::Contour(plot) => epoch(&plot.axes).map(Some),
             _ => None,
         }
     }

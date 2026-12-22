@@ -14,16 +14,17 @@
 mod playback;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
     App, AppContext, Bounds, Context, Corners, CursorStyle, DispatchPhase, Entity, EventEmitter, Hitbox, HitboxBehavior, Hsla, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathBuilder, Pixels, Point, Render, RenderImage, Rgba,
-    ScrollEvent, SharedString, Styled, TextAlign, TextRun, Window, canvas, div, fill, point, px, size,
+    ScrollEvent, SharedString, Styled, TextAlign, TextRun, WeakEntity, Window, WindowId, canvas, div, fill, point, px, size,
 };
 
 use dokime_plots::color::{Color, Theme};
+use dokime_plots::glide::{Glide, Pace};
 use dokime_plots::model::Plot;
 use dokime_plots::raster::Raster;
 use dokime_plots::scene::{self, Align, Cache, Primitive, Rect, Scene};
@@ -45,6 +46,13 @@ struct Drag {
     started_inside: bool,
 }
 
+/// Seconds on the clock every glide reads.
+fn now(cx: &App) -> f64 {
+    let now = cx.background_executor().now();
+    // A test's clock may start before the epoch.
+    now.saturating_duration_since(*EPOCH).as_secs_f64() - EPOCH.saturating_duration_since(now).as_secs_f64()
+}
+
 fn position(p: Point<Pixels>) -> [f32; 2] {
     [p.x.into(), p.y.into()]
 }
@@ -55,6 +63,42 @@ fn rect(area: Bounds<Pixels>) -> Rect {
         y: area.top().into(),
         w: area.size.width.into(),
         h: area.size.height.into(),
+    }
+}
+
+static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// The plots of each window that wait for its next beat, so that they all move in the same frame.
+#[derive(Default)]
+struct Beats(HashMap<WindowId, Beat>);
+
+#[derive(Default)]
+struct Beat {
+    pace: Pace,
+    waiting: Vec<(WeakEntity<PlotView>, Bounds<Pixels>)>,
+}
+
+impl gpui_kit::Global for Beats {}
+
+impl Beats {
+    /// Has `view` look at its glide again on the window's next frame, which costs no redraw.
+    fn wait(view: WeakEntity<PlotView>, bounds: Bounds<Pixels>, window: &Window, cx: &mut App) {
+        let id = window.window_handle().window_id();
+        let waiting = &mut cx.default_global::<Beats>().0.entry(id).or_default().waiting;
+        waiting.push((view, bounds));
+        if waiting.len() == 1 {
+            window.on_next_frame(move |window, cx| {
+                let now = now(cx);
+                let Beat { pace, waiting } = cx.default_global::<Beats>().0.entry(id).or_default();
+                let (beat, waiting) = (pace.beat(now).then_some(now), std::mem::take(waiting));
+                for (view, bounds) in waiting {
+                    let _ = view.update(cx, |view, cx| {
+                        view.waiting = false;
+                        view.build(bounds, beat, window, cx);
+                    });
+                }
+            });
+        }
     }
 }
 
@@ -80,6 +124,15 @@ pub struct PlotView {
     card: bool,
     playback: playback::Playback,
     viewport: Viewport,
+    /// The seconds a live plot shows; `None` for whole and ended runs.
+    window: Option<f64>,
+    glide: Option<Glide>,
+    /// The beat the glide last moved the view on.
+    moved: f64,
+    /// Whether the glide waits for the next beat.
+    waiting: bool,
+    /// A beat that came while a scene was being laid out, for the next frame to take.
+    missed: Option<f64>,
     theme: Theme,
     lag: Lag,
     cache: Cache,
@@ -97,6 +150,8 @@ pub struct PlotView {
     linked: Option<f64>,
     /// A cursor a click locked in place, in data coordinates; another click releases it.
     locked: Option<[f64; 2]>,
+    /// The newest page while a locked view keeps older samples in `plot`.
+    newest: Option<Plot>,
     /// The plot area of the last frame, in window coordinates.
     area: Bounds<Pixels>,
     stats: FrameStats,
@@ -109,6 +164,11 @@ impl PlotView {
             plot,
             playback: Default::default(),
             viewport,
+            window: None,
+            glide: None,
+            moved: 0.0,
+            waiting: false,
+            missed: None,
             theme,
             lag: Lag::default(),
             cache: Cache::default(),
@@ -123,6 +183,7 @@ impl PlotView {
             hovered: false,
             linked: None,
             locked: None,
+            newest: None,
             area: Bounds::default(),
             stats: FrameStats::default(),
         }
@@ -134,9 +195,115 @@ impl PlotView {
             self.playback = Default::default();
         }
         self.revision += 1;
-        self.plot = plot;
+        let older = std::mem::replace(&mut self.plot, plot);
+        self.follow(&older, cx);
         if self.playback.held.is_none() {
             cx.notify();
+        }
+    }
+
+    /// Shows the last `window` seconds of a run that is still taking samples, gliding between
+    /// pages. `None` shows all of the data, at once.
+    pub fn set_window(&mut self, window: Option<f64>, cx: &mut Context<Self>) {
+        if self.window == window {
+            return;
+        }
+        self.window = window;
+        match (window, &mut self.glide) {
+            (Some(span), Some(glide)) => glide.span = span,
+            // It still looks after the samples a locked view shows, until that is unlocked.
+            (None, Some(_)) if self.locked.is_some() => {}
+            _ => self.glide = self.start(cx),
+        }
+        cx.notify();
+    }
+
+    /// For when the pages that follow hold other traces, which share no samples with these.
+    pub fn restart(&mut self) {
+        self.locked = None;
+        self.newest = None;
+        self.glide = None;
+    }
+
+    /// A glide at rest on the current plot, unless the view is not a live one.
+    fn start(&self, cx: &App) -> Option<Glide> {
+        let Plot::TimeSeries(plot) = &self.plot else { return None };
+        let span = self.window.filter(|_| !self.viewport.holds_x() && !cx.reduce_motion() && !plot.axes.log_x)?;
+        Some(Glide::new(span, plot.extent_x()?, now(cx)))
+    }
+
+    /// Lets the glide take in the plot that replaced `older`.
+    fn follow(&mut self, older: &Plot, cx: &App) {
+        if let (Plot::TimeSeries(plot), Plot::TimeSeries(older)) = (&mut self.plot, older) {
+            plot.count_on(older);
+        }
+        let started = self.start(cx);
+        let locked = self.locked.is_some() && !self.viewport.holds_x();
+        self.newest = (locked && self.glide.is_some()).then(|| self.plot.clone());
+        if let (Some(glide), Plot::TimeSeries(plot), Plot::TimeSeries(older)) = (&mut self.glide, &mut self.plot, older)
+            && (started.is_some() || locked)
+            && let Some(data) = plot.extent_x()
+        {
+            glide.arrive(data, now(cx));
+            glide.keep(plot, older, self.viewport.live.filter(|_| locked));
+        } else {
+            self.glide = started;
+        }
+    }
+
+    /// Lets go of a locked cursor, and resumes on the newest page.
+    fn unlock(&mut self, cx: &App) {
+        self.locked = None;
+        if let Some(plot) = self.newest.take() {
+            self.plot = plot;
+            self.revision += 1;
+            self.glide = self.start(cx);
+        } else if self.window.is_none() {
+            self.glide = None;
+        }
+    }
+
+    /// Moves the view with the glide on the shared beat, once that shifts it by a device pixel.
+    fn glide(&mut self, bounds: Bounds<Pixels>, beat: Option<f64>, window: &Window, cx: &mut Context<Self>) {
+        let beat = beat.or(self.missed.take());
+        if self.locked.is_some() || self.viewport.holds_x() {
+            return;
+        }
+        if self.building {
+            self.missed = beat;
+            if beat.is_none() && self.glide.is_some() {
+                self.wait(bounds, window, cx);
+            }
+            return;
+        }
+        let Some(glide) = &mut self.glide else {
+            self.viewport.live = None;
+            return;
+        };
+        let now = now(cx);
+        glide.advance(now);
+        let (range, rests) = (glide.range(), glide.rests());
+        if self.viewport.live == Some(range) && rests {
+            return;
+        }
+        let width = f64::from(f32::from(self.area.size.width) * window.scale_factor()).max(1.0);
+        let pixel = range.span() / width;
+        // Plots on one time scale take their pixels together, except to close a distance.
+        let due = |shown: Range| {
+            beat.is_some_and(|beat| rests || (beat / pixel).floor() != (self.moved / pixel).floor() || range.max - shown.max > 2.0 * pixel)
+        };
+        if self.viewport.live != Some(range) && self.viewport.live.is_none_or(due) {
+            // The scene this starts repaints the plot, which moves it on for as long as it is on screen.
+            self.moved = beat.unwrap_or(now);
+            self.viewport.live = Some(range);
+        } else {
+            self.wait(bounds, window, cx);
+        }
+    }
+
+    fn wait(&mut self, bounds: Bounds<Pixels>, window: &Window, cx: &mut Context<Self>) {
+        if !std::mem::replace(&mut self.waiting, true) {
+            Beats::wait(cx.weak_entity(), bounds, window, cx);
         }
     }
 
@@ -195,9 +362,19 @@ impl PlotView {
         self.stats = FrameStats::default();
     }
 
-    fn prepare(&mut self, bounds: Bounds<Pixels>, window: &Window, cx: &mut Context<Self>) -> Option<(Arc<Scene>, Vec<Arc<RenderImage>>)> {
+    /// Starts laying out a scene unless the last one still holds.
+    fn build(&mut self, bounds: Bounds<Pixels>, beat: Option<f64>, window: &Window, cx: &mut Context<Self>) {
+        self.glide(bounds, beat, window, cx);
+        // What the viewer changes while it is locked, by zooming or hiding traces, still fits y anew.
+        let shown = self.prepared.as_ref().map(|(key, _)| key.viewport.hidden);
+        self.viewport.still = shown.filter(|_| self.locked.is_some() && self.viewport.live.is_some() && !self.viewport.holds_x());
         let cursor = window.mouse_position();
         let local = [f32::from(cursor.x - bounds.origin.x), f32::from(cursor.y - bounds.origin.y)];
+        // Where the scene will show a time, so that a cursor there does not lay out each move twice.
+        let across = |x| {
+            let fraction = self.viewport.next_x().fraction(x) as f32;
+            f32::from(self.area.left() - bounds.left()) + fraction * f32::from(self.area.size.width)
+        };
         let key = SceneKey {
             revision: self.revision,
             viewport: self.viewport,
@@ -206,16 +383,14 @@ impl PlotView {
             zoom: crate::settings_page::plot_zoom(cx),
             hover: if let Some([x, y]) = self.locked {
                 Some([
-                    f32::from(self.area.left() - bounds.left()) + self.viewport.x.fraction(x) as f32 * f32::from(self.area.size.width),
+                    across(x),
                     f32::from(self.area.top() - bounds.top())
                         + (1. - self.viewport.y.fraction(y) as f32) * f32::from(self.area.size.height),
                 ])
             } else if self.hovered && self.drag.is_none() && bounds.contains(&cursor) {
                 Some(local)
             } else {
-                self.linked.map(|x| {
-                    [f32::from(self.area.left() - bounds.left()) + self.viewport.x.fraction(x) as f32 * f32::from(self.area.size.width), 0.]
-                })
+                self.linked.map(|x| [across(x), 0.])
             },
             lag: self.lag.shown(),
             playback: match &self.playback.held {
@@ -275,6 +450,12 @@ impl PlotView {
             })
             .detach();
         }
+    }
+
+    fn prepare(
+        &mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>,
+    ) -> Option<(Arc<Scene>, Vec<Arc<RenderImage>>)> {
+        self.build(bounds, None, window, cx);
         let scene = self.prepared.as_ref()?.1.clone();
         self.legend = scene
             .legend
@@ -320,7 +501,9 @@ impl PlotView {
         }
     }
 
+    /// Shows the home view again, without the lock that a double click's first click made.
     fn reset(&mut self, cx: &mut Context<Self>) {
+        self.unlock(cx);
         let old = self.viewport;
         self.viewport.reset();
         self.report(old, cx);
@@ -408,8 +591,6 @@ impl PlotView {
             && matches!(event.button, MouseButton::Left | MouseButton::Middle)
         {
             if event.click_count == 2 && event.button == MouseButton::Left {
-                // A double click resets the view and drops any lock its first click made.
-                self.locked = None;
                 self.reset(cx);
             } else {
                 self.drag = Some(Drag {
@@ -459,18 +640,21 @@ impl PlotView {
         {
             let old = self.viewport;
             area.apply_selection(selection, &mut self.viewport);
+            if old.holds_x() && !self.viewport.holds_x() {
+                // The samples it was locked on may be gone by now.
+                self.unlock(cx);
+            }
             self.report(old, cx);
         } else if !drag.pan && drag.button == MouseButton::Left && event.click_count == 1 {
             // A click without a drag locks the cursor where it is, or releases a locked one.
-            self.locked = match self.locked {
-                Some(_) => None,
-                None => {
-                    let [x, y] = position(event.position);
-                    let fx = f64::from((x - area.x) / area.w);
-                    let fy = f64::from((y - area.y) / area.h);
-                    Some([self.viewport.x.at(fx), self.viewport.y.at(1. - fy)])
-                }
-            };
+            if self.locked.is_some() {
+                self.unlock(cx);
+            } else {
+                let [x, y] = position(event.position);
+                let fx = f64::from((x - area.x) / area.w);
+                let fy = f64::from((y - area.y) / area.h);
+                self.locked = Some([self.viewport.x.at(fx), self.viewport.y.at(1. - fy)]);
+            }
         }
         cx.notify();
     }
@@ -571,7 +755,7 @@ impl Render for PlotView {
 struct LinkedCursor {
     window: gpui_kit::WindowId,
     source: gpui_kit::EntityId,
-    axis: dokime_plots::TimeAxis,
+    clock: Option<f64>,
     x: f64,
 }
 
@@ -597,16 +781,16 @@ fn listen(view: &Entity<PlotView>, hitbox: Hitbox, window: &mut Window) {
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
         let inside = id.is_hovered(window);
         let plot = target.read(cx);
-        let axis = plot.plot.time_axis();
+        let clock = plot.plot.clock();
         if phase == DispatchPhase::Capture {
-            if let Some(axis) = axis
+            if let Some(clock) = clock
                 && inside
                 && let Some(x) = rect(plot.area).cursor_x(plot.viewport.x, position(event.position))
             {
                 cx.set_global(LinkedCursor {
                     window: window.window_handle().window_id(),
                     source: target.entity_id(),
-                    axis,
+                    clock,
                     x,
                 });
             } else if cx.try_global::<LinkedCursor>().is_some_and(|c| c.source == target.entity_id()) {
@@ -616,7 +800,7 @@ fn listen(view: &Entity<PlotView>, hitbox: Hitbox, window: &mut Window) {
         } else {
             let linked = cx
                 .try_global::<LinkedCursor>()
-                .filter(|c| !inside && Some(c.axis) == axis && c.window == window.window_handle().window_id())
+                .filter(|c| !inside && Some(c.clock) == clock && c.window == window.window_handle().window_id())
                 .map(|c| c.x);
             if plot.linked != linked {
                 target.update(cx, |this, cx| {
@@ -980,5 +1164,210 @@ mod tests {
             );
             assert_eq!(plot.read(cx).viewport().mode, home);
         });
+    }
+
+    #[gpui_kit::test]
+    fn a_live_plot_glides_between_pages_until_it_rests_or_leaves_the_screen(cx: &mut TestAppContext) {
+        let page = |end: i32| {
+            let x: Vec<f64> = (0..=100).map(|n| f64::from(end) - 10. + f64::from(n) / 10.).collect();
+            Plot::TimeSeries(TimeSeries {
+                y: vec![Trace {
+                    y: x.clone().into(),
+                    x: x.into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+        };
+        let (window, plot) = open(cx, |_, _| PlotView::new(page(10), Viewport::new(Mode::Fit), Theme::light()));
+        cx.simulate_window_resize(window.into(), size(px(800.), px(600.)));
+        // Each frame's right edge over a stretch of time.
+        let frames = |cx: &mut TestAppContext, millis: u64| -> Vec<f64> {
+            (0..millis / 16)
+                .map(|_| {
+                    cx.executor().advance_clock(Duration::from_millis(16));
+                    act(window, cx, |w, cx| {
+                        w.simulate_next_frame(cx);
+                    });
+                    plot.read_with(cx, |plot, _| plot.viewport().x.max)
+                })
+                .collect()
+        };
+        plot.update(cx, |plot, cx| plot.set_window(Some(10.), cx));
+        frames(cx, 1000);
+        // Under another plot's cursor each move is still laid out only once.
+        plot.update(cx, |plot, cx| {
+            plot.linked = Some(5.);
+            plot.set_plot(page(11), cx);
+        });
+        frames(cx, 160);
+        plot.update(cx, |plot, _| plot.clear_stats());
+        let mut edges = frames(cx, 640);
+        edges.dedup();
+        plot.update(cx, |plot, cx| {
+            let builds = plot.stats().build.len();
+            assert!(edges.len() > 8 && builds <= edges.len(), "{builds} builds for {} moves", edges.len());
+            assert!(plot.readout().unwrap().x.is_some());
+            plot.restart();
+            plot.linked = None;
+            plot.set_plot(page(10), cx);
+        });
+        frames(cx, 200);
+        plot.update(cx, |plot, cx| plot.set_plot(page(11), cx));
+        let mut edges = frames(cx, 480);
+        // The window stays full on the way.
+        plot.read_with(cx, |plot, _| assert!((plot.viewport().x.span() - 10.).abs() < 1e-6, "{:?}", plot.viewport().x));
+        edges.extend(frames(cx, 1520));
+        assert!(edges.is_sorted() && edges.iter().filter(|edge| (10.1..10.9).contains(*edge)).count() > 20, "{edges:?}");
+        plot.read_with(cx, |plot, _| {
+            assert_eq!(plot.viewport().x, Range { min: 1., max: 11. });
+            assert!(!plot.waiting && !plot.building);
+        });
+
+        // A cursor that moves in every frame, which lays the plot out each time, does not hold it up.
+        plot.update(cx, |plot, cx| {
+            plot.set_plot(page(11), cx);
+            plot.set_plot(page(12), cx);
+        });
+        let mut edges = Vec::new();
+        for frame in 0..100 {
+            plot.update(cx, |plot, cx| {
+                plot.linked = Some(5. + f64::from(frame) / 50.);
+                cx.notify();
+            });
+            edges.extend(frames(cx, 16));
+        }
+        // Nor do other plots that take the beat while this one is laid out.
+        act(window, cx, |w, cx| {
+            plot.update(cx, |plot, cx| {
+                plot.linked = None;
+                let building = std::mem::replace(&mut plot.building, true);
+                plot.build(plot.area, None, w, cx);
+                assert!(plot.waiting);
+                plot.building = building;
+                plot.set_plot(page(13), cx);
+            })
+        });
+        assert!(frames(cx, 480).last() > Some(&12.));
+        edges.dedup();
+        assert!(edges.is_sorted() && edges.len() > 8, "{edges:?}");
+
+        // Off screen it stops, even in the middle of a move, and keeps no more than it would show.
+        plot.update(cx, |plot, cx| plot.set_plot(page(14), cx));
+        frames(cx, 200);
+        cx.simulate_window_resize(window.into(), size(px(800.), px(0.)));
+        frames(cx, 200);
+        for end in 15..40 {
+            plot.update(cx, |plot, cx| plot.set_plot(page(end), cx));
+            frames(cx, 1000);
+        }
+        plot.read_with(cx, |plot, _| {
+            let Plot::TimeSeries(data) = &plot.plot else { unreachable!() };
+            assert!(plot.viewport().x.max < 15. && data.y[0].x.len() < 125, "{:?}", plot.viewport().x);
+            assert!(!plot.waiting && !plot.building);
+        });
+        cx.simulate_window_resize(window.into(), size(px(800.), px(600.)));
+        assert_eq!(frames(cx, 2000).last(), Some(&39.));
+
+        // A locked view stands still, also once the run has ended and its last page is in.
+        let y = plot.read_with(cx, |plot, _| plot.viewport().y);
+        plot.update(cx, |plot, cx| {
+            plot.locked = Some([35., 35.]);
+            plot.set_plot(page(90), cx);
+        });
+        frames(cx, 200);
+        plot.read_with(cx, |plot, _| assert_eq!((plot.viewport().x.max, plot.viewport().y), (39., y)));
+        // Hiding a trace fits y once to what is visible, up to the sample after it at 80.
+        plot.update(cx, |plot, cx| plot.toggle_trace(7, cx));
+        frames(cx, 200);
+        plot.read_with(cx, |plot, _| {
+            assert!(plot.locked.is_some() && (80.0..85.).contains(&plot.viewport().y.max), "{:?}", plot.viewport().y);
+        });
+        plot.update(cx, |plot, cx| plot.toggle_trace(7, cx));
+        // A reset lets go of the lock.
+        plot.update(cx, |plot, cx| plot.reset(cx));
+        assert_eq!(frames(cx, 200).last(), Some(&90.));
+        plot.update(cx, |plot, cx| {
+            plot.restart();
+            plot.set_plot(page(39), cx);
+        });
+        frames(cx, 200);
+        plot.update(cx, |plot, _| plot.locked = Some([35., 35.]));
+        plot.update(cx, |plot, cx| {
+            plot.set_plot(page(40), cx);
+            plot.set_window(None, cx);
+            plot.set_plot(page(41), cx);
+        });
+        assert_eq!(frames(cx, 200).last(), Some(&39.));
+        plot.update(cx, |plot, cx| {
+            // It has kept its first samples, which the last page no longer holds.
+            let Plot::TimeSeries(data) = &plot.plot else { unreachable!() };
+            assert!(data.y[0].x[0] <= 29.);
+            plot.unlock(cx);
+            let Plot::TimeSeries(data) = &plot.plot else { unreachable!() };
+            assert!(plot.glide.is_none() && data.y[0].x[0] == 31.);
+            plot.set_window(Some(10.), cx);
+            plot.set_plot(page(41), cx);
+        });
+        frames(cx, 200);
+
+        // Unlocked after its samples have moved on, it shows no line across those it let go.
+        plot.update(cx, |plot, cx| {
+            let from = |mut page: Plot, zero| {
+                let Plot::TimeSeries(data) = &mut page else { unreachable!() };
+                data.axes.time_origin = Some(dokime_plots::model::TimeAxis { zero, epoch_offset: 0. });
+                page
+            };
+            plot.set_plot(from(page(41), 31.), cx);
+            plot.locked = Some([35., 35.]);
+            plot.set_plot(from(page(60), 50.), cx);
+            plot.unlock(cx);
+            let Plot::TimeSeries(data) = &plot.plot else { unreachable!() };
+            assert_eq!(data.axes.time_origin.map(|origin| origin.zero), Some(31.));
+            // Zoomed in, it does not glide, but its axis still counts on.
+            let fit = std::mem::replace(&mut plot.viewport.mode, Mode::Held);
+            plot.set_plot(from(page(60), 50.), cx);
+            plot.viewport.mode = fit;
+            let Plot::TimeSeries(data) = &plot.plot else { unreachable!() };
+            assert_eq!(data.axes.time_origin.map(|origin| origin.zero), Some(31.));
+            cx.notify();
+        });
+        frames(cx, 64);
+        plot.update(cx, |plot, cx| {
+            assert_eq!(plot.viewport().x, Range { min: 50., max: 60. });
+            plot.set_plot(page(41), cx);
+        });
+        frames(cx, 200);
+
+        // The end of the run shows everything at once.
+        plot.update(cx, |plot, cx| {
+            plot.set_plot(page(42), cx);
+            plot.set_window(None, cx);
+        });
+        assert_eq!(frames(cx, 64).last(), Some(&42.));
+
+        // So does asking for the whole run in the middle of one.
+        plot.update(cx, |plot, cx| {
+            plot.set_window(Some(10.), cx);
+            plot.set_plot(page(43), cx);
+        });
+        frames(cx, 200);
+        plot.update(cx, |plot, cx| {
+            let x: Vec<f64> = (0..=43).map(f64::from).collect();
+            plot.set_plot(
+                Plot::TimeSeries(TimeSeries {
+                    y: vec![Trace {
+                        y: x.clone().into(),
+                        x: x.into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                cx,
+            );
+            plot.set_window(None, cx);
+        });
+        frames(cx, 64);
+        plot.read_with(cx, |plot, _| assert_eq!(plot.viewport().x, Range { min: 0., max: 43. }));
     }
 }

@@ -10,7 +10,7 @@ use component::scroll::{Scrollbar, ScrollbarAxis};
 use gpui_kit::{prelude::FluentBuilder, *};
 
 /// The strip a horizontal scrollbar gets for itself: as tall as the bar with its insets.
-const STRIP: Pixels = px(16.);
+pub const STRIP: Pixels = px(16.);
 
 /// A table that scrolls sideways once it has less than `width`. Its scrollbar then has a strip of
 /// its own below the last row; a table that fits takes no extra space.

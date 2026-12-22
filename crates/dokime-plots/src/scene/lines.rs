@@ -49,9 +49,10 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     let has_right = plot.y.iter().any(|trace| trace.axis == TraceAxis::Right);
     let estimate = area(size, 60.0, 48.0, if has_right { 48.0 } else { 0.0 }, bottom);
     let visible = viewport.x;
+    let fitted = viewport.fitted_x();
     let mut seen = Extent::default();
     for trace in &plot.y {
-        let indices = decimate::visible_indices(&trace.x, visible);
+        let indices = decimate::visible_indices(&trace.x, fitted);
         let mut bounds = |values: &Column| {
             if indices.len() == values.len() { frame.cache.extent(values) } else { extent(values.get(indices.clone()).unwrap_or_default()) }
         };
