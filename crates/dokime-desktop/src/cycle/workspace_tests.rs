@@ -275,11 +275,11 @@ fn workspace_grouping(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| {
         let row = w.find_by_label("Soak Run");
         w.click(row.path().last().unwrap().clone(), cx);
-        field(w, cx, "Default · 14400", "bad");
+        field(w, cx, "Default · 4 h", "bad");
         w.press("enter", cx);
         assert!(w.find("next").visible());
         w.click(("reset", 0usize), cx);
-        field(w, cx, "Default · 14400", "20");
+        field(w, cx, "Default · 4 h", "20");
         w.press("enter", cx);
     });
     wait(handle, cx, |w, _| w.try_find("empty-cycles").is_some());
@@ -337,14 +337,9 @@ fn workspace_flow(cx: &mut TestAppContext) {
         assert_eq!(w.find("finish").disabled(), Some(true));
         w.click("new-cycle", cx);
         field(w, cx, "Default · 20", "Plot Bench");
-        w.click("create", cx);
-    });
-    wait(handle, cx, |w, _| {
-        w.try_find("create").is_none() && w.elements().iter().any(|e| e.label() == Some("Plot Bench") && e.selected() == Some(true))
-    });
-    assert!(cycles().iter().all(|c| c.case_count == 0));
-    act(handle, cx, |w, cx| {
-        assert!(w.try_find("cases-to-add").is_none());
+        // One footer row: its primary action creates the cycle and adds the cases to it.
+        assert!(w.try_find("create").is_none());
+        assert_eq!(w.find("finish").label(), Some("Create and Add"));
         assert_eq!(w.find("finish").bounds().size.height, w.find("back").bounds().size.height);
         w.click("finish", cx)
     });

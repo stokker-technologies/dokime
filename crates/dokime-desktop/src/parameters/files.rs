@@ -170,7 +170,7 @@ impl Files {
     pub(crate) fn render(this: &Entity<Self>, shown: &[usize], error: Option<(&str, &str)>, busy: bool, cx: &App) -> Div {
         let theme = cx.theme();
         let files = this.read(cx);
-        v_flex().gap_4().children(shown.iter().filter_map(|&i| files.rows.get(i).map(|row| (i, row))).map(|(i, row)| {
+        v_flex().gap_2().children(shown.iter().filter_map(|&i| files.rows.get(i).map(|row| (i, row))).map(|(i, row)| {
             let detail: SharedString = match row.file() {
                 _ if row.uploading => "Uploading…".into(),
                 Some(file) => format::file(file).into(),

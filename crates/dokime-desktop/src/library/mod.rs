@@ -10,13 +10,13 @@ mod new_cycle;
 mod review;
 mod start;
 use crate::{
-    components::pill,
+    components::{FoldTitle, Line, pill},
     route::Route,
     state::{Change, Projection, Session},
 };
 
 use component::{
-    ActiveTheme, Disableable, Icon, Sizable,
+    ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -145,18 +145,38 @@ impl Library {
             }
             let open = !query.is_empty() || !cx.global::<Memory>().collapsed.contains(&id);
             let count = matches.len();
+            let line = crate::components::title_line(cx);
+            let small = Line {
+                family: cx.theme().mono_font_family.clone(),
+                weight: FontWeight::NORMAL,
+                size: 0.75,
+            };
+            let title = FoldTitle {
+                title: meta.label.clone().into(),
+                count: format!("{count} Template{}", if count == 1 { "" } else { "s" }).into(),
+                line: line.clone(),
+                open,
+            };
+            // Tags stand their text on the title's baseline too: it sits 5px above a tag's edge.
+            let tags = line.stand(px(5.), cx);
             let header = h_flex()
                 .id(format!("suite-{id}"))
+                .items_end()
                 .min_h(crate::settings_page::row_height(cx))
                 .flex_wrap()
                 .gap_2()
                 .aria_label(meta.label.clone())
                 .aria_expanded(open)
-                .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).small())
-                .child(crate::components::title(meta.label.clone(), cx))
-                .child(div().text_sm().text_color(muted).child(format!("{count} Template{}", if count == 1 { "" } else { "s" })))
-                .children(suite.tags.iter().cloned().map(pill))
-                .when(suite.unavailable, |row| row.child(div().text_color(cx.theme().warning).child("Suite Unavailable")))
+                .child(title.render(cx))
+                .children(suite.tags.iter().cloned().map(|tag| div().mb(tags).child(pill(tag))))
+                .when(suite.unavailable, |row| {
+                    let warning = Line {
+                        family: cx.theme().font_family.clone(),
+                        size: 1.,
+                        ..small.clone()
+                    };
+                    row.child(line.beside(&warning, "Suite Unavailable", cx).text_color(cx.theme().warning))
+                })
                 .when(query.is_empty(), |row| {
                     let id = id.clone();
                     row.cursor_pointer().on_click(cx.listener(move |_, _, _, cx| {
@@ -169,21 +189,15 @@ impl Library {
                 })
                 .test_support();
             // The identifier sits at the header row's right end, small and muted; the description stays under the title.
-            let identifier = h_flex()
-                .ml_auto()
-                .gap_1()
-                .items_center()
-                .text_xs()
-                .text_color(muted)
-                .child(div().font_family(cx.theme().mono_font_family.clone()).child(id.clone()))
-                .child(
-                    Button::new(format!("copy-{id}"))
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Copy)
-                        .tooltip("Copy Suite Identifier")
-                        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(id.clone()))),
-                );
+            let identifier = h_flex().ml_auto().gap_1().items_end().text_color(muted).child(line.beside(&small, id.clone(), cx)).child(
+                Button::new(format!("copy-{id}"))
+                    .mb(line.stand(px(5.), cx))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Copy)
+                    .tooltip("Copy Suite Identifier")
+                    .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(id.clone()))),
+            );
             let header = header.child(identifier);
             let details = (!meta.description.is_empty()).then(|| div().pl_6().text_sm().text_color(muted).child(meta.description.clone()));
             let mut section = v_flex().gap_2().flex_shrink_0().child(v_flex().child(header).children(details));

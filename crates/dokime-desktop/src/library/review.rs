@@ -17,17 +17,17 @@ use crate::{
 };
 use component::{ActiveTheme, Disableable, Sizable, WindowExt, button::Button, h_flex, input::Input, notification::Notification, v_flex};
 use dokime_client_internal as api;
-use dokime_presentation::{cycle, format};
+use dokime_presentation::{cycle, quantity::Quantity};
 use dokime_sdk::{FileSource, Parameter, origin, parameter_expression, value::Kind};
 use gpui_kit::{assets::IconName, prelude::FluentBuilder, *};
 use tonic::Status;
 
 pub(super) struct Review {
     pub selection: api::RegisteredSelection,
-    /// The parameters some case sets away from its default: (label, unit symbol).
-    columns: Vec<(String, String)>,
+    /// The parameters some case sets away from its default.
+    columns: Vec<String>,
     /// One row per case, a value per column.
-    cases: Vec<Vec<String>>,
+    cases: Vec<Vec<Quantity>>,
     /// Whether any value differs from the template's defaults.
     changed: bool,
 }
@@ -57,8 +57,8 @@ impl Review {
                 width: Width::Rems(4.),
             }];
             let part = 1. / self.columns.len() as f32;
-            columns.extend(self.columns.iter().map(|(label, unit)| Column {
-                label: if unit.is_empty() { label.clone().into() } else { format!("{label} {unit}").into() },
+            columns.extend(self.columns.iter().map(|label| Column {
+                label: label.clone().into(),
                 width: if self.columns.len() == 1 { Width::Rest } else { Width::Part(part) },
             }));
             let rows = self
@@ -67,7 +67,7 @@ impl Review {
                 .enumerate()
                 .map(|(i, values)| {
                     let mut cells = vec![Cell::Mono((i + 1).to_string().into())];
-                    cells.extend(values.iter().map(|v| Cell::Mono(v.clone().into())));
+                    cells.extend(values.iter().cloned().map(Cell::Value));
                     Row { cells, open: None }
                 })
                 .collect();
@@ -82,7 +82,11 @@ impl Review {
         let creating_now = creating.is_some();
         let mut actions = h_flex().gap_2().ml_auto();
         if !creating_now {
-            actions = actions.child(div().w(rems(14.)).child(Input::new(picker.read(cx).search()).small().cleanable(true)));
+            actions = actions.child(
+                div()
+                    .w(rems(14.))
+                    .child(Input::new(picker.read(cx).search()).small().min_h(crate::settings_page::control_height(cx)).cleanable(true)),
+            );
         }
         actions = actions.child(
             Button::new("new-cycle")
@@ -94,7 +98,7 @@ impl Review {
                 .on_click(toggle),
         );
         let (title, subtitle) = if creating_now {
-            ("New Cycle", "The cases go into the new cycle once it is created.")
+            ("New Cycle", "The cases go into the new cycle.")
         } else {
             ("Cycle", "Choose an open cycle, or create a new one.")
         };
@@ -166,7 +170,7 @@ pub(super) async fn preview(
                 .iter()
                 .map(|p| {
                     let name = p.metadata.as_ref().map_or("", |m| &m.identifier);
-                    values.get(name).map_or_else(String::new, |v| format::value(v, None))
+                    values.get(name).map(|v| Quantity::of(v, &parameters::declared(p).1)).unwrap_or_default()
                 })
                 .collect()
         })
@@ -174,7 +178,7 @@ pub(super) async fn preview(
     Ok(Review {
         selection,
         changed: !shown.is_empty(),
-        columns: shown.iter().map(|p| (parameters::label(p), format::symbol(&p.unit).to_string())).collect(),
+        columns: shown.iter().map(|p| parameters::label(p)).collect(),
         cases,
     })
 }

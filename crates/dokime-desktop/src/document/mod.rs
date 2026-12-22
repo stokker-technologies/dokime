@@ -428,9 +428,11 @@ impl Document {
                             body = body.child(m.label.clone().test_text(m.label.clone()));
                         }
                         body =
-                            body.child(h_flex().flex_wrap().gap_4().children(group.tiles.iter().map(|t| {
-                                metric(t.label.clone(), t.text.clone(), cx).test_text(t.text.clone()).child(t.detail.to_owned())
-                            })));
+                            body.child(
+                                h_flex().flex_wrap().gap_4().children(group.tiles.iter().map(|t| {
+                                    metric(t.label.clone(), &t.text, cx).test_text(t.text.to_string()).child(t.detail.to_owned())
+                                })),
+                            );
                     }
                     if let Some(first) = rows.first() {
                         let keys: Vec<_> = first.keys().cloned().collect();
@@ -550,57 +552,23 @@ impl Document {
                                 let height = group.rows.len() + 2;
                                 // Each section is its own small card of Parameter / Value rows; the
                                 // text is a size down, as context rather than results.
-                                use gpui_kit::component::{Sizable as _, button::ButtonVariants as _};
                                 let theme = cx.theme();
-                                let muted = theme.muted_foreground;
-                                let mono = theme.mono_font_family.clone();
+                                let mono = &theme.mono_font_family;
                                 let rows = group.rows.into_iter().enumerate().map(|(r, row)| {
-                                    let copy = row.text.clone();
-                                    h_flex()
+                                    let id = SharedString::from(format!("trace-{i}-{r}"));
+                                    let line = h_flex()
+                                        .id(id.clone())
                                         .w_full()
-                                        .items_center()
                                         .gap_2()
-                                        .child(
-                                            h_flex()
-                                                .w(relative(0.4))
-                                                .flex_none()
-                                                .min_w_0()
-                                                .gap_1()
-                                                .child({
-                                                    // One line each; a cut-off name or value shows in full on hover.
-                                                    let full = SharedString::from(row.label.clone());
-                                                    div()
-                                                        .id(SharedString::from(format!("trace-label-{i}-{r}")))
-                                                        .min_w_0()
-                                                        .truncate()
-                                                        .tooltip(move |w, cx| {
-                                                            gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(w, cx)
-                                                        })
-                                                        .child(row.label)
-                                                })
-                                                .children(
-                                                    (!row.unit.is_empty()).then(|| div().flex_none().text_color(muted).child(row.unit)),
-                                                ),
-                                        )
-                                        .child({
-                                            let full = SharedString::from(row.text.clone());
-                                            div()
-                                                .id(SharedString::from(format!("trace-value-{i}-{r}")))
-                                                .flex_1()
-                                                .min_w_0()
-                                                .font_family(mono.clone())
-                                                .truncate()
-                                                .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(w, cx))
-                                                .child(row.text)
-                                        })
-                                        .child(
-                                            gpui_kit::component::button::Button::new(SharedString::from(format!("copy-{i}-{r}")))
-                                                .ghost()
-                                                .xsmall()
-                                                .icon(gpui_kit::assets::IconName::Copy)
-                                                .tooltip("Copy Value")
-                                                .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))),
-                                        )
+                                        .rounded(theme.radius)
+                                        .child(div().w(relative(0.4)).flex_none().truncate().child(row.label.clone()))
+                                        .child(components::quantity(&row.value, cx).flex_1().font_family(mono.clone()));
+                                    components::Copyable {
+                                        row: line,
+                                        id: id.into(),
+                                        label: row.label.into(),
+                                        value: row.value.to_string().into(),
+                                    }
                                 });
                                 let table = v_flex()
                                     .id(SharedString::from(format!("traceability-{i}")))

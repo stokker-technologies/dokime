@@ -176,7 +176,7 @@ pub(super) async fn parameters(
 pub(super) struct StepLine {
     pub label: String,
     pub status: model::Status,
-    pub duration: String,
+    pub duration: dokime_presentation::quantity::Quantity,
     pub message: String,
 }
 

@@ -8,7 +8,7 @@
 
 //! Ordered case attempts, execution progress and report sections.
 
-use crate::format;
+use crate::{format, quantity::Quantity};
 use dokime_protocol::{
     host::{execution_outcome::Attribution, *},
     model::{FileValue, Parameter, Termination, Value, value::Kind},
@@ -215,21 +215,21 @@ pub fn execution_status(e: &ExecutionDetail) -> Status {
         None => Status::Unavailable,
     }
 }
-fn elapsed(start: Option<&Timestamp>, end: Option<&Timestamp>, now: Option<&Timestamp>) -> Option<String> {
+fn elapsed(start: Option<&Timestamp>, end: Option<&Timestamp>, now: Option<&Timestamp>) -> Option<Quantity> {
     let s = (format::seconds(end.or(now)?) - format::seconds(start?)).max(0.);
-    format::duration(if end.is_some() { s } else { s.floor() })
+    Quantity::duration(if end.is_some() { s } else { s.floor() })
 }
-pub fn progress(e: &ExecutionDetail, steps: &[ExecutionStep], now: Option<&Timestamp>) -> String {
-    let mut parts = vec![];
+pub fn progress(e: &ExecutionDetail, steps: &[ExecutionStep], now: Option<&Timestamp>) -> Quantity {
+    let mut parts: Vec<Quantity> = vec![];
     if !steps.is_empty() {
         let done = steps.iter().filter(|s| matches!(s.status(), StepStatus::Passed | StepStatus::Failed)).count();
-        parts.push(format!("{done} of {} steps finished", steps.len()))
+        parts.push(format!("{done} of {} steps finished", steps.len()).into())
     }
     let active = execution_status(e).active();
     if let Some(t) = elapsed(e.started_at.as_ref(), e.finished_at.as_ref(), now.filter(|_| active)) {
         parts.push(t)
     }
-    parts.join(" · ")
+    Quantity::join(parts, " · ")
 }
 pub enum Record<'a> {
     Step(&'a ExecutionStep),
@@ -239,7 +239,7 @@ pub struct StepRow<'a> {
     pub record: Record<'a>,
     pub label: &'a str,
     pub status: Status,
-    pub duration: Option<String>,
+    pub duration: Option<Quantity>,
     pub message: &'a str,
 }
 pub fn step_rows<'a>(page: &'a ExecutionsStepsResponse, now: Option<&Timestamp>) -> Vec<StepRow<'a>> {
@@ -320,8 +320,7 @@ pub fn sections(cards: impl IntoIterator<Item = DocumentCardKind>) -> BTreeSet<S
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParameterRow {
     pub label: String,
-    pub unit: String,
-    pub value: String,
+    pub value: Quantity,
     /// Everything the parameter declares, as label and value pairs, for its detail dialog.
     pub details: Vec<(String, String)>,
     /// The file behind a file input.
@@ -385,8 +384,13 @@ fn details(key: &str, unit: &str, def: Option<&Parameter>) -> Vec<(String, Strin
 /// One parameter row: `label` and `u` as declared (either may be empty), its value and, with
 /// `def`, the declaration behind its details.
 pub fn parameter_row(key: &str, label: &str, u: &str, v: &Value, def: Option<&Parameter>) -> ParameterRow {
-    let mut row = parameter(key, label, u, v);
-    row.details = details(key, &row.unit, def);
+    let (label, unit) = declared(key, label, u);
+    let mut row = ParameterRow {
+        label,
+        value: Quantity::of(v, &unit),
+        details: details(key, &unit, def),
+        file: None,
+    };
     if let Some(Kind::File(file)) = &v.kind {
         let digest = file.sha256.iter().map(|b| format!("{b:02x}")).collect();
         let size = crate::artifacts::size(file.size_bytes);
@@ -396,61 +400,20 @@ pub fn parameter_row(key: &str, label: &str, u: &str, v: &Value, def: Option<&Pa
     row
 }
 
-fn parameter(key: &str, label: &str, u: &str, v: &Value) -> ParameterRow {
-    // A name such as `duration_s` carries its unit: "Duration" with a muted "s", never "Duration S".
-    let (fallback, inferred) = format::field(key, u);
+/// A parameter's name and unit symbol, from what it declares and else from its identifier: a name
+/// such as `duration_s` carries its unit, so it reads "Duration" in "s", never "Duration S".
+pub fn declared(key: &str, label: &str, unit: &str) -> (String, String) {
+    let (derived, inferred) = format::field(key, unit);
     // A label that is only the identifier title-cased ("Duration S") is no label of its own.
-    let label = if label.trim().is_empty() || label == format::title(key) { &fallback } else { label };
-    let u = if u.trim().is_empty() { inferred.as_str() } else { u };
-    let scale = match u.trim() {
-        "µs" | "us" => Some(1e-6),
-        "ms" => Some(0.001),
-        "s" => Some(1.),
-        "min" => Some(60.),
-        "h" => Some(3600.),
-        "" if key.ends_with("_ms") => Some(0.001),
-        "" if key.ends_with("_s") || key.contains("duration") => Some(1.),
-        _ => None,
+    let label = if label.trim().is_empty() || label == format::title(key) { derived } else { label.to_owned() };
+    let unit = if !unit.trim().is_empty() {
+        unit
+    } else if inferred.is_empty() && (key == "duration" || key.ends_with("_duration")) {
+        "s"
+    } else {
+        &inferred
     };
-    let values = match &v.kind {
-        Some(Kind::List(l)) => l.values.as_slice(),
-        _ => std::slice::from_ref(v),
-    };
-    if let Some(parts) = values
-        .iter()
-        .map(|v| match v.kind {
-            Some(Kind::Exact(_) | Kind::UnsignedInteger(_)) => None,
-            _ => format::duration(format::numeric(v)? * scale?),
-        })
-        .collect::<Option<Vec<_>>>()
-        && let Some((_, unit)) = parts.first().and_then(|s| s.rsplit_once(' '))
-    {
-        let figures = parts.iter().map(|s| s.rsplit_once(' ').filter(|(_, u)| *u == unit).map(|(v, _)| v)).collect::<Option<Vec<_>>>();
-        return if let Some(f) = figures {
-            ParameterRow {
-                label: label.into(),
-                unit: format::symbol(unit),
-                value: f.join(", "),
-                ..Default::default()
-            }
-        } else {
-            ParameterRow {
-                label: label.into(),
-                unit: String::new(),
-                value: parts.join(", "),
-                ..Default::default()
-            }
-        };
-    }
-    ParameterRow {
-        label: label.into(),
-        unit: format::symbol(u),
-        value: match v.kind {
-            Some(Kind::Boolean(b)) => if b { "True" } else { "False" }.into(),
-            _ => format::value(v, None),
-        },
-        ..Default::default()
-    }
+    (label, format::symbol(unit))
 }
 
 #[cfg(test)]
@@ -474,7 +437,7 @@ mod tests {
         let value = Value { kind: Some(Kind::Number(2.5)) };
         for label in ["", "Rotate S"] {
             let row = parameter_row("rotate_s", label, "", &value, None);
-            assert_eq!((row.label.as_str(), row.unit.as_str()), ("Rotate", "s"));
+            assert_eq!((row.label.as_str(), row.value.to_string().as_str()), ("Rotate", "2.5 s"));
         }
     }
 }
