@@ -347,25 +347,39 @@ plugin operations own only plugin-lived resources.
 
 ## C++
 
-Include `dokime/dokime.hpp`. Parameters live in `dokime::authoring`; document
-values are aggregates in `dokime::documents`, written with designated initializers
-and converted to canonical messages. Parameters (`Number`, `Count`, `Flag`, `Sweep`,
-`Numbers`) and `OperationValue` are aggregates too. A template lists its `steps`,
-`criteria`, `records` and observer `streams` in its fields, and a plugin takes a
-`PluginContents` aggregate (`suites`, `lanes`, `records`, `operations`, `settings`,
-`resources`, `secrets`, `failure`).
+Include `dokime/dokime.hpp`. A stream, record or parameters value is a struct whose
+`definition()` states each field's label and unit once; list every member in it, since an
+unlisted one is not stored. Rows, observers, parameters and templates live in
+`dokime::templates`; document values are aggregates in `dokime::documents`. A template
+lists its `steps`, `criteria`, `observers`, `records` and `prompts`, and `streams` only
+for streams none of its observers feed. A plugin takes a `PluginContents` aggregate
+(`suites`, `lanes`, `operations`, `settings`, `resources`, `secrets`, `failure`).
 Keep execution benches behind their device interface and explicit cleanup.
 
 ```cpp
-using dokime::authoring::Number, dokime::authoring::Sweep;
-const Number voltage{.id = "ac_voltage_v", .label = "AC RMS Voltage", .unit = "V", .default_value = 230.0, .min = 0.0, .max = 300.0};
-const Sweep loads{.id = "load_ohm", .label = "Load Resistance", .values = {80.0, 100.0}};
-const dokime::Plugin plugin("obc", "1.0.0", {.suites = {load}, .records = {fault}, .settings = {dokime::PluginSettings::of<Bench>()}});
+struct Supply : Stream<Supply> {
+  double voltage = 0;
+  double current = 0;
+  static Row definition() {
+    return {.label = "Supply",
+            .fields = {Field::of<&Supply::voltage>("Supply Voltage", {.unit = "V"}),
+                       Field::of<&Supply::current>("Supply Current", {.unit = "A"})}};
+  }
+};
+struct LoadParameters {
+  double voltage = 230.0;
+  double load = 80.0;
+  static std::vector<Parameter> definition() {
+    return {Parameter::of<&LoadParameters::voltage>("AC RMS Voltage", {.unit = "V", .min = 0.0, .max = 300.0}),
+            Parameter::of<&LoadParameters::load>("Load Resistance", {.unit = "Ω", .sweep = {80.0, 100.0}})};
+  }
+};
+const auto observer = Observer::from<SupplyObserver>({.interval = std::chrono::milliseconds(50), .records = {Fault::record()}});
+
 using namespace dokime::documents;
-const auto current = Trace{.y = supply_current, .axis = dokime::TRACE_AXIS_RIGHT};
-const TimeSeries rails{.label = "Supply Rails", .y = {Trace{.y = supply_voltage}, current}, .unit = "V", .columns = 6};
+const Trace current{.y = Supply::field(&Supply::current), .axis = dokime::TRACE_AXIS_RIGHT};
+const TimeSeries rails{.label = "Supply Rails", .y = {Supply::field(&Supply::voltage), current}, .markers = {Fault::record()}, .columns = 6};
 const Section supply{.label = "Supply", .cards = {rails, Records{}}};
 ```
 
-`Count`, `Flag` and `Numbers` mirror the other SDKs. Use `std::uint64_t`
-for exact counters; avoid namespace/type renaming aliases.
+Use `std::uint64_t` for exact counters; avoid namespace/type renaming aliases.
