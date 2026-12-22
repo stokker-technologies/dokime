@@ -186,9 +186,8 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                         await watching.aclose()
 
                     # Run the Shared Operator Flow and Read Its Frozen Boolean Evidence.
-                    cases = await client.cases.materialize(
+                    cases = await client.cases.create(
                         expected,
-                        plugin=created.entry.name,
                         suite=suite.metadata.identifier,
                     )
                     self.assertEqual(len(cases), 1, language)

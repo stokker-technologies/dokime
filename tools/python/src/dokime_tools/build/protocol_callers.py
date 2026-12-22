@@ -118,7 +118,8 @@ def check_public_surfaces(root: Path) -> None:
                 names.update(target.id for target in targets if isinstance(target, ast.Name))
             if isinstance(node, ast.ImportFrom):
                 names.update(item.name for item in node.names if item.name in expected or (not module and not item.name.startswith("_")))
-            if isinstance(node, (ast.Import, ast.ImportFrom)) and any(item.asname is not None for item in node.names):
+            # `Field as Field` Exports a Name Under Itself, the Form Type Checkers Recognize; Any Other Alias Renames One.
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and any(item.asname not in (None, item.name) for item in node.names):
                 findings.append(f"{relative}:{node.lineno}: Remove Python Import Aliases")
         if "__getattr__" in names or "__dir__" in names:
             findings.append(f"{relative}: Remove Dynamic Python Public Exports")

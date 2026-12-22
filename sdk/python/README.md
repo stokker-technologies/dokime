@@ -98,23 +98,35 @@ A class naming another plugin's stream states the qualified identifier, such as
 `identifier = "charger.output"`; its fields must match the owner's by name and type.
 Use `field("charger.output", "voltage")` only for names decided at run time.
 
-On a template, `parameters` names one `Parameters` class, `observers` lists the
+On a template, `observers` lists the
 observers that sample while it runs, and `records` lists the records its handlers
 write. A listed observer brings its own streams and records; `streams` lists only the
 streams no listed observer writes, such as another plugin's or a `@stream` producer's.
-Parameter fields are inherited and overridden like settings fields. Steps, criteria,
-`initialize` and `cleanup` read typed values with `ctx.parameters(ConnectionParameters)`;
-a custom `@materialize` handler receives the same instance. Plugin start refuses a
-`Parameter`, `Record`, `Stream` or observer class declared directly on the template body.
+Plugin start refuses a `Parameter` declared directly on the template body.
+
+A `Parameters` class declares each parameter as a `Parameter` whose annotation states its
+type: `bool`, `int`, `UInt64`, `float`, `str`, `File`, or a `list` of the first five.
+`| None` makes it optional. `unit`, `min`, `max`, `choices`, `min_items`, `max_items` and
+`media_types` constrain it. The template names the class with an annotation,
+`parameters: ConnectionParameters`, and `initialize`, `cleanup`, every step and criterion
+and a custom `@materialize` handler read `self.parameters`. A file shipped with the plugin
+is a default, as in `default=File.asset("assets/project.xml")`.
+
+One parameters value is one case. Without any, `default` and `sweep` decide, and each
+`sweep` value gets its own case:
+
+```python
+await client.cases.create(ConnectionTestTemplate, [ConnectionParameters(serial=serial) for serial in ("A1", "A2")])
+```
 
 ```python
 from dokime_sdk.templates import Document, Parameter, Parameters, Repeat, Section, TimeSeries, Traceability
 
 
 class ConnectionParameters(Parameters):
-    serial = Parameter.text("Serial", required=True)
-    channels = Parameter.list("Channels", int, default=[1, 2], min_items=1, max_items=8)
-    mode = Parameter.text("Mode", choices=("fast", "slow"), default="fast")
+    serial: Parameter[str] = Parameter("Serial")
+    channels: Parameter[list[int]] = Parameter("Channels", default=[1, 2], min_items=1, max_items=8)
+    mode: Parameter[str] = Parameter("Mode", choices=("fast", "slow"), default="fast")
 
 
 samples = TimeSeries(y=[Rail.voltage], markers=[LoadPoint])
@@ -127,22 +139,24 @@ report = Document("Measurements", sections=[readings])
 
 
 class ConnectionTestTemplate(TestTemplate):
-    parameters = ConnectionParameters
+    parameters: ConnectionParameters
     records = (LoadPoint,)
     execution_document = report
     cycle_document = report
 
     @step("Connect")
     async def connect(self, ctx):
-        serial = ctx.parameters(ConnectionParameters).serial
-        await ctx.record(LoadPoint(load=1.0, note=serial))
+        await ctx.record(LoadPoint(load=1.0, note=self.parameters.serial))
 ```
 
 Each template can declare one optional document per scope. The execution document
 shows one run. The cycle document covers all runs of the template in the cycle,
 or just the selected case's runs. Plots draw a trace per run and summaries show
 a row per run. Reuse the same document for both scopes to share the layout.
-Use `await ctx.document(part, section="readings")` to extend the execution document.
+Use `await ctx.document(part, section="readings")` to extend the execution document with a
+section or a card. Documents, sections, cards and plots are frozen values: two that say the
+same are equal, and printing one shows what it states. An `identifier` not stated follows
+from the label.
 
 Import these authoring values from `dokime_sdk.templates`. The plugin qualifies every
 stream and record reference. Observer rows preserve optional field presence, including
@@ -307,7 +321,7 @@ the exception text and the handler's operation identity.
 Declare resource classes in `resources`, settings classes in `settings`, and secret
 names in `secrets`. Handlers look up resources and settings by type without importing
 the plugin class. Secrets return UTF-8 text and name the recovery action when missing.
-`Secret(identifier, label, default="...")` carries a factory value, such as a device's
+`Secret(label, identifier=..., default="...")` carries a factory value, such as a device's
 FTP password: the host stores it under that identifier when the plugin registers while
 Secret Storage lacks it, and never replaces a stored secret, so owners change it there.
 
@@ -321,10 +335,13 @@ class ConnectionSettings(Settings):
     dll_timeout: timedelta = Setting.duration("DLL Host Timeout", default=timedelta(seconds=5), max=timedelta(seconds=30))
 
 
+TOKEN = Secret("Remote API Token", identifier="api_token")
+
+
 class RemoteApi(Resource):
     async def open(self, ctx: Context) -> None:
         address = ctx.settings(ConnectionSettings).api_address
-        token = await ctx.secret("api_token")
+        token = await ctx.secret(TOKEN)
         self.remote = await Remote.connect(address, token)
 
     async def close(self) -> None:
@@ -334,7 +351,7 @@ class RemoteApi(Resource):
 class ConnectionPlugin(Plugin):
     resources = (RemoteApi,)
     settings = (ConnectionSettings,)
-    secrets = (Secret("api_token", "Remote API Token"), Secret("example.ftp_password", "FTP Password", default="admin"))
+    secrets = (TOKEN, Secret("FTP Password", identifier="example.ftp_password", default="admin"))
 ```
 
 Use `api = await ctx.resource(RemoteApi)` and
@@ -347,7 +364,7 @@ Settings are synchronous, read-only activation snapshots loaded before initializ
 and refreshed on Retry or restart. Field names are the host setting names, so names
 across declared settings classes must be unique. `Setting.flag`, `integer`, `number`,
 `text`, and `duration` use the library's typed defaults and inclusive numeric/duration
-bounds. `choices=(...)` and `required=True` project into the library declaration and are enforced by the host.
+bounds. Every duration is seconds as a number or a `timedelta`; handlers read a `timedelta`. `choices=(...)` and `required=True` project into the library declaration and are enforced by the host.
 
 ## Plugin Lifecycle
 
@@ -381,7 +398,7 @@ file that holds its latest version.
 execution returns `CaptureResult(artifacts, gaps)`, where each
 `CaptureGap(path, offset, reason)` carries a `CaptureGapReason`. The execution's end
 stops every capture still running. `interval_setting` names a duration setting that
-replaces `interval_ms`.
+replaces `interval`.
 
 ```python
 from dokime_sdk.templates import Source, TestTemplate, step
@@ -391,7 +408,7 @@ class SoakTestTemplate(TestTemplate):
     @step("Soak")
     async def soak(self, ctx):
         await ctx.copy(Source.plugin("/etc/device/config.toml"), "config.toml")
-        capture = await ctx.stream(Source.plugin("/var/log/device", include=("*.log",)), "logs", interval_ms=500)
+        capture = await ctx.stream(Source.plugin("/var/log/device", include=("*.log",)), "logs", interval=0.5)
         await ctx.sleep(60)
         result = await capture.stop()
         await ctx.note(f"Captured {len(result.artifacts)} Logs With {len(result.gaps)} Gaps")
@@ -432,7 +449,7 @@ client = await connect(connect_timeout=30.0)
 try:
     await client.plugins.register(ExamplePlugin())
     cycle = await client.cycle(label="Capture")
-    cases = await client.cases.materialize(ConfirmationTestTemplate)
+    cases = await client.cases.create(ConfirmationTestTemplate)
     for case in cases:
         execution = await cycle.execution(case)
         execution.on_record(Confirmation, lambda row: print(row.value.confirmed))
@@ -478,8 +495,8 @@ closes; a second Ctrl+C raises `KeyboardInterrupt`. The previous handlers return
 iteration ends.
 
 A remote client holds no plugin classes: `await client.cases.templates()` lists the
-host's catalog, and `client.cases.materialize(template.identifier, suite=template.suite)`
-materializes one entry. [`examples/remote/rehearse.py`](https://github.com/stokker-technologies/dokime/blob/dev/sdk/python/examples/remote/rehearse.py)
+host's catalog, and `client.cases.create(template.identifier, suite=template.suite)`
+creates one entry's cases, from a list of dictionaries when it takes parameters. [`examples/remote/rehearse.py`](https://github.com/stokker-technologies/dokime/blob/dev/sdk/python/examples/remote/rehearse.py)
 runs one execution through a `.pair` file and saves its report and evidence:
 `python rehearse.py lab.pair example.capture.confirmation --answer Yes`.
 `await client.operation("example.echo", {"confirmed": True})` calls any client-visible

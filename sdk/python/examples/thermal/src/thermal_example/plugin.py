@@ -70,18 +70,18 @@ class TemperatureObserver(Observer):
 
 
 class ThermalCycleParameters(Parameters):
-    limit = Parameter.number("Limit", default=85.0, required=False)
+    limit: Parameter[float] = Parameter("Limit", default=85.0)
 
 
 class ThermalCycleTestTemplate(TestTemplate):
     identifier = "cycle"
     label = "Thermal Cycle"
-    parameters = ThermalCycleParameters
+    parameters: ThermalCycleParameters
     observers = (TemperatureObserver, CounterObserver)
     records = (Door,)
 
     async def initialize(self, ctx: Context) -> None:
-        self.target_celsius = ctx.parameters(ThermalCycleParameters).limit
+        self.target_celsius = self.parameters.limit
         log.info("Initialized")
 
     @step(

@@ -11,12 +11,20 @@
 # === Imports === #
 
 # Standard Library Imports
+import pickle
 import unittest
+from collections.abc import AsyncIterator
+from typing import Any, cast
+from unittest.mock import AsyncMock
 
 # Third Party Imports
+from harmos import plugin
+from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
+
 # Local Imports
 from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Document, Field, Section, Stream, TestTemplate, TimeSeries
+from dokime_sdk.operations import Context
+from dokime_sdk.templates import Document, Field, Observer, Section, Stream, TestTemplate, TimeSeries, stream
 
 # Type Checking Imports
 
@@ -36,6 +44,7 @@ class System(Stream):
 
 
 Local = System.named("Local", identifier="capture_fixture.system")
+Produced = System.named("Produced", identifier="produced")
 
 
 class Check(TestTemplate):
@@ -81,6 +90,44 @@ class StreamsTests(unittest.TestCase):
             suites = (InvalidSuite,)
 
         self.assertRaises(ValueError, InvalidPlugin)
+
+
+class AlikeStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_row_of_the_wrong_named_class_says_which_one_to_build(self) -> None:
+        class Wrong(Observer):
+            streams = (Local,)
+
+            async def sample(self, ctx: Context) -> System:
+                return System(load=1.0)
+
+        class WrongPlugin(Plugin):
+            version = "1.0.0"
+            observers = (Wrong,)
+            streams = (Produced,)
+
+            @stream(Produced)
+            async def produce(self, ctx: Context) -> AsyncIterator[System]:
+                yield System(load=1.0)
+
+        owner = WrongPlugin()
+        reason = r'Stream "Local" \(capture_fixture.system\), Not of "System" \(peer_fixture.system\); Build the Row From the Class'
+        transport = plugin.Context(Request(attempt=1), owner.identifier, {})
+        definition, sample, _ = next(item for item in owner._plugin._registrations()[1] if item[0].id.endswith("capture_fixture.system"))
+        assert definition.on_start is not None
+        await definition.on_start(transport)
+        with self.assertRaisesRegex(TypeError, reason):
+            await cast(Any, sample)(transport)
+        with self.assertRaisesRegex(TypeError, reason):
+            Local._columns("capture_fixture.system", [System(load=1.0)], 1)
+        with self.assertRaisesRegex(TypeError, "Yield System of Stream"):
+            await owner._stream("produce", Produced)(owner, transport, AsyncMock())
+
+    def test_rows_survive_pickling_and_naming_twice_returns_one_class(self) -> None:
+        self.assertIs(System.named("Local", identifier="capture_fixture.system"), Local)
+        for row in (System(load=1.0), Local(load=2.0)):
+            restored = pickle.loads(pickle.dumps(row))
+            self.assertIs(type(restored), type(row))
+            self.assertEqual(restored, row)
 
 
 # === Public Functions === #

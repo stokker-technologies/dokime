@@ -48,7 +48,7 @@ async def main() -> None:
     try:
         await client.plugins.register(plugin())
         cycle = await client.cycle(label="Prompt Deadlines")
-        cases = await client.cases.materialize(template)
+        cases = await client.cases.create(template)
         for case in cases:
             # Expose Progress So the Story Can Hold and Answer the Prompt.
             execution = await cycle.execution(case)

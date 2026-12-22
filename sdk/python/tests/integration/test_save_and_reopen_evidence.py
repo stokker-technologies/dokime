@@ -102,7 +102,7 @@ class SaveAndReopenEvidenceStory(IsolatedAsyncioTestCase):
         # Run, Seal and Save One Execution
         await client.plugins.register(ExamplePlugin())
         cycle = await client.cycle(label="Saved Evidence")
-        cases = await client.cases.materialize(CaptureTestTemplate)
+        cases = await client.cases.create(CaptureTestTemplate)
         execution = await cycle.execution(cases[0])
         async for progress in execution.run():
             pass

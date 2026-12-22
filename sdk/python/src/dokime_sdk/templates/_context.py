@@ -12,9 +12,8 @@
 
 # Standard Library Imports
 from collections import ChainMap
-from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
-from types import MappingProxyType
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 # Third Party Imports
@@ -27,16 +26,14 @@ from .._authoring import PromptDeclaration, TraceabilityEntry, _Template, prompt
 from .._client import create_note
 from .._evidence import RecordsQuery
 from .._expressions import Expression, reference
-from .._generated.proto.model.v1.documents_pb2 import Card
 from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
 from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue
-from .._generated.proto.model.v1.prompts_pb2 import Prompt
-from .._parameters import Parameters
 from .._rows import Record
 from .._transfers import publish_artifact
-from .._values import Artifact, File, Note, Scalar, Statistics, Termination, decode
+from .._values import Artifact, File, Note, Scalar, Statistics, Termination, decode, seconds
 from ._captures import Capture, CaptureResult, Environment, Source
-from ._documents import Section
+from ._documents import Section, SectionCard
+from ._parts import _Card
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -57,44 +54,30 @@ class Context(operations.Context):
         self,
         transport: plugin.Context,
         owner: "Plugin",
-        parameters: Mapping[str, Scalar],
         template: _Template,
         *,
         termination: int | None = None,
     ) -> None:
         super().__init__(transport, owner)
-        self._parameters: Mapping[str, Scalar] = MappingProxyType(dict(parameters))
         self._execution = transport.scope()
         self.termination = Termination(termination) if termination is not None else None
         self._template = template
         self._stream_identities = ChainMap(template._streams, owner._streams)
 
-    async def _prepare_inputs(self) -> None:
-        if any(isinstance(item, File) for item in self._parameters.values()):
-            values = dict(self._parameters)
-            for name, item in values.items():
-                if isinstance(item, File):
-                    values[name] = await _inputs.download(self._host.files, item)
-            self._parameters = MappingProxyType(values)
+    async def _download(self, values: dict[str, Scalar]) -> dict[str, Scalar]:
+        """The Parameters With Every File Available Locally."""
+        return {name: await _inputs.download(self._host.files, item) if isinstance(item, File) else item for name, item in values.items()}
 
     @property
     def execution(self) -> str:
         return self._execution
 
-    def parameters[T: Parameters](self, parameters: type[T]) -> T:
-        if parameters is not self._template.parameters:
-            raise ValueError("Read Parameters: Pass the Template's Own parameters Class")
-        return parameters(self._parameters)
-
-    async def prompt(self, text: str | PromptDeclaration | Prompt, *, choices: Sequence[str] = ()) -> str:
-        if self._template is None:
-            raise ValueError("Create Prompt: Call From a Template Operation")
+    async def prompt(self, text: str | PromptDeclaration, *, choices: Sequence[str] = ()) -> str:
         if len(choices) != len(set(choices)):
             raise ValueError("Create Prompt: Supply Unique Action Labels")
         identity = f"{self._template.identifier}.question"
         if isinstance(text, PromptDeclaration):
             identity = self._resolve(text)
-            assert self._template is not None
             definition = self._template._prompts[id(text)]
         else:
             definition = prompt(text, choices=choices).value
@@ -159,63 +142,51 @@ class Context(operations.Context):
         )
 
     def _resolve(self, declaration: object) -> str:
-        if self._template is None:
-            raise ValueError("Resolve Declaration: Call From a Template Operation")
         return self._template.resolve(declaration)
 
-    async def progress(self, completed: int, total: int, *, label: str = "", request_id: str | None = None) -> None:
+    async def progress(self, completed: int, total: int, *, label: str = "") -> None:
         current = await self._host.executions.progress.get()
-        await self._host.executions.progress.set(
-            ExecutionProgressValue(completed=completed, total=total, label=label), current.revision, request_id=request_id
-        )
+        await self._host.executions.progress.set(ExecutionProgressValue(completed=completed, total=total, label=label), current.revision)
 
-    async def traceability(
-        self,
-        identifier: str,
-        value: Scalar,
-        *,
-        label: str = "",
-        source: str = "",
-        unit: str = "",
-        section: str = "",
-        request_id: str | None = None,
-    ) -> None:
-        entry = TraceabilityEntry(identifier, value=value, label=label, unit=unit, section=section)._definition(source=source)
-        current = await self._host.evidence.traceability.get(entry=identifier)
-        await self._host.evidence.traceability.set(entry, current.revision, identifier, request_id=request_id)
+    async def traceability(self, entry: TraceabilityEntry) -> None:
+        """Write One Line of the Execution's Traceability, Replacing the One With Its Identifier."""
+        current = await self._host.evidence.traceability.get(entry=entry.identifier)
+        await self._host.evidence.traceability.set(entry._definition(), current.revision, entry.identifier)
 
-    async def document(self, part: Section | Card, *, section: str = "", request_id: str | None = None) -> None:
+    async def document(self, part: Section | SectionCard, *, section: str = "") -> None:
+        """Add a Section, or a Card, to the Execution's Document, Inside the Section Named if One Is."""
+        if not isinstance(part, (Section, _Card)):
+            raise TypeError("Extend Document: Pass One Section or Card")
         await self._host.documents.append_parts(
             self.execution,
             section,
             subsection=part.message if isinstance(part, Section) else None,
-            card=part if isinstance(part, Card) else None,
-            request_id=request_id,
+            card=part.card if isinstance(part, _Card) else None,
         )
 
-    async def note(self, text: str, *, request_id: str | None = None) -> Note:
-        return await create_note(self._host, "", self.execution, text, request_id)
+    async def note(self, text: str) -> Note:
+        return await create_note(self._host, "", self.execution, text, None)
 
-    async def artifact(self, name: str, data: bytes, *, mime: str | None = None, request_id: str | None = None) -> Artifact:
-        return await publish_artifact(self._host, ArtifactScope(execution_id=self.execution), name, data, mime=mime, request_id=request_id)
+    async def artifact(self, name: str, data: bytes, *, mime: str | None = None) -> Artifact:
+        return await publish_artifact(self._host, ArtifactScope(execution_id=self.execution), name, data, mime=mime)
 
     async def copy(self, source: Source, output: str) -> CaptureResult:
         """Copy the Selected Files Once, as They Are Now, Into Complete Execution Artifacts."""
         return CaptureResult._from_wire(await self._host.files.captures.copy(source.message, output))
 
-    async def stream(self, source: Source, output: str, *, interval_ms: int = 1000, interval_setting: str = "") -> Capture:
+    async def stream(self, source: Source, output: str, *, interval: float | timedelta = 1.0, interval_setting: str = "") -> Capture:
         """Append Each Selected File's New Bytes to One Growing Artifact Every Interval Until the Capture Stops."""
-        interval_ms = await self._interval_ms(interval_ms, interval_setting)
+        interval_ms = await self._interval_ms(interval, interval_setting)
         return Capture(await self._host.files.captures.stream(source.message, output, interval_ms))
 
-    async def mirror(self, source: Source, output: str, *, interval_ms: int = 1000, interval_setting: str = "") -> Capture:
+    async def mirror(self, source: Source, output: str, *, interval: float | timedelta = 1.0, interval_setting: str = "") -> Capture:
         """Copy Every New or Changed File Whole Every Interval Until the Capture Stops, Keeping One Artifact per File With Its Latest Version."""
-        interval_ms = await self._interval_ms(interval_ms, interval_setting)
+        interval_ms = await self._interval_ms(interval, interval_setting)
         return Capture(await self._host.files.captures.mirror(source.message, output, interval_ms))
 
-    async def _interval_ms(self, interval_ms: int, interval_setting: str) -> int:
+    async def _interval_ms(self, interval: float | timedelta, interval_setting: str) -> int:
         if not interval_setting:
-            return interval_ms
+            return round(seconds(interval) * 1000)
         # The Request Names a Plugin Entry, Never a Setting: Omitted, It Selects the Calling Plugin.
         value = (await self._transport.settings()).value.values.get(interval_setting)
         if value is None or value.WhichOneof("value") != "duration":

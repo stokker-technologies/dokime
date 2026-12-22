@@ -37,6 +37,7 @@ from dokime_sdk.templates import (
     Section,
     Stream,
     Summary,
+    Text,
     Tile,
     TimeSeries,
     Trace,
@@ -103,7 +104,7 @@ class DocumentStory(unittest.TestCase):
     def test_layouts_roundtrip_their_widths_spans_and_nesting(self) -> None:
         voltage = TimeSeries("Voltage", y=dokime_sdk.templates.field("readings", "value"), rows=2)
         summary = Summary(tiles=[Tile("Last", dokime_sdk.templates.field("readings", "value"))])
-        trio = Layout(widths=[1, 1, 1], cards=[Records(), Records("Notes", id="notes"), Records("Log", id="log")])
+        trio = Layout(widths=[1, 1, 1], cards=[Records(), Records("Notes", identifier="notes"), Records("Log", identifier="log")])
         supply = Layout(widths=[2, 1], cards=[voltage, summary, trio], columns=8)
         document = Document("Report", sections=[Section("Supply", cards=[supply])]).message
         reopened = type(document).FromString(document.SerializeToString())
@@ -195,12 +196,32 @@ class DocumentStory(unittest.TestCase):
         self.assertRaises(TypeError, cast(Any, dokime_sdk.templates.TimeSeries), y=reading, hole=0.5)
 
     def test_plot_cards_roundtrip(self) -> None:
-        line = TimeSeries("Voltage", id="voltage", unit="V", columns=6, y=dokime_sdk.templates.field("samples", "voltage"))
-        section = Section("Values", cards=[line, Records(id="records")])
+        line = TimeSeries("Voltage", identifier="voltage", unit="V", columns=6, y=dokime_sdk.templates.field("samples", "voltage"))
+        section = Section("Values", cards=[line, Records(identifier="records")])
         line.message.traces.clear()
         card, records = section.message.cards
         self.assertEqual((card.metadata.identifier, len(card.plot.traces), card.layout.columns), ("voltage", 1, 6))
         self.assertEqual((records.metadata.identifier, records.WhichOneof("body")), ("records", "evidence"))
+
+    def test_values_compare_print_and_refuse_a_lone_part(self) -> None:
+        def section(unit: str) -> Section:
+            return Section("Values", cards=[TimeSeries("Voltage", y=[Samples.value], unit=unit), Text("Note", "Stable", columns=6)])
+
+        self.assertEqual(section("V"), section("V"))
+        self.assertNotEqual(section("V"), section("mV"))
+        self.assertNotEqual(Text("Note", "Stable"), Text("Note", "Stable", columns=6))
+        self.assertEqual(
+            repr(section("V")),
+            "Section('Values', cards=(TimeSeries('Voltage', y=(Expression(example.samples.value),), unit='V'), Text('Note', 'Stable', columns=6)))",
+        )
+        plot: Any = TimeSeries("Voltage", y=Samples.value)
+        for build, reason in (
+            (lambda: Section("Values", cards=plot), "Build Section: Pass a List of Cards"),
+            (lambda: Document("Report", sections=cast(Any, section("V"))), "Build Document: Pass a List of Sections"),
+            (lambda: Summary(tiles=cast(Any, Tile("Peak", Samples.value.max()))), "Build Summary: Pass a List of Tiles"),
+            (lambda: Section("Values", cards=[cast(Any, section("V"))]), "List Plot or Card Values in cards"),
+        ):
+            self.assertRaisesRegex(TypeError, reason, build)
 
 
 # === Public Functions === #

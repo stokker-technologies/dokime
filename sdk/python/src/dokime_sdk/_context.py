@@ -18,12 +18,11 @@ from uuid import uuid4
 
 # Third Party Imports
 import harmos
-from google.protobuf.duration_pb2 import Duration
 from google.protobuf.message import Message
 from harmos import plugin
 
 # Local Imports
-from . import _logs
+from . import _logs, _values
 from ._generated.host import HostRoot
 from ._payloads import Model, Request
 from ._rows import Record, Stream
@@ -78,11 +77,8 @@ class Context:
         return await self._transport.operation(operation, policy=definition)
 
     async def sleep(self, duration: float | timedelta) -> None:
-        seconds = duration.total_seconds() if isinstance(duration, timedelta) else duration
-        nanoseconds = round(seconds * 1_000_000_000)
-        value = Duration(seconds=nanoseconds // 1_000_000_000, nanos=nanoseconds % 1_000_000_000)
         await _logs.flush()
-        await self._transport.sleep(value)
+        await self._transport.sleep(_values.duration(duration))
 
     async def now(self) -> datetime:
         await _logs.flush()
@@ -101,10 +97,10 @@ class Context:
         rows = await self._transport.subscribe(identity, stream._message(), max_item_bytes=max_item_bytes)
         return StreamSubscription(rows, stream)
 
-    async def secret(self, identifier: str) -> str:
-        declaration = next((item for item in self.plugin._secrets if item.identifier == identifier), None)
-        if declaration is None:
-            raise ValueError("Read Secret: Select a Secret Declared on This Plugin")
+    async def secret(self, declaration: "operations.Secret") -> str:
+        """Read a Secret by Its Declaration, as in `ctx.secret(TOKEN)`."""
+        if declaration not in self.plugin._secrets:
+            raise ValueError("Read Secret: Pass a Secret the Plugin Lists in secrets")
         try:
             value = (await self._host.secrets.get(declaration.identifier)).secret
         except harmos.OperationError as error:
@@ -145,7 +141,9 @@ class Context:
         """Write One Record Now; Its Class Says Which."""
         identity = self.plugin._records.get(type(row))
         if identity is None:
-            raise ValueError(f"Write Record {type(row).__name__}: List It in records on the Template or Observer That Writes It")
+            raise ValueError(
+                f"Write Record {type(row).__name__} ({type(row).identifier}): List It in records on the Template or Observer That Writes It"
+            )
         at = await self._transport.now()
         return (
             await self._host.evidence.records.append("", identity, row._encode().SerializeToString(), at, request_id=str(uuid4()))

@@ -54,21 +54,21 @@ class BurstObserver(Observer):
 
 
 class ThermalLoadParameters(Parameters):
-    burst = Parameter.flag("Burst", default=False, required=False)
+    burst: Parameter[bool] = Parameter("Burst", default=False)
 
 
 class ThermalLoadTestTemplate(TestTemplate):
     identifier = "load"
     label = "Thermal Load"
-    parameters = ThermalLoadParameters
+    parameters: ThermalLoadParameters
     observers = (*(sampling.sampled(channel) for channel in CHANNELS), BurstObserver)
 
     async def initialize(self, ctx: Context) -> None:
         await ctx.progress(0, 1, label="Hold")
 
     @materialize
-    def select(self, case: Materialization, parameters: ThermalLoadParameters) -> None:
-        case.streams = (Burst,) if parameters.burst else CHANNELS
+    def select(self, case: Materialization) -> None:
+        case.streams = (Burst,) if self.parameters.burst else CHANNELS
         case.step("Hold", self.hold)
 
     @step("Hold", identifier="hold")

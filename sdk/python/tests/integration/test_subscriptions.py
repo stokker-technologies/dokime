@@ -85,7 +85,7 @@ class SubscriptionStory(IsolatedAsyncioTestCase):
         owner = SubscriptionPlugin()
         await host.client.plugins.register(owner)
         cycle = await host.client.cycle(label="Live Subscriptions")
-        cases = await host.client.cases.materialize(SubscriptionTemplate)
+        cases = await host.client.cases.create(SubscriptionTemplate)
         execution = await cycle.execution(cases[0])
         await execution.start()
         await owner.opened.wait()

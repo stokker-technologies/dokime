@@ -20,7 +20,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 import dokime_sdk.operations
 import dokime_sdk.templates
 from dokime_sdk import Case, Client, Cycle, Execution, Gap, Outcome, Plugin, Progress, StreamRow, Suite
-from dokime_sdk.operations import Context, Model, Request, Resource, Setting, Settings, StreamSubscription, Visibility, operation
+from dokime_sdk.operations import Context, Model, Request, Resource, Secret, Setting, Settings, StreamSubscription, Visibility, operation
 from dokime_sdk.templates import (
     Expression,
     Field,
@@ -65,15 +65,18 @@ class ConnectionSettings(Settings):
     api_address: str = Setting.text("Remote API Address", default="127.0.0.1:30059")
 
 
+TOKEN = Secret("Remote API Token", identifier="api_token")
+
+
 class RemoteApi(Resource):
     async def open(self, ctx: Context) -> None:
         assert_type(ctx.settings(ConnectionSettings), ConnectionSettings)
         assert_type(ctx.settings(ConnectionSettings).api_address, str)
-        assert_type(await ctx.secret("api_token"), str)
+        assert_type(await ctx.secret(TOKEN), str)
 
 
 class ConfirmationParameters(Parameters):
-    attempts = Parameter.integer("Attempts", default=1)
+    attempts: Parameter[int] = Parameter("Attempts", default=1)
 
 
 class DeviceLog(TextObserver):
@@ -90,14 +93,14 @@ class Counter(Stream):
 
 
 class ConfirmationTestTemplate(TestTemplate):
-    parameters = ConfirmationParameters
+    parameters: ConfirmationParameters
     records = (Confirmation,)
 
     @step("Confirm")
     async def confirm(self, ctx: dokime_sdk.templates.Context) -> None:
         assert_type(await ctx.prompt("Continue?", choices=["Yes", "No"]), str)
         assert_type(ConfirmationParameters.attempts, Parameter[int])
-        assert_type(ctx.parameters(ConfirmationParameters).attempts, int)
+        assert_type(self.parameters.attempts, int)
         await ctx.record(Confirmation(confirmed=True))
         assert_type(await ctx.records(Confirmation, step=self.confirm).last(), Confirmation)
 
@@ -154,7 +157,7 @@ async def client_surface(client: Client) -> None:
     await client.plugins.register(ExamplePlugin())
     cycle = await client.cycle(label="Capture")
     assert_type(cycle, Cycle)
-    cases = await client.cases.materialize(ConfirmationTestTemplate)
+    cases = await client.cases.create(ConfirmationTestTemplate)
     assert_type(cases, list[Case])
     for case in cases:
         execution = await cycle.execution(case)

@@ -72,7 +72,7 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
 
         client.on_prompt(answer)
         cycle = await client.cycle(label="Starter Capture")
-        cases = await client.cases.materialize(ConfirmationTestTemplate)
+        cases = await client.cases.create(ConfirmationTestTemplate)
         self.assertEqual(len(cases), 1)
         execution = await cycle.execution(cases[0])
         sealed = False

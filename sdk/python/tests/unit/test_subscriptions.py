@@ -106,7 +106,7 @@ class SubscriptionTests(IsolatedAsyncioTestCase):
         transport.scope.return_value = "execution"
         transport.subscribe = AsyncMock()
         context = Context(transport, owner)
-        template_context = templates.Context(transport, owner, {}, owner._suites[0].templates[0])
+        template_context = templates.Context(transport, owner, owner._suites[0].templates[0])
         for caller, declaration, identifier in (
             (context, Readings, "subscription.readings"),
             (template_context, Readings, "subscription.readings"),

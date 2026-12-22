@@ -57,7 +57,7 @@ async def main() -> None:
     cycle = await client.cycle(label=f"Capture {started:%Y-%m-%d %H:%M:%S}")
 
     # Initialize Test Cases
-    cases = await client.cases.materialize(ConfirmationTestTemplate)
+    cases = await client.cases.create(ConfirmationTestTemplate)
 
     for case in cases:
         # Initialize Test Execution

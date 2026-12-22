@@ -136,6 +136,7 @@ PUBLIC_HOMES = {
             "TraceAxis",
             "Traceability",
             "Trajectory",
+            "UInt64",
             "Window",
             "Xy",
             "XyInterval",

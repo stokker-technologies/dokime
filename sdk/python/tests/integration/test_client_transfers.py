@@ -43,7 +43,7 @@ from dokime_sdk._generated.proto.host.v1.executions_pb2 import ExecutionDetail
 from dokime_sdk._generated.proto.host.v1.files import uploads_pb2
 from dokime_sdk._generated.proto.host.v1.files.uploads_pb2_grpc import UploadsServicer, add_UploadsServicer_to_server
 from dokime_sdk.operations import OperationError
-from dokime_sdk.templates import Context, Document, Field, Observer, Record, Section, Stream, Termination
+from dokime_sdk.templates import Context, Document, Field, Observer, Record, Section, Stream, Termination, Text
 from dokime_sdk.templates import TestTemplate as Template
 
 # Type Checking Imports
@@ -266,15 +266,15 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         owner = CapturePlugin()
         channel = self.client._transport._owned_channel
         assert channel is not None
-        context = Context(ScopedCarrier(channel), owner, {}, owner._suites[0].templates[0])
+        context = Context(ScopedCarrier(channel), owner, owner._suites[0].templates[0])
         execution = Execution._bind(self.client, self.detail, self.cycle, Case._bind(self.client, "case", "", "", ""))
         client_artifact = await execution.artifact("trace.json", b"{}", request_id="same")
-        client_requests = list(self.requests)
+        client_requests = [type(request) for request in self.requests]
         self.bytes.clear()
         self.requests.clear()
         self.identities.clear()
-        scoped_artifact = await context.artifact("trace.json", b"{}", request_id="same")
-        self.assertEqual(self.requests, client_requests)
+        scoped_artifact = await context.artifact("trace.json", b"{}")
+        self.assertEqual([type(request) for request in self.requests], client_requests)
         self.assertEqual(client_artifact.mime, "application/json")
         self.assertEqual(scoped_artifact.mime, client_artifact.mime)
         self.assertEqual(scoped_artifact.sha256, client_artifact.sha256)
@@ -302,21 +302,18 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(statistics.median)
         self.requests.clear()
         measured = Section("Measured")
-        await context.document(measured, section="results", request_id="part")
-        self.assertEqual(
-            self.requests,
-            [
-                documents_pb2.DocumentsAppendPartsRequest(
-                    execution="execution", section="results", subsection=measured.message, request_id="part"
-                )
-            ],
-        )
+        await context.document(measured, section="results")
+        remark = Text("Remark", "Stable")
+        await context.document(remark)
+        added = [request for request in self.requests if isinstance(request, documents_pb2.DocumentsAppendPartsRequest)]
+        self.assertEqual([(request.execution, request.section) for request in added], [("execution", "results"), ("execution", "")])
+        self.assertEqual((added[0].subsection, added[1].card), (measured.message, remark.card))
         self.requests.clear()
-        note = await context.note("Operator Note", request_id="note")
+        note = await context.note("Operator Note")
         assert isinstance(self.requests[0], notes_pb2.NotesCreateRequest)
-        self.assertEqual((self.requests[0].owner.owner.execution.execution_id, self.requests[0].request_id), ("execution", "note"))
+        self.assertEqual(self.requests[0].owner.owner.execution.execution_id, "execution")
         self.assertEqual((note.text, note.author, note.cycle, note.execution), ("Operator Note", "plugin", "cycle", "execution"))
-        cleanup = Context(ScopedCarrier(channel), owner, {}, owner._suites[0].templates[0], termination=Termination.STOPPED)
+        cleanup = Context(ScopedCarrier(channel), owner, owner._suites[0].templates[0], termination=Termination.STOPPED)
         self.assertIs(cleanup.termination, Termination.STOPPED)
 
     async def test_failed_upload_abandons_without_changing_the_request_identity(self) -> None:

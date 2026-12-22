@@ -277,7 +277,7 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
 
         author = SoakPlugin()
         transport, requests = _transport(reply, scope="execution")
-        ctx = Context(transport, author, {}, author._suites[0].templates[0])
+        ctx = Context(transport, author, author._suites[0].templates[0])
         self.assertEqual(await ctx.records(DeviceLog.matches).last(), match)
         self.assertEqual([cast(Any, request).record_type for request in requests], ["soak.device_log.match"])
         with self.assertRaisesRegex(ValueError, "Select Record Voltage: List It"):

@@ -37,6 +37,7 @@ from dokime_sdk.templates import (
     Stream,
     Termination,
     TestTemplate,
+    UInt64,
     criterion,
     materialize,
     step,
@@ -56,14 +57,14 @@ from dokime_sdk.templates import (
 class MaterializationStory(unittest.IsolatedAsyncioTestCase):
     async def test_scoped_class_handlers_share_execution_state_and_plugin(self) -> None:
         class ChannelsParameters(Parameters):
-            channels = Parameter.list("Channels", int)
+            channels: Parameter[list[int]] = Parameter("Channels")
 
         class ChannelsTestTemplate(TestTemplate):
-            parameters = ChannelsParameters
+            parameters: ChannelsParameters
 
             @materialize
-            def channels(self, case: Materialization, parameters: ChannelsParameters) -> None:
-                for channel in parameters.channels:
+            def channels(self, case: Materialization) -> None:
+                for channel in self.parameters.channels:
                     case.step("Read", self.measure, identifier=f"channel_{channel}", channel=channel)
                 case.criterion("All Channels", self.all_channels)
 
@@ -164,27 +165,27 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
         materialized: list[object] = []
 
         class RadioParameters(Parameters):
-            channel = Parameter.integer("Wi-Fi Channel", choices=(1, 6, 11), default=6)
-            country = Parameter.text("Country Code", choices=("CH", "DE"), default="CH")
-            power = Parameter.number("Power", min=0.0, max=10.0, default=5.0)
+            channel: Parameter[int] = Parameter("Wi-Fi Channel", choices=(1, 6, 11), default=6)
+            country: Parameter[str] = Parameter("Country Code", choices=("CH", "DE"), default="CH")
+            power: Parameter[float] = Parameter("Power", min=0.0, max=10.0, default=5.0)
 
         class RadioTestTemplate(TestTemplate):
-            parameters = RadioParameters
+            parameters: RadioParameters
 
             @materialize
-            def create(self, case: Materialization, parameters: RadioParameters) -> None:
-                materialized.append(parameters)
+            def create(self, case: Materialization) -> None:
+                materialized.append(self.parameters)
                 case.step("Read", self.read)
                 case.criterion("Declared Parameters", self.resolved_parameters)
 
             @step("Read")
             async def read(self, ctx: Context) -> None:
-                if ctx.parameters(RadioParameters).channel != 6:
+                if self.parameters.channel != 6:
                     raise ValueError("Select Wi-Fi Channel 6")
 
             @criterion("Declared Parameters")
             async def resolved_parameters(self, ctx: Context) -> bool:
-                values = ctx.parameters(RadioParameters)
+                values = self.parameters
                 return (values.channel, values.country, values.power) == (6, "CH", 5.0)
 
         class RadioSuite(Suite):
@@ -198,13 +199,17 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
         host = await runpy.run_path(str(mechanical))["Host"].start(self)
         client = cast(Client, host.client)
         await client.plugins.register(RadioPlugin())
-        for name, value, label in (("channel", 2, "Wi-Fi Channel"), ("country", "XX", "Country Code"), ("power", 11.0, "Power")):
+        for refused, label in (
+            (RadioParameters(channel=2), "Wi-Fi Channel"),
+            (RadioParameters(country="XX"), "Country Code"),
+            (RadioParameters(power=11.0), "Power"),
+        ):
             materialized.clear()
             with self.assertRaises(OperationError) as raised:
-                await client.cases.materialize(RadioTestTemplate, parameters={name: [value]})
+                await client.cases.create(RadioTestTemplate, [refused])
             self.assertIn(label, str(raised.exception))
             self.assertFalse(materialized)
-        cases = await client.cases.materialize(RadioTestTemplate)
+        cases = await client.cases.create(RadioTestTemplate)
         cycle = await client.cycle(label="Radio")
         execution = await cycle.execution(cases[0])
         async for _ in execution.run():
@@ -213,10 +218,10 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
 
     async def test_counts_keep_the_host_resolved_values_through_materialization(self) -> None:
         class DurationParameters(Parameters):
-            duration_min = Parameter.unsigned_integer("Duration", unit="min", default=240, min=1)
+            duration_min: Parameter[UInt64] = Parameter("Duration", unit="min", default=240, min=1)
 
         class DurationTestTemplate(TestTemplate):
-            parameters = DurationParameters
+            parameters: DurationParameters
 
             @step("Wait")
             async def wait(self, ctx: Context) -> None:
@@ -237,8 +242,8 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
         host = await runpy.run_path(str(mechanical))["Host"].start(self)
         client = cast(Client, host.client)
         registered = await client.plugins.register(DurationPlugin())
-        defaulted = await client.cases.materialize(DurationTestTemplate)
-        chosen = await client.cases.materialize(DurationTestTemplate, parameters={"duration_min": [5]})
+        defaulted = await client.cases.create(DurationTestTemplate)
+        chosen = await client.cases.create(DurationTestTemplate, [DurationParameters(duration_min=5)])
         self.assertEqual([len(defaulted), len(chosen)], [1, 1])
         # Steps Rebuild the Case From the Frozen Values, So a Count Must Survive Execution Too.
         cycle = await client.cycle(label="Durations")
@@ -254,17 +259,17 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
         lifecycle: list[tuple[str, object]] = []
 
         class ChannelsParameters(Parameters):
-            channels = Parameter.list("Channels", int)
+            channels: Parameter[list[int]] = Parameter("Channels")
 
         class ChannelsTestTemplate(TestTemplate):
-            parameters = ChannelsParameters
+            parameters: ChannelsParameters
 
             def __init__(self) -> None:
                 self.measured_channels: list[int] = []
 
             @materialize
-            def channels_case(self, case: Materialization, parameters: ChannelsParameters) -> None:
-                for channel in parameters.channels:
+            def channels_case(self, case: Materialization) -> None:
+                for channel in self.parameters.channels:
                     case.step("Measure", self.measure, identifier=f"channel_{channel}", channel=channel)
                 case.criterion("All Channels", self.all_channels)
 
@@ -305,7 +310,7 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
         author = ChannelsPlugin()
         registered = await client.plugins.register(author)
         self.assertEqual(lifecycle, [("initialize", author)])
-        cases = await client.cases.materialize(ChannelsTestTemplate, parameters={"channels": [[2, 4]]})
+        cases = await client.cases.create(ChannelsTestTemplate, [ChannelsParameters(channels=[2, 4])])
         self.assertEqual(len(cases), 1)
         self.assertEqual(instances, [])
         for _ in range(2):

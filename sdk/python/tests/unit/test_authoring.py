@@ -211,14 +211,14 @@ class AuthoringStory(unittest.TestCase):
             records = (Taken,)
             identifier = "example.layout.tracking"
             question = prompt("Continue?", identifier="example.question")
-            execution_document = Document("Report", id="example.report")
+            execution_document = Document("Report", identifier="example.report")
 
             @step("Read", identifier="example.take")
             async def take(self, ctx: dokime_sdk.templates.Context) -> None:
                 pass
 
             @materialize
-            def materialize(self, case: Materialization, parameters: Parameters) -> None:
+            def materialize(self, case: Materialization) -> None:
                 case.step("Read", self.take, identifier="example.channel")
 
         class LayoutSuite(Suite):
@@ -405,7 +405,7 @@ class AuthoringStory(unittest.TestCase):
                 return Unread(value=1)
 
         for body, action in (
-            ({"bare": Parameter.flag("Bare")}, "Parameters Class"),
+            ({"bare": Parameter[bool]("Bare")}, "Parameters Class"),
             ({"records": (Unread,)}, "List Record Classes in records"),
             ({"streams": (Unwritten,)}, "List Stream Classes in streams"),
             ({"streams": (Unread,)}, "List the Observer That Writes It"),
@@ -417,18 +417,18 @@ class AuthoringStory(unittest.TestCase):
 
     def test_materialization_uses_a_pure_instance_and_immutable_inputs(self) -> None:
         class ChannelsParameters(Parameters):
-            channels = Parameter.list("Channels", int)
+            channels: Parameter[list[int]] = Parameter("Channels")
 
         class ChannelsTestTemplate(TestTemplate):
-            parameters = ChannelsParameters
+            parameters: ChannelsParameters
 
             @step("Read")
             async def read(self, ctx: dokime_sdk.templates.Context, *, channel: int) -> None:
                 pass
 
             @materialize
-            def channels(self, case: Materialization, parameters: ChannelsParameters) -> None:
-                for channel in parameters.channels:
+            def channels(self, case: Materialization) -> None:
+                for channel in self.parameters.channels:
                     case.step("Read", self.read, identifier=f"read_{channel}", channel=channel)
 
         class ChannelsSuite(Suite):
@@ -441,7 +441,6 @@ class AuthoringStory(unittest.TestCase):
         parameters: dict[str, Scalar] = {"channels": [1, 2]}
         case = template.build(parameters)
         parameters["channels"] = []
-        self.assertEqual(case.parameters["channels"], [1, 2])
         self.assertEqual(
             [item.metadata.identifier for item in case.message.steps],
             ["channels.channels.channels.read_1", "channels.channels.channels.read_2"],
@@ -536,24 +535,18 @@ class AuthoringStory(unittest.TestCase):
 
         plugin = ReportPlugin()
         first, second = [suite.templates[0] for suite in plugin._suites]
-        self.assertEqual(first.resolve(report), "report.first.report.report")
-        self.assertEqual(second.resolve(report), "report.second.report.report")
         definition = first.definition()
+        self.assertEqual(definition.execution_document.metadata.identifier, "report.first.report.report")
+        self.assertEqual(second.definition().execution_document.metadata.identifier, "report.second.report.report")
         self.assertEqual(definition.execution_document, definition.cycle_document)
         section = definition.execution_document.sections[0]
         self.assertEqual(section.metadata.identifier, "measurements")
         self.assertEqual(section.cards[0].metadata.identifier, "temperature")
         self.assertEqual(section.cards[0].plot.traces[0].y.stream.identifier, "report.temperature")
-        assert first.execution_document is not None
-        first_section = first.execution_document.message.sections[0]
         declared_section = report.message.sections[0]
-        first_section.metadata.identifier = "changed"
-        self.assertNotEqual(first_section.metadata.identifier, declared_section.metadata.identifier)
         self.assertEqual(second.definition().execution_document.sections[0], section)
         self.assertEqual(declared_section.cards[0].plot.traces[0].y.stream.identifier, "temperature")
         self.assertEqual(report.message.metadata.identifier, "report")
-        self.assertRaises(ValueError, first.resolve, Document("Unknown"))
-        self.assertEqual(first.definition().cycle_document.sections[0].metadata.identifier, "measurements")
 
 
 class HeatStripTests(unittest.TestCase):

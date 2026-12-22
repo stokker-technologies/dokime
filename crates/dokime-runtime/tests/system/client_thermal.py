@@ -22,6 +22,7 @@ from dokime_sdk import PromptAnswer, PromptQuestion, ResultStatus, connect
 
 # Third Party Imports
 from thermal_example.plugin import (
+    ThermalCycleParameters,
     Door,
     Temperature,
     ThermalCycleTestTemplate,
@@ -60,8 +61,8 @@ async def journey(phase: str, url: str, expected: Path) -> None:
 
             client.on_prompt(answer)
             cycle = await client.cycle(label="Thermal Cycle")
-            cases = await client.cases.materialize(
-                ThermalCycleTestTemplate, parameters={"limit": [85.0]}
+            cases = await client.cases.create(
+                ThermalCycleTestTemplate, [ThermalCycleParameters(limit=85.0)]
             )
             assert len(cases) == 1
             execution = await cycle.execution(cases[0])

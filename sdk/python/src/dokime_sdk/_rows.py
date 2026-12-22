@@ -85,6 +85,7 @@ class _Row:
     _package: ClassVar[str] = Model.__harmos_package__
     _fields: ClassVar[Mapping[str, Field[Any]]] = MappingProxyType({})
     _model: ClassVar[type[Model]]
+    _origin: ClassVar["type[_Row]"]
 
     def __init_subclass__(cls, *, package: str | None = None) -> None:
         super().__init_subclass__()
@@ -150,8 +151,33 @@ class _Row:
 
     @classmethod
     def named(cls, label: str, *, identifier: str) -> type[Self]:
-        """The Same Fields Under Another Name, for Each of Several Alike: `[Rail.named(f"Channel {n}", identifier=f"channel_{n}") ...]`."""
-        return cast(type[Self], type(cls.__name__, (cls,), {"label": label, "identifier": identifier, "__module__": cls.__module__}))
+        """The Same Fields Under Another Name, for Each of Several Alike: `[Rail.named(f"Channel {n}", identifier=f"channel_{n}") ...]`.
+
+        Build Its Rows From the Class This Returns; the Same Arguments Return the Same Class.
+        """
+        named = _NAMED.get((cls, label, identifier))
+        if named is None:
+            named = type(cls.__name__, (cls,), {"label": label, "identifier": identifier, "__module__": cls.__module__})
+            named._origin = cls
+            _NAMED[cls, label, identifier] = named
+        return cast(type[Self], named)
+
+    def __reduce__(self) -> tuple[object, ...]:
+        cls = type(self)
+        origin = vars(cls).get("_origin")
+        values = {name: getattr(self._values, name) for name in self._fields}
+        return _rebuild, (cls, None, values) if origin is None else (origin, (cls.label, cls.identifier), values)
+
+    @classmethod
+    def _instead_of(cls, value: object) -> str:
+        """Names the Expected Row and the One Received; Classes From named() Share a Name, So Identifiers Tell Them Apart."""
+        if not isinstance(value, _Row):
+            return f"{cls.__name__}, Not {type(value).__name__}"
+        other = type(value)
+        return (
+            f'{cls.__name__} of {cls._kind} "{cls.label}" ({cls.identifier}), Not of "{other.label}" ({other.identifier}); '
+            "Build the Row From the Class the Declaration Lists"
+        )
 
     @classmethod
     def _expression(cls, field: Field[Any]) -> Expression:
@@ -204,6 +230,9 @@ class Stream(_Row):
                 name: [None if name in optional and not row.HasField(name) else getattr(row, name) for row in rows] for name in cls._fields
             }
         else:
+            stray = next((row for row in samples if type(row) is not cls), None) if isinstance(samples, Sequence) else None
+            if isinstance(stray, _Row):
+                raise TypeError(f"{where}: Return Rows of {cls._instead_of(stray)}")
             raise TypeError(f"{where}: Return a List of {cls.__name__} Rows, or a Dictionary With One Array per Field")
         result = kind()
         for name, values in columns.items():
@@ -242,6 +271,14 @@ class _Values(Model):
 # === Public Functions === #
 
 # === Private Functions === #
+
+_NAMED: dict[tuple[type[_Row], str, str], type[_Row]] = {}
+
+
+def _rebuild(declared: type[_Row], named: tuple[str, str] | None, values: dict[str, Any]) -> _Row:
+    """Unpickles a Row; One of a named() Class Names That Class Again."""
+    return (declared if named is None else declared.named(named[0], identifier=named[1]))(**values)
+
 
 _RESERVED = frozenset({"time_since"})
 

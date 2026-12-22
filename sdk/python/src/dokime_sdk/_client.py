@@ -16,7 +16,7 @@ import inspect
 import logging
 import signal
 import threading
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Generator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -71,7 +71,8 @@ from ._generated.proto.host.v1.executions_pb2 import (
 from ._generated.proto.host.v1.reports_pb2 import ReportSubject
 from ._generated.proto.model.v1.evidence_pb2 import ArtifactScope
 from ._generated.proto.model.v1.metadata_pb2 import Metadata
-from ._generated.proto.model.v1.scalar_pb2 import MapValue
+from ._generated.proto.model.v1.scalar_pb2 import MapValue, Value
+from ._parameters import Parameters, declared
 from ._rows import Record, Stream
 from ._schemas import FrozenSchemaCache, pool
 from ._transfers import download, publish_artifact
@@ -509,44 +510,78 @@ class Cases:
     def __init__(self, client: Client) -> None:
         self._client = client
 
-    async def materialize(
+    @overload
+    async def create(
         self,
-        template: "type[TestTemplate] | str",
+        template: "type[TestTemplate]",
+        parameters: Iterable[Parameters] | None = None,
         *,
         plugin: str | None = None,
         suite: str | None = None,
-        parameters: Mapping[str, Sequence[Scalar]] | None = None,
+        request_id: str | None = None,
+    ) -> list["Case"]: ...
+
+    @overload
+    async def create(
+        self,
+        template: str,
+        parameters: Iterable[Mapping[str, Scalar]] | None = None,
+        *,
+        suite: str,
+        request_id: str | None = None,
+    ) -> list["Case"]: ...
+
+    async def create(
+        self,
+        template: "type[TestTemplate] | str",
+        parameters: Iterable[Parameters] | Iterable[Mapping[str, Scalar]] | None = None,
+        *,
+        plugin: str | None = None,
+        suite: str | None = None,
         request_id: str | None = None,
     ) -> list["Case"]:
+        """Create One Case per Parameters Value; Without Any, the Template's Defaults and Sweeps Decide.
+
+        A template selected by identifier takes a dictionary of values per case instead.
+        """
         if isinstance(template, str):
             if not suite:
-                raise ValueError("Materialize Cases: Supply the Suite Identity for a String Template")
-            selected = template
+                raise ValueError("Create Cases: Supply the Suite Identity for a Template Selected by Identifier")
+            selected, kind = template, None
         else:
+            kind = declared(template)
             bindings = [
                 item
                 for item in self._client.plugins._bindings.get(template, [])
                 if (plugin is None or item[0] == plugin) and (suite is None or item[1] == suite)
             ]
             if len(bindings) != 1:
-                raise ValueError("Materialize Cases: Register One Unambiguous Plugin/ Suite Binding for This Template")
+                raise ValueError("Create Cases: Register One Unambiguous Plugin/ Suite Binding for This Template")
             plugin, suite, selected = bindings[0]
-        # A Bare Text Is a Sequence of Its Letters, Which No Caller Means.
-        for key, values in (parameters or {}).items():
-            if isinstance(values, (str, bytes)):
-                raise TypeError(f"Materialize Cases: Pass a List of Values for {key}, Such as [{values!r}]")
-        selection = RegisteredSelection(
-            suite_id=suite,
-            template_id=selected,
-            parameters=[
-                {"key": key, "value": {"values": [encode(value) for value in values]}} for key, values in (parameters or {}).items()
-            ],
-        )
+        expected = "Dictionaries" if isinstance(template, str) else f"{kind.__name__} Values" if kind else "Parameters"
+        if isinstance(parameters, (Parameters, Mapping, str, bytes)):
+            raise TypeError(f"Create Cases: Pass a List of {expected}, One per Case")
+        stated: list[Mapping[str, Value]] = [{}] if parameters is None else []
+        for value in parameters or ():
+            if isinstance(value, Parameters) and type(value) is kind:
+                stated.append(value._stated())
+            elif isinstance(value, Mapping) and isinstance(template, str):
+                stated.append({name: encode(item) for name, item in value.items()})
+            else:
+                raise TypeError(f"Create Cases: Pass a List of {expected}, Not {value!r}")
+        if not stated:
+            raise ValueError("Create Cases: Pass at Least One Case, or Leave parameters Out for the Defaults")
+        selections = [
+            RegisteredSelection(
+                suite_id=suite,
+                template_id=selected,
+                parameters=[{"key": name, "value": {"values": [value]}} for name, value in values.items()],
+            )
+            for values in stated
+        ]
         identity = _identity(request_id)
         reply = await call(
-            "cases.create",
-            self._client._transport.cases.create(SelectionPlan(selections=[selection]), False, request_id=identity),
-            identity,
+            "cases.create", self._client._transport.cases.create(SelectionPlan(selections=selections), False, request_id=identity), identity
         )
         return [Case._bind(self._client, item.case_id, item.metadata.label, item.suite_id, item.template_id) for item in reply.cases]
 

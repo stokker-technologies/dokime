@@ -15,7 +15,7 @@
 import inspect
 import re
 from collections.abc import Awaitable, Callable, Coroutine
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from datetime import timedelta
 from enum import IntEnum
 from functools import partial
@@ -28,8 +28,9 @@ from harmos import plugin
 from harmos.plugin import reply_type
 
 # Local Imports
-from . import _context, _logs, _messages, _payloads
+from . import _context, _logs, _messages, _payloads, _values
 from ._names import build_identifier
+from ._values import duration
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -70,16 +71,16 @@ class Visibility(IntEnum):
 @dataclass(frozen=True)
 class RetryPolicy:
     total_attempts: int
-    initial: timedelta = timedelta()
-    maximum: timedelta | None = None
+    initial: float | timedelta = 0.0
+    maximum: float | timedelta | None = None
     deterministic_jitter: bool = False
 
 
 @dataclass(frozen=True)
 class OperationPolicy:
-    timeout: timedelta | None = None
-    attempt_timeout: timedelta | None = None
-    cancellation_timeout: timedelta | None = None
+    timeout: float | timedelta | None = None
+    attempt_timeout: float | timedelta | None = None
+    cancellation_timeout: float | timedelta | None = None
     retries: RetryPolicy | None = None
 
     @classmethod
@@ -90,15 +91,15 @@ class OperationPolicy:
     def _definition(self) -> _messages.OperationPolicy:
         value = _messages.OperationPolicy()
         for name in ("timeout", "attempt_timeout", "cancellation_timeout"):
-            duration = getattr(self, name)
-            if duration is not None:
-                getattr(value, name).FromTimedelta(duration)
+            stated = getattr(self, name)
+            if stated is not None:
+                getattr(value, name).CopyFrom(duration(stated))
         if self.retries is not None:
             value.retries.total_attempts = self.retries.total_attempts
             if self.retries.total_attempts > 1:
-                value.retries.initial.FromTimedelta(self.retries.initial)
+                value.retries.initial.CopyFrom(duration(self.retries.initial))
             if self.retries.maximum is not None:
-                value.retries.maximum.FromTimedelta(self.retries.maximum)
+                value.retries.maximum.CopyFrom(duration(self.retries.maximum))
             value.retries.deterministic_jitter = self.retries.deterministic_jitter
         return value
 
@@ -191,27 +192,30 @@ class Setting:
     def duration(
         title: str,
         *,
-        default: timedelta,
-        min: timedelta | None = None,
-        max: timedelta | None = None,
+        default: float | timedelta,
+        min: float | timedelta | None = None,
+        max: float | timedelta | None = None,
         description: str = "",
-        choices: tuple[timedelta, ...] = (),
+        choices: tuple[float | timedelta, ...] = (),
         required: bool = False,
     ) -> timedelta:
-        value = harmos.SettingValue()
-        value.duration.FromTimedelta(default)
-        minimum = harmos.SettingValue() if min is not None else None
-        maximum = harmos.SettingValue() if max is not None else None
-        if minimum is not None and min is not None:
-            minimum.duration.FromTimedelta(min)
-        if maximum is not None and max is not None:
-            maximum.duration.FromTimedelta(max)
-        encoded_choices = []
-        for item in choices:
-            encoded = harmos.SettingValue()
-            encoded.duration.FromTimedelta(item)
-            encoded_choices.append(encoded)
-        return cast(timedelta, Setting(title, description, value, minimum, maximum, tuple(encoded_choices), required))
+        """A Duration, Stated in Seconds or as a timedelta and Read as a timedelta."""
+
+        def setting(value: float | timedelta) -> harmos.SettingValue:
+            return harmos.SettingValue(duration=_values.duration(value))
+
+        return cast(
+            timedelta,
+            Setting(
+                title,
+                description,
+                setting(default),
+                setting(min) if min is not None else None,
+                setting(max) if max is not None else None,
+                tuple(setting(item) for item in choices),
+                required,
+            ),
+        )
 
     def _definition(self, name: str) -> harmos.SettingDeclaration:
         return harmos.SettingDeclaration(
@@ -264,10 +268,11 @@ class Settings:
 
 @dataclass(frozen=True)
 class Secret:
-    """A Secret Read by Its Identifier; a Default Is Stored When the Host Registers the Plugin While Secret Storage Lacks It."""
+    """A Secret Read With `ctx.secret(TOKEN)`; a Default Is Stored When the Host Registers the Plugin While Secret Storage Lacks It."""
 
-    identifier: str
     label: str
+    _: KW_ONLY
+    identifier: str
     default: str | None = None
 
     def __post_init__(self) -> None:

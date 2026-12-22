@@ -113,7 +113,7 @@ class PeerStreamsStory(unittest.IsolatedAsyncioTestCase):
         caller.entered, caller.proceed = asyncio.Event(), asyncio.Event()
         await client.plugins.register(caller)
         cycle = await client.cycle(label="Peer Streams")
-        cases = await client.cases.materialize(PeerCheck)
+        cases = await client.cases.create(PeerCheck)
 
         # Complete and Stop Runs; Frozen Schemas Decode Every Stored Peer Row.
         for stopped in (False, True):

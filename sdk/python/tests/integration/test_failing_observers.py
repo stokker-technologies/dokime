@@ -95,7 +95,7 @@ class FailingObserverStory(IsolatedAsyncioTestCase):
         host = await runpy.run_path(str(support))["Host"].start(self, manual_clock=True)
         await host.client.plugins.register(ProbePlugin())
         cycle = await host.client.cycle(label="Failing Observer")
-        execution = await cycle.execution((await host.client.cases.materialize(Measure))[0])
+        execution = await cycle.execution((await host.client.cases.create(Measure))[0])
         await execution.start()
         await entered.wait()
         await host.advance(1_000_000_000)

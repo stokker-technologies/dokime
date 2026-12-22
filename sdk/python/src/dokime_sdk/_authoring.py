@@ -13,15 +13,16 @@
 # Standard Library Imports
 import inspect
 from collections.abc import Callable, Mapping, Sequence
-from copy import copy, deepcopy
+from copy import copy
 from dataclasses import KW_ONLY, dataclass, field
 from datetime import timedelta
-from types import FunctionType, MappingProxyType
+from types import FunctionType
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 # Third Party Imports
 from google.protobuf.message import Message
 
+from dokime_sdk._generated.proto.model.v1.documents_pb2 import Document as DocumentMessage
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk._generated.proto.model.v1.expressions_pb2 import DataExpression, TransformExpression
 from dokime_sdk._generated.proto.model.v1.plots_pb2 import Plot
@@ -32,8 +33,9 @@ from ._generated.proto.model.v1.execution_pb2 import Step as StepMessage
 from ._generated.proto.model.v1.prompts_pb2 import PROMPT_ARCHETYPE_CHOICE, Prompt
 from ._generated.proto.model.v1.suites_pb2 import Suite as SuiteMessage
 from ._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry as TraceabilityEntryMessage
-from ._parameters import Parameter, Parameters
 from ._names import build_identifier, build_label
+from ._parameters import Parameter, Parameters
+from ._parameters import declared as declared_parameters
 from ._rows import Record, Stream
 from ._values import Scalar, encode
 
@@ -110,18 +112,21 @@ class Criterion:
 
 @dataclass(frozen=True)
 class TraceabilityEntry:
-    identifier: str
-    _: KW_ONLY
+    """One Line of the Traceability Card, as in `TraceabilityEntry("Serial Number", "A1024", identifier="serial")`."""
+
+    label: str
     value: Scalar
-    label: str = ""
+    _: KW_ONLY
+    identifier: str
     unit: str = ""
     section: str = ""
+    source: str = ""
 
-    def _definition(self, *, source: str = "") -> TraceabilityEntryMessage:
+    def _definition(self) -> TraceabilityEntryMessage:
         return TraceabilityEntryMessage(
-            metadata={"identifier": self.identifier, "label": self.label or self.identifier},
+            metadata={"identifier": self.identifier, "label": self.label},
             value=encode(self.value),
-            source=source,
+            source=self.source,
             unit=self.unit,
             section=self.section,
         )
@@ -140,12 +145,11 @@ class _Template:
     identifier: str | None = None
     steps: Sequence[Step] = ()
     criteria: Sequence[Criterion] = ()
-    parameters: type[Parameters] | None = None
+    parameters: type[Parameters] | None = field(init=False)
     observers: Sequence[type[Observer]] = ()
     streams: Sequence[type[Stream]] = ()
     records: Sequence[type[Record]] = ()
-    execution_document: "Document | None" = None
-    cycle_document: "Document | None" = None
+    documents: Mapping[str, "Document"] = field(default_factory=dict)
     prompts: Sequence[PromptDeclaration] = field(init=False)
     _methods: dict[str, Any] = field(init=False, repr=False)
     _identifiers: dict[int, str] = field(default_factory=dict, init=False, repr=False)
@@ -153,6 +157,7 @@ class _Template:
     _records: dict[type[Record], str] = field(default_factory=dict, init=False, repr=False)
     _lifecycle: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     _prompts: dict[int, Prompt] = field(default_factory=dict, init=False, repr=False)
+    _documents: dict[str, DocumentMessage] = field(default_factory=dict, init=False, repr=False)
     _root: str = field(default="", init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -162,8 +167,7 @@ class _Template:
         for member in self._methods.values():
             if isinstance(member, Parameter):
                 raise ValueError("Declare Parameter: Move It to the Template's Parameters Class")
-        if self.parameters is not None and not (isinstance(self.parameters, type) and issubclass(self.parameters, Parameters)):
-            raise TypeError("Build Template: Declare a Parameters Subclass in parameters")
+        self.parameters = declared_parameters(self.instance)
         self.steps = tuple(self.steps) + tuple(
             method.__dokime_step__ for method in self._methods.values() if hasattr(method, "__dokime_step__")
         )
@@ -217,17 +221,14 @@ class _Template:
         if any(name in bound._lifecycle.values() for name in names):
             raise ValueError("Build Plugin: Rename Members That Collide with Lifecycle Operations")
 
-        def bind_document(declaration: "Document | None") -> "Document | None":
-            if declaration is None:
-                return None
-            document = deepcopy(declaration)
-            local = document.message.metadata.identifier
+        def bind_document(declaration: "Document") -> DocumentMessage:
+            document = DocumentMessage()
+            document.CopyFrom(declaration.message)
+            local = document.metadata.identifier
             if not local:
                 raise ValueError("Bind Document: Declare a Nonempty Local Identifier")
-            qualified = build_identifier(local, local, prefix=bound.identifier, root=root)
-            bound._identifiers[id(declaration)] = qualified
-            document.message.metadata.identifier = qualified
-            pending: list[Message] = [document.message]
+            document.metadata.identifier = build_identifier(local, local, prefix=bound.identifier, root=root)
+            pending: list[Message] = [document]
             while pending:
                 value = pending.pop()
                 if isinstance(value, DataExpression) and value.WhichOneof("kind") == "stream":
@@ -251,8 +252,7 @@ class _Template:
                         pending.append(child)
             return document
 
-        bound.execution_document = bind_document(self.execution_document)
-        bound.cycle_document = bind_document(self.cycle_document)
+        bound._documents = {name: bind_document(document) for name, document in self.documents.items()}
         for prompt in self.prompts:
             value = Prompt()
             value.CopyFrom(prompt.value)
@@ -281,9 +281,9 @@ class _Template:
             metadata={"identifier": self.identifier, "label": self.label or build_label(self.instance.__name__)},
             materialize=self._lifecycle["materialize"],
             cleanup=self._lifecycle["cleanup"],
-            parameters=[item._definition() for item in (self.parameters or Parameters)._fields().values()],
-            execution_document=self.execution_document.message if self.execution_document else None,
-            cycle_document=self.cycle_document.message if self.cycle_document else None,
+            parameters=[item._definition() for item in (self.parameters or Parameters)._parameters.values()],
+            execution_document=self._documents.get("execution_document"),
+            cycle_document=self._documents.get("cycle_document"),
         )
         if self._methods.get("initialize") is not TestTemplate.initialize:
             value.initialize = self._lifecycle["initialize"]
@@ -300,7 +300,10 @@ class _Template:
         case = Materialization(self, parameters)
         custom = next((method for method in self._methods.values() if getattr(method, "__dokime_materialize__", False)), None)
         if custom is not None:
-            result = custom(self.instance(), case, (self.parameters or Parameters)(case.parameters))
+            instance = self.instance()
+            if self.parameters is not None:
+                instance.parameters = self.parameters._holding(parameters)
+            result = custom(instance, case)
             if inspect.isawaitable(result):
                 if inspect.iscoroutine(result):
                     result.close()
@@ -314,17 +317,26 @@ class _Template:
 
 
 class TestTemplate:
+    """One Test: Its Steps, Criteria, Data and Documents.
+
+    Annotate `parameters: SweepParameters` in the body to take parameters; every handler reads them from
+    `self.parameters`, from the materializer and `initialize` on.
+    """
+
     identifier: ClassVar[str | None] = None
     label: ClassVar[str | None] = None
     execution_document: ClassVar["Document | None"] = None
     cycle_document: ClassVar["Document | None"] = None
-    parameters: ClassVar[type[Parameters] | None] = None
     observers: ClassVar[Sequence[type[Observer]]] = ()
     """What This Template Samples; Their Streams and Records Come With Them."""
     streams: ClassVar[Sequence[type[Stream]]] = ()
     """Data No Observer Here Reads: Another Plugin's Stream, or One a `@stream` Method Produces."""
     records: ClassVar[Sequence[type[Record]]] = ()
     """The Records Its Steps Write."""
+
+    def __init_subclass__(cls) -> None:
+        super().__init_subclass__()
+        declared_parameters(cls)
 
     def __init__(self) -> None:
         pass
@@ -361,7 +373,6 @@ class _Suite:
 class Materialization:
     def __init__(self, template: _Template, parameters: Mapping[str, Scalar]) -> None:
         self.template = template
-        self.parameters: Mapping[str, Scalar] = MappingProxyType(deepcopy(parameters))
         self.message = TestCase(
             parameters={key: encode(value) for key, value in parameters.items()},
             streams=list(template._streams.values()),
@@ -409,24 +420,10 @@ class Materialization:
 # === Public Functions === #
 
 
-def prompt(
-    text: str | Prompt,
-    *,
-    choices: Sequence[str] = (),
-    label: str = "",
-    identifier: str | None = None,
-) -> PromptDeclaration:
-    value = Prompt()
-    if isinstance(text, Prompt):
-        value.CopyFrom(text)
-        if identifier is None and value.metadata.identifier:
-            identifier = value.metadata.identifier
-    else:
-        value.archetype = PROMPT_ARCHETYPE_CHOICE
-        value.message = text
-        value.metadata.label = label or text
-        for index, choice in enumerate(choices or ("OK",)):
-            value.actions.add(identifier=str(index), label=choice)
+def prompt(text: str, *, choices: Sequence[str] = (), label: str = "", identifier: str | None = None) -> PromptDeclaration:
+    value = Prompt(archetype=PROMPT_ARCHETYPE_CHOICE, message=text, metadata={"label": label or text})
+    for index, choice in enumerate(choices or ("OK",)):
+        value.actions.add(identifier=str(index), label=choice)
     return PromptDeclaration(value, identifier)
 
 
@@ -511,9 +508,11 @@ def suite_templates(declaration: type[Suite]) -> tuple[_Template, ...]:
             item,
             item.label or build_label(item.__name__),
             item.identifier,
-            execution_document=item.execution_document,
-            cycle_document=item.cycle_document,
-            parameters=item.parameters,
+            documents={
+                name: document
+                for name, document in (("execution_document", item.execution_document), ("cycle_document", item.cycle_document))
+                if document is not None
+            },
             observers=tuple(item.observers),
             streams=tuple(item.streams),
             records=tuple(item.records),

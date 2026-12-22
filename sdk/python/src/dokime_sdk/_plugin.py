@@ -18,7 +18,6 @@ import math
 import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
 from importlib.metadata import distributions, packages_distributions, version
 from pathlib import Path
 from types import FunctionType
@@ -29,7 +28,6 @@ from urllib.request import url2pathname
 # Third Party Imports
 import harmos
 import harmos.plugin
-from google.protobuf.duration_pb2 import Duration
 from google.protobuf.message import Message
 from harmos import VISIBILITY_PROTECTED, Declarations
 from harmos._columns import columns_type
@@ -70,7 +68,7 @@ from ._generated.proto.plugin.v1.test_cases_pb2 import TestCasesMaterializeReque
 from ._generated.proto.plugin.v1.traceability_pb2 import TraceabilityReadRequest, TraceabilityReadResponse
 from ._names import build_identifier, build_label
 from ._rows import Record, Stream
-from ._values import Scalar, decode, encode
+from ._values import Scalar, decode, duration, encode, seconds
 from .templates._context import Context
 from .templates._observers import BinaryObserver, _Follower
 
@@ -88,7 +86,7 @@ from .templates._observers import BinaryObserver, _Follower
 
 @dataclass
 class _Session:
-    instance: object
+    instance: Any
     case: Materialization
     origin: bytes
 
@@ -391,11 +389,12 @@ class Plugin:
                 context = Context(
                     transport,
                     self,
-                    {name: decode(value) for name, value in request.test_case.parameters.items()},
                     template,
                     termination=request.termination if isinstance(request, ExecutionsCleanupRequest) else None,
                 )
-                await context._prepare_inputs()
+                if template.parameters is not None:
+                    values = {name: decode(value) for name, value in request.test_case.parameters.items()}
+                    session.instance.parameters = template.parameters._holding(await context._download(values))
                 function = handler or template._methods.get(kind)
                 arguments: dict[str, object] = {}
                 if kind in ("step", "criterion"):
@@ -447,8 +446,7 @@ class Plugin:
         (stream,) = declaration.streams
         identity = self._streams[stream]
         interval = declaration.interval
-        seconds = interval.total_seconds() if isinstance(interval, timedelta) else interval
-        if not math.isfinite(seconds) or seconds <= 0:
+        if not math.isfinite(seconds(interval)) or seconds(interval) <= 0:
             raise ValueError(f"Declare Observer {declaration.__name__}: Supply a Positive interval, in Seconds or a timedelta")
         instance: Observer | None = None
 
@@ -470,13 +468,12 @@ class Plugin:
             if arguments:
                 return stream._columns(identity, result, arguments[0].count)
             if type(result) is not stream:
-                raise TypeError(f"Sample {declaration.__name__}: Return One {stream.__name__}, Not {type(result).__name__}")
+                raise TypeError(f"Sample {declaration.__name__}: Return One {stream._instead_of(result)}")
             return result._encode()
 
-        nanoseconds = round(seconds * 1_000_000_000)
         options: dict[str, Any] = {
             "row": stream._message(),
-            "interval": Duration(seconds=nanoseconds // 1_000_000_000, nanos=nanoseconds % 1_000_000_000),
+            "interval": duration(interval),
             "interval_setting": declaration.interval_setting,
             "window_setting": declaration.window_setting,
             "description": stream.label,
@@ -496,7 +493,7 @@ class Plugin:
             async def produce() -> None:
                 async for result in getattr(self, name)(context):
                     if type(result) is not declaration:
-                        raise TypeError(f"Produce Stream {name}: Yield {declaration.__name__} Rows, Not {type(result).__name__}")
+                        raise TypeError(f"Produce Stream {name}: Yield {declaration._instead_of(result)}")
                     await _logs.flush()
                     await publisher.publish(result._encode())
 

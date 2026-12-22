@@ -56,7 +56,7 @@ async def main() -> None:
     cycle = await client.cycle(label=f"Thermal {started}")
 
     # Initialize Test Cases
-    cases = await client.cases.materialize(ThermalCycleTestTemplate)
+    cases = await client.cases.create(ThermalCycleTestTemplate)
 
     for case in cases:
         # Initialize Test Execution

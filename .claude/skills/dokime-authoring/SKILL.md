@@ -174,7 +174,7 @@ Import authoring values from `dokime_sdk.templates`. A stream or record is a cla
 whose annotated `Field`s state each label and unit once; plots, tiles and tables read
 them, so do not repeat a label or unit there. The class name gives the identifier;
 state `identifier` only to keep a stored name. A template declares its inputs and
-evidence in slots: `parameters` names one `Parameters` class, `observers` lists its
+evidence in slots: `parameters: LoadParameters` annotates its `Parameters` class, `observers` lists its
 observers, which bring their own streams and records, `records` lists the records its
 handlers write, and `streams` only streams no listed observer writes. Keep execution
 resources on the template instance and close them explicitly in cleanup. Keep unique
@@ -202,25 +202,28 @@ class OutputObserver(Observer):
 
 
 class LoadParameters(Parameters):
-    ac_voltage_v = Parameter.number("AC RMS Voltage", unit="V", default=230.0, min=0.0, max=300.0)
-    load_ohm = Parameter.sweep("Load Resistance", [80.0, 100.0], unit="Ω")
+    ac_voltage_v: Parameter[float] = Parameter("AC RMS Voltage", unit="V", default=230.0, min=0.0, max=300.0)
+    load_ohm: Parameter[float] = Parameter("Load Resistance", sweep=[80.0, 100.0], unit="Ω")
 
 
 class LoadTestTemplate(TestTemplate):
-    parameters = LoadParameters
+    parameters: LoadParameters
     observers = (OutputObserver,)
     records = (Fault,)
 
     @step("Apply Load")
     async def apply(self, ctx: Context) -> None:
-        voltage = ctx.parameters(LoadParameters).ac_voltage_v
+        await self.source.apply(self.parameters.ac_voltage_v)
         await ctx.record(Fault(code=0))
 ```
 
-`Parameter.unsigned_integer`, `flag` and `list` have the roles of Rust's `count`,
-`flag` and `numbers`; a list is one case's ordered input, while a sweep expands
-cases. A custom `@materialize` handler receives the same `Parameters` instance.
-Plugin start refuses a `Parameter`, `Record`, `Stream` or observer class declared on the template body.
+The annotation states a parameter's type (`bool`, `int`, `UInt64`, `float`, `str`, `File`
+or a `list`), and `| None` makes it optional. A list is one case's ordered input, while a
+`sweep` expands cases. Every handler, a custom `@materialize` one included, reads
+`self.parameters`. Create cases with one value each:
+`await client.cases.create(LoadTestTemplate, [LoadParameters(load_ohm=80.0)])`.
+Give every constructor its label first, then what it holds, then named options, as in
+`Secret("Remote API Token", identifier="api_token")`; durations are seconds or a `timedelta`.
 A template can declare one optional `execution_document` and one optional
 `cycle_document`. Assign the same `Document` to both to reuse its sections.
 Documents compose `Trace`, the plot kinds (`TimeSeries`, `Xy`, `Contour`, ...),

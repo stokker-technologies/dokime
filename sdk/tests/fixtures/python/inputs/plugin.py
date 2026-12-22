@@ -8,37 +8,36 @@ import asyncio
 
 from dokime_sdk import Plugin, Suite, TraceabilityEntry
 from dokime_sdk.operations import Context as OperationContext
-from dokime_sdk.templates import Context, Parameter, Parameters, TestTemplate, step
+from dokime_sdk.templates import Context, File, Parameter, Parameters, TestTemplate, step
 
 # === Classes === #
 
 
 class Project(Parameters):
-    project = Parameter.file(
+    project: Parameter[File] = Parameter(
         "Project File",
-        default="assets/project.xml",
+        default=File.asset("assets/project.xml"),
         media_types=("application/*",),
-        required=True,
     )
 
 
 class Required(Parameters):
-    project = Parameter.file("Project File")
+    project: Parameter[File] = Parameter("Project File")
 
 
 class Open(TestTemplate):
     identifier = "open"
-    parameters = Project
+    parameters: Project
 
     @step("Open Project")
     async def read(self, ctx: Context) -> None:
-        project = ctx.parameters(Project).project
+        project = self.parameters.project
         await ctx.artifact("observed.bin", project.path.read_bytes())
 
 
 class Supply(TestTemplate):
     identifier = "supply"
-    parameters = Required
+    parameters: Required
 
     async def cleanup(self, ctx: Context) -> None:
         await ctx.artifact("cleanup.bin", b"cleanup")
@@ -46,7 +45,7 @@ class Supply(TestTemplate):
     @step("Supply Project")
     async def supply(self, ctx: Context) -> None:
         await ctx.artifact(
-            "observed.bin", ctx.parameters(Required).project.path.read_bytes()
+            "observed.bin", self.parameters.project.path.read_bytes()
         )
 
 
@@ -61,7 +60,7 @@ class Inputs(Plugin):
     suites = (Projects,)
 
     async def traceability(self, ctx: OperationContext) -> list[TraceabilityEntry]:
-        return [TraceabilityEntry("project", value="reserved")]
+        return [TraceabilityEntry("Project", "reserved", identifier="project")]
 
 
 # === Entry Point === #

@@ -79,7 +79,7 @@ class RecordingTransport(plugin.Context):
 class LoggingTests(IsolatedAsyncioTestCase):
     def context(self, transport: RecordingTransport) -> Context:
         owner = LogPlugin()
-        return Context(transport, owner, {}, owner._suites[0].templates[0])
+        return Context(transport, owner, owner._suites[0].templates[0])
 
     async def test_logs_flush_before_evidence_and_on_handler_return(self) -> None:
         transport = RecordingTransport()

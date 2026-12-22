@@ -13,13 +13,14 @@
 # Standard Library Imports
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import IntEnum
 from fractions import Fraction
 from pathlib import Path
 from typing import ClassVar, TypeVar
 
 # Third Party Imports
+from google.protobuf.duration_pb2 import Duration
 from google.protobuf.timestamp_pb2 import Timestamp
 from harmos import FileReference
 
@@ -48,6 +49,12 @@ class File:
     digest: str
     _wire: bytes
     _path: Path | None = None
+    _asset: str = ""
+
+    @classmethod
+    def asset(cls, path: str) -> "File":
+        """A File Shipped With the Plugin, as the Default of a File Parameter: `File.asset("assets/project.xml")`."""
+        return cls(path.rsplit("/", 1)[-1], "", b"", _asset=path)
 
     @classmethod
     def uploaded(cls, name: str, file: FileReference) -> "File":
@@ -196,8 +203,20 @@ class SampleRow[T]:
 # === Public Functions === #
 
 
+def seconds(value: float | timedelta) -> float:
+    """A Duration in Seconds, Stated as a Number of Them or a timedelta."""
+    return value.total_seconds() if isinstance(value, timedelta) else float(value)
+
+
+def duration(value: float | timedelta) -> Duration:
+    nanoseconds = round(seconds(value) * 1_000_000_000)
+    return Duration(seconds=nanoseconds // 1_000_000_000, nanos=nanoseconds % 1_000_000_000)
+
+
 def encode(value: Scalar) -> Value:
     if isinstance(value, File):
+        if value._asset:
+            raise ValueError(f"Encode File {value.name}: Declare an Asset as a Parameter's Default; Pass File.uploaded for Another File")
         return Value(file=FileValue.FromString(value._wire))
     if value is None:
         return Value(null=Null())

@@ -19,6 +19,10 @@
 from harmos import plugin
 
 from .. import _authoring, _evidence, _expressions, _parameters, _rows, _values
+
+# Type Checkers Recognize a Field Specifier by Import, Not by Assignment, and Then Report a Missing Value.
+from .._parameters import Parameter as Parameter
+from .._rows import Field as Field
 from . import _captures, _context, _documents, _observers, _plots
 
 # Type Checking Imports
@@ -29,7 +33,6 @@ from . import _captures, _context, _documents, _observers, _plots
 Window = plugin.Window
 Materialization = _authoring.Materialization
 PromptDeclaration = _authoring.PromptDeclaration
-Field = _rows.Field
 Record = _rows.Record
 Stream = _rows.Stream
 TestTemplate = _authoring.TestTemplate
@@ -67,8 +70,8 @@ Text = _documents.Text
 Tile = _documents.Tile
 Traceability = _documents.Traceability
 File = _values.File
-Parameter = _parameters.Parameter
 Parameters = _parameters.Parameters
+UInt64 = _parameters.UInt64
 Aggregate = _expressions.Aggregate
 AxisScale = _plots.AxisScale
 BarArrangement = _plots.BarArrangement

@@ -80,8 +80,8 @@ class ObserverLifecycleStory(IsolatedAsyncioTestCase):
         host = await runpy.run_path(str(support))["Host"].start(self, manual_clock=True)
         await host.client.plugins.register(CounterPlugin())
         cycle = await host.client.cycle(label="Observer Records")
-        capturing = (await host.client.cases.materialize(Capture))[0]
-        ignoring = (await host.client.cases.materialize(Ignore))[0]
+        capturing = (await host.client.cases.create(Capture))[0]
+        ignoring = (await host.client.cases.create(Ignore))[0]
         executions = [await cycle.execution(case) for case in (capturing, capturing, ignoring)]
         try:
             # Enter All Three Executions Before Publishing the Measured Window.

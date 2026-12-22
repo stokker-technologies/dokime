@@ -21,7 +21,7 @@ from ._generated.proto.model.v1.expressions_pb2 import Aggregate as AggregateMes
 from ._generated.proto.model.v1.expressions_pb2 import ArithmeticOperator as ArithmeticOperatorMessage
 from ._generated.proto.model.v1.expressions_pb2 import AtExpression, DataExpression, DocumentFilter, FieldReference, TransformExpression
 from ._generated.proto.model.v1.expressions_pb2 import FilterOperator as FilterOperatorMessage
-from ._values import Scalar, encode
+from ._values import Scalar, encode, seconds
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -146,7 +146,7 @@ class Expression:
         """The Value Held When Each Record Was Written; `within` Drops One Older Than That, in Seconds or a timedelta."""
         value = AtExpression(record_type=record if isinstance(record, str) else record.identifier)
         if within is not None:
-            value.within_s = within.total_seconds() if isinstance(within, timedelta) else within
+            value.within_s = seconds(within)
         return self._transform(TransformExpression(at=value))
 
     def per_case(self) -> Self:

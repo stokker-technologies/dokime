@@ -179,7 +179,7 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
         client = host.client
         await client.plugins.register(ObserverPlugin())
         cycle = await client.cycle(label="Observer Children")
-        cases = await client.cases.materialize(ObserverTestTemplate)
+        cases = await client.cases.create(ObserverTestTemplate)
         execution = await cycle.execution(cases[0])
 
         # Admit Observer Child Writes and Read Their Frozen Records.
@@ -195,7 +195,7 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
         client = host.client
         await client.plugins.register(CapturePlugin())
         cycle = await client.cycle(label="Evidence Queries")
-        cases = await client.cases.materialize(CaptureTestTemplate)
+        cases = await client.cases.create(CaptureTestTemplate)
         execution = await cycle.execution(cases[0])
         async for progress in execution.run():
             pass
@@ -270,7 +270,7 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
         client = host.client
         await client.plugins.register(FollowPlugin())
         cycle = await client.cycle(label="Live Follow")
-        cases = await client.cases.materialize(FollowTestTemplate)
+        cases = await client.cases.create(FollowTestTemplate)
         execution = await cycle.execution(cases[0])
         await execution.start()
         records = execution.records(Event).follow()

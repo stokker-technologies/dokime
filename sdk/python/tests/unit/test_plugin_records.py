@@ -85,7 +85,7 @@ class PluginRecordTests(IsolatedAsyncioTestCase):
     async def test_templates_write_only_the_records_they_list(self) -> None:
         owner = EventPlugin()
         transport = plugin.Context(Request(scope="execution", attempt=1), owner.identifier, {})
-        inspect = dokime_sdk.templates.Context(transport, owner, {}, owner._suites[0].templates[1])
+        inspect = dokime_sdk.templates.Context(transport, owner, owner._suites[0].templates[1])
         with self.assertRaisesRegex(ValueError, "List It.*on InspectTestTemplate"):
             await inspect.record(Event(value=1))
 
