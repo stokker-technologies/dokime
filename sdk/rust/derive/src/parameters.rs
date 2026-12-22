@@ -128,8 +128,8 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         read.push(quote!(#ident: #sdk::encoding::parameters::read(values, #identifier)?));
         write.push(quote!(values.insert(#identifier.into(), <#ty as #sdk::ParameterType>::write(self.#ident));));
         let default = match (&stated.default, inner(ty, "Option")) {
-            (Some(default), Some(ty)) => value(&sdk, ty, default).map(|value| Some(quote!(Some(#value))))?,
-            (Some(default), None) => Some(value(&sdk, ty, default)?),
+            (Some(default), Some(ty)) => value(ty, default).map(|value| Some(quote!(Some(#value))))?,
+            (Some(default), None) => Some(value(ty, default)?),
             (None, Some(_)) if stated.sweep.is_none() => Some(quote!(None)),
             _ => None,
         };
@@ -172,15 +172,15 @@ fn declaration(sdk: &TokenStream, ty: &Type, identifier: &str, label: &str, stat
     let count = |count: &Option<Expr>| count.as_ref().map_or_else(|| quote!(None), |count| quote!(Some(#count)));
     let (min, max) = (bound(&stated.min), bound(&stated.max));
     let (min_items, max_items) = (count(&stated.min_items), count(&stated.max_items));
-    let choices = stated.choices.iter().map(|choice| value(sdk, element, choice)).collect::<syn::Result<Vec<_>>>()?;
+    let choices = stated.choices.iter().map(|choice| value(element, choice)).collect::<syn::Result<Vec<_>>>()?;
     let media_types = &stated.media_types;
     let (expression, expansion) = match (&stated.default, &stated.sweep) {
         (Some(default), _) => {
-            let default = value(sdk, plain, default)?;
+            let default = value(plain, default)?;
             (quote!(#sdk::encoding::parameters::stated(#default)), quote!(None))
         }
         (None, Some(sweep)) => {
-            let values = elements(sweep.clone())?.iter().map(|item| value(sdk, plain, item)).collect::<syn::Result<Vec<_>>>()?;
+            let values = elements(sweep.clone())?.iter().map(|item| value(plain, item)).collect::<syn::Result<Vec<_>>>()?;
             (quote!(#sdk::encoding::parameters::swept::<#plain>(vec![#(#values),*])), quote!(#sdk::encoding::parameters::combined()))
         }
         (None, None) => (quote!(None), quote!(None)),
@@ -202,9 +202,9 @@ fn declaration(sdk: &TokenStream, ty: &Type, identifier: &str, label: &str, stat
 }
 
 /// An Attribute's Expression as a Value of the Parameter's Own Type, So the Compiler Checks It.
-fn value(sdk: &TokenStream, ty: &Type, expression: &Expr) -> syn::Result<TokenStream> {
+fn value(ty: &Type, expression: &Expr) -> syn::Result<TokenStream> {
     if let Some(element) = inner(ty, "Vec") {
-        let values = elements(expression.clone())?.iter().map(|item| value(sdk, element, item)).collect::<syn::Result<Vec<_>>>()?;
+        let values = elements(expression.clone())?.iter().map(|item| value(element, item)).collect::<syn::Result<Vec<_>>>()?;
         return Ok(quote!(vec![#(#values),*]));
     }
     Ok(match type_name(ty).as_deref() {

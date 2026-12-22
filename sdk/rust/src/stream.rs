@@ -79,6 +79,8 @@ macro_rules! streams {
 
 pub(crate) type Registration = Box<dyn FnOnce(plugin::Plugin, Executions, &str) -> Result<plugin::Plugin> + Send>;
 
+type Declare = Box<dyn FnOnce(&follow::Retired) -> Result<(Sampler, Registration)> + Send>;
+
 type Register = Box<dyn FnOnce(plugin::Plugin) -> ::harmos::Result<plugin::Plugin>>;
 
 /* === Structs === */
@@ -96,7 +98,7 @@ pub struct ObserverType {
     pub(crate) kind: TypeId,
     pub(crate) streams: Vec<StreamType>,
     pub(crate) records: Vec<RecordType>,
-    pub(crate) declare: Box<dyn FnOnce(&follow::Retired) -> Result<(Sampler, Registration)> + Send>,
+    pub(crate) declare: Declare,
 }
 
 // The Same Observer Instance, Retained for In-Process Sampling Without a Host.
@@ -606,7 +608,7 @@ mod tests {
 
         async fn sample(&mut self, _: &operations::Context) -> Result<(Reading, Option<Alarm>)> {
             self.sampled += 1;
-            let alarm = (self.sampled % 2 == 0).then_some(Alarm { code: self.sampled });
+            let alarm = (self.sampled.is_multiple_of(2)).then_some(Alarm { code: self.sampled });
             Ok((Reading { value: self.sampled }, alarm))
         }
     }

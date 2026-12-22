@@ -137,7 +137,6 @@ pub async fn trace(ctx: &Context, id: &str, label: &str, value: Value, unit: &st
         source: source.into(),
         unit: unit.into(),
         section: section.into(),
-        ..Default::default()
     };
     ctx.traceability_with(id, value, options).await
 }
