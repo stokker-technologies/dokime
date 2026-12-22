@@ -51,6 +51,8 @@ const INSTALLATION_ORIGIN: &str = "installation";
 const EXTENSION: &str = "dokime";
 /// How Often the Folders Are Checked for Added, Changed or Removed Bundles.
 const SCAN: Duration = Duration::from_secs(2);
+/// The Health Entry Shown While Scans Keep Failing.
+const SCAN_FAILURE: &str = "plugins/scan";
 
 /* === Macros === */
 
@@ -100,6 +102,8 @@ pub(crate) struct Folders {
     refused: BTreeSet<PathBuf>,
     /// Entry Names the Folders Backed at the Last Scan, With Their Bundle Digests.
     backed: BTreeMap<String, Vec<u8>>,
+    /// Scans Failed Since the Last One That Succeeded.
+    failed: u32,
 }
 
 /// A Plugin Entry an Earlier Root's Plugin Registry Held.
@@ -132,13 +136,7 @@ impl Host {
     /// Install Every Plugin the Host Root and Installation Folder Name, Then Follow the Folders.
     pub(super) async fn start_plugin_folders(&self) {
         let mut folders = Folders::default();
-        let installed = match self.scan_plugin_folders(&mut folders, true).await {
-            Ok(installed) => installed,
-            Err(error) => {
-                self.report_plugin_admission_failure(&self.plugins_folder(), error);
-                Vec::new()
-            }
-        };
+        let installed = self.scan_or_retry(&mut folders, true).await;
         // Follow the Folders Only While a Host Is Assembled: Holding the Assembly Between Scans Would Keep the
         // Root, Its Backend and Its Plugins Alive After the Last Caller Dropped Its Host.
         let Some(assembly) = self.assembly.as_ref().map(Arc::downgrade) else { return };
@@ -187,14 +185,35 @@ impl Host {
                     continue;
                 }
                 let host = Self { assembly: Some(assembly), ..idle.clone() };
-                if let Err(error) = host.scan_plugin_folders(&mut folders, false).await {
-                    host.report_plugin_admission_failure(&host.plugins_folder(), error);
-                }
+                host.scan_or_retry(&mut folders, false).await;
             }
         });
         if let Err(error) = watched {
             tracing::error!(%error, "Follow the Plugins Folder");
         }
+    }
+
+    /// Scan the Folders, Leaving a Failed Scan to the Next One: It Says Nothing About a Bundle, and One Slow Read, Such
+    /// as the First After the Computer Slept, Is Not a Fault. Health Shows a Repeated Failure Until a Scan Succeeds.
+    async fn scan_or_retry(&self, folders: &mut Folders, starting: bool) -> Vec<(String, PathBuf)> {
+        let scanned = self.scan_plugin_folders(folders, starting).await;
+        folders.failed = if scanned.is_ok() { 0 } else { folders.failed.saturating_add(1) };
+        if let Err(error) = &scanned {
+            match folders.failed {
+                1 => tracing::warn!(%error, "Scan the Plugins Folder: Retrying"),
+                2 => tracing::error!(%error, "Scan the Plugins Folder: Still Failing"),
+                _ => {}
+            }
+        }
+        if let Ok(mut failures) = lock(&self.plugin_admission_failures) {
+            failures.retain(|(name, _)| name != SCAN_FAILURE);
+            if let Err(error) = &scanned
+                && folders.failed > 1
+            {
+                failures.push((SCAN_FAILURE.into(), format!("Scan the Plugins Folder: {error}")));
+            }
+        }
+        scanned.unwrap_or_default()
     }
 
     /// Bring the Live Entries in Line With the Folders; Returns the Enabled Entries It Installed and Their Bundles.
@@ -814,6 +833,37 @@ mod tests {
                 assert!(lock(&host.plugin_admission_failures)?.is_empty());
                 host.shutdown().await?;
             }
+            Ok(())
+        }))
+    }
+
+    #[test]
+    fn a_failed_scan_is_retried_and_shown_only_while_it_repeats() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        credentials::run(Box::pin(async {
+            let root = credentials::tempdir()?;
+            let mut host = Host::open_store(root.path(), growing_artifacts::settings(), Policy::default())?;
+            host.assembly = Some(Arc::new(Box::pin(services::assemble(&host, root.path(), &growing_artifacts::operations())).await?));
+            let mut folders = Folders::default();
+            let file = root.path().join(dokime_storage::settings::FILE);
+
+            // One Failed Scan Is Retried Without Naming a Fault
+            fs::write(&file, "[")?;
+            host.scan_or_retry(&mut folders, false).await;
+            assert!(lock(&host.plugin_admission_failures)?.is_empty());
+
+            // A Repeated Failure Is Shown Once, and Blames No Bundle
+            for _ in 0..2 {
+                host.scan_or_retry(&mut folders, false).await;
+                let failures = lock(&host.plugin_admission_failures)?.clone();
+                assert_eq!(failures.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), [SCAN_FAILURE]);
+                assert!(!failures[0].1.contains("Bundle"), "{failures:?}");
+            }
+
+            // The Next Good Scan Clears It
+            fs::remove_file(&file)?;
+            host.scan_or_retry(&mut folders, false).await;
+            assert!(lock(&host.plugin_admission_failures)?.is_empty());
+            host.shutdown().await?;
             Ok(())
         }))
     }
