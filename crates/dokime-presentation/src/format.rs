@@ -18,6 +18,7 @@ use time::OffsetDateTime;
 
 pub use dokime_protocol::model::labels::{field, title};
 
+/// An axis title with the unit its whole scale shares.
 pub fn unit(label: &str, symbol: &str) -> String {
     match self::symbol(symbol).as_str() {
         "" => label.into(),
@@ -50,27 +51,6 @@ pub fn symbol(unit: &str) -> String {
 pub fn decimal(n: f64, digits: usize) -> String {
     let s = format!("{n:.prec$}", prec = digits.min(100));
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').into() } else { s }
-}
-pub fn duration(seconds: f64) -> Option<String> {
-    if !seconds.is_finite() {
-        return None;
-    }
-    let s = seconds.abs();
-    let sign = if seconds < 0. { "-" } else { "" };
-    if s == 0. {
-        return Some("0 s".into());
-    }
-    for (scale, limit, u) in [(1e-6, 0.001, "µs"), (0.001, 1., "ms"), (1., 59.5, "s")] {
-        if s < limit {
-            let v = format!("{:.2e}", s / scale).parse::<f64>().ok()?;
-            if v * scale < limit {
-                return Some(format!("{sign}{v} {u}"));
-            }
-        }
-    }
-    let s = s.round() as u64;
-    let (a, b, u, v) = if s < 3600 { (s / 60, s % 60, "min", "s") } else { (s / 3600, s / 60 % 60, "h", "min") };
-    Some(if b == 0 { format!("{sign}{a} {u}") } else { format!("{sign}{a} {u} {b} {v}") })
 }
 fn scientific(n: f64, d: usize) -> String {
     let s = format!("{n:.d$e}");
@@ -371,10 +351,7 @@ mod tests {
         }
     }
     #[test]
-    fn scales() {
-        for (v, s) in [(0., "0 s"), (0.00099999, "1 ms"), (0.05, "50 ms"), (59.5, "1 min"), (80., "1 min 20 s"), (-3661., "-1 h 1 min")] {
-            assert_eq!(duration(v).unwrap(), s)
-        }
+    fn numbers_and_titles() {
         assert_eq!(number(12345.6789, None, Some(0.01)), "12345.68");
         assert_eq!(title("power_on_the_PSU"), "Power On the PSU");
     }

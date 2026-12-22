@@ -8,7 +8,7 @@
 
 //! Frozen subjects and evidence shared by saved report readers.
 
-use crate::{artifacts, cycle, document, format, records, traceability};
+use crate::{artifacts, cycle, document, format, quantity::Quantity, records, traceability};
 use dokime_protocol::{
     host::{evidence::CapturedRecord, *},
     model::{ArtifactMetadata, EvidenceScope, Metadata},
@@ -238,7 +238,7 @@ impl<'a> Report<'a> {
         let snapshots: Vec<_> = executions.flat_map(|e| &e.traceability).flat_map(|p| p.snapshots.iter().cloned()).collect();
         traceability::groups(&snapshots)
             .into_iter()
-            .map(|g| (g.title.into(), g.rows.into_iter().map(|r| (r.label, r.unit, r.text)).collect()))
+            .map(|g| (g.title.into(), g.rows.into_iter().map(|r| (r.label, r.value)).collect()))
             .collect()
     }
 
@@ -258,38 +258,43 @@ impl<'a> Report<'a> {
             .map_or_else(|| format::title(r.record_type.rsplit('.').next().unwrap_or("Record")), str::to_owned)
     }
 
-    pub fn record_details(&self, r: &CapturedRecord) -> Vec<(String, String)> {
-        let mut rows =
-            vec![("Record".into(), self.record_label(r)), ("Time".into(), date(r.timestamp)), ("Level".into(), records::level(r).into())];
-        if let Some(v) = &r.details {
-            rows.push(("Details".into(), format::value(v, None)))
-        }
-        if let Some((e, schemas)) = r.scope.as_ref().and_then(|s| s.execution_id.as_deref()).and_then(|id| self.schemas.get(id)) {
-            let schema = self.record_schema(r);
-            match schemas.get_or_init(|| records::Schemas::new(&e.schemas)).as_ref().map_err(Clone::clone).and_then(|s| s.decode(r)) {
-                Ok(m) => rows.extend(
-                    records::fields(&m).into_iter().filter(|(name, _)| !name.ends_with("_id") && name != "scope" && name != "id").map(
-                        |(k, v)| {
-                            (
-                                {
-                                    let field = schema
-                                        .and_then(|s| s.fields.iter().find(|f| f.metadata.as_ref().is_some_and(|m| m.identifier == k)));
-                                    let (name, unit) = records::field(&k, field);
-                                    format::unit(&name, &unit)
-                                },
-                                match v {
-                                    prost_reflect::Value::String(text) => text,
-                                    prost_reflect::Value::Bytes(bytes) => artifacts::size(bytes.len() as u64),
-                                    _ => v.to_string(),
-                                },
-                            )
-                        },
-                    ),
-                ),
-                Err(_) => rows.push(("Details".into(), "Record Could Not Be Decoded".into())),
+    pub fn record_details(&self, r: &CapturedRecord) -> records::Details {
+        let execution = r.scope.as_ref().and_then(|s| s.execution_id.as_deref());
+        let run = execution.and_then(|id| self.schemas.get(id));
+        let alike =
+            |o: &&CapturedRecord| o.record_type == r.record_type && o.scope.as_ref().and_then(|s| s.execution_id.as_deref()) == execution;
+        let (mut previous, mut number, mut count) = (None::<&CapturedRecord>, 1, 0);
+        for other in self.capture.records.iter().flat_map(|p| &p.records).filter(alike) {
+            count += 1;
+            if other.sequence < r.sequence {
+                number += 1;
+                previous = previous.filter(|p| p.sequence > other.sequence).or(Some(other));
             }
         }
-        rows
+        let decode = |r: &CapturedRecord| {
+            let (e, schemas) = run?;
+            schemas.get_or_init(|| records::Schemas::new(&e.schemas)).as_ref().ok()?.decode(r).ok()
+        };
+        let payload = decode(r);
+        let before = previous.and_then(decode);
+        let source = records::Decoded {
+            record: r,
+            schema: self.record_schema(r),
+            payload: payload.as_ref(),
+        };
+        let place = records::Place {
+            previous: previous.map(|p| records::Decoded {
+                record: p,
+                schema: self.record_schema(p),
+                payload: before.as_ref(),
+            }),
+            number,
+            count,
+            execution: run.and_then(|(e, _)| detail(e)),
+            steps: run.and_then(|(e, _)| e.steps.as_ref()).map_or(&[], |s| &s.steps),
+            offset: time::UtcOffset::UTC,
+        };
+        records::details(&source, &place)
     }
 }
 
@@ -356,7 +361,7 @@ impl<'a> Subject<'a> {
             .filter(move |n| self.includes(n.scope.as_ref().and_then(|v| v.execution_id.as_deref())))
     }
 
-    pub fn steps(self, r: &Report<'a>) -> Vec<Vec<String>> {
+    pub fn steps(self, r: &Report<'a>) -> Vec<Vec<Quantity>> {
         self.executions(r)
             .iter()
             .filter_map(|e| e.steps.as_ref())
@@ -380,7 +385,7 @@ impl<'a> Subject<'a> {
         if let Some(e) = self.execution.and_then(detail) {
             let steps = self.execution.and_then(|e| e.steps.as_ref()).map_or(&[][..], |p| p.steps.as_slice());
             return [
-                cycle::progress(e, steps, None),
+                cycle::progress(e, steps, None).to_string(),
                 date(e.started_at),
                 e.outcome.as_ref().and_then(cycle::outcome).map_or("", |(_, reason)| reason).into(),
             ]
@@ -467,7 +472,7 @@ pub fn prompt(p: &PromptView) -> Option<Vec<String>> {
 }
 
 /// A traceability section's title and its rows of (label, unit, value).
-pub type TraceGroup = (String, Vec<(String, String, String)>);
+pub type TraceGroup = (String, Vec<(String, Quantity)>);
 
 pub struct Chart<'a> {
     pub context: Option<&'a dokime_protocol::model::Value>,

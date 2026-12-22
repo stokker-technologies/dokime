@@ -12,11 +12,11 @@ use super::{
 };
 use crate::{
     client,
+    components::{FoldTitle, Line},
     cycles::Picker,
-    parameters::{Editor, files::Files},
+    parameters::{self, Editor, files::Files},
     state::{Change, Session},
 };
-use component::scroll::ScrollableElement as _;
 use component::{
     ActiveTheme, Disableable, Sizable, WindowExt,
     button::{Button, ButtonVariants},
@@ -116,7 +116,10 @@ pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mu
         let width = (window.rem_size() * 56.).min(window.viewport_size().width - px(48.));
         form.update(cx, |form, _| form.width = width);
         dialog.centered().width(width).title(title.clone()).child(form.clone()).footer(footer).on_ok(move |_, w, cx| {
-            owner.update(cx, |form, cx| form.next(w, cx));
+            owner.update(cx, |form, cx| match form.review {
+                Some(_) if form.creating.is_some() => form.finish(w, cx),
+                _ => form.next(w, cx),
+            });
             false
         })
     });
@@ -146,11 +149,18 @@ impl Form {
     fn toggle_new_cycle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.creating.take().is_none() {
             let session = self.session.clone();
-            let picker = self.picker.clone();
-            let form = cx.new(|cx| new_cycle::Form::new(session, picker, window, cx));
-            cx.subscribe(&form, |this, _, _: &new_cycle::Created, cx| {
+            let form = cx.new(|cx| new_cycle::Form::new(session, true, window, cx));
+            cx.observe(&form, |_, _, cx| cx.notify()).detach();
+            let handle = window.window_handle();
+            // The cases go into the cycle as soon as it exists.
+            cx.subscribe(&form, move |this, _, created: &new_cycle::Created, cx| {
                 this.creating = None;
-                cx.notify()
+                let (id, name) = (created.id.clone(), created.name.clone());
+                if let Some(picker) = this.picker.clone() {
+                    let id = id.clone();
+                    let _ = handle.update(cx, |_, window, cx| picker.update(cx, |p, cx| p.select(id, window, cx)));
+                }
+                this.add(id, name, handle, cx)
             })
             .detach();
             self.creating = Some(form);
@@ -208,19 +218,31 @@ impl Form {
         .detach()
     }
 
-    fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Whether a request of this dialog, or of the New Cycle form in it, is under way.
+    fn working(&self, cx: &App) -> bool {
+        self.busy || self.creating.as_ref().is_some_and(|form| form.read(cx).busy())
+    }
+
+    /// The last step's one action: create the new cycle, which then takes the cases, or add them
+    /// to the open cycle chosen.
+    fn finish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(form) = self.creating.clone() {
+            return form.update(cx, |form, cx| form.create(window, cx));
+        }
+        let Some(target) = self.picker.as_ref().and_then(|p| p.read(cx).target(cx)) else { return };
+        let name = target.metadata.as_ref().map_or("Untitled Cycle", |m| &m.label).to_owned();
+        self.add(target.cycle_id.clone(), name, window.window_handle(), cx)
+    }
+
+    fn add(&mut self, id: String, name: String, handle: AnyWindowHandle, cx: &mut Context<Self>) {
         if self.busy || self.disconnected {
             return;
         }
-        let Some(target) = self.picker.as_ref().and_then(|p| p.read(cx).target(cx)) else { return };
         let Some(host) = self.session.read(cx).client.clone() else { return };
         let Some(review) = &self.review else { return };
-        let id = target.cycle_id.clone();
-        let name = target.metadata.as_ref().map_or("Untitled Cycle", |m| &m.label).to_owned();
         self.busy = true;
         self.error = None;
         cx.notify();
-        let handle = window.window_handle();
         client::unary(cx, review::add(host, id.clone(), review.selection.clone()), move |this, result, cx| {
             this.busy = false;
             match result {
@@ -309,7 +331,7 @@ impl Form {
             .into_iter()
             .flat_map(|(_, shown)| shown)
             .collect();
-        let mut out = v_flex().gap_4();
+        let mut out = v_flex().gap_3();
         if groups.is_empty() && files.is_empty() {
             return out.child(crate::components::notice_card(crate::components::Notice::Empty("No Parameters Match".into()), cx));
         }
@@ -337,26 +359,36 @@ impl Form {
 
     /// A group's title, which folds and unfolds it.
     fn heading(&self, name: String, key: String, count: usize, open: bool, cx: &Context<Self>) -> Stateful<Div> {
-        h_flex()
-            .id(SharedString::from(format!("group-{key}")))
-            .gap_2()
-            .items_center()
-            .cursor_pointer()
-            .child(component::Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).small())
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
-            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(count.to_string()))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.closed.remove(&key) {
-                    this.closed.insert(key.clone());
-                }
-                cx.notify()
-            }))
+        let line = Line {
+            family: cx.theme().font_family.clone(),
+            weight: FontWeight::SEMIBOLD,
+            size: 1.,
+        };
+        let title = FoldTitle {
+            title: name.into(),
+            count: count.to_string().into(),
+            line,
+            open,
+        };
+        title.render(cx).id(SharedString::from(format!("group-{key}"))).cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+            if !this.closed.remove(&key) {
+                this.closed.insert(key.clone());
+            }
+            cx.notify()
+        }))
     }
 
-    /// Two columns of fields while the dialog is wide enough and the density isn't Touch.
+    /// Two columns of fields while the dialog is wide enough and the density isn't Touch, three
+    /// for many parameters.
     fn columns(&self, cx: &App) -> u16 {
         let touch = matches!(cx.try_global::<crate::settings_page::file::Density>(), Some(crate::settings_page::file::Density::Touch));
-        if touch || self.width < cx.theme().font_size * 44. || self.editor.parameters().count() < 4 { 1 } else { 2 }
+        let rem = cx.theme().font_size;
+        match self.editor.parameters().count() {
+            _ if touch || self.width < rem * 44. => 1,
+            0 | 1 => 1,
+            7.. if self.width >= rem * 54. => 3,
+            _ => 2,
+        }
     }
     fn footer(&self, cx: &Context<Self>) -> Div {
         // The body keeps a scrollbar gutter, so the footer ends on the same right edge as its rows.
@@ -367,9 +399,11 @@ impl Form {
         if self.review.is_some()
             && let Some(picker) = &self.picker
         {
-            let disabled = self.busy || picker.read(cx).target(cx).is_none();
+            let working = self.working(cx);
+            let creating = self.creating.is_some();
+            let disabled = working || !creating && picker.read(cx).target(cx).is_none();
             footer
-                .child(Button::new("back").min_h(crate::settings_page::control_height(cx)).label("Back").disabled(self.busy).on_click(
+                .child(Button::new("back").min_h(crate::settings_page::control_height(cx)).label("Back").disabled(working).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.review = None;
                         this.error = None;
@@ -381,9 +415,9 @@ impl Form {
                         .min_h(crate::settings_page::control_height(cx))
                         .primary()
                         .icon(IconName::Plus)
-                        .label("Add to Cycle")
+                        .label(if creating { "Create and Add" } else { "Add to Cycle" })
                         .disabled(disabled)
-                        .on_click(cx.listener(|this, _, w, cx| this.add(w, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| this.finish(w, cx))),
                 )
         } else {
             footer
@@ -431,23 +465,27 @@ impl Render for Form {
             .child(step("Add to Cycle", reviewing));
         let mut error = self.error.as_deref();
         let body = if let (Some(review), Some(picker)) = (&self.review, &self.picker) {
-            review.render(picker.clone(), self.creating.clone(), self.busy, cx.listener(|this, _, w, cx| this.toggle_new_cycle(w, cx)), cx)
+            review.render(
+                picker.clone(),
+                self.creating.clone(),
+                self.working(cx),
+                cx.listener(|this, _, w, cx| this.toggle_new_cycle(w, cx)),
+                cx,
+            )
         } else {
             let t = &self.template;
             let field_error = error.and_then(|message| {
-                t.parameters
-                    .iter()
-                    .filter_map(|p| p.metadata.as_ref())
-                    .filter(|m| !m.label.is_empty() && !m.identifier.is_empty())
-                    .find_map(|m| {
-                        if message.contains(&m.label) {
-                            Some((m.identifier.as_str(), message.to_owned()))
-                        } else if message.split_whitespace().any(|word| word == m.identifier) {
-                            Some((m.identifier.as_str(), message.replace(&m.identifier, &m.label)))
-                        } else {
-                            None
-                        }
-                    })
+                t.parameters.iter().find_map(|p| {
+                    let identifier = p.metadata.as_ref().map(|m| m.identifier.as_str()).filter(|id| !id.is_empty())?;
+                    let label = parameters::label(p);
+                    if message.contains(&label) {
+                        Some((identifier, message.to_owned()))
+                    } else if message.split_whitespace().any(|word| word == identifier) {
+                        Some((identifier, message.replace(identifier, &label)))
+                    } else {
+                        None
+                    }
+                })
             });
             if field_error.is_some() {
                 error = None
@@ -456,12 +494,12 @@ impl Render for Form {
         };
         // Steps and search stay put while the fields scroll, so long templates keep their bearings.
         let toolbar = if reviewing { None } else { self.toolbar(cx) };
-        let body = div()
-            .id("configure-body")
-            .max_h((window.viewport_size().height - window.rem_size() * 18.).max(window.rem_size() * 12.))
-            .pr(crate::components::SCROLL_GUTTER)
-            .overflow_y_scrollbar()
-            .child(body);
+        let body = crate::components::scroll_column(
+            div()
+                .id("configure-body")
+                .max_h((window.viewport_size().height - window.rem_size() * 18.).max(window.rem_size() * 12.))
+                .child(body),
+        );
         form.child(steps)
             .children(toolbar)
             .child(body)

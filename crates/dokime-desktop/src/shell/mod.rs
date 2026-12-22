@@ -467,7 +467,7 @@ impl Render for Shell {
             .when(!matches!(self.history.current, Route::Cycle { .. }), |p| {
                 p.child(div().pr(crate::components::SCROLL_GUTTER).child(header))
             })
-            .child(v_flex().flex_1().min_h_0().overflow_hidden().child(self.page.clone()));
+            .child(crate::components::focus_room(v_flex().flex_1().min_h_0().overflow_hidden()).child(self.page.clone()));
         use crate::settings_page::file::Density;
         let touch = matches!(cx.try_global::<Density>(), Some(Density::Touch));
         let sidebar = if touch && self.layout.sidebar == Layout::default().sidebar { 280. } else { self.layout.sidebar };

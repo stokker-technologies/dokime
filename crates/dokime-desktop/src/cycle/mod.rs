@@ -277,7 +277,7 @@ impl Cycle {
                 Button::new("new")
                     .min_h(crate::settings_page::control_height(cx))
                     .w(rems(12.))
-                    .icon(IconName::Plus)
+                    .icon(IconName::RotateCw)
                     .label("Re-Run")
                     .primary()
                     .disabled(stale || self.busy.contains(&case))
@@ -399,7 +399,7 @@ impl Cycle {
                 .filter_map(|field| {
                     let m = field.metadata.as_ref()?;
                     let value = a.values.as_ref()?.values.get(&m.identifier)?;
-                    Some((m.label.clone(), dokime_presentation::format::value(value, None)))
+                    Some((m.label.clone(), dokime_presentation::quantity::Quantity::of(value, "")))
                 })
                 .collect();
             if fields.is_empty() {
@@ -411,7 +411,7 @@ impl Cycle {
             for (i, (label, value)) in fields.into_iter().enumerate() {
                 let first = if i == 0 { prompt.clone() } else { SharedString::default() };
                 rows.push(Row {
-                    cells: vec![Cell::Text(first), Cell::Text(label.into()), Cell::Text(value.into())],
+                    cells: vec![Cell::Text(first), Cell::Text(label.into()), Cell::Value(value)],
                     open: None,
                 });
             }
@@ -639,19 +639,18 @@ impl Render for Cycle {
 impl Cycle {
     /// The page's one scrolling column.
     fn page(&self, content: Div) -> AnyElement {
-        v_flex()
-            .w_full()
-            .min_h_0()
-            .flex_1()
+        let column = v_flex()
+            .size_full()
             .id("sections")
             .child(content.flex_none().pb_6())
             .test_support()
+            .p(components::FOCUS_ROOM)
             // A gutter for the scrollbar, so cards and row actions never sit under it.
-            .pr(components::SCROLL_GUTTER)
+            .pr(components::SCROLL_GUTTER + components::FOCUS_ROOM)
             .overflow_y_scrollbar()
             // Executions do not share one scroll position.
-            .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))))
-            .into_any_element()
+            .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))));
+        v_flex().flex_1().min_h_0().m(-components::FOCUS_ROOM).child(column).into_any_element()
     }
 
     /// A case that has run: its name and latest status, Re-Run, its executions (a row opens
@@ -678,7 +677,7 @@ impl Cycle {
                     Button::new("new")
                         .min_h(crate::settings_page::control_height(cx))
                         .w(rems(12.))
-                        .icon(IconName::Plus)
+                        .icon(IconName::RotateCw)
                         .label("Re-Run")
                         .primary()
                         .disabled(stale || self.busy.contains(&case))
@@ -704,7 +703,7 @@ impl Cycle {
                     cells: vec![
                         Cell::Text(format!("Execution {}", n.ordinal).into()),
                         Cell::Element(components::status_pill(n.status(), cx).into_any_element()),
-                        Cell::Mono(elapsed.into()),
+                        Cell::Value(elapsed),
                         Cell::Mono(started.into()),
                     ],
                     open: Some(std::rc::Rc::new(move |_, cx| session.update(cx, |_, cx| cx.emit(route.clone())))),

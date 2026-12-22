@@ -2668,6 +2668,7 @@ dependencies = [
  "mime_guess",
  "minisign-verify",
  "prost",
+ "prost-types",
  "raw-window-handle",
  "rayon",
  "rcgen",
