@@ -700,6 +700,7 @@ mod tests {
             let template = Template {
                 identifier: "run".into(),
                 label: "Run".into(),
+                records: vec![Status::record().into()],
                 execution_document: Some(document.into()),
                 ..Template::of::<()>()
             };
@@ -713,7 +714,6 @@ mod tests {
                 identifier: "fixture".into(),
                 suites: vec![suite],
                 streams: vec![Producer::new(Distance::stream(), async |_, _| Ok(()))],
-                records: vec![Status::record().into()],
                 ..Plugin::of::<()>("1.0.0")
             }
             .declarations()?;

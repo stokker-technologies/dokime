@@ -205,6 +205,7 @@ fn main() -> Result<()> {
         }],
         cleanup: Some(Handler::new(cleanup)),
         observers: vec![ObserverType::of::<TemperatureObserver>(), ObserverType::window::<CounterObserver>()],
+        records: vec![Door::record().into()],
         execution_document: Some(report.into()),
         ..Template::of::<CycleTestTemplate>()
     };
@@ -245,7 +246,6 @@ fn main() -> Result<()> {
         ..Suite::of::<ThermalSuite>()
     };
     let plugin = Plugin {
-        records: vec![Door::record().into()],
         operations: vec![Operation::new("thermal.echo", Visibility::Public, echo)],
         settings: vec![load_interval],
         suites: vec![suite],
