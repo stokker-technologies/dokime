@@ -22,6 +22,7 @@
 // Local Imports
 use crate::{Error, Result, host::Context};
 use dokime_protocol::host::content::{ArtifactsMoveRequest, ArtifactsMoveResponse};
+use dokime_storage::is_relative_path;
 
 /* === Constants === */
 
@@ -46,8 +47,12 @@ pub async fn handle(context: &Context, request: ArtifactsMoveRequest) -> Result<
         if request.request_id.is_empty() {
             return Err(Error::Invalid("Move Artifact: Supply a Request ID".into()));
         }
-        if request.filename.contains('\\') || request.filename.split('/').any(|part| matches!(part.trim(), "" | "." | "..")) {
-            return Err(Error::Invalid("Move Artifact: Name Its Folders and File, Separated by /".into()));
+        // A File Keeps Whatever Name It Has; Its Folders Must Survive an Export.
+        let (folder, file) = request.filename.rsplit_once('/').unwrap_or(("", &request.filename));
+        if matches!(file.trim(), "" | "." | "..") || file.contains('\\') || request.filename.contains('/') && !is_relative_path(folder) {
+            return Err(Error::Invalid(
+                "Move Artifact: Name Its Folders and File, Separated by /, With Folder Names Every System Allows".into(),
+            ));
         }
         let _guard = context.administration.lock().await;
         crate::host::content::move_artifact(context, request).await

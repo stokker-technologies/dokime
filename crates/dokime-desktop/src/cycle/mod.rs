@@ -649,7 +649,7 @@ impl Cycle {
             // A gutter for the scrollbar, so cards and row actions never sit under it.
             .pr(components::SCROLL_GUTTER)
             .overflow_y_scrollbar()
-            // Each execution keeps its own scroll position.
+            // Executions do not share one scroll position.
             .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))))
             .into_any_element()
     }

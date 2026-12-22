@@ -383,8 +383,10 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
             assert_eq!(listed.iter().filter(|artifact| artifact.artifact_id == id).collect::<Vec<_>>(), [&moved]);
             assert_eq!(artifacts.get(id.clone()).await?.file, Some(stored));
             // Refuse Another Artifact's Path and a Path That Leaves Its Folder
-            assert_eq!(artifacts.r#move(id.clone(), "capture.bin").await.unwrap_err().code(), Code::Aborted);
-            for path in ["", "../attached.bin", "logs//attached.bin", "logs\\attached.bin"] {
+            for path in ["capture.bin", "Capture.bin", "capture.bin/attached.bin"] {
+                assert_eq!(artifacts.r#move(id.clone(), path).await.unwrap_err().code(), Code::Aborted, "{path}");
+            }
+            for path in ["", "../attached.bin", "logs//attached.bin", "logs\\attached.bin", "AUX/attached.bin", "Failed?/attached.bin"] {
                 assert_eq!(artifacts.r#move(id.clone(), path).await.unwrap_err().code(), Code::InvalidArgument, "{path}");
             }
             // Seal Both Runs Before Verifying Retained Evidence Across Restart.

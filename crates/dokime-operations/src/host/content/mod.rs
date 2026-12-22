@@ -311,8 +311,7 @@ pub(crate) async fn attach_artifact(
     let identifier = artifact_identifier(&scope, &request.request_id);
     let key = record_key(&identifier, 0);
     let (mut saved, revision) = administration::message::<ArtifactCommit>(context, &key).await?;
-    let moved = !saved.created.is_empty();
-    if moved {
+    if !saved.created.is_empty() {
         saved = ArtifactCommit::decode(saved.created.as_slice())?;
     }
     let (saved, stored) = if revision.is_empty() {
@@ -344,10 +343,6 @@ pub(crate) async fn attach_artifact(
     }
     let mut receipt = commit(context, &key, scope, saved, None, &stored, &request.request_id).await?;
     receipt.request_id = request.request_id;
-    if moved {
-        // The Replay Kept the Artifact Listed Under Its Original Path.
-        context.artifacts.forget().await;
-    }
     Ok(ArtifactsCreateResponse {
         artifact: stored.artifact,
         receipt: Some(receipt),
@@ -360,10 +355,7 @@ pub(crate) async fn move_artifact(context: &Context, request: ArtifactsMoveReque
     let growing = stored.upload.is_some();
     let metadata = stored.artifact.as_mut().ok_or_else(|| Error::Precondition("Move Artifact: Restore Its Metadata".into()))?;
     let scope = metadata.scope.clone().unwrap_or_default();
-    crate::host::evidence::require_open(context, scope.cycle_id.as_deref(), scope.execution_id.as_deref(), "Move Artifact").await?;
-    if growing {
-        return Err(Error::Precondition("Move Artifact: Wait Until It Stops Growing".into()));
-    }
+    // A Repeated Move Succeeds Even Once Its Owner Ended or Its Writer Continued.
     if metadata.filename == request.filename {
         let receipt = Receipt {
             request_id: request.request_id,
@@ -375,8 +367,13 @@ pub(crate) async fn move_artifact(context: &Context, request: ArtifactsMoveReque
             receipt: Some(receipt),
         });
     }
+    crate::host::evidence::require_open(context, scope.cycle_id.as_deref(), scope.execution_id.as_deref(), "Move Artifact").await?;
+    if growing {
+        return Err(Error::Precondition("Move Artifact: Wait Until It Stops Growing".into()));
+    }
     let siblings = scoped_records(context, scope.cycle_id.as_deref(), Some(scope.execution_id.as_deref().unwrap_or_default())).await?;
-    if siblings.iter().filter_map(|other| other.artifact.as_ref()).any(|other| other.filename.replace('\\', "/") == request.filename) {
+    let mut others = siblings.iter().filter_map(|other| other.artifact.as_ref()).filter(|other| other.artifact_id != request.name);
+    if others.any(|other| clashes(&other.filename, &request.filename)) {
         return Err(Error::Conflict("Move Artifact: Choose Another Name; This Folder Already Has One Like It".into()));
     }
     metadata.filename = request.filename;
@@ -573,6 +570,8 @@ pub(crate) async fn commit(
     context: &Context, key: &str, scope: Identifier, saved: Option<ArtifactCommit>, expected: Option<[ObjectVersionToken; 2]>,
     stored: &StoredArtifact, request_id: &str,
 ) -> Result<Receipt> {
+    // A Replayed Creation Says Nothing About Where the Artifact Is Now.
+    let replayed = saved.is_some() && expected.is_none();
     let mut saved = match saved {
         Some(saved) => saved,
         None => {
@@ -640,7 +639,9 @@ pub(crate) async fn commit(
             return Err(failed.err().unwrap_or_else(|| Error::Conflict("Record Artifact: Refresh the Artifact Before Saving".into())));
         }
     };
-    context.artifacts.committed(&marker.key, stored).await;
+    if !replayed {
+        context.artifacts.committed(&marker.key, stored).await;
+    }
     context.host.signal_change();
     response.receipt.ok_or_else(|| Error::Precondition("Record Artifact: Return Its Durable Receipt".into()))
 }
@@ -667,6 +668,13 @@ pub(crate) fn decode_artifact(payload: &[u8]) -> Result<StoredArtifact> {
     Ok(stored)
 }
 
+// Whether Two Paths Cannot Unpack Side by Side: the Same Name but for Case, or a File Where the Other Needs a Folder.
+fn clashes(left: &str, right: &str) -> bool {
+    let [left, right] = [left, right].map(|path| path.replace('\\', "/").to_lowercase());
+    let within = |path: &str, folder: &str| path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    within(&left, &right) || within(&right, &left)
+}
+
 fn same_file(left: &FileReference, right: &FileReference) -> bool {
     let identity = left.metadata.as_ref().zip(right.metadata.as_ref()).is_some_and(|(left, right)| left.id == right.id);
     let history = left
@@ -682,8 +690,16 @@ fn same_file(left: &FileReference, right: &FileReference) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::same_file;
+    use super::{clashes, same_file};
     use harmos_protocol::model::{FileMetadata, FileReference, History, Position};
+
+    #[test]
+    fn paths_that_cannot_unpack_side_by_side_clash() {
+        for (left, right) in [("a.txt", "A.txt"), ("logs", "Logs/a.txt"), ("logs\\a.txt", "logs")] {
+            assert!(clashes(left, right) && clashes(right, left), "{left} {right}");
+        }
+        assert!(!clashes("logs/a.txt", "logs2/a.txt") && !clashes("logs", "logs.txt"));
+    }
 
     #[test]
     fn retention_uses_store_identity_even_when_a_caller_changes_file_metadata() {

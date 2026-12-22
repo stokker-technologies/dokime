@@ -173,7 +173,9 @@ impl Artifacts {
         if writable {
             let folder = row.folder();
             let highlight = theme.ring.opacity(0.35);
+            let execution = self.execution.clone();
             let dragged = Dragged {
+                execution: execution.clone(),
                 path: row.path(),
                 file: row.file.as_ref().map(|file| file.artifact_id.clone()),
             };
@@ -181,7 +183,7 @@ impl Artifacts {
                 .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
                 .drag_over::<Dragged>({
                     let folder = folder.clone();
-                    move |style, dragged, _, _| if dragged.moves(&folder) { style.bg(highlight) } else { style }
+                    move |style, dragged, _, _| if dragged.moves(&execution, &folder) { style.bg(highlight) } else { style }
                 })
                 .on_drop({
                     let folder = folder.clone();
@@ -256,8 +258,11 @@ impl Render for Artifacts {
             .overflow_hidden()
             .when(writable, |d| {
                 let ring = theme.ring;
+                let execution = self.execution.clone();
                 d.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ring))
-                    .drag_over::<Dragged>(move |style, dragged, _, _| if dragged.moves("") { style.border_color(ring) } else { style })
+                    .drag_over::<Dragged>(
+                        move |style, dragged, _, _| if dragged.moves(&execution, "") { style.border_color(ring) } else { style },
+                    )
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.upload("", paths.paths().to_vec(), cx)))
                     .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| this.relocate(dragged, "", cx)))
             })

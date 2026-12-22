@@ -102,7 +102,7 @@ message ArtifactsListResponse {
 
 // ArtifactsMoveRequest for Artifacts.Move.
 // The artifact keeps its identity and published file; only its path changes, its folders separated by '/'.
-// A growing artifact, an ended owner and a path another artifact holds refuse. Later content from its writer follows it.
+// A growing artifact, an ended owner and a path another artifact holds, or needs as a folder, refuse. Later content from its writer follows it.
 message ArtifactsMoveRequest {
   string name = 1;
   string filename = 2;

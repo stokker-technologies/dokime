@@ -23,6 +23,7 @@ impl Global for Made {}
 /// A row being dragged: a file by its artifact, or a folder.
 #[derive(Clone)]
 pub(super) struct Dragged {
+    pub execution: Option<String>,
     pub path: String,
     pub file: Option<String>,
 }
@@ -44,9 +45,10 @@ impl Render for Dragged {
 }
 
 impl Dragged {
-    /// Whether dropping this into `folder` moves it: not where it already is, nor a folder into itself.
-    pub fn moves(&self, folder: &str) -> bool {
-        parent(&self.path) != folder && (self.file.is_some() || !within(folder, &self.path))
+    /// Whether dropping this into `folder` of `execution` moves it: not where it already is, a folder into itself, nor
+    /// into another execution.
+    pub fn moves(&self, execution: &Option<String>, folder: &str) -> bool {
+        self.execution == *execution && parent(&self.path) != folder && (self.file.is_some() || !within(folder, &self.path))
     }
 }
 
@@ -78,14 +80,14 @@ fn taken(path: &str, files: &[ArtifactMetadata], made: &BTreeSet<String>) -> boo
         .any(|other| within(&other.to_lowercase(), &path))
 }
 
-/// The files to rename, and to what, when `dragged` is dropped into `folder`.
+/// The files to rename, and to what, when `dragged` is dropped into `folder`. A folder joins one already there with its
+/// name, so dropping it again finishes a move that stopped halfway.
 fn moves(dragged: &Dragged, folder: &str, files: &[ArtifactMetadata], made: &BTreeSet<String>) -> Result<Vec<(String, String)>, String> {
     let target = join(folder, name(&dragged.path));
-    if taken(&target, files, made) {
-        return Err(format!(
-            "{} already has an item with this name. Rename or remove it first.",
-            if folder.is_empty() { "The top level" } else { folder }
-        ));
+    let place = if folder.is_empty() { "The top level" } else { folder };
+    let mut held: BTreeSet<_> = files.iter().map(|file| artifacts::display_path(&file.filename).to_lowercase()).collect();
+    if if dragged.file.is_some() { taken(&target, files, made) } else { held.contains(&target.to_lowercase()) } {
+        return Err(format!("{place} already has an item with this name."));
     }
     files
         .iter()
@@ -98,7 +100,11 @@ fn moves(dragged: &Dragged, folder: &str, files: &[ArtifactMetadata], made: &BTr
             if file.state() == ArtifactState::Growing {
                 return Err(format!("{path} is still being written. Move it once it is complete."));
             }
-            Ok((file.artifact_id.clone(), format!("{target}{}", &path[dragged.path.len()..])))
+            let path = format!("{target}{}", &path[dragged.path.len()..]);
+            if !held.insert(path.to_lowercase()) {
+                return Err(format!("Two files would both be {path}. Move one of them somewhere else first."));
+            }
+            Ok((file.artifact_id.clone(), path))
         })
         .collect()
 }
@@ -109,10 +115,10 @@ fn named(folder: &str, name: &str, files: &[ArtifactMetadata], made: &BTreeSet<S
     if name.is_empty() {
         return Err("Enter a name.");
     }
-    if matches!(name, "." | "..") || name.contains(['/', '\\', ':']) || name.chars().any(char::is_control) {
-        return Err("Use a name without / \\ or :, other than . and ..");
-    }
     let path = join(folder, name);
+    if name.contains('/') || !dokime_runtime::is_relative_path(&path) {
+        return Err("Use a name without / \\ : * ? \" < > or |, that does not end in a dot and that Windows does not reserve.");
+    }
     if taken(&path, files, made) {
         return Err("An item with this name already exists here.");
     }
@@ -223,7 +229,7 @@ impl Artifacts {
 
     /// Moves a dropped row into `folder`, one file after another, stopping at the first the host refuses.
     pub(super) fn relocate(&mut self, dragged: &Dragged, folder: &str, cx: &mut Context<Self>) {
-        if !dragged.moves(folder) {
+        if !dragged.moves(&self.execution, folder) {
             return;
         }
         let Some(listing) = self.files.read(cx).value.clone().filter(|listing| listing.writable) else { return };
@@ -283,15 +289,28 @@ mod tests {
     #[test]
     fn a_folder_moves_with_everything_in_it() {
         let mut files = files(&["logs/a.txt", "logs/deep/b.txt", "logs2/c.txt", "d.txt"]);
-        let folder = Dragged { path: "logs".into(), file: None };
+        let folder = Dragged {
+            execution: None,
+            path: "logs".into(),
+            file: None,
+        };
+        let into = |target: &str| folder.moves(&None, target);
         let expected = [("logs/a.txt", "logs2/logs/a.txt"), ("logs/deep/b.txt", "logs2/logs/deep/b.txt")];
         let expected = expected.map(|(id, path)| (id.to_owned(), path.to_owned()));
         assert_eq!(moves(&folder, "logs2", &files, &BTreeSet::new()).unwrap(), expected);
-        assert!(!folder.moves("logs") && !folder.moves("logs/deep") && !folder.moves("") && folder.moves("logs2"));
-        assert!(moves(&folder, "logs2", &files, &["logs2/Logs".into()].into()).unwrap_err().contains("already"));
+        assert!(!into("logs") && !into("logs/deep") && !into("") && into("logs2") && !folder.moves(&Some("other".into()), "logs2"));
+        // What an interrupted move left behind follows the rest, but no file lands on another.
+        files[0].filename = "logs2/logs/a.txt".into();
+        assert_eq!(moves(&folder, "logs2", &files, &BTreeSet::new()).unwrap(), expected[1..]);
+        files[2].filename = "logs/A.txt".into();
+        assert!(moves(&folder, "logs2", &files, &BTreeSet::new()).unwrap_err().contains("Two files"));
+        files[2].filename = "logs2/Logs".into();
+        assert!(moves(&folder, "logs2", &files, &BTreeSet::new()).unwrap_err().contains("already"));
+        files[2].filename = "logs2/c.txt".into();
         files[1].state = ArtifactState::Growing as i32;
         assert!(moves(&folder, "logs2", &files, &BTreeSet::new()).unwrap_err().contains("logs/deep/b.txt"));
         let file = Dragged {
+            execution: None,
             path: "d.txt".into(),
             file: Some("d.txt".into()),
         };
@@ -302,7 +321,7 @@ mod tests {
     fn folder_names_stay_one_segment_and_never_clash() {
         let (files, made) = (files(&["logs/a.txt", "b.txt"]), BTreeSet::from(["empty".to_owned()]));
         assert_eq!(named("logs", " new ", &files, &made).unwrap(), "logs/new");
-        for name in ["", " ", ".", "..", "a/b", "a\\b", "C:", "logs", "LOGS", "b.txt", "empty"] {
+        for name in ["", " ", ".", "..", "a/b", "a\\b", "C:", "AUX", "Failed?", "end.", "logs", "LOGS", "b.txt", "empty"] {
             assert!(named("", name, &files, &made).is_err(), "{name:?}");
         }
     }
