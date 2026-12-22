@@ -840,7 +840,7 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
         .into_iter()
         .find_map(|execution| execution.summary.map(|summary| summary.execution_id))
         .ok_or("Admit Soak: Return the Execution")?;
-    Ok((cycle, execution, streams))
+    Ok((cycle, execution, streams, document))
 }
 
 fn plugin_placement(endpoint: &str) -> harmos_protocol::host::plugin_placement::Kind {
