@@ -347,6 +347,9 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
             request_id="cases-id",
         )
         request = self.trace[-1]
+        for value in ("fast", b"fast"):
+            with self.assertRaisesRegex(TypeError, "Pass a List of Values for mode"):
+                await self.client.cases.materialize("suite.template", suite="suite", parameters={"mode": value})
         self.assertIsInstance(request, cases_pb2.CasesCreateRequest)
         assert isinstance(request, cases_pb2.CasesCreateRequest)
         self.assertFalse(request.validate_only)

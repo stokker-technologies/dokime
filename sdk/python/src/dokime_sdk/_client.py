@@ -530,6 +530,10 @@ class Cases:
             if len(bindings) != 1:
                 raise ValueError("Materialize Cases: Register One Unambiguous Plugin/ Suite Binding for This Template")
             plugin, suite, selected = bindings[0]
+        # A Bare Text Is a Sequence of Its Letters, Which No Caller Means.
+        for key, values in (parameters or {}).items():
+            if isinstance(values, (str, bytes)):
+                raise TypeError(f"Materialize Cases: Pass a List of Values for {key}, Such as [{values!r}]")
         selection = RegisteredSelection(
             suite_id=suite,
             template_id=selected,
