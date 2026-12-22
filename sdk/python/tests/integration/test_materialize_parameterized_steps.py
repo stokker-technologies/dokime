@@ -123,6 +123,7 @@ class MaterializationStory(unittest.IsolatedAsyncioTestCase):
         contexts: list[dokime_sdk.operations.Context] = []
 
         class Reading(Stream):
+            identifier = "observer.reading"
             count: Field[int] = Field("Readings")
 
         class ReadingObserver(Observer):

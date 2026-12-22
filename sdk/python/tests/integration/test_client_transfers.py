@@ -239,6 +239,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
 
     async def test_client_and_scoped_callers_share_publication_and_record_queries(self) -> None:
         class Voltage(Stream):
+            identifier = "capture.voltage"
             volts: Field[float] = Field("Voltage", unit="V")
 
         class VoltageObserver(Observer):

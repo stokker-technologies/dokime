@@ -130,6 +130,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
 
     async def test_observer_presence(self) -> None:
         class Reading(Stream):
+            identifier = "readings.reading"
             value: Field[float | None] = Field("Reading", default=None)
 
         Listed = Reading.named("Listed Rows", identifier="listed")

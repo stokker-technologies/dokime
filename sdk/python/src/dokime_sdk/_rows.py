@@ -11,6 +11,7 @@
 # === Imports === #
 
 # Standard Library Imports
+import re
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, ClassVar, Self, cast, dataclass_transform, get_args, get_origin, get_type_hints, overload
@@ -116,9 +117,11 @@ class _Row:
                 raise TypeError(f'{where}: Annotate {name} With Its Type, as in {name}: Field[float] = Field("{value.label}")')
             columns[name] = (get_args(hint)[0], ... if value.default is _REQUIRED else FieldInfo(default=value.default))
         inherited = getattr(cls, "_model", None)
+        # The Identifier Names the Row's Message, So Two Classes May Share a Name Once Their Identifiers Differ.
+        message = "".join(part[:1].upper() + part[1:] for part in re.split(r"[._]", cls.identifier))
         cls._fields = MappingProxyType({**cls._fields, **declared})
         cls._model = create_model(  # type: ignore[call-overload]
-            cls.__name__,
+            message,
             __base__=inherited or _Values,
             __module__=cls.__module__,
             __cls_kwargs__={"package": cls._package},

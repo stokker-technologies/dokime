@@ -36,12 +36,14 @@ from dokime_sdk.templates import Context, Field, Observer, Record, Stream, TestT
 
 
 class Reading(Record):
+    identifier = "example.reading"
     channel: Field[str] = Field("Channel")
     level: Field[float] = Field("Level", unit="V")
     note: Field[str | None] = Field("Note", default=None)
 
 
 class Flag(Record):
+    identifier = "example.flag"
     value: Field[bool] = Field("Flag")
 
 
