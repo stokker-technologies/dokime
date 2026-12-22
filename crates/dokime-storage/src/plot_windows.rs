@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 
 // Local Imports
 use crate::scalar::{self, ScalarValue};
+use crate::store::wait_lock;
 use crate::stream_windows::{self, WindowBins};
 use crate::telemetry::aggregates::{NumericSummary, Ranked};
 use crate::telemetry::previews;
@@ -274,7 +275,7 @@ impl Store {
         let failed = || Error::Data("restart after the field rank cache failed");
         let shared = self.ranks.lock().map_err(|_| failed())?.shared(&key);
         // A Field Ranked by Another Reader Is Awaited, Never Ranked Twice; the Store Lock Is Not Held Meanwhile.
-        let mut ranked = shared.lock().map_err(|_| failed())?;
+        let mut ranked = wait_lock(&shared)?;
         if ranked.is_none() {
             *ranked = self.reader()?.query_row("SELECT payload FROM administration WHERE id=?1", [&key], |row| row.get(0)).optional()?;
         }
@@ -289,10 +290,13 @@ impl Store {
         let prefix = ranks_prefix(execution);
         let failed = || Error::Data("restart after the field rank cache failed");
         let ranks = self.ranks.lock().map_err(|_| failed())?.prefixed(&prefix);
+        // A Ranking Holds Its Field While It Reads Through the Storage Backend, Whose Snapshot Closes Need the Writer;
+        // Await Every Field Before Taking the Writer, So Neither Waits for the Other.
+        let ranks = ranks.into_iter().map(|(key, ranked)| Ok((key, wait_lock(&ranked)?.clone()))).collect::<Result<Vec<_>>>()?;
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
-        for (key, ranked) in &ranks {
-            if let Some(payload) = ranked.lock().map_err(|_| failed())?.as_ref() {
+        for (key, payload) in &ranks {
+            if let Some(payload) = payload {
                 transaction.execute(
                     "INSERT INTO administration VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
                     params![key, payload],
@@ -608,7 +612,42 @@ fn instant(at_ns: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
+    use rusqlite::Connection;
+
     use super::*;
+
+    // A Ranking Needs the Storage Backend, and the Backend the Writer, So Holding the Writer While Awaiting a Ranking Deadlocks.
+    #[test]
+    fn retaining_ranks_waits_for_a_running_ranking_without_the_writer() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = Store::open(root.path())?;
+        let key = format!("{}field", ranks_prefix("execution"));
+        let shared = store.ranks.lock().unwrap().shared(&key);
+        let mut ranking = shared.lock().unwrap();
+        let retaining = {
+            let store = store.clone();
+            std::thread::spawn(move || store.retain_ranks("execution"))
+        };
+        // The Cache, This Test and the Retaining Thread Each Hold the Field Once Retaining Has Selected It.
+        while Arc::strong_count(&shared) < 3 {
+            std::thread::yield_now();
+        }
+        let writer = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
+        writer.busy_timeout(Duration::ZERO)?;
+        let selected = Instant::now();
+        while selected.elapsed() < Duration::from_millis(500) {
+            writer.execute_batch("BEGIN IMMEDIATE; ROLLBACK").expect("retaining ranks held the writer");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        *ranking = Some(vec![7]);
+        drop(ranking);
+        retaining.join().unwrap()?;
+        let saved: Vec<u8> = store.lock()?.query_row("SELECT payload FROM administration WHERE id=?1", [&key], |row| row.get(0))?;
+        assert_eq!(saved, [7]);
+        Ok(())
+    }
 
     #[test]
     fn rank_cache_drops_the_least_recently_read_field() {
