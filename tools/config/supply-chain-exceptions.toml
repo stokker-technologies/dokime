@@ -125,28 +125,6 @@ expires = 2027-01-08
 
 [[advisory]]
 ecosystem = "cargo"
-id = "RUSTSEC-2024-0384"
-package = "instant"
-version = "0.1.13"
-fixed = "replace unmaintained dependency"
-category = "unmaintained"
-reason = "Reviewed 2026-12-19. RUSTSEC-2024-0384 lists no patched release. gpui-base 0.13.0 requires instant. Remove when GPUI uses web-time or std::time. This path belongs to the unpublished desktop."
-owner = "orchestrator"
-expires = 2026-12-26
-
-[[advisory]]
-ecosystem = "cargo"
-id = "RUSTSEC-2025-0134"
-package = "rustls-pemfile"
-version = "2.2.0"
-fixed = "replace unmaintained dependency"
-category = "unmaintained"
-reason = "Reviewed 2026-12-19. RUSTSEC-2025-0134 lists no patched release. gpui-kit-assets pulls in gpui-pre-reqwest 0.12.15, which requires rustls-pemfile. Remove when the transport reads PEM through rustls-pki-types directly. This path belongs to the unpublished desktop."
-owner = "orchestrator"
-expires = 2026-12-26
-
-[[advisory]]
-ecosystem = "cargo"
 id = "RUSTSEC-2026-0192"
 package = "ttf-parser"
 version = "0.25.1"

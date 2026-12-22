@@ -526,11 +526,9 @@ fn execution_document(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn live_records(cx: &mut TestAppContext) {
-    let (window, _doc) = open(cx, String::new(), 420.);
+    open(cx, String::new(), 420.);
     let timeline = cx.new(|_| super::timeline::Timeline::default());
-    act(window, cx, |w, cx| {
-        w.replace_root(cx, |w, cx| Root::new(timeline.clone(), w, cx));
-    });
+    let window = cx.open_window(size(px(420.), px(840.)), |w, cx| Root::new(timeline.clone(), w, cx));
     let shows = |w: &Window, text: &str| gpui_kit::base::test_support::texts(w).iter().any(|s| s.visible() && s.text() == text);
     act(window, cx, |w, _| assert!(shows(w, "No Records")));
     timeline.update(cx, |t, cx| t.sample_status(true, None, cx));

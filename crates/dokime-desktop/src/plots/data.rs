@@ -914,14 +914,15 @@ mod tests {
     fn narrow_plot_toolbar(cx: &mut TestAppContext) {
         use crate::document::tests::{act, open};
         use dokime_plots::{TimeSeries, Trace};
-        use gpui_kit::{base::Root, test::TestWindowExt};
+        use gpui_kit::{base::Root, px, size, test::TestWindowExt};
         struct Panel(Entity<Document>, DocumentPlotDefinition);
         impl Render for Panel {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
                 self.0.update(cx, |doc, cx| doc.panels.panel(&self.1, Some(("Signal", "")), None, true, cx))
             }
         }
-        let (window, doc) = open(cx, String::new(), 340.);
+        let (document, doc) = open(cx, String::new(), 340.);
+        document.update(cx, |_, w, _| w.remove_window()).unwrap();
         let mut def = DocumentPlotDefinition::default();
         def.request.get_or_insert_default().plot_id = Some("p".into());
         let plot = TimeSeries {
@@ -937,16 +938,13 @@ mod tests {
             doc.panels.cards.entry("p".into()).or_default().view = Some(view.clone());
             view.update(cx, |view, cx| view.pan(0.1, 0., cx));
         });
-        window
-            .update(cx, |root, w, cx| {
-                let panel = cx.new(|cx| {
-                    cx.observe(&view, |_, _, cx| cx.notify()).detach();
-                    Panel(doc.clone(), def)
-                });
-                *root = Root::new(panel, w, cx);
-                cx.notify();
-            })
-            .unwrap();
+        let window = cx.open_window(size(px(340.), px(840.)), |w, cx| {
+            let panel = cx.new(|cx| {
+                cx.observe(&view, |_, _, cx| cx.notify()).detach();
+                Panel(doc.clone(), def)
+            });
+            Root::new(panel, w, cx)
+        });
         for _ in 0..3 {
             act(window, cx, |_, _| {});
         }
