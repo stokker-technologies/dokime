@@ -95,8 +95,8 @@ fn main() -> Result<()> {
         ..Suite::of::<()>()
     };
     let text = Setting {
-        name: "secrets.text".into(),
-        title: "Text Setting".into(),
+        identifier: "secrets.text".into(),
+        label: "Text Setting".into(),
         description: String::new(),
         kind: SettingKind::Text {
             default: String::new(),

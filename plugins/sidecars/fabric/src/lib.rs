@@ -477,10 +477,10 @@ async fn required(context: &Context, identifier: &str, action: &str) -> Result<S
     Ok(value)
 }
 
-fn setting(name: &str, title: &str, description: &str, default: &str) -> Setting {
+fn setting(identifier: &str, label: &str, description: &str, default: &str) -> Setting {
     Setting {
-        name: name.into(),
-        title: title.into(),
+        identifier: identifier.into(),
+        label: label.into(),
         description: description.into(),
         kind: SettingKind::Text {
             default: default.into(),

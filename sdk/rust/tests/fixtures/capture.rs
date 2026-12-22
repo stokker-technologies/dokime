@@ -127,8 +127,8 @@ fn main() -> Result<()> {
         template("ssh", "Copy Over SSH", vec![Step::new("Copy", ssh)], vec![]),
     ];
     let interval = Setting {
-        name: "capture_interval".into(),
-        title: "Capture Interval".into(),
+        identifier: "capture_interval".into(),
+        label: "Capture Interval".into(),
         description: String::new(),
         kind: SettingKind::Duration {
             default: Duration::from_millis(50),

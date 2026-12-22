@@ -229,9 +229,9 @@ fn main() -> Result<()> {
         observers: vec![ObserverType::window::<LagWindow>()],
         ..Template::of::<()>()
     };
-    let window = |name: &str, title: &str, description: &str, default| Setting {
-        name: name.into(),
-        title: title.into(),
+    let window = |identifier: &str, label: &str, description: &str, default| Setting {
+        identifier: identifier.into(),
+        label: label.into(),
         description: description.into(),
         kind: SettingKind::Duration {
             default,

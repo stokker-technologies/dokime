@@ -25,7 +25,7 @@ dokime plugin dev .
 ```
 
 The starter is one Cargo package with a plugin binary and a client binary. The
-plugin owns its shared records, and the
+plugin stores its records under its own name, and the
 [Capture Suite](https://github.com/stokker-technologies/dokime/blob/dev/sdk/rust/examples/starter/src/plugin/suites/capture/confirmation.rs)
 owns its steps and criteria. `dokime::testing::Harness` runs a template under
 `cargo test` against an in-memory host with a controlled clock and no hardware.
@@ -70,7 +70,7 @@ let plugin = Plugin { suites: vec![suite], ..Plugin::of::<ExamplePlugin>("0.1.0"
 ```
 
 This declares template `capture.confirmation`, step `capture.confirmation.confirm`,
-criterion `capture.confirmation.confirmed` and record `capture.confirmation.confirmation`.
+criterion `capture.confirmation.confirmed` and record `example.confirmation`.
 `Plugin::of::<T>`, `Suite::of::<T>()` and `Template::of::<T>()` derive identifiers and
 labels from marker names, removing `Plugin`, `Suite` and `TestTemplate` suffixes.
 Set `identifier` and `label` in the struct literal to override them. A plugin requires a
@@ -294,8 +294,8 @@ Resources open lazily once per activation and close in reverse opening order.
 `dokime::Error` and `Result<T>` are the library types. `Plugin { failure: Some(Arc::new(mapper)), .. }` maps
 application errors preserved by `Error::other(error)`; unmapped errors become Permanent
 with their text and operation identity. Read `error.action()` for the caller's next step.
-Declare shared records with `Plugin { records: vec![Trip::record().into()], .. }`. Operation and template contexts
-both write with `record(value).await?`, or `record_as(&named, value).await?` for a named one. Observer records fan out on the host.
+The plugin stores each record type once under its own name, as in `example.trip`, however many
+templates and observers list it. Operation and template contexts both write with `record(value).await?`, or `record_as(&named, value).await?` for a named one. Observer records fan out on the host.
 
 A secret is one value, declared and read alike:
 

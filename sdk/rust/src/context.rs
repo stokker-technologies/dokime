@@ -503,9 +503,10 @@ impl Context {
         })
     }
 
-    // Records Belong to the Plugin or the Template; Every Other Local Name Belongs to the Template.
-    fn resolve_record(&self, local: &str) -> Result<String> {
-        self.records.get(local).map_or_else(|| self.resolve(local), |identity| Ok(identity.clone()))
+    // Records Belong to the Plugin; Steps, Criteria and Prompts Belong to the Template.
+    fn resolve_record<T: Record>(&self, record: &Named<T>) -> Result<String> {
+        let undeclared = || Error::Invalid(format!("Find Record {}: List It in the records of a Template or Observer", record.label()));
+        self.records.get(record.identifier()).cloned().ok_or_else(undeclared)
     }
 
     fn resolve(&self, local: &str) -> Result<String> {
@@ -574,7 +575,7 @@ impl Context {
     }
     /// Write one record of a type declared with `named`.
     pub async fn record_as<T: Record>(&self, record: &Named<T>, value: T) -> Result<u64> {
-        let kind = self.resolve_record(record.identifier())?;
+        let kind = self.resolve_record(record)?;
         self.operation_with(
             RecordsAppendRequest {
                 execution: self.execution_id().into(),
@@ -766,7 +767,7 @@ impl<T: Record> RecordsQuery<'_, T> {
         self.context
             .operation_with(
                 RecordsListRequest {
-                    record_type: self.context.resolve_record(self.record.identifier())?,
+                    record_type: self.context.resolve_record(&self.record)?,
                     selection: Some(self.selection()?),
                     page: Some(PageRequest { page_size: limit, ..Default::default() }),
                     ..Default::default()
@@ -798,7 +799,7 @@ impl<T: Record> RecordsQuery<'_, T> {
                 .context
                 .operation_with(
                     RecordsListRequest {
-                        record_type: self.context.resolve_record(self.record.identifier())?,
+                        record_type: self.context.resolve_record(&self.record)?,
                         selection: Some(selection.clone()),
                         at: paging.at.clone(),
                         page: Some(PageRequest {

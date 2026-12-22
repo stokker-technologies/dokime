@@ -174,8 +174,8 @@ pub fn serve() -> Result<()> {
         }
     });
     let sample_window = Setting {
-        name: "sample_window".into(),
-        title: "Sample Window".into(),
+        identifier: "sample_window".into(),
+        label: "Sample Window".into(),
         description: "Sampling time one window of a 1 MHz stream covers".into(),
         kind: SettingKind::Duration {
             default: MHZ_WINDOW,
@@ -262,7 +262,7 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
                                 let answered = execution
                                     .evidence
                                     .iter()
-                                    .filter(|entry| entry.kind == "record:storage.windows.windows.produced")
+                                    .filter(|entry| entry.kind == "record:storage.windows.produced")
                                     .filter_map(|entry| RecordsAppendRequest::decode(entry.payload.as_slice()).ok())
                                     .filter_map(|record| <Produced as Message>::decode(record.payload.as_slice()).ok())
                                     .map(|produced| (produced.rows, produced.unscoped))

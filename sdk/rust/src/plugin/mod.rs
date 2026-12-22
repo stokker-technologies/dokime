@@ -97,8 +97,6 @@ pub struct Plugin {
     pub finalize: Option<Lifecycle>,
     pub suites: Vec<Suite>,
     pub operations: Vec<Operation>,
-    /// The records this plugin writes outside templates and observers.
-    pub records: Vec<RecordType>,
     /// The observers it feeds streams from beside those its templates list.
     pub observers: Vec<ObserverType>,
     /// The streams it publishes itself.
@@ -143,7 +141,9 @@ struct Assembly {
     follows: follow::Retired,
     dependencies: Vec<DependencyRegistration>,
     suites: Vec<crate::suite::Bound>,
+    // Each Record Under Its Stored Name, by the Name Its Type States.
     records: Vec<RecordType>,
+    record_names: HashMap<String, String>,
     settings: Vec<SettingDeclaration>,
     resources: Resources,
     secrets: Vec<Secret>,
@@ -242,6 +242,7 @@ impl Assembled {
                 dependencies: Vec::new(),
                 suites: Vec::new(),
                 records: Vec::new(),
+                record_names: HashMap::new(),
                 settings: Vec::new(),
                 resources: Resources::default(),
                 secrets: Vec::new(),
@@ -284,21 +285,38 @@ impl Assembled {
         self
     }
 
-    /// Declare a Record Once, However Many Observers Write It.
-    fn record(mut self, record: RecordType) -> Self {
-        let known = |known: &RecordType| known.identifier() == record.identifier() && known.contract.message == record.contract.message;
-        if !self.assembly.records.iter().any(known) {
-            self.assembly.dependencies.push(Box::new(record.register));
-            self.assembly.records.push(record);
+    /// Store a Record Once Under the Plugin's Name, However Many Templates and Observers List It.
+    fn record(mut self, mut record: RecordType) -> Self {
+        let assembly = &mut self.assembly;
+        let metadata = record.metadata_mut();
+        let stored = authoring::plugin_member(&assembly.identifier, &metadata.identifier);
+        assembly.record_names.insert(mem::replace(&mut metadata.identifier, stored.clone()), stored);
+        match assembly.records.iter().find(|known| known.metadata().identifier == record.metadata().identifier) {
+            Some(known) if known.kind == record.kind && known.metadata() == record.metadata() => {}
+            Some(known) => assembly.errors.push(format!(
+                "Declare Record \"{}\" ({}): \"{}\" ({}) Already Uses {}; State Another identifier",
+                record.metadata().label,
+                record.name,
+                known.metadata().label,
+                known.name,
+                known.metadata().identifier
+            )),
+            None => {
+                assembly.dependencies.push(Box::new(record.register));
+                assembly.records.push(record);
+            }
         }
         self
     }
-    // Register the Observers the Suite's Templates List, Once Each, Beside the Plugin's Own.
+    // Register the Observers and Records the Suite's Templates List, Once Each, Beside the Plugin's Own.
     fn suite(mut self, suite: Suite) -> Self {
         let mut bound = suite.bind();
-        let observers = bound.templates.iter_mut().flat_map(|template| mem::take(&mut template.observers)).collect::<Vec<_>>();
+        for template in &mut bound.templates {
+            self = mem::take(&mut template.observers).into_iter().fold(self, Assembled::observer);
+            self = mem::take(&mut template.records).into_iter().fold(self, Assembled::record);
+        }
         self.assembly.suites.push(bound);
-        observers.into_iter().fold(self, Assembled::observer)
+        self
     }
     fn observer(mut self, observer: ObserverType) -> Self {
         let assembly = &mut self.assembly;
@@ -367,7 +385,7 @@ impl Assembled {
         }
         let template = selected.remove(0);
         let prompts = template.prompts.clone();
-        let records = bind_records(&self.assembly.identifier, &mut self.assembly.records);
+        let records = Arc::new(self.assembly.record_names);
         let template = template.parts(&self.assembly.identifier, &records)?;
         let mut samplers = self.assembly.samplers;
         for stream in samplers.iter_mut().flat_map(|sampler| &mut sampler.streams) {
@@ -415,7 +433,8 @@ impl Assembled {
             follows: _,
             dependencies,
             suites,
-            mut records,
+            records,
+            record_names,
             settings,
             resources,
             secrets,
@@ -440,14 +459,9 @@ impl Assembled {
         for lane in lanes {
             inner = inner.lane(lane);
         }
-        let record_bindings = bind_records(&identifier, &mut records);
         let mut prompts = Vec::new();
         for suite in &suites {
             for template in &suite.templates {
-                for record in &template.records {
-                    inner = inner.register(record.register)?;
-                }
-                records.extend(template.records.iter().cloned());
                 prompts.extend(template.prompts.iter().cloned());
             }
         }
@@ -456,7 +470,7 @@ impl Assembled {
             "Suite",
         )?;
         validate_names(suites.iter().flat_map(|suite| suite.templates.iter().map(|template| template.identifier())), "Template")?;
-        validate_names(records.iter().map(RecordType::identifier), "Record")?;
+        validate_names(records.iter().map(|record| record.metadata().identifier.as_str()), "Record")?;
         validate_names(
             prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())),
             "Prompt",
@@ -482,7 +496,7 @@ impl Assembled {
         }
         let mut executions = Executions::new(state, secret_names);
         executions.resources = Arc::new(resources);
-        executions.records = record_bindings;
+        executions.records = Arc::new(record_names);
         let mut definitions = Vec::new();
         let mut streams = BTreeMap::new();
         for mut suite in suites {
@@ -542,7 +556,6 @@ impl Plugin {
             finalize: None,
             suites: Vec::new(),
             operations: Vec::new(),
-            records: Vec::new(),
             observers: Vec::new(),
             streams: Vec::new(),
             lanes: Vec::new(),
@@ -569,9 +582,6 @@ impl Plugin {
         assembled.assembly.failure = self.failure;
         for lane in self.lanes {
             assembled = assembled.lane(lane);
-        }
-        for record in self.records {
-            assembled = assembled.record(record);
         }
         for resource in self.resources {
             assembled = (resource.0)(assembled);
@@ -693,16 +703,6 @@ impl PluginResource {
 /* === Public Functions === */
 
 /* === Private Functions === */
-
-/// Qualify Every Plugin Record and Map Its Local Name to That Identity, the Same for a Host and a `Harness`.
-fn bind_records(plugin: &str, records: &mut [RecordType]) -> Arc<HashMap<String, String>> {
-    let bind = |record: &mut RecordType| {
-        let local = record.identifier().to_owned();
-        record.rename(|local| authoring::plugin_member(plugin, local));
-        (local, record.identifier().to_owned())
-    };
-    Arc::new(records.iter_mut().map(bind).collect())
-}
 
 fn lifecycle<H>(name: &'static str, handler: H) -> stream::Registration
 where

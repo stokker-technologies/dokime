@@ -33,7 +33,6 @@ use dokime::{Aggregate, Error, PromptAction, PromptArchetype, Record, Result, Va
 
 pub const TEMPLATE: &str = "obc.benchmark.exact_values";
 pub const METER: &str = "obc.meter";
-pub const CONFIRMATION: &str = "obc.benchmark.exact_values.confirmation_record";
 pub const CONFIRM: &str = "obc.benchmark.exact_values.confirm";
 pub const REGISTER: u64 = 1_152_921_504_606_847_975;
 
@@ -58,7 +57,7 @@ pub struct MeterRegister {
 }
 
 #[derive(dokime::Record)]
-#[dokime(package = "obc", identifier = "confirmation_record", label = "Meter Readings Confirmed")]
+#[dokime(package = "obc", label = "Meter Readings Confirmed")]
 pub struct Confirmation {
     #[dokime(label = "Accepted")]
     pub accepted: bool,

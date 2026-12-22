@@ -140,7 +140,7 @@ mod tests {
             })
         };
         let template = Template {
-            records: vec![Confirmation::record().into()],
+            records: vec![Confirmation::record().into(), Reading::record().into()],
             steps: vec![Step::new("Read", read)],
             criteria: vec![confirmed],
             ..Template::of::<ConfirmationTestTemplate>()
@@ -152,19 +152,25 @@ mod tests {
         };
         let plugin = Plugin {
             state: dokime::plugin::State::new(State { value: true }),
-            records: vec![Reading::record().into()],
             suites: vec![suite],
             ..Plugin::of::<ExamplePlugin>("0.1.0")
         };
         let report = Harness::new(plugin, "example.renamed.confirmation").run().await?;
         assert!(report.passed(), "{report:?}");
-        assert_eq!(report.records::<Confirmation>("example.renamed.confirmation.confirmation")?, [Confirmation { accepted: true }]);
+        assert_eq!(report.records::<Confirmation>("example.confirmation")?, [Confirmation { accepted: true }]);
         assert_eq!(report.records(Reading::record())?, [Reading { value: 7 }]);
         Ok(())
     }
 
     #[test]
-    fn duplicate_cross_kind_and_empty_identifiers_are_refused() {
+    fn duplicate_and_empty_identifiers_are_refused() {
+        #[derive(dokime::Record)]
+        #[dokime(package = "example")]
+        struct Trip {
+            #[dokime(label = "Reason")]
+            reason: String,
+        }
+
         let capture = |records: Vec<RecordType>, steps: Vec<Step>| Template {
             identifier: "capture".into(),
             label: "Label".into(),
@@ -184,7 +190,6 @@ mod tests {
         };
         for template in [
             capture(vec![Confirmation::named("One", "same").into(), Confirmation::named("Two", "same").into()], vec![]),
-            capture(vec![Confirmation::named("One", "confirm").into()], vec![Step::new("Confirm", ConfirmationTestTemplate::confirm)]),
             capture(vec![Confirmation::named("Empty", "").into()], vec![]),
             Template {
                 identifier: String::new(),
@@ -194,6 +199,16 @@ mod tests {
         ] {
             assert!(invalid(vec![suite(vec![template])]).declarations().is_err());
         }
+        // One Type Listed Twice Is One Record; Two Types Never Share a Name.
+        let shared = || vec![Confirmation::record().into()];
+        let listed = |name: &str, records| Template {
+            identifier: name.into(),
+            ..capture(records, vec![])
+        };
+        assert!(invalid(vec![suite(vec![listed("one", shared()), listed("two", shared())])]).declarations().is_ok());
+        let taken = vec![Trip::named("Trip", "confirmation").into()];
+        let error = invalid(vec![suite(vec![listed("one", shared()), listed("two", taken)])]).declarations().unwrap_err().to_string();
+        assert!(error.contains("Trip") && error.contains("Confirmation") && error.contains("invalid.confirmation"), "{error}");
         let twice = vec![suite(vec![ConfirmationTestTemplate::template()]), suite(vec![ConfirmationTestTemplate::template()])];
         assert!(invalid(twice).declarations().is_err());
     }
@@ -245,11 +260,7 @@ mod tests {
             ["channels.capture.channels.accept_1", "channels.capture.channels.accept_2"]
         );
         assert_eq!(
-            report
-                .records::<Confirmation>("channels.capture.channels.confirmation")?
-                .iter()
-                .map(|record| record.accepted)
-                .collect::<Vec<_>>(),
+            report.records::<Confirmation>("channels.confirmation")?.iter().map(|record| record.accepted).collect::<Vec<_>>(),
             [true, true]
         );
         Ok(())
@@ -282,7 +293,7 @@ mod tests {
             .declarations()?;
             let section = declarations.sections.iter().find(|section| section.r#type.ends_with(".RecordContracts")).unwrap();
             let records = RecordContracts::decode(section.payload.as_slice()).unwrap();
-            assert_eq!(records.records[0].metadata.as_ref().unwrap().identifier, format!("{suite}.voltage.exact"));
+            assert_eq!(records.records[0].metadata.as_ref().unwrap().identifier, "names.exact");
             assert!(declarations.operations.iter().any(|operation| operation.id == format!("{suite}.voltage.take")));
         }
         assert_eq!(record.identifier(), "exact");
@@ -298,7 +309,7 @@ mod tests {
         .run()
         .await?;
         assert!(report.failure().is_some());
-        assert!(report.records::<Confirmation>("example.capture.confirmation.confirmation")?.is_empty());
+        assert!(report.records::<Confirmation>("example.confirmation")?.is_empty());
         let template = Template {
             label: "Capture".into(),
             records: vec![Confirmation::record().into()],

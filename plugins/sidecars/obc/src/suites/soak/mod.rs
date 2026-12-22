@@ -28,8 +28,7 @@ use std::{env, f64::consts::TAU};
 use dokime::documents::{BoxPlot, Document, Histogram, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::plugin::{
-    Criterion, Handler, Observer, ObserverType, RecordType, Schedule, Step, Suite, Template, TemplateParameters, TextObserver, Window,
-    WindowObserver,
+    Criterion, Handler, Observer, ObserverType, Schedule, Step, Suite, Template, TemplateParameters, TextObserver, Window, WindowObserver,
 };
 use dokime::templates::{Context, Source};
 use dokime::{Error, Named, Record, Result, Row, Severity};
@@ -185,11 +184,6 @@ pub fn observers() -> impl Iterator<Item = ObserverType> {
     channels().map(|channel| ObserverType::window_named(channel, Telemetry::default))
 }
 
-/// The Soak Records the Plugin Declares.
-pub fn records() -> [RecordType; 2] {
-    [SoakConnection::record().into(), SoakStatus::record().into()]
-}
-
 pub fn suite() -> Suite {
     let document = document();
     let template = Template {
@@ -209,6 +203,7 @@ pub fn suite() -> Suite {
         }],
         observers: vec![ObserverType::of::<DistanceObserver>(), ObserverType::text::<DeviceLog>()],
         streams: channels().map(Into::into).collect(),
+        records: vec![SoakConnection::record().into(), SoakStatus::record().into()],
         execution_document: Some(document.clone().into()),
         cycle_document: Some(document.into()),
         ..Template::of::<()>()

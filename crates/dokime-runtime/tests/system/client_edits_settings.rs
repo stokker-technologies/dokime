@@ -103,8 +103,8 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
         tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Declare Typed Library Settings on a Real Plugin Carrier
             let enabled = dokime::Setting {
-                name: "enabled".into(),
-                title: "Enabled".into(),
+                identifier: "enabled".into(),
+                label: "Enabled".into(),
                 description: String::new(),
                 kind: dokime::SettingKind::Flag { default: true },
                 required: false,

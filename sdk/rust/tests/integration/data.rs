@@ -107,8 +107,8 @@ fn compose_typed_data_and_refuse_invalid_declarations_at_startup() -> Result<()>
     };
     let echo = Operation::new("data.echo", Visibility::Public, async |_: &operations::Context, request: Payload| Ok(request));
     let enabled = Setting {
-        name: "enabled".into(),
-        title: "Enabled".into(),
+        identifier: "enabled".into(),
+        label: "Enabled".into(),
         description: String::new(),
         kind: SettingKind::Flag { default: true },
         required: false,

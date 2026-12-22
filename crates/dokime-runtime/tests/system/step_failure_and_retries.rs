@@ -85,7 +85,7 @@ fn step_failure_and_retries() -> Result<(), Box<dyn Error>> {
                 assert_eq!(snapshot.logs()?.len(), 2);
                 assert!(host.streams_closed(&snapshot.execution.identifier)?);
                 let attempts = snapshot
-                    .records("execution.execution.capture.attempt")
+                    .records("execution.attempt")
                     .into_iter()
                     .map(|evidence| {
                         let record = RecordsAppendRequest::decode(evidence.payload.as_slice())?;

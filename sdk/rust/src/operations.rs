@@ -68,8 +68,8 @@ pub struct RetryPolicy {
 /// A plugin setting operators edit on the host; its kind carries the type, default, bounds and choices.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Setting {
-    pub name: String,
-    pub title: String,
+    pub identifier: String,
+    pub label: String,
     pub description: String,
     pub kind: SettingKind,
     /// Refuse activation until an operator saves a value.
@@ -175,8 +175,8 @@ impl From<Setting> for model::SettingDeclaration {
             }
         };
         Self {
-            name: setting.name,
-            title: setting.title,
+            name: setting.identifier,
+            title: setting.label,
             description: setting.description,
             default: Some(SettingValue { value: Some(default) }),
             minimum,

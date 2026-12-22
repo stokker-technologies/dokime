@@ -60,7 +60,7 @@ async fn main() -> Result<()> {
     // Read the Sealed Outcome and Frozen Typed Records.
     let outcome = execution.seal().await?;
     assert_eq!(outcome.status, ResultStatus::Passed);
-    let records = execution.records::<Confirmation>("capture.confirmation.confirmation");
+    let records = execution.records::<Confirmation>("rust.confirmation");
     assert_eq!(records.count().await?, 1);
     assert!(records.last().await?.accepted);
     assert_eq!(records.all().await?, [Confirmation { accepted: true }]);

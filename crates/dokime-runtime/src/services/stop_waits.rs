@@ -277,14 +277,14 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
             assert_eq!(snapshot.state, ExecutionState::Sealed);
             assert_eq!(snapshot.execution.termination, termination as i32);
             assert_eq!(clock.now_ns() as u64, woke * 1_000_000_000);
-            assert_eq!(snapshot.records("wait_fixture.suite.wait.before").len(), 1);
-            assert_eq!(snapshot.records("wait_fixture.suite.wait.after").len(), usize::from(settled));
-            assert_eq!(snapshot.records("wait_fixture.suite.wait.evaluated").len(), usize::from(settled));
-            assert_eq!(snapshot.records("wait_fixture.suite.wait.cleanup").len(), 1);
-            assert_eq!(snapshot.records("wait_fixture.suite.wait.later_result").len(), usize::from(settled));
+            assert_eq!(snapshot.records("wait_fixture.before").len(), 1);
+            assert_eq!(snapshot.records("wait_fixture.after").len(), usize::from(settled));
+            assert_eq!(snapshot.records("wait_fixture.evaluated").len(), usize::from(settled));
+            assert_eq!(snapshot.records("wait_fixture.cleanup").len(), 1);
+            assert_eq!(snapshot.records("wait_fixture.later_result").len(), usize::from(settled));
             if settled {
                 // Dates Stay Wall Time Across a Pause.
-                let after = RecordsAppendRequest::decode(snapshot.records("wait_fixture.suite.wait.after")[0].payload.as_slice())?;
+                let after = RecordsAppendRequest::decode(snapshot.records("wait_fixture.after")[0].payload.as_slice())?;
                 let after = Mark::decode(after.payload.as_slice())?;
                 assert_eq!(after.value, woke);
             }

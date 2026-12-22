@@ -106,7 +106,7 @@ class OperationPolicy:
 
 @dataclass(frozen=True)
 class Setting:
-    title: str
+    label: str
     description: str
     default: harmos.SettingValue
     minimum: harmos.SettingValue | None = None
@@ -115,11 +115,11 @@ class Setting:
     required: bool = False
 
     @staticmethod
-    def flag(title: str, *, default: bool, description: str = "", choices: tuple[bool, ...] = (), required: bool = False) -> bool:
+    def flag(label: str, *, default: bool, description: str = "", choices: tuple[bool, ...] = (), required: bool = False) -> bool:
         return cast(
             bool,
             Setting(
-                title,
+                label,
                 description,
                 harmos.SettingValue(flag=default),
                 choices=tuple(harmos.SettingValue(flag=item) for item in choices),
@@ -129,7 +129,7 @@ class Setting:
 
     @staticmethod
     def integer(
-        title: str,
+        label: str,
         *,
         default: int,
         min: int | None = None,
@@ -141,7 +141,7 @@ class Setting:
         return cast(
             int,
             Setting(
-                title,
+                label,
                 description,
                 harmos.SettingValue(integer=default),
                 harmos.SettingValue(integer=min) if min is not None else None,
@@ -153,7 +153,7 @@ class Setting:
 
     @staticmethod
     def number(
-        title: str,
+        label: str,
         *,
         default: float,
         min: float | None = None,
@@ -165,7 +165,7 @@ class Setting:
         return cast(
             float,
             Setting(
-                title,
+                label,
                 description,
                 harmos.SettingValue(number=default),
                 harmos.SettingValue(number=min) if min is not None else None,
@@ -176,11 +176,11 @@ class Setting:
         )
 
     @staticmethod
-    def text(title: str, *, default: str, description: str = "", choices: tuple[str, ...] = (), required: bool = False) -> str:
+    def text(label: str, *, default: str, description: str = "", choices: tuple[str, ...] = (), required: bool = False) -> str:
         return cast(
             str,
             Setting(
-                title,
+                label,
                 description,
                 harmos.SettingValue(text=default),
                 choices=tuple(harmos.SettingValue(text=item) for item in choices),
@@ -190,7 +190,7 @@ class Setting:
 
     @staticmethod
     def duration(
-        title: str,
+        label: str,
         *,
         default: float | timedelta,
         min: float | timedelta | None = None,
@@ -207,7 +207,7 @@ class Setting:
         return cast(
             timedelta,
             Setting(
-                title,
+                label,
                 description,
                 setting(default),
                 setting(min) if min is not None else None,
@@ -220,7 +220,7 @@ class Setting:
     def _definition(self, name: str) -> harmos.SettingDeclaration:
         return harmos.SettingDeclaration(
             name=name,
-            title=self.title,
+            title=self.label,
             description=self.description,
             default=self.default,
             minimum=self.minimum,

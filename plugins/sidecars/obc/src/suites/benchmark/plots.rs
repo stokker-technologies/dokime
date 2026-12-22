@@ -59,7 +59,7 @@ struct PlotsParameters {
 }
 
 #[derive(dokime::Record)]
-#[dokime(package = "obc", identifier = "confirmation_record", label = "Plot Inputs Confirmed")]
+#[dokime(package = "obc", label = "Plot Inputs Confirmed")]
 pub struct PlotConfirmation {
     #[dokime(label = "Accepted")]
     pub accepted: bool,

@@ -132,6 +132,7 @@ pub(crate) struct Composed {
     producers: Vec<Producer>,
     materialize: Option<Materializer>,
     errors: Vec<String>,
+    // Records the Template Lists; the Plugin Stores Each Once.
     pub(crate) records: Vec<RecordType>,
     pub(crate) prompts: Vec<crate::Prompt>,
     // Observers the Template Lists; the Plugin Registers Each Once.
@@ -349,7 +350,6 @@ impl Composed {
                 .iter()
                 .map(|step| step.identifier.as_str())
                 .chain(self.criteria.iter().map(|criterion| criterion.identifier.as_str()))
-                .chain(self.records.iter().map(RecordType::identifier))
                 .chain(self.prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.streams.iter().map(String::as_str)),
             "Template Member",
@@ -366,9 +366,6 @@ impl Composed {
         }
         for criterion in &mut self.criteria {
             criterion.identifier = build_identifier(&identifier, &criterion.identifier, false);
-        }
-        for record in &mut self.records {
-            record.rename(|local| build_identifier(&identifier, local, false));
         }
         for prompt in &mut self.prompts {
             let metadata = prompt.metadata.as_mut().expect("Prompt Metadata");
@@ -407,16 +404,10 @@ impl Composed {
         self
     }
 
-    /// `records` Maps the Plugin's Own Records to Their Full Names; Documents May Read Them Beside the Template's.
+    /// `records` Maps Each Record the Plugin Writes to Its Stored Name; Documents May Read All of Them.
     pub(crate) fn parts(mut self, plugin: &str, records: &HashMap<String, String>) -> Result<Parts> {
         if !self.errors.is_empty() {
             return Err(Error::Invalid(self.errors.join("; ")));
-        }
-        let template = build_identifier(self.identifier(), "", false);
-        let mut recorded = records.clone();
-        for record in self.records.iter().map(RecordType::identifier) {
-            // A Record the Plugin Also Writes Is the Plugin's, as in Context::record.
-            recorded.entry(record.strip_prefix(&template).unwrap_or(record).into()).or_insert_with(|| record.into());
         }
         let mut qualified = HashMap::new();
         for stream in &mut self.streams {
@@ -427,7 +418,7 @@ impl Composed {
         }
         for document in self.definition.execution_document.iter_mut().chain(&mut self.definition.cycle_document) {
             let mut message = document.transcode_to_dynamic();
-            qualify(&mut message, &qualified, &recorded);
+            qualify(&mut message, &qualified, records);
             *document = message.transcode_to().map_err(|error| Error::Invalid(format!("Qualify Document References: {error}")))?;
             if let Err(warning) = document.validate_card_identities() {
                 tracing::warn!("{warning}");
@@ -444,7 +435,6 @@ impl Composed {
                 .iter()
                 .map(|step| step.identifier.as_str())
                 .chain(self.criteria.iter().map(|criterion| criterion.identifier.as_str()))
-                .chain(self.records.iter().map(RecordType::identifier))
                 .chain(self.prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.streams.iter().map(String::as_str)),
             "Template Member",

@@ -36,7 +36,6 @@ use dokime::{Error, Record, Result, Severity};
 /* === Constants === */
 
 pub const TEMPLATE: &str = "obc.transient.startup";
-pub const CHECKPOINT: &str = "obc.transient.startup.checkpoint";
 
 // The Largest Reference Image the Evidence Step Attaches.
 const MOST_IMAGE_BYTES: u64 = 4 * 1024 * 1024;

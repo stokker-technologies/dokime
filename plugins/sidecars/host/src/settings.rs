@@ -358,8 +358,8 @@ pub const SETTINGS: &[Setting] = &[
 
 /// One Flat Setting Declaration With the Range Its Saved Value Must Respect.
 pub struct Setting {
-    pub name: &'static str,
-    pub title: &'static str,
+    pub identifier: &'static str,
+    pub label: &'static str,
     pub description: &'static str,
     pub kind: Kind,
 }
@@ -392,36 +392,38 @@ pub enum Kind {
 /* === Implementations === */
 
 impl Setting {
-    const fn milliseconds(name: &'static str, title: &'static str, description: &'static str, default: u64, min: u64, max: u64) -> Self {
+    const fn milliseconds(
+        identifier: &'static str, label: &'static str, description: &'static str, default: u64, min: u64, max: u64,
+    ) -> Self {
         Self {
-            name,
-            title,
+            identifier,
+            label,
             description,
             kind: Kind::Milliseconds { default, min, max },
         }
     }
-    const fn integer(name: &'static str, title: &'static str, description: &'static str, default: i64, min: i64, max: i64) -> Self {
+    const fn integer(identifier: &'static str, label: &'static str, description: &'static str, default: i64, min: i64, max: i64) -> Self {
         Self {
-            name,
-            title,
+            identifier,
+            label,
             description,
             kind: Kind::Integer { default, min, max },
         }
     }
     const fn number(
-        name: &'static str, title: &'static str, description: &'static str, default: f64, min: Option<f64>, max: Option<f64>,
+        identifier: &'static str, label: &'static str, description: &'static str, default: f64, min: Option<f64>, max: Option<f64>,
     ) -> Self {
         Self {
-            name,
-            title,
+            identifier,
+            label,
             description,
             kind: Kind::Number { default, min, max },
         }
     }
-    const fn text(name: &'static str, title: &'static str, description: &'static str, default: &'static str) -> Self {
+    const fn text(identifier: &'static str, label: &'static str, description: &'static str, default: &'static str) -> Self {
         Self {
-            name,
-            title,
+            identifier,
+            label,
             description,
             kind: Kind::Text { default },
         }
@@ -453,8 +455,8 @@ impl Setting {
             },
         };
         dokime::Setting {
-            name: self.name.into(),
-            title: self.title.into(),
+            identifier: self.identifier.into(),
+            label: self.label.into(),
             description: self.description.into(),
             kind,
             required: false,
@@ -537,7 +539,10 @@ pub fn split(text: &str) -> Vec<String> {
 }
 
 pub fn setting(name: &str) -> Result<&'static Setting> {
-    SETTINGS.iter().find(|setting| setting.name == name).ok_or_else(|| Error::Invalid(format!("Read Setting {name}: Declare It First")))
+    SETTINGS
+        .iter()
+        .find(|setting| setting.identifier == name)
+        .ok_or_else(|| Error::Invalid(format!("Read Setting {name}: Declare It First")))
 }
 
 /* === Private Functions === */

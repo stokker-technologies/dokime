@@ -228,8 +228,8 @@ fn main() -> Result<()> {
         ..Template::of::<LoadTestTemplate>()
     };
     let load_interval = Setting {
-        name: "load_interval".into(),
-        title: "Load Interval".into(),
+        identifier: "load_interval".into(),
+        label: "Load Interval".into(),
         description: String::new(),
         kind: SettingKind::Duration {
             default: Duration::from_millis(1),

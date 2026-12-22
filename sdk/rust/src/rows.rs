@@ -16,7 +16,10 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{any, marker::PhantomData};
+use std::{
+    any::{self, TypeId},
+    marker::PhantomData,
+};
 
 // Third Party Imports
 use ::harmos::plugin;
@@ -51,9 +54,12 @@ pub struct Named<T: Row> {
     marker: PhantomData<fn() -> T>,
 }
 
-/// A record type a plugin, template or observer writes, as in `records: vec![LoadPoint::record().into()]`.
+/// A record type a template or observer writes, as in `records: vec![LoadPoint::record().into()]`. The plugin stores it
+/// once under its own name, however many of them list it.
 #[derive(Clone)]
 pub struct RecordType {
+    pub(crate) kind: TypeId,
+    pub(crate) name: &'static str,
     pub(crate) contract: RecordContract,
     pub(crate) register: fn(&mut plugin::Registrar<'_>) -> ::harmos::Result<()>,
 }
@@ -169,6 +175,8 @@ impl<T: Record> From<Named<T>> for RecordName {
 impl<T: Record> From<Named<T>> for RecordType {
     fn from(record: Named<T>) -> Self {
         Self {
+            kind: TypeId::of::<T>(),
+            name: any::type_name::<T>(),
             contract: RecordContract {
                 metadata: Some(Metadata {
                     identifier: record.identifier,
@@ -195,13 +203,12 @@ impl<T: Stream> From<&Named<T>> for StreamType {
 }
 
 impl RecordType {
-    pub(crate) fn identifier(&self) -> &str {
-        &self.contract.metadata.as_ref().expect("Record Metadata").identifier
+    pub(crate) fn metadata(&self) -> &Metadata {
+        self.contract.metadata.as_ref().expect("Record Metadata")
     }
 
-    pub(crate) fn rename(&mut self, name: impl FnOnce(&str) -> String) {
-        let metadata = self.contract.metadata.as_mut().expect("Record Metadata");
-        metadata.identifier = name(&metadata.identifier);
+    pub(crate) fn metadata_mut(&mut self) -> &mut Metadata {
+        self.contract.metadata.as_mut().expect("Record Metadata")
     }
 }
 

@@ -58,7 +58,6 @@ pub fn plugin() -> Result<Plugin> {
         identifier: IDENTIFIER.into(),
         label: "Onboard Charger".into(),
         observers: benchmark::streams::observers().chain(soak::observers()).collect(),
-        records: soak::records().into(),
         suites: suites::catalog().into(),
         operations: operations.into(),
         state,
