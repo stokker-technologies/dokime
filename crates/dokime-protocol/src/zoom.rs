@@ -40,6 +40,11 @@ struct Level {
 }
 
 impl Trace {
+    /// How much of the x axis the indexed samples cover; zero without an index.
+    pub fn span(&self) -> f64 {
+        self.span
+    }
+
     /// The coarsest buckets no wider than a pixel. None selects the original frame.
     pub fn select(&self, span: Option<f64>, pixels: f64) -> Option<(usize, &[u32])> {
         let width = span.unwrap_or(self.span) / pixels.max(1.);

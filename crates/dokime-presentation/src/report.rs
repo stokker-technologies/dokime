@@ -473,6 +473,8 @@ pub struct Chart<'a> {
     pub context: Option<&'a dokime_protocol::model::Value>,
     pub plot: dokime_plots::Plot,
     pub statistics: dokime_plots::legend::Statistics,
+    /// What the x axis carries.
+    pub x_key: &'a str,
 }
 
 pub fn chart<'a>(
@@ -529,6 +531,7 @@ pub fn chart<'a>(
         plot,
         statistics,
         context: data.context.as_ref(),
+        x_key: &data.x_key,
     })
 }
 

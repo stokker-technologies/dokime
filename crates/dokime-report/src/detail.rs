@@ -38,10 +38,13 @@ impl Detail {
 
     pub fn update(&mut self, model: &mut Plot, view: &Viewport, pixels: f64, playing: bool) {
         let Some(rows) = traces(model) else { return };
-        let span = view.holds_x().then(|| view.x.span());
         for (i, (row, levels)) in rows.iter_mut().zip(&self.pyramid.traces).enumerate() {
             let source = &self.source[i];
-            let indices = if playing { None } else { levels.select(span, pixels) };
+            let indices = if playing {
+                None
+            } else {
+                levels.select(view.span_x().map(|span| if view.holds_x() { span } else { span.min(levels.span()) }), pixels)
+            };
             let key = indices.map(|(i, _)| i);
             if key == self.selected[i] {
                 continue;
@@ -68,6 +71,56 @@ impl Detail {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_window_reads_finer_levels_than_the_whole_run() {
+        use dokime_plots::{Mode, Plot, TimeSeries, Trace, Viewport};
+        use dokime_protocol::host::plots::{NullableNumber, PlotColumn, PlotEnvelope, PlotFrame, PlotPayload, PlotRequest};
+        use dokime_protocol::model::PlotKind;
+        use dokime_protocol::zoom::index;
+
+        let time: Vec<_> = (0..131072).map(f64::from).collect();
+        let column = PlotColumn {
+            y: time.iter().map(|&y| NullableNumber { value: Some(y) }).collect(),
+            ..Default::default()
+        };
+        let frame = PlotFrame {
+            time: time.clone(),
+            series: vec![column],
+            point_count: 131072,
+            ..Default::default()
+        };
+        let mut envelope = PlotEnvelope {
+            payload: Some(PlotPayload { frame: Some(frame), ..Default::default() }),
+            ..Default::default()
+        };
+        let request = PlotRequest {
+            plot_type: PlotKind::TimeSeries as i32,
+            ..Default::default()
+        };
+        index(&[request], std::slice::from_mut(&mut envelope));
+        let pyramid = Pyramid::read(envelope.payload.as_ref().unwrap().context.as_ref()).unwrap();
+        let mut model = Plot::TimeSeries(TimeSeries {
+            y: vec![Trace {
+                x: time.clone().into(),
+                y: time.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut detail = Detail::new(&mut model, pyramid).unwrap();
+        let mut points = |span: Option<f64>| {
+            let mode = span.map_or(Mode::Fit, |span| Mode::Last { span });
+            detail.update(&mut model, &Viewport::new(mode), 800., false);
+            let Plot::TimeSeries(plot) = &model else { unreachable!() };
+            plot.y[0].x.len()
+        };
+        let whole = points(None);
+        assert!(points(Some(8192.)) > whole);
+        assert_eq!(points(Some(10.)), 131072);
+        // A window longer than the run is the whole run.
+        assert_eq!(points(Some(1e9)), whole);
+    }
 
     #[test]
     fn zoom_and_playback_keep_xy_colours_attached_to_their_samples() {

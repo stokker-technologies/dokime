@@ -26,6 +26,7 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
         z: cache.project(&plot.grid.z, false),
     };
     let mut scene = Scene::default();
+    viewport.track_x(ends(&grid.x));
     viewport.fit(ends(&grid.x), ends(&grid.y));
     let z = cache.extent(&grid.z).unwrap_or(Range::UNIT);
     let (top, footer) = layout(

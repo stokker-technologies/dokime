@@ -24,6 +24,32 @@ pub mod live;
 pub mod placeholder;
 pub mod traces;
 
+/// The Time Window choices a document and its plots offer, in seconds; `None` is the whole run.
+pub const WINDOWS: [Option<f64>; 6] = [Some(1.), Some(10.), Some(60.), Some(300.), Some(3600.), None];
+
+pub fn window_label(window: Option<f64>) -> String {
+    match window {
+        None => "All".into(),
+        Some(s) if s >= 3600. => format!("{} h", s / 3600.),
+        Some(s) if s >= 300. => format!("{} min", s / 60.),
+        Some(s) => format!("{s} s"),
+    }
+}
+
+/// How `plot` shows the last `window` seconds of its data. Only a linear time axis has them; `x_key`
+/// names what the x axis carries.
+pub fn window_mode(plot: &p::Plot, x_key: &str, window: Option<f64>) -> p::Mode {
+    let time = matches!(x_key, "timestamp" | "elapsed_s");
+    let linear = match plot {
+        p::Plot::TimeSeries(p) => !p.axes.log_x,
+        p::Plot::Xy(p) => time && !p.axes.log_x,
+        p::Plot::XyInterval(p) => time && !p.axes.log_x,
+        p::Plot::Contour(p) => time && !p.axes.log_x,
+        _ => false,
+    };
+    window.filter(|_| linear).map_or(p::Mode::Fit, |span| p::Mode::Last { span })
+}
+
 pub fn trace_key(e: &DataExpression) -> Option<&str> {
     if !e.label.trim().is_empty() {
         return Some(&e.label);
@@ -856,6 +882,25 @@ pub fn m4_indices(x: &[f64], y: &[f64], buckets: usize) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_window_reaches_only_plots_with_a_time_axis() {
+        let trace = || p::Trace {
+            x: vec![0., 100.].into(),
+            y: vec![1., 2.].into(),
+            ..Default::default()
+        };
+        let xy = p::Plot::from(p::Xy { y: vec![trace()], ..Default::default() });
+        let mut series = p::TimeSeries { y: vec![trace()], ..Default::default() };
+        let last = p::Mode::Last { span: 10. };
+        assert_eq!(window_mode(&series.clone().into(), "elapsed_s", Some(10.)), last);
+        assert_eq!(window_mode(&xy, "timestamp", Some(10.)), last);
+        assert_eq!(window_mode(&xy, "current", Some(10.)), p::Mode::Fit);
+        assert_eq!(window_mode(&xy, "timestamp", None), p::Mode::Fit);
+        series.axes.log_x = true;
+        assert_eq!(window_mode(&series.into(), "elapsed_s", Some(10.)), p::Mode::Fit);
+        assert_eq!(WINDOWS.map(window_label), ["1 s", "10 s", "60 s", "5 min", "1 h", "All"]);
+    }
     #[test]
     fn histogram_labels_follow_bin_precision() {
         assert_eq!(bin_label(48.62172054839438, 48.64410842394867, "m", None), "48.62 – 48.64 m");

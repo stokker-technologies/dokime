@@ -155,6 +155,11 @@ pub enum Mode {
     Follow {
         span: f64,
     },
+    /// The x axis shows the last `span` of the data, or all of it when shorter; y fits what is
+    /// visible. For data that has ended.
+    Last {
+        span: f64,
+    },
     /// The viewer moved the view; data changes leave it alone.
     Held,
     HeldX,
@@ -202,16 +207,35 @@ impl Viewport {
     /// Tracks the data's x extent unless the viewer holds the view.
     pub fn track_x(&mut self, extent: Option<Range>) {
         let Some(extent) = extent else { return };
-        match if self.mode == Mode::HeldY { self.home } else { self.mode } {
+        match self.tracking() {
             Mode::Fit => self.x = extent.padded(0.0),
+            Mode::Last { span } => {
+                let min = (extent.max - span).max(extent.min);
+                self.x = Range { min, ..extent }.padded(0.0)
+            }
             Mode::Follow { span } => self.x = Range { min: extent.max - span, max: extent.max },
             Mode::Held | Mode::HeldX | Mode::HeldY => {}
         }
     }
 
-    /// Fits both axes to the data's extent unless the viewer holds the view.
+    /// What the x axis does while only y may be held.
+    fn tracking(&self) -> Mode {
+        if self.mode == Mode::HeldY { self.home } else { self.mode }
+    }
+
+    /// The part of the x axis the view is confined to; `None` when it shows all of the data.
+    pub fn span_x(&self) -> Option<f64> {
+        match self.tracking() {
+            Mode::Fit | Mode::HeldY => None,
+            Mode::Follow { span } | Mode::Last { span } => Some(span),
+            Mode::Held | Mode::HeldX => Some(self.x.span()),
+        }
+    }
+
+    /// Fits both axes to the data's extent, except x where [`Self::track_x`] confines it, unless
+    /// the viewer holds the view.
     pub fn fit(&mut self, x: Option<Range>, y: Option<Range>) {
-        if !self.holds_x()
+        if self.span_x().is_none()
             && let Some(x) = x
         {
             self.x = x;
@@ -243,7 +267,7 @@ impl Viewport {
     pub fn holds_x(&self) -> bool {
         matches!(self.mode, Mode::Held | Mode::HeldX)
     }
-    fn holds_y(&self) -> bool {
+    pub(crate) fn holds_y(&self) -> bool {
         matches!(self.mode, Mode::Held | Mode::HeldY)
     }
 
@@ -390,6 +414,29 @@ mod tests {
         viewport.reset();
         viewport.track_x(Some(Range { min: 0.0, max: 200.0 }));
         assert_eq!(viewport.x, Range { min: 190.0, max: 200.0 });
+    }
+
+    #[test]
+    fn a_last_window_ends_with_the_data_and_never_outgrows_it() {
+        let data = Some(Range { min: 0.0, max: 100.0 });
+        let mut viewport = Viewport::new(Mode::Last { span: 10.0 });
+        viewport.track_x(data);
+        viewport.fit(data, None);
+        assert_eq!((viewport.x, viewport.span_x()), (Range { min: 90.0, max: 100.0 }, Some(10.0)));
+        // y fits exactly what is visible, however wide it was before.
+        for (min, max) in [(0.0, 10.0), (1.0, 9.0)] {
+            let y = Some(Range { min, max });
+            viewport.track_y(Extent { y, ..Extent::default() });
+            assert_eq!(Some(viewport.y), y.map(|y| y.padded(0.05)));
+        }
+        viewport.zoom(0.5, 0.5, 0.5, 1.0);
+        assert_eq!(viewport.span_x(), Some(5.0));
+        viewport.reset();
+        viewport.track_x(data);
+        assert_eq!(viewport.x.min, 90.0);
+        viewport.mode = Mode::Last { span: 3600.0 };
+        viewport.track_x(data);
+        assert_eq!(viewport.x, data.unwrap());
     }
 
     #[test]

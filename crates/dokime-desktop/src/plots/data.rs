@@ -20,7 +20,7 @@ use dokime_plots::{
     model::Plot,
     view::{Mode, Viewport},
 };
-use dokime_presentation::plots::{self, live::LivePlot};
+use dokime_presentation::plots::{self, WINDOWS, live::LivePlot, window_label};
 use gpui_kit::{
     assets::IconName,
     base::TestTextExt,
@@ -479,18 +479,6 @@ impl Panels {
             .child(panel)
             .when(!description.is_empty(), |c| c.child(div().text_sm().text_color(cx.theme().muted_foreground).child(description)))
             .children(legend)
-    }
-}
-
-/// The Time Window choices a document and its plots offer, in seconds; `None` is the whole run.
-pub(crate) const WINDOWS: [Option<f64>; 6] = [Some(1.), Some(10.), Some(60.), Some(300.), Some(3600.), None];
-
-pub(crate) fn window_label(window: Option<f64>) -> String {
-    match window {
-        None => "All".into(),
-        Some(s) if s >= 3600. => format!("{} h", s / 3600.),
-        Some(s) if s >= 300. => format!("{} min", s / 60.),
-        Some(s) => format!("{s} s"),
     }
 }
 
