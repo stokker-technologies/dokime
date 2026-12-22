@@ -845,7 +845,6 @@ mod tests {
             host.assembly = Some(Arc::new(Box::pin(services::assemble(&host, root.path(), &growing_artifacts::operations())).await?));
             let mut folders = Folders::default();
             let file = root.path().join(dokime_storage::settings::FILE);
-            let readable = fs::read(&file)?;
 
             // One Failed Scan Is Retried Without Naming a Fault
             fs::write(&file, "[")?;
@@ -861,7 +860,7 @@ mod tests {
             }
 
             // The Next Good Scan Clears It
-            fs::write(&file, readable)?;
+            fs::remove_file(&file)?;
             host.scan_or_retry(&mut folders, false).await;
             assert!(lock(&host.plugin_admission_failures)?.is_empty());
             host.shutdown().await?;
