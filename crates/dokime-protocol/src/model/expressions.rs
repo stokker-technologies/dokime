@@ -83,6 +83,18 @@ impl FieldReference {
             kind: Some(data_expression::Kind::Stream(reference)),
         }
     }
+
+    /// The Same Reference Reading a Record Type's Field.
+    pub fn record(&self, field: impl Into<String>) -> DataExpression {
+        let reference = Self {
+            identifier: self.identifier.clone(),
+            field: field.into(),
+        };
+        DataExpression {
+            label: String::new(),
+            kind: Some(data_expression::Kind::Record(reference)),
+        }
+    }
 }
 
 impl DataExpression {

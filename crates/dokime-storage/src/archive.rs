@@ -22,9 +22,9 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 
 // Third Party Imports
-use harmos_protocol::model::{Declarations, FileReference};
+use harmos_protocol::model::FileReference;
 use prost::Message;
-use prost_reflect::{DescriptorPool, DynamicMessage, MapKey, ReflectMessage, Value};
+use prost_reflect::{DynamicMessage, MapKey, ReflectMessage, Value};
 use rayon::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -36,7 +36,7 @@ use crate::persisted::Scope;
 use crate::{Error, Evidence, Execution, Result, Store};
 use dokime_protocol::host::CycleSummary;
 use dokime_protocol::host::evidence::{LogsAppendRequest, RecordsAppendRequest};
-use dokime_protocol::model::{CaptureGap, CaptureGapReason, RecordContracts, Severity, origin};
+use dokime_protocol::model::{CaptureGap, CaptureGapReason, Severity, origin};
 
 /* === Constants === */
 
@@ -406,22 +406,16 @@ fn options() -> SimpleFileOptions {
 
 /// Each Record Kind's Frozen Row Type, Resolved Once per Execution.
 fn record_rows(catalog: &[u8]) -> Result<HashMap<String, prost_reflect::MessageDescriptor>> {
-    let declarations = Declarations::decode(catalog)?;
-    let types = declarations
-        .types
-        .map(DescriptorPool::from_file_descriptor_set)
-        .transpose()
-        .map_err(|source| Error::Invalid(format!("Export Records: Restore Their Frozen Types: {source}")))?;
+    let catalog = crate::FrozenCatalog::decode(catalog)?;
+    let types =
+        catalog.pool.transpose().map_err(|source| Error::Invalid(format!("Export Records: Restore Their Frozen Types: {source}")))?;
     let mut rows = HashMap::new();
-    for section in declarations.sections.iter().filter(|section| section.r#type == "dokime.model.v1.RecordContracts") {
-        for contract in RecordContracts::decode(section.payload.as_slice())?.records {
-            let Some(metadata) = contract.metadata else { continue };
-            let descriptor = types
-                .as_ref()
-                .and_then(|pool| pool.get_message_by_name(&contract.message))
-                .ok_or(Error::Data("Export Records: Restore Their Frozen Row Descriptor"))?;
-            rows.entry(metadata.identifier).or_insert(descriptor);
-        }
+    for record in catalog.schemas.records {
+        let descriptor = types
+            .as_ref()
+            .and_then(|pool| pool.get_message_by_name(&record.message_name))
+            .ok_or(Error::Data("Export Records: Restore Their Frozen Row Descriptor"))?;
+        rows.entry(record.record_type).or_insert(descriptor);
     }
     Ok(rows)
 }
@@ -700,8 +694,8 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dokime_protocol::model::{Metadata, RecordContract};
-    use harmos_protocol::model::Section;
+    use dokime_protocol::model::{Metadata, RecordContract, RecordContracts};
+    use harmos_protocol::model::{Declarations, Section};
     use prost_types::FileDescriptorSet;
 
     fn fact(kind: &str, payload: Vec<u8>) -> Evidence {
@@ -723,6 +717,7 @@ mod tests {
                     ..Default::default()
                 }),
                 message: "dokime.model.v1.Value".into(),
+                ..Default::default()
             }],
         };
         let catalog = Declarations {

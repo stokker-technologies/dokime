@@ -131,11 +131,13 @@ class SchemaField(_message.Message, metaclass=GeneratedProtocolMessageType):
     VALUE_TYPE_FIELD_NUMBER: _ClassVar[int]
     REQUIRED_FIELD_NUMBER: _ClassVar[int]
     NULLABLE_FIELD_NUMBER: _ClassVar[int]
+    UNIT_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     value_type: _scalar_pb2.ValueType
     required: bool
     nullable: bool
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., value_type: _Optional[_Union[_scalar_pb2.ValueType, str]] = ..., required: _Optional[bool] = ..., nullable: _Optional[bool] = ...) -> None: ...
+    unit: str
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., value_type: _Optional[_Union[_scalar_pb2.ValueType, str]] = ..., required: _Optional[bool] = ..., nullable: _Optional[bool] = ..., unit: _Optional[str] = ...) -> None: ...
 
 @final
 class RecordSchema(_message.Message, metaclass=GeneratedProtocolMessageType):

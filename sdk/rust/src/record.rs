@@ -60,6 +60,7 @@ impl<T: Payload> Record<T> {
                     ..Default::default()
                 }),
                 message: T::Message::name(),
+                ..Default::default()
             },
             marker: PhantomData,
         }

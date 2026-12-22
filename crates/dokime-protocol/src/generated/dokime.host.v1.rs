@@ -1601,6 +1601,8 @@ pub struct SchemaField {
     pub required: bool,
     #[prost(bool, tag = "4")]
     pub nullable: bool,
+    #[prost(string, tag = "5")]
+    pub unit: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

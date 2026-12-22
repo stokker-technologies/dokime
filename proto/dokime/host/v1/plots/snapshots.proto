@@ -246,6 +246,9 @@ message PlotPayload {
   optional double bucket_width_s = 17;
   .dokime.host.v1.plots.PlotWindow bucket_window = 18;
   repeated double replaced_buckets = 19;
+  // The declared units of the x values and of the contour's z values.
+  string x_unit = 20;
+  string z_unit = 21;
 }
 
 // PlotPayloadDiagnostics value owned by this resource.
@@ -269,6 +272,8 @@ message PlotSeries {
   uint64 raw_points = 4;
   bool downsampled = 5;
   .dokime.host.v1.ValueFormat format = 6;
+  // The declared unit of the values colouring the trace.
+  string color_unit = 7;
 }
 
 // Rows follow PlotPayload.series. Cells follow columns, including absent values.

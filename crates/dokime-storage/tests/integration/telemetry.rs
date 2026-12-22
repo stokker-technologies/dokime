@@ -1121,6 +1121,7 @@ async fn live_histograms_at_filtered_records_fold_new_records_into_what_one_read
                 ..Default::default()
             }),
             message: "fixture.Row".into(),
+            ..Default::default()
         }],
     };
     catalog.sections.push(Default::default());
@@ -1656,6 +1657,7 @@ async fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()
                     ..Default::default()
                 }),
                 message: "fixture.Marker".into(),
+                ..Default::default()
             })
             .collect(),
     };
@@ -1780,6 +1782,7 @@ async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<
                 ..Default::default()
             }),
             message: "fixture.Row".into(),
+            ..Default::default()
         }],
     };
     catalog.sections.push(Default::default());
@@ -1871,6 +1874,7 @@ async fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> R
                 ..Default::default()
             }),
             message: "fixture.Row".into(),
+            ..Default::default()
         }],
     };
     catalog.sections.push(Default::default());

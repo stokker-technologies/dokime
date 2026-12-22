@@ -22,9 +22,38 @@ class RecordContract(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     METADATA_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    FIELDS_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     message: str
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., message: _Optional[str] = ...) -> None: ...
+    fields: _containers.RepeatedCompositeFieldContainer[FieldContract]
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., message: _Optional[str] = ..., fields: _Optional[_Iterable[_Union[FieldContract, _Mapping]]] = ...) -> None: ...
+
+@final
+class FieldContract(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    IDENTIFIER_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    UNIT_FIELD_NUMBER: _ClassVar[int]
+    identifier: str
+    label: str
+    unit: str
+    def __init__(self, identifier: _Optional[str] = ..., label: _Optional[str] = ..., unit: _Optional[str] = ...) -> None: ...
+
+@final
+class StreamContracts(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    STREAMS_FIELD_NUMBER: _ClassVar[int]
+    streams: _containers.RepeatedCompositeFieldContainer[StreamContract]
+    def __init__(self, streams: _Optional[_Iterable[_Union[StreamContract, _Mapping]]] = ...) -> None: ...
+
+@final
+class StreamContract(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    IDENTIFIER_FIELD_NUMBER: _ClassVar[int]
+    FIELDS_FIELD_NUMBER: _ClassVar[int]
+    identifier: str
+    fields: _containers.RepeatedCompositeFieldContainer[FieldContract]
+    def __init__(self, identifier: _Optional[str] = ..., fields: _Optional[_Iterable[_Union[FieldContract, _Mapping]]] = ...) -> None: ...
 
 @final
 class Listeners(_message.Message, metaclass=GeneratedProtocolMessageType):

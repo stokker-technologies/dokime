@@ -31,13 +31,15 @@ use serde::Serialize;
 // Local Imports
 use crate::{Result, settings::Settings};
 use dokime_protocol::model::{
-    DataExpression, Document, Metadata, RecordContracts, Suites, TestCaseTemplate, data_expression, plugin_metadata, transform_expression,
+    DataExpression, Document, FieldContract, Metadata, RecordContracts, StreamContracts, Suites, TestCaseTemplate, data_expression,
+    plugin_metadata, transform_expression,
 };
 
 /* === Constants === */
 
 const SUITES: &str = "dokime.model.v1.Suites";
 const RECORDS: &str = "dokime.model.v1.RecordContracts";
+const STREAMS: &str = "dokime.model.v1.StreamContracts";
 
 /* === Macros === */
 
@@ -171,6 +173,7 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
                         label(&mut findings, "Record", &metadata);
                         match pool.get_message_by_name(&record.message) {
                             Some(message) => {
+                                fields(&mut findings, &metadata.identifier, &message, &record.fields);
                                 if records.insert(metadata.identifier.clone(), message).is_some() {
                                     findings.push(error_at(&metadata.identifier, "Give the Record a Unique Identifier"));
                                 }
@@ -183,6 +186,17 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
                     }
                 }
                 Err(source) => findings.push(error_at(plugin, &format!("Rebuild the Record Contracts: {source}"))),
+            },
+            STREAMS => match StreamContracts::decode(section.payload.as_slice()) {
+                Ok(contracts) => {
+                    for stream in contracts.streams {
+                        match streams.get(&stream.identifier) {
+                            Some(row) => fields(&mut findings, &stream.identifier, row, &stream.fields),
+                            None => findings.push(error_at(&stream.identifier, "Declare the Stream These Fields Describe")),
+                        }
+                    }
+                }
+                Err(source) => findings.push(error_at(plugin, &format!("Rebuild the Stream Contracts: {source}"))),
             },
             SUITES => match Suites::decode(section.payload.as_slice()) {
                 Ok(declared) => suites.extend(declared.suites),
@@ -258,6 +272,23 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
 }
 
 /* === Private Functions === */
+
+/// Field Contracts Name Each Field of Their Message at Most Once and Give It a Label.
+fn fields(findings: &mut Vec<Finding>, owner: &str, message: &MessageDescriptor, contracts: &[FieldContract]) {
+    let mut named = BTreeSet::new();
+    for contract in contracts {
+        let field = format!("{owner}.{}", contract.identifier);
+        if message.get_field_by_name(&contract.identifier).is_none() {
+            findings.push(error_at(&field, &format!("Describe a Field of {}", message.full_name())));
+        }
+        if !named.insert(&contract.identifier) {
+            findings.push(error_at(&field, "Describe the Field Once"));
+        }
+        if contract.label.trim().is_empty() {
+            findings.push(error_at(&field, "Give the Field a Label"));
+        }
+    }
+}
 
 fn check_template(findings: &mut Vec<Finding>, template: &TestCaseTemplate, operations: &BTreeSet<&str>, scope: &Scope<'_>) {
     let metadata = template.metadata.clone().unwrap_or_default();
@@ -415,8 +446,8 @@ mod tests {
 
     use super::{Level, findings};
     use dokime_protocol::model::{
-        DataExpression, Document, FieldReference, Metadata, RecordContract, RecordContracts, Section, SectionRepeat, Step, Suite, Suites,
-        TestCaseTemplate,
+        DataExpression, Document, FieldContract, FieldReference, Metadata, RecordContract, RecordContracts, Section, SectionRepeat, Step,
+        StreamContract, StreamContracts, Suite, Suites, TestCaseTemplate,
     };
 
     fn metadata(identifier: &str, label: &str) -> Option<Metadata> {
@@ -463,6 +494,7 @@ mod tests {
             records: vec![RecordContract {
                 metadata: metadata("demo.fault", "Fault"),
                 message: "dokime.model.v1.Metadata".into(),
+                ..Default::default()
             }],
         };
         Declarations {
@@ -520,6 +552,41 @@ mod tests {
         let mut declarations = plugin(Vec::new(), "demo.suite.case.run", 1);
         declarations.streams[0].description = " ".into();
         assert!(findings("demo", Some(&declarations)).contains(&super::error_at("demo.readings", "Give the Stream a Label")));
+    }
+
+    #[test]
+    fn described_fields_belong_to_their_message_once_and_have_a_label() {
+        let mut declarations = plugin(Vec::new(), "demo.suite.case.run", 1);
+        let field = |identifier: &str, label: &str| FieldContract {
+            identifier: identifier.into(),
+            label: label.into(),
+            ..Default::default()
+        };
+        let contracts = StreamContracts {
+            streams: vec![
+                StreamContract {
+                    identifier: "demo.readings".into(),
+                    fields: vec![field("label", "Label"), field("label", " "), field("voltage", "Voltage")],
+                },
+                StreamContract {
+                    identifier: "demo.missing".into(),
+                    ..Default::default()
+                },
+            ],
+        };
+        declarations.sections.push(Contribution {
+            r#type: super::STREAMS.into(),
+            payload: contracts.encode_to_vec(),
+        });
+        assert_eq!(
+            findings("demo", Some(&declarations)),
+            [
+                super::error_at("demo.readings.label", "Describe the Field Once"),
+                super::error_at("demo.readings.label", "Give the Field a Label"),
+                super::error_at("demo.readings.voltage", "Describe a Field of dokime.model.v1.Metadata"),
+                super::error_at("demo.missing", "Declare the Stream These Fields Describe"),
+            ]
+        );
     }
 
     #[test]

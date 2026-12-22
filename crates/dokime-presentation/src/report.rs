@@ -272,9 +272,9 @@ impl<'a> Report<'a> {
                         |(k, v)| {
                             (
                                 {
-                                    let meta = schema
-                                        .and_then(|s| s.fields.iter().filter_map(|f| f.metadata.as_ref()).find(|m| m.identifier == k));
-                                    let (name, unit) = records::field(&k, meta);
+                                    let field = schema
+                                        .and_then(|s| s.fields.iter().find(|f| f.metadata.as_ref().is_some_and(|m| m.identifier == k)));
+                                    let (name, unit) = records::field(&k, field);
                                     format::unit(&name, &unit)
                                 },
                                 match v {

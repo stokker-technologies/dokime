@@ -75,6 +75,7 @@ use dokime_protocol::model::Downsample;
 use dokime_protocol::model::EvidenceCard;
 use dokime_protocol::model::EvidenceScope;
 use dokime_protocol::model::Section;
+use dokime_protocol::model::SummaryTile;
 use dokime_protocol::model::card;
 use dokime_protocol::model::duplicate_card;
 use dokime_protocol::model::for_each_leaf_mut;
@@ -488,7 +489,7 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                         metadata: tile.metadata.clone(),
                         value: tile.value.clone(),
                         filters: filters(card),
-                        unit: Some(tile.unit.clone()),
+                        unit: Some(tile_unit(reader, run, tile)?),
                         ..Default::default()
                     })));
                 }
@@ -582,7 +583,7 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                                 metadata: tile.metadata.clone(),
                                 value,
                                 unavailable,
-                                unit: Some(tile.unit.clone()),
+                                unit: Some(tile_unit(reader, run, tile)?),
                                 ..Default::default()
                             })));
                         }
@@ -597,11 +598,14 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                     let prepared = (|| -> Result<DocumentPlotDefinition> {
                         let mut plot = plot.clone();
                         plot.filters.extend(card.filters.clone());
+                        let fixed = &selected.last().ok_or_else(|| Error::Invalid("Get Document Plot: Select a Run".into()))?.cut;
+                        let catalog = reader.frozen_catalog(&fixed.execution.catalog)?;
+                        catalog.describe(&mut plot);
                         let document_traces = plot.traces.clone();
                         if !preferences.traces.is_empty() {
                             plot.traces = preferences.traces.clone();
+                            catalog.describe(&mut plot);
                         }
-                        let fixed = &selected.last().ok_or_else(|| Error::Invalid("Get Document Plot: Select a Run".into()))?.cut;
                         let positions = selected
                             .iter()
                             .map(|run| Position {
@@ -764,6 +768,15 @@ fn frame(kind: document_frame_frame::Kind) -> DocumentFrame {
         frame: Some(DocumentFrameFrame { kind: Some(kind) }),
     }
 }
+/// The Tile's Own Unit, or the One Its Value's Field Declares.
+fn tile_unit(reader: &Store, run: &Run, tile: &SummaryTile) -> Result<String> {
+    if !tile.unit.is_empty() {
+        return Ok(tile.unit.clone());
+    }
+    let catalog = reader.frozen_catalog(&run.cut.execution.catalog)?;
+    Ok(tile.value.as_ref().map(|value| catalog.unit(value)).unwrap_or_default())
+}
+
 fn filters(card: &Card) -> Vec<PlotFilter> {
     card.filters
         .iter()

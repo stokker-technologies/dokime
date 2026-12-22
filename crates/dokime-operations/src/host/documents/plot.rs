@@ -18,7 +18,6 @@
 // Standard Library Imports
 
 // Third Party Imports
-use prost::Message;
 
 // Local Imports
 use crate::host::plots::snapshots::list::numeric;
@@ -31,16 +30,18 @@ use dokime_protocol::host::PlotReferenceValue;
 use dokime_protocol::host::plots::PlotRequest;
 use dokime_protocol::model::DataExpression;
 use dokime_protocol::model::EvidenceScope;
+use dokime_protocol::model::ExpressionSource;
 use dokime_protocol::model::FieldReference;
 use dokime_protocol::model::Plot;
 use dokime_protocol::model::PlotFftOptions;
 use dokime_protocol::model::PlotFilter;
 use dokime_protocol::model::PlotHistogramOptions;
 use dokime_protocol::model::PlotKind;
-use dokime_protocol::model::RecordContracts;
+use dokime_protocol::model::Trace;
 use dokime_storage::{ExecutionCut, Store};
 
 use dokime_protocol::model::data_expression;
+use dokime_protocol::model::labels;
 use dokime_protocol::model::value;
 
 /* === Constants === */
@@ -119,43 +120,35 @@ pub fn trace_choices(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<V
         return Ok(Vec::new());
     };
     let catalog = store.frozen_catalog(&cut.execution.catalog)?;
-    let message = if record {
-        let mut message = None;
-        for section in catalog.declarations.sections.iter().filter(|section| section.r#type == "dokime.model.v1.RecordContracts") {
-            message = RecordContracts::decode(section.payload.as_slice())?
-                .records
-                .into_iter()
-                .find(|contract| contract.metadata.as_ref().is_some_and(|metadata| metadata.identifier == reference.identifier))
-                .map(|contract| contract.message)
-                .or(message);
-        }
-        message
-    } else {
-        catalog
-            .declarations
-            .streams
-            .iter()
-            .find(|declaration| declaration.id == reference.identifier)
-            .map(|declaration| declaration.row.clone())
-    };
-    let row = message
+    let row = catalog
+        .message(if record { ExpressionSource::Record(&reference.identifier) } else { ExpressionSource::Stream(&reference.identifier) })
         .zip(catalog.pool.as_ref().and_then(|pool| pool.as_ref().ok()))
-        .and_then(|(message, pool)| pool.get_message_by_name(&message));
-    Ok(row
-        .iter()
-        .flat_map(|row| row.fields())
-        .filter(|field| !field.is_list() && !field.is_map() && numeric(&field.kind()))
-        .map(|field| {
-            let reference = FieldReference {
-                identifier: reference.identifier.clone(),
-                field: field.name().to_owned(),
-            };
-            DataExpression {
-                label: dokime_protocol::model::labels::field(field.name(), "").0,
-                kind: Some(if record { data_expression::Kind::Record(reference) } else { data_expression::Kind::Stream(reference) }),
-            }
-        })
-        .collect())
+        .and_then(|(message, pool)| pool.get_message_by_name(message));
+    let mut choices = Plot {
+        traces: row
+            .iter()
+            .flat_map(|row| row.fields())
+            .filter(|field| !field.is_list() && !field.is_map() && numeric(&field.kind()))
+            .map(|field| {
+                let reference = FieldReference {
+                    identifier: reference.identifier.clone(),
+                    field: field.name().to_owned(),
+                };
+                let kind = if record { data_expression::Kind::Record(reference) } else { data_expression::Kind::Stream(reference) };
+                Trace {
+                    y: Some(DataExpression { label: String::new(), kind: Some(kind) }),
+                    ..Default::default()
+                }
+            })
+            .collect(),
+        ..Default::default()
+    };
+    catalog.describe(&mut choices);
+    let mut choices = choices.traces.into_iter().filter_map(|trace| trace.y).collect::<Vec<_>>();
+    for choice in choices.iter_mut().filter(|choice| choice.label.is_empty()) {
+        choice.label = source(choice).map(|(reference, _)| labels::field(&reference.field, "").0).unwrap_or_default();
+    }
+    Ok(choices)
 }
 
 pub fn presentation(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<PlotPresentation> {
@@ -262,6 +255,7 @@ mod tests {
                         ..Default::default()
                     }),
                     message: "plots.Row".into(),
+                    ..Default::default()
                 })
                 .collect(),
         };
@@ -367,6 +361,7 @@ mod tests {
                     ..Default::default()
                 }),
                 message: "plots.Status".into(),
+                ..Default::default()
             }],
         };
         catalog.sections[0].payload = contracts.encode_to_vec();
@@ -432,57 +427,66 @@ mod tests {
             let cut = store.cut("sampled-execution").unwrap();
             let details = store.document_value(&cut, &sampled.clone().detail("event").count()).unwrap();
             assert_eq!(details.kind, Some(value::Kind::Integer(5)));
-            for (event, distances) in [("disconnected", vec![25.0, 30.0]), ("connected", vec![10.0, 25.0, 30.0])] {
-                let filter = DocumentFilter {
-                    expression: Some(sampled.clone().detail("event")),
-                    operator: FilterOperator::Eq as i32,
-                    value: Some(Value {
-                        kind: Some(value::Kind::Text(event.into())),
-                    }),
-                };
-                let plot = Plot {
-                    kind: PlotKind::Histogram as i32,
-                    x: Some(sampled.clone()),
-                    histogram_bins: Some(2),
-                    filters: vec![filter.clone()],
-                    ..Default::default()
-                };
-                let scope = EvidenceScope {
-                    execution_id: Some("sampled-execution".into()),
-                    ..Default::default()
-                };
-                let envelopes = snapshots_at(&store, &cut, vec![request(&plot, scope).unwrap()], 128, 0, "epoch").await.unwrap();
-                let Some(plot_analysis_result::Kind::Histogram(histogram)) =
-                    envelopes[0].payload.as_ref().unwrap().analysis.as_ref().and_then(|a| a.result.as_ref()).and_then(|r| r.kind.as_ref())
-                else {
-                    panic!("Missing Histogram")
-                };
-                assert_eq!(histogram.series[0].count, distances.len() as u64);
-                assert_eq!(histogram.series[0].bins.iter().map(|bin| bin.count).sum::<u64>(), distances.len() as u64);
-                let filtered = [PlotFilter {
-                    expression: filter.expression,
-                    operator: filter.operator,
-                    value: filter.value,
-                }];
-                let sum = store.document_value_filtered(&cut, &sampled.clone().sum(), &filtered).unwrap();
-                assert_eq!(sum.kind, Some(value::Kind::UnsignedInteger(distances.iter().sum::<f64>() as u64)));
-                let plot = Plot {
-                    kind: PlotKind::TimeSeries as i32,
-                    traces: vec![dokime_protocol::model::Trace {
-                        y: Some(sampled.clone().per_case()),
+            // The Record's Own Field Filters the Records a Sampled Value Is Taken At.
+            for event_of in [sampled.clone().detail("event"), FieldReference::new("status").record("event")] {
+                for (event, distances) in [("disconnected", vec![25.0, 30.0]), ("connected", vec![10.0, 25.0, 30.0])] {
+                    let filter = DocumentFilter {
+                        expression: Some(event_of.clone()),
+                        operator: FilterOperator::Eq as i32,
+                        value: Some(Value {
+                            kind: Some(value::Kind::Text(event.into())),
+                        }),
+                    };
+                    let plot = Plot {
+                        kind: PlotKind::Histogram as i32,
+                        x: Some(sampled.clone()),
+                        histogram_bins: Some(2),
+                        filters: vec![filter.clone()],
                         ..Default::default()
-                    }],
-                    filters: plot.filters,
-                    ..Default::default()
-                };
-                let scope = EvidenceScope {
-                    execution_id: Some("sampled-execution".into()),
-                    ..Default::default()
-                };
-                let envelopes = snapshots_at(&store, &cut, vec![request(&plot, scope).unwrap()], 128, 0, "epoch").await.unwrap();
-                let frame = envelopes[0].payload.as_ref().unwrap().frame.as_ref().unwrap();
-                let values = frame.series[0].y.iter().filter_map(|value| value.value).collect::<Vec<_>>();
-                assert_eq!(values, distances);
+                    };
+                    let scope = EvidenceScope {
+                        execution_id: Some("sampled-execution".into()),
+                        ..Default::default()
+                    };
+                    let envelopes = snapshots_at(&store, &cut, vec![request(&plot, scope).unwrap()], 128, 0, "epoch").await.unwrap();
+                    let Some(plot_analysis_result::Kind::Histogram(histogram)) = envelopes[0]
+                        .payload
+                        .as_ref()
+                        .unwrap()
+                        .analysis
+                        .as_ref()
+                        .and_then(|a| a.result.as_ref())
+                        .and_then(|r| r.kind.as_ref())
+                    else {
+                        panic!("Missing Histogram")
+                    };
+                    assert_eq!(histogram.series[0].count, distances.len() as u64);
+                    assert_eq!(histogram.series[0].bins.iter().map(|bin| bin.count).sum::<u64>(), distances.len() as u64);
+                    let filtered = [PlotFilter {
+                        expression: filter.expression,
+                        operator: filter.operator,
+                        value: filter.value,
+                    }];
+                    let sum = store.document_value_filtered(&cut, &sampled.clone().sum(), &filtered).unwrap();
+                    assert_eq!(sum.kind, Some(value::Kind::UnsignedInteger(distances.iter().sum::<f64>() as u64)));
+                    let plot = Plot {
+                        kind: PlotKind::TimeSeries as i32,
+                        traces: vec![dokime_protocol::model::Trace {
+                            y: Some(sampled.clone().per_case()),
+                            ..Default::default()
+                        }],
+                        filters: plot.filters,
+                        ..Default::default()
+                    };
+                    let scope = EvidenceScope {
+                        execution_id: Some("sampled-execution".into()),
+                        ..Default::default()
+                    };
+                    let envelopes = snapshots_at(&store, &cut, vec![request(&plot, scope).unwrap()], 128, 0, "epoch").await.unwrap();
+                    let frame = envelopes[0].payload.as_ref().unwrap().frame.as_ref().unwrap();
+                    let values = frame.series[0].y.iter().filter_map(|value| value.value).collect::<Vec<_>>();
+                    assert_eq!(values, distances);
+                }
             }
         }
     }

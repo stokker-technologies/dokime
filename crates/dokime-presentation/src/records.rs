@@ -10,7 +10,7 @@
 
 use crate::format;
 use dokime_protocol::{
-    host::{RecordSchema, evidence::CapturedRecord, executions::SchemasGetResponse},
+    host::{RecordSchema, SchemaField, evidence::CapturedRecord, executions::SchemasGetResponse},
     model::Severity,
 };
 use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor, ReflectMessage, Value};
@@ -92,10 +92,14 @@ fn display_value(value: &Value) -> String {
     }
 }
 
-pub(crate) fn field(name: &str, meta: Option<&dokime_protocol::model::Metadata>) -> (String, String) {
-    let unit = meta.and_then(|f| f.attributes.get("unit")).map(|v| format::value(v, None)).unwrap_or_default();
-    let (derived, unit) = format::field(name, &unit);
-    let label = meta.map(|f| &f.label).filter(|s| !s.is_empty() && *s != name).cloned().unwrap_or(derived);
+pub(crate) fn field(name: &str, schema: Option<&SchemaField>) -> (String, String) {
+    let (derived, unit) = format::field(name, schema.map_or("", |field| &field.unit));
+    let label = schema
+        .and_then(|field| field.metadata.as_ref())
+        .map(|f| &f.label)
+        .filter(|s| !s.is_empty() && *s != name)
+        .cloned()
+        .unwrap_or(derived);
     (label, unit)
 }
 
@@ -108,8 +112,9 @@ pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, mut values: Ve
         .unwrap_or_else(|| format::title(r.record_type.rsplit('.').next().filter(|s| !s.is_empty()).unwrap_or("Record")));
     let message = message(r).to_owned();
     let mut rows = Vec::new();
-    let metadata = schema.into_iter().flat_map(|s| &s.fields).filter_map(|f| f.metadata.as_ref()).collect::<Vec<_>>();
-    values.sort_by_key(|(name, _)| metadata.iter().position(|f| f.identifier == *name).unwrap_or(usize::MAX));
+    let declared = schema.map_or(&[][..], |schema| schema.fields.as_slice());
+    let named = |f: &SchemaField, name: &str| f.metadata.as_ref().is_some_and(|f| f.identifier == name);
+    values.sort_by_key(|(name, _)| declared.iter().position(|f| named(f, name)).unwrap_or(usize::MAX));
     for (name, value) in values {
         if !visible(&name)
             || (matches!(name.as_str(), "timestamp" | "received_at" | "at") && !matches!(value, Value::Message(_)))
@@ -119,8 +124,7 @@ pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, mut values: Ve
         {
             continue;
         }
-        let meta = metadata.iter().find(|f| f.identifier == name);
-        let (label, unit) = field(&name, meta.copied());
+        let (label, unit) = field(&name, declared.iter().find(|f| named(f, &name)));
         let mut text = display_value(&value);
         if !unit.is_empty() {
             text.push(' ');
@@ -164,19 +168,16 @@ mod tests {
     use prost_types::{DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet, field_descriptor_proto::Type};
     #[test]
     fn summary_uses_schema_order_and_skips_identifiers() {
-        use dokime_protocol::{
-            host::SchemaField,
-            model::{Metadata, value::Kind},
-        };
-        let mut distance = Metadata {
+        use dokime_protocol::{host::SchemaField, model::Metadata};
+        let distance = Metadata {
             identifier: "range".into(),
             label: "Distance".into(),
             ..Default::default()
         };
-        distance.attributes.insert("unit".into(), dokime_protocol::model::Value { kind: Some(Kind::Text("m".into())) });
         let schema = RecordSchema {
             fields: vec![SchemaField {
                 metadata: Some(distance),
+                unit: "m".into(),
                 ..Default::default()
             }],
             ..Default::default()

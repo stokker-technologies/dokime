@@ -34,7 +34,6 @@ use arrow_select::filter::filter_record_batch;
 use harmos_domain::Identifier;
 use harmos_domain::model::storage::query::{self, StreamSelection, TimeMerge, TimeMergeMode};
 use harmos_domain::model::storage::{PayloadEncoding, ReadLimits, SchemaKey, StorageCursor, StoreHistory};
-use harmos_protocol::model::Declarations;
 use harmos_query::TableReader;
 use harmos_query::batches::{BatchPage, BatchReader, QueryFuture};
 use harmos_query::merge::TimeMergeReader;
@@ -46,7 +45,6 @@ use harmos_query::{
     },
 };
 use prost::Message;
-use prost_reflect::DescriptorPool;
 
 // Local Imports
 use crate::{
@@ -58,10 +56,10 @@ use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::model::Aggregate;
 use dokime_protocol::model::ArithmeticOperator;
 use dokime_protocol::model::DataExpression;
+use dokime_protocol::model::ExpressionSource;
 use dokime_protocol::model::FieldReference;
 use dokime_protocol::model::FilterOperator;
 use dokime_protocol::model::PlotFilter;
-use dokime_protocol::model::RecordContracts;
 
 use dokime_protocol::model::data_expression;
 use dokime_protocol::model::data_expression::Kind;
@@ -456,22 +454,17 @@ impl Store {
         if !source.0 {
             return Ok(self.codec(&*self.reader()?, &cut.execution.identifier, &source.1)?.as_ref().clone());
         }
-        let catalog = Declarations::decode(cut.execution.catalog.as_slice())?;
-        let contracts = catalog
-            .sections
-            .iter()
-            .filter(|s| s.r#type == "dokime.model.v1.RecordContracts")
-            .map(|s| RecordContracts::decode(s.payload.as_slice()))
-            .collect::<result::Result<Vec<_>, _>>()?;
-        let message = contracts
-            .into_iter()
-            .flat_map(|c| c.records)
-            .find(|c| c.metadata.as_ref().is_some_and(|m| m.identifier == source.1))
-            .map(|c| c.message)
+        let catalog = self.frozen_catalog(&cut.execution.catalog)?;
+        let message = catalog
+            .message(ExpressionSource::Record(&source.1))
             .ok_or_else(|| Error::Declaration(format!("Query Evidence: Declare Source {}", source.1).into()))?;
-        let pool = DescriptorPool::from_file_descriptor_set(catalog.types.ok_or(Error::Data("restore frozen descriptors"))?)
+        let pool = catalog
+            .pool
+            .as_ref()
+            .ok_or(Error::Data("restore frozen descriptors"))?
+            .as_ref()
             .map_err(|_| Error::Data("restore valid frozen descriptors"))?;
-        Codec::new(pool.get_message_by_name(&message).ok_or(Error::Data("restore the source row descriptor"))?)
+        Codec::new(pool.get_message_by_name(message).ok_or(Error::Data("restore the source row descriptor"))?)
     }
     /// Every Row of One Record Type (`record`) or Stream of an Execution, Batch by Batch, in the Layout Plots Read.
     pub fn source_rows(&self, cut: &ExecutionCut, record: bool, source: &str, read: impl FnMut(RecordBatch) -> Result<bool>) -> Result<()> {

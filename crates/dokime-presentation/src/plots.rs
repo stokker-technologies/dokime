@@ -400,7 +400,7 @@ pub fn project(
     } else if plot.kind() == PlotKind::FrequencySeries {
         ("Frequency".into(), "Hz".into())
     } else {
-        axis(plot.x.as_ref(), &data.x_key, "")
+        axis(plot.x.as_ref(), &data.x_key, &data.x_unit)
     };
     let field = plot.traces.first().and_then(|t| t.y.as_ref());
     let trace = |i: usize| {
@@ -528,7 +528,7 @@ pub fn project(
                     return Err("Mismatched coordinates".into());
                 }
                 let color_by = trace(i).and_then(|t| t.color.as_ref()).filter(|_| c.color.len() == x.len()).map(|e| p::ColorBy {
-                    label: axis(Some(e), "", "").0,
+                    label: format::unit(&axis(Some(e), "", "").0, &s.color_unit),
                     values: numbers(&c.color),
                     scale: scale_for(i),
                 });
@@ -610,7 +610,8 @@ pub fn project(
                 y: g.y_edges.clone().into(),
                 z: masked(&g.values, &g.valid),
             };
-            let (z_label, z_unit) = axis(plot.traces.iter().find_map(|t| t.z.as_ref()), "", &plot.unit);
+            let (z_label, z_unit) =
+                axis(plot.traces.iter().find_map(|t| t.z.as_ref()), "", if plot.unit.is_empty() { &data.z_unit } else { &plot.unit });
             let z_label = format::unit(&z_label, &z_unit);
             p::Contour {
                 title,

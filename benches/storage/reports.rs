@@ -691,6 +691,7 @@ pub(super) fn definition(
                 ..Default::default()
             }),
             message: "delivery.Reading".into(),
+            ..Default::default()
         }],
     };
     Execution {

@@ -62,6 +62,7 @@ use dokime_protocol::model::Aggregate;
 use dokime_protocol::model::AxisScale;
 use dokime_protocol::model::DataExpression;
 use dokime_protocol::model::Downsample;
+use dokime_protocol::model::FieldReference;
 use dokime_protocol::model::FrequencyLevelUnit;
 use dokime_protocol::model::PlotIntervalOptions;
 use dokime_protocol::model::PlotKind;
@@ -680,16 +681,12 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let mut boxes = Vec::new();
     let mut intervals = Vec::new();
     let mut statistics = PlotStatistics::default();
-    let field_unit = |field: &str| {
-        let key = selected
-            .direct
-            .get(field)
-            .map(|r| r.field.as_str())
-            .or_else(|| selected.labels.get(field).map(String::as_str))
-            .unwrap_or(field);
-        dokime_protocol::model::labels::field(key, "").1
-    };
+    let frozen = store.frozen_catalog(&cut.execution.catalog)?;
+    let field_unit =
+        |field: &str| selected.fields.get(field).map_or_else(|| frozen.unit(&FieldReference::new(stream).field(field)), |e| frozen.unit(e));
     let x_unit = x.as_deref().map(field_unit).unwrap_or_default();
+    payload.x_unit.clone_from(&x_unit);
+    payload.z_unit = z.as_deref().map(field_unit).unwrap_or_default();
     let multiple = fields.len() > 1;
     let declared = request
         .histogram
@@ -1028,6 +1025,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             };
             payload.series.push(PlotSeries {
                 key: field.clone(),
+                color_unit: colors.get(&field).map(|color| field_unit(color)).unwrap_or_default(),
                 label: field,
                 unit: if kind == PlotKind::Contour { None } else { Some(display_unit.into()) },
                 raw_points: count,
@@ -1399,6 +1397,7 @@ mod tests {
                     ..Default::default()
                 }),
                 message: "plots.Row".into(),
+                ..Default::default()
             }],
         }
         .encode_to_vec();
