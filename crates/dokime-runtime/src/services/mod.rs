@@ -651,6 +651,7 @@ mod tests {
             evidence::RecordsAppendRequest,
             plots::{PlotEnvelope, PlotHistogramSeries, PlotStatistics, SnapshotsListRequest, plot_analysis_result},
         };
+        use dokime_protocol::model::{Suites, card};
 
         #[derive(dokime::Stream)]
         #[dokime(package = "fixture.live", label = "Distance")]
@@ -692,7 +693,7 @@ mod tests {
             });
             let document = Document {
                 sections: vec![Section {
-                    cards: plots.clone().map(Into::into).into(),
+                    cards: plots.map(Into::into).into(),
                     ..Section::new("Connections")
                 }],
                 ..Document::new("Report")
@@ -717,6 +718,14 @@ mod tests {
                 ..Plugin::of::<()>("1.0.0")
             }
             .declarations()?;
+            // Read the Plots Back as the Plugin Declares Them, Under Its Own Stream and Record Names.
+            let suites = catalog.sections.iter().find(|section| section.r#type == "dokime.model.v1.Suites").unwrap();
+            let suites = Suites::decode(suites.payload.as_slice())?.suites;
+            let document = suites[0].templates[0].execution_document.as_ref().unwrap();
+            let plots = document.sections[0].cards.iter().map(|card| match card.body.as_ref() {
+                Some(card::Body::Plot(plot)) => plot,
+                _ => panic!("Expected a Plot"),
+            });
             host.store.create(&Execution {
                 catalog: catalog.encode_to_vec(),
                 ..test_execution()
@@ -758,7 +767,7 @@ mod tests {
                 execution_id: Some(id.into()),
                 ..Default::default()
             };
-            let requests = plots.into_iter().map(|plot| documents::plot::request(&plot.into(), scope.clone())).collect::<Result<_, _>>()?;
+            let requests = plots.map(|plot| documents::plot::request(plot, scope.clone())).collect::<Result<_, _>>()?;
             let live = snapshots::list::handle(context, SnapshotsListRequest { requests, ..Default::default() }).await?;
             let expected = live.envelopes.iter().map(histogram).collect::<Vec<_>>();
             let [(connected, _), (disconnected, _)] = expected.as_slice() else { panic!("Expected Two Histograms") };
