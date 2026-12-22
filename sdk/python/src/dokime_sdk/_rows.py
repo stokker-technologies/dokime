@@ -111,7 +111,7 @@ class _Row:
         if not declared:
             # A Class That Adds No Field Shares Its Parent's Rows, as Each Class named() Returns Does.
             return
-        hints = get_type_hints(cls)
+        hints = get_type_hints(cls, include_extras=True)
         columns: dict[str, Any] = {}
         for name, value in declared.items():
             if name.startswith("_") or hasattr(_Row, name) or name in _RESERVED:

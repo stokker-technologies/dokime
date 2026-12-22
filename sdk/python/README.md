@@ -78,8 +78,8 @@ heaviest = LoadPoint.load.max()
 
 `point.load` is the value `1.5`; `LoadPoint.load` is an expression for plots, tiles
 and queries, so a misspelled field fails where it is written. Fields take `float`,
-`int`, `bool`, `str`, `bytes`, an int `Enum`, a `Model`, `T | None`, `list[T]` or
-`dict[str, T]`. Rows are immutable and compare by value.
+`int`, `UInt64`, `bool`, `str`, `bytes`, a text or int `Enum`, a `Literal` of texts, `date`,
+`datetime` with a time zone, `timedelta`, a `Model`, `T | None`, `list[T]` or `dict[str, T]`. Rows are immutable and compare by value.
 
 Comparing a field builds a filter: `LinkChange.event == "connected"`, `Rail.voltage > 12`,
 `LinkChange.event.contains("lost")` or `LinkChange.event.exists()`. A comparison is a
@@ -366,7 +366,8 @@ Declare operation payloads in code. A `Request[Reply]` model names the `Model` i
 replies with, or `Request[None]` for an empty reply. Fields become protobuf fields in
 declaration order under the `dokime.user` package, as with the Rust `Message` derive,
 so equal payloads share one schema across languages. Fields take `float`, `int`,
-`bool`, `str`, `bytes`, an int `Enum`, a `Model`, `T | None`, `list[T]` or
+`UInt64`, `bool`, `str`, `bytes`, a text or int `Enum`, a `Literal` of texts, `date`, `datetime`
+with a time zone, `timedelta`, a `Model`, `T | None`, `list[T]` or
 `dict[str, T]`. The handler annotates its request with the `Request` class and returns
 its reply; declaring any other payload raises an error that names the fix.
 

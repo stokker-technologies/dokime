@@ -12,7 +12,7 @@
 
 # Standard Library Imports
 from collections.abc import Iterator
-from typing import TypeAliasType
+from typing import Annotated, TypeAliasType, get_args, get_origin
 
 # Third Party Imports
 from mypy import nodes, stubtest
@@ -60,9 +60,11 @@ MODULES = [
 
 @stubtest.verify.register(nodes.TypeAlias)
 def verify_typealias(stub: nodes.TypeAlias, runtime: object, object_path: list[str]) -> Iterator[stubtest.Error]:
-    """Verify PEP 695 Alias Values Through the Same Strict Alias Checker."""
+    """Verify PEP 695 and Annotated Alias Values Through the Same Strict Alias Checker."""
     if isinstance(runtime, TypeAliasType):
         runtime = runtime.__value__
+    if get_origin(runtime) is Annotated:
+        runtime = get_args(runtime)[0]
     yield from stubtest.verify_typealias(stub, runtime, object_path)
 
 
