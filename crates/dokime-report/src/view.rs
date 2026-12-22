@@ -13,6 +13,7 @@ use dokime_presentation::{
     document::Node,
     format,
     plots::{WINDOWS, window_label},
+    quantity::Quantity,
     records,
     report::{self, Report, Subject},
 };
@@ -20,6 +21,7 @@ use dokime_protocol::host::{DocumentCardKind, document_binding_result::Kind as B
 use dokime_protocol::model::EvidenceScope;
 use leptos::{html, prelude::*};
 use send_wrapper::SendWrapper;
+use std::time::Duration;
 use wasm_bindgen::{JsCast, prelude::Closure};
 use web_sys::{IntersectionObserver, IntersectionObserverEntry};
 
@@ -150,7 +152,9 @@ fn page(r: Saved, index: usize) -> AnyView {
     let s = r.subjects[index];
     let mut content = vec![];
     if s.case.is_some() {
-        content.push(section("Parameters", "Values used for this case.", move || parameters(r.parameters(s))));
+        content.push(section("Parameters", "Values used for this case.", move || {
+            pairs(r.parameters(s).into_iter().map(|p| (p.label, p.value)).collect())
+        }));
     }
     let executions = s.executions(r);
     if s.case.is_none() || s.execution.is_some() {
@@ -212,20 +216,47 @@ fn empty() -> AnyView {
     view! {<div class="card"><p class="state" data-tone="empty">"No Data Recorded"</p></div>}.into_any()
 }
 
-/// Parameters with each unit symbol muted beside its name, as the app shows them.
-fn parameters(rows: Vec<dokime_presentation::cycle::ParameterRow>) -> AnyView {
+/// A value with its unit muted after it, both in the font and size around them.
+pub fn quantity(value: &Quantity) -> AnyView {
+    let spans = value.spans().iter().map(|span| {
+        if span.unit {
+            view! {<span class="unit">{span.text.clone()}</span>}.into_any()
+        } else {
+            format::compact_decimal(&span.text).into_any()
+        }
+    });
+    spans.collect_view().into_any()
+}
+
+/// A row with a value that a click, or Enter while it has the keyboard, copies in full. "Copied"
+/// then shows for a moment in the place of the tooltip with the full text.
+fn copyable((label, value): (String, Quantity)) -> AnyView {
+    let full = value.to_string();
+    let said = RwSignal::new(false);
+    let copied = full.clone();
+    let copy = move || {
+        let _ = window().navigator().clipboard().write_text(&copied);
+        said.set(true);
+        set_timeout(move || said.set(false), Duration::from_millis(1200));
+    };
+    let enter = copy.clone();
+    let name = label.clone();
+    view! {
+        <tr class="copyable" tabindex="0" aria-label=format!("Copy {full}") on:click=move|_|copy()
+            on:keydown=move|ev|if ev.key()=="Enter"{enter()}>
+            <td title=name>{label}</td>
+            <td title=move||(!said.get()).then(||full.clone())>{quantity(&value)}{move||said.get().then(||view!{<span class="copied" role="status">"Copied"</span>})}</td>
+        </tr>
+    }
+    .into_any()
+}
+
+fn pairs(rows: Vec<(String, Quantity)>) -> AnyView {
     if rows.is_empty() {
         return empty();
     }
-    let body = rows
-        .into_iter()
-        .map(|p| view! {<tr><td>{p.label}" "<small>{p.unit}</small></td><td title=p.value.clone()>{format::compact_decimal(&p.value)}</td></tr>})
-        .collect_view();
+    let body = rows.into_iter().map(copyable).collect_view();
     view! {<div class="card"><table><thead><tr><th>"Name"</th><th>"Value"</th></tr></thead><tbody>{body}</tbody></table></div>}.into_any()
-}
-
-fn pairs(values: Vec<(String, String)>) -> AnyView {
-    table(&["Name", "Value"], values.into_iter().map(|(k, v)| vec![k, v]).collect())
 }
 
 fn paged(count: usize, columns: usize, render: impl Fn(usize) -> AnyView + Send + Sync + 'static) -> AnyView {
@@ -253,13 +284,14 @@ fn paged(count: usize, columns: usize, render: impl Fn(usize) -> AnyView + Send 
     .into_any()
 }
 
-fn table(head: &[&str], rows: Vec<Vec<String>>) -> AnyView {
+fn table<V: Into<Quantity>>(head: &[&str], rows: Vec<Vec<V>>) -> AnyView {
     if rows.is_empty() {
         return empty();
     }
     let headings = head.iter().map(|h| view! {<th>{h.to_string()}</th>}).collect_view();
+    let rows: Vec<Vec<Quantity>> = rows.into_iter().map(|row| row.into_iter().map(Into::into).collect()).collect();
     let body = paged(rows.len(), head.len(), move |i| {
-        view! {<tr>{rows[i].iter().map(|v|view!{<td title=v.clone()>{format::compact_decimal(v)}</td>}).collect_view()}</tr>}.into_any()
+        view! {<tr>{rows[i].iter().map(|v|view!{<td title=v.to_string()>{quantity(v)}</td>}).collect_view()}</tr>}.into_any()
     });
     view! {<div class="card"><table><thead><tr>{headings}</tr></thead><tbody>{body}</tbody></table></div>}.into_any()
 }
@@ -270,21 +302,11 @@ fn trace(r: Saved, s: Page, scope: Option<&EvidenceScope>) -> AnyView {
         return view! {<div class="card"><p class="state" data-tone="empty">"No Traceability Recorded"</p></div>}.into_any();
     }
     // Masonry: each authored section is its own table, flowing into balanced columns.
-    // Each section is its own small card of Parameter / Value rows with a copy button.
+    // Each section is its own small card of Parameter / Value rows.
     let cards = groups
         .into_iter()
         .map(|(name, rows)| {
-            let body = rows
-                .into_iter()
-                .map(|(label, unit, value)| {
-                    let copy = value.clone();
-                    let (name, full) = (label.clone(), value.clone());
-                    view! {<tr><td title=name>{label}" "<small>{unit}</small></td><td><pre title=full>{value}</pre></td>
-                    <td class="copy"><button class="icon" title="Copy Value" aria-label="Copy Value" on:click=move |_| {
-                        let _ = window().navigator().clipboard().write_text(&copy);
-                    }>"⧉"</button></td></tr>}
-                })
-                .collect_view();
+            let body = rows.into_iter().map(copyable).collect_view();
             view! {<div class="card trace"><h4>{name}</h4><table><tbody>{body}</tbody></table></div>}
         })
         .collect_view();
@@ -413,7 +435,7 @@ fn nodes(r: Saved, s: Page, window: RwSignal<Option<f64>>, items: Vec<Node<'stat
                     }
                     (_,Body::Summary(_))=>groups.into_iter().map(|g|view!{
                         <h4>{report::label(&g.group.metadata)}</h4><div class="tiles">{g.tiles.into_iter().map(|t|view!{
-                            <div title=t.detail data-state=i32::from(t.state)><small>{t.label}</small><strong title=t.exact>{t.text}</strong></div>
+                            <div title=t.detail data-state=i32::from(t.state)><small>{t.label}</small><strong title=t.exact>{quantity(&t.text)}</strong></div>
                         }).collect_view()}</div>
                     }).collect_view().into_any(),
                     (_,Body::Owner(owner))=>{

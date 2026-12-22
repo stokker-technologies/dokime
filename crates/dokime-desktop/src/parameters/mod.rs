@@ -18,7 +18,10 @@ use component::{
     v_flex,
 };
 use dokime_client_internal::{RegisteredSelectionParametersEntry, SelectionValues};
-use dokime_presentation::format;
+use dokime_presentation::{
+    cycle, format,
+    quantity::{self, Quantity},
+};
 use dokime_sdk::{Parameter, Value, ValueList, ValueType, parameter_expression, value::Kind};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -33,7 +36,13 @@ impl Editor {
                 .cloned()
                 .map(|p| {
                     let hint = match p.expression.as_ref().and_then(|e| e.kind.as_ref()) {
-                        Some(parameter_expression::Kind::Literal(v)) => format!("Default · {}", format::value(v, None)),
+                        Some(parameter_expression::Kind::Literal(v)) => {
+                            // The unit stands at the field's end, so only a default in another one names it.
+                            let (_, unit) = declared(&p);
+                            let (plain, short) = (format::value(v, None), Quantity::of(v, &unit));
+                            let same = short == Quantity::new(plain.as_str(), &unit);
+                            format!("Default · {}", if same { plain } else { short.to_string() })
+                        }
                         Some(_) => "Use Template Default".into(),
                         None if p.required => "Required".into(),
                         None => "Optional".into(),
@@ -74,13 +83,9 @@ impl Editor {
                         .tooltip("Reset to Default")
                         .on_click(move |_, w, cx| input.update(cx, |s, cx| s.set_value("", w, cx)))
                 });
-                let unit = format::symbol(&p.unit);
-                let label = h_flex()
-                    .gap_1()
-                    .text_sm()
-                    .child(div().min_w_0().line_clamp(2).child(label(p)))
-                    .children((!unit.is_empty()).then(|| div().flex_none().text_color(cx.theme().muted_foreground).child(unit)))
-                    .children((!hint.is_empty()).then(|| {
+                let (name, unit) = declared(p);
+                let label =
+                    h_flex().gap_1().text_sm().child(div().min_w_0().line_clamp(2).child(name)).children((!hint.is_empty()).then(|| {
                         // A long list of choices is cut off here and reads in full on hover.
                         let full = hint.clone();
                         div()
@@ -140,11 +145,13 @@ impl Editor {
                         h_flex().min_h(crate::settings_page::control_height(cx)).gap_1().items_center().child(switch).children(reset),
                     )
                 } else {
+                    let unit = (!unit.is_empty()).then(|| div().text_sm().text_color(cx.theme().muted_foreground).child(unit));
+                    let suffix = (unit.is_some() || reset.is_some()).then(|| h_flex().flex_none().gap_1().children(unit).children(reset));
                     v_flex().gap_0p5().child(label).child(
                         Input::new(input)
                             .min_h(crate::settings_page::control_height(cx))
                             .disabled(busy)
-                            .when_some(reset, |input, reset| input.suffix(reset)),
+                            .when_some(suffix, |input, suffix| input.suffix(suffix)),
                     )
                 };
                 field.min_w_0().children(
@@ -227,8 +234,13 @@ fn type_name(p: &Parameter) -> String {
     }
 }
 
+/// A parameter's name and unit symbol, as its values show them once the case is added.
+pub(crate) fn declared(p: &Parameter) -> (String, String) {
+    p.metadata.as_ref().map_or_else(|| ("Parameter".into(), format::symbol(&p.unit)), |m| cycle::declared(&m.identifier, &m.label, &p.unit))
+}
+
 pub(crate) fn label(p: &Parameter) -> String {
-    p.metadata.as_ref().map_or("Parameter", |m| &m.label).to_owned()
+    declared(p).0
 }
 
 fn parse(p: &Parameter, raw: &str) -> Option<Vec<Value>> {
@@ -267,6 +279,9 @@ fn parse(p: &Parameter, raw: &str) -> Option<Vec<Value>> {
     };
     if numeric && (raw.contains("..") || raw.ends_with(')')) {
         tokens = range(raw)?;
+    } else if numeric {
+        let (_, unit) = declared(p);
+        tokens = tokens.iter().map(|token| quantity::typed(token, &unit)).collect();
     }
     if list && !valid_size(p, tokens.len()) || !list && (tokens.is_empty() || !expanded && tokens.len() != 1) {
         return None;
@@ -357,7 +372,7 @@ pub(crate) fn groups<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Parameter, ValueType, groups, parse, range};
+    use super::{Kind, Parameter, ValueType, declared, groups, parse, range};
     use dokime_sdk::Metadata;
 
     fn fixture() -> Vec<Parameter> {
@@ -397,6 +412,19 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(parse(&p, "A, B").unwrap()[0].kind, Some(Kind::Text("A, B".into())));
+    }
+    #[test]
+    fn times_are_typed_with_their_units() {
+        let p = Parameter {
+            metadata: Some(Metadata {
+                identifier: "duration_s".into(),
+                ..Default::default()
+            }),
+            r#type: ValueType::Number as i32,
+            ..Default::default()
+        };
+        assert_eq!(declared(&p), ("Duration".to_owned(), "s".to_owned()));
+        assert_eq!(parse(&p, "4 h").unwrap()[0].kind, Some(Kind::Number(14400.)));
     }
     #[test]
     fn bounds_sweeps_and_preserves_integer_precision() {

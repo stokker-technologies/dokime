@@ -475,19 +475,17 @@ impl Render for Form {
         } else {
             let t = &self.template;
             let field_error = error.and_then(|message| {
-                t.parameters
-                    .iter()
-                    .filter_map(|p| p.metadata.as_ref())
-                    .filter(|m| !m.label.is_empty() && !m.identifier.is_empty())
-                    .find_map(|m| {
-                        if message.contains(&m.label) {
-                            Some((m.identifier.as_str(), message.to_owned()))
-                        } else if message.split_whitespace().any(|word| word == m.identifier) {
-                            Some((m.identifier.as_str(), message.replace(&m.identifier, &m.label)))
-                        } else {
-                            None
-                        }
-                    })
+                t.parameters.iter().find_map(|p| {
+                    let identifier = p.metadata.as_ref().map(|m| m.identifier.as_str()).filter(|id| !id.is_empty())?;
+                    let label = parameters::label(p);
+                    if message.contains(&label) {
+                        Some((identifier, message.to_owned()))
+                    } else if message.split_whitespace().any(|word| word == identifier) {
+                        Some((identifier, message.replace(identifier, &label)))
+                    } else {
+                        None
+                    }
+                })
             });
             if field_error.is_some() {
                 error = None

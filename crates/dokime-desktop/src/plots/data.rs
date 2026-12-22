@@ -824,6 +824,7 @@ impl Statistics {
 impl Render for Statistics {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use crate::components::{Cell, Column, CompactTable, Row, Width};
+        use dokime_presentation::quantity::Quantity;
         let view = self.view.read(cx);
         let hidden = view.viewport().hidden;
         let Some(readout) = view.readout().cloned() else { return div().into_any_element() };
@@ -857,8 +858,7 @@ impl Render for Statistics {
                     .child(div().size(rems(0.6)).flex_none().rounded(px(2.)).bg(color))
                     .child(div().min_w_0().truncate().when(off, |d| d.text_color(muted)).child(row.label.clone().test_text(row.label)));
                 let mut cells = vec![Cell::Element(name.into_any_element())];
-                cells
-                    .extend(row.cells.into_iter().map(|v| Cell::Value(v.text.into(), dokime_presentation::format::symbol(&v.unit).into())));
+                cells.extend(row.cells.into_iter().map(|v| Cell::Value(Quantity::new(v.text, &v.unit))));
                 let view = self.view.clone();
                 Row {
                     cells,

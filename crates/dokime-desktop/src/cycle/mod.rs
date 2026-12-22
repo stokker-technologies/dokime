@@ -399,7 +399,7 @@ impl Cycle {
                 .filter_map(|field| {
                     let m = field.metadata.as_ref()?;
                     let value = a.values.as_ref()?.values.get(&m.identifier)?;
-                    Some((m.label.clone(), dokime_presentation::format::value(value, None)))
+                    Some((m.label.clone(), dokime_presentation::quantity::Quantity::of(value, "")))
                 })
                 .collect();
             if fields.is_empty() {
@@ -411,7 +411,7 @@ impl Cycle {
             for (i, (label, value)) in fields.into_iter().enumerate() {
                 let first = if i == 0 { prompt.clone() } else { SharedString::default() };
                 rows.push(Row {
-                    cells: vec![Cell::Text(first), Cell::Text(label.into()), Cell::Text(value.into())],
+                    cells: vec![Cell::Text(first), Cell::Text(label.into()), Cell::Value(value)],
                     open: None,
                 });
             }
@@ -703,7 +703,7 @@ impl Cycle {
                     cells: vec![
                         Cell::Text(format!("Execution {}", n.ordinal).into()),
                         Cell::Element(components::status_pill(n.status(), cx).into_any_element()),
-                        Cell::Mono(elapsed.into()),
+                        Cell::Value(elapsed),
                         Cell::Mono(started.into()),
                     ],
                     open: Some(std::rc::Rc::new(move |_, cx| session.update(cx, |_, cx| cx.emit(route.clone())))),
