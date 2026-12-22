@@ -516,7 +516,7 @@ fn kinds_plots() -> [(&'static str, PlotRequest); 3] {
 
 /// Retained View Files in the Root.
 fn views(root: &Path) -> i64 {
-    let database = rusqlite::Connection::open(root.join("storage.sqlite3")).unwrap();
+    let database = rusqlite::Connection::open(root.join(dokime_storage::EVIDENCE).join(dokime_storage::DATABASE)).unwrap();
     database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'view/%'", [], |row| row.get(0)).unwrap()
 }
 
