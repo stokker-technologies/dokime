@@ -65,6 +65,15 @@ pub fn plugin_metadata(declarations: &harmos_protocol::model::Declarations) -> O
     Metadata::decode(section.payload.as_slice()).ok()
 }
 
+/// What a Message Calls a Plugin: Its Declared Label, Never Its Raw Identifier.
+pub fn plugin_label(entry: &harmos_protocol::host::PluginEntry) -> String {
+    let declarations = entry.description.as_ref().and_then(|description| description.declarations.as_ref());
+    match declarations.and_then(plugin_metadata) {
+        Some(metadata) if !metadata.label.is_empty() => format!("Plugin {}", metadata.label),
+        _ => "Its Plugin".into(),
+    }
+}
+
 pub(crate) fn from_label(label: String) -> Metadata {
     let mut identifier = String::new();
     for word in label.split(|character: char| !character.is_alphanumeric()).filter(|word| !word.is_empty()) {

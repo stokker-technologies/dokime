@@ -62,7 +62,7 @@ pub fn replace<T: ReflectMessage + Default + Clone>(
         let (current, _) = read::<T>(context, key)?;
         return Ok((current, revision, receipt));
     }
-    Err(Error::Conflict(format!("Set {key}: Refresh Its Revision Before Saving")))
+    Err(Error::Conflict("Save Setting: Refresh Its Revision Before Saving".into()))
 }
 
 /* === Private Functions === */

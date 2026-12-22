@@ -180,7 +180,7 @@ impl Notes {
                         this.session.update(cx, |s, cx| s.invalidate(Change::Runtime, cx))
                     }
                     Err(e) => {
-                        editor.error = Some(if e.message().contains("Is Closed or Sealed") {
+                        editor.error = Some(if e.message().contains("Is Sealed") {
                             "This execution is closed. Add notes to an open execution.".into()
                         } else if e.code() == tonic::Code::Aborted {
                             "This note changed. Reopen it to edit the latest version.".into()

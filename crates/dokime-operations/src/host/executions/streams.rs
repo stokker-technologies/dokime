@@ -102,7 +102,7 @@ fn unready(stream: &str, declaring: Option<&PluginEntry>) -> Error {
     let Some(plugin) = declaring else {
         return Error::Precondition(format!("Capture Execution Stream {stream}: Install or Enable the Plugin That Declares It"));
     };
-    let label = plugin.description.as_ref().map_or(plugin.name.as_str(), |description| description.id.as_str());
+    let label = dokime_protocol::model::plugin_label(plugin);
     let state = match PluginState::try_from(plugin.state) {
         Ok(PluginState::Connecting) => "Is Starting",
         Ok(PluginState::Offline) => "Is Reconnecting",
@@ -110,7 +110,7 @@ fn unready(stream: &str, declaring: Option<&PluginEntry>) -> Error {
         _ => "Failed",
     };
     let cause = plugin.failure.as_ref().map(|failure| format!(" ({})", failure.message)).unwrap_or_default();
-    Error::Precondition(format!("Capture Execution Stream {stream}: Plugin {label} {state}{cause}; Start the Run Once It Is Ready"))
+    Error::Precondition(format!("Capture Execution Stream {stream}: {label} {state}{cause}; Start the Run Once It Is Ready"))
 }
 
 /* === Tests === */
@@ -153,7 +153,7 @@ mod tests {
         let Err(error) = resolve(&template, &plugins, &["host.wifi_rssi".into()]) else { panic!("Refuse an Unready Owner") };
         assert_eq!(
             error.to_string(),
-            "Capture Execution Stream host.wifi_rssi: Plugin host Failed (plugin connection closed); Start the Run Once It Is Ready"
+            "Capture Execution Stream host.wifi_rssi: Its Plugin Failed (plugin connection closed); Start the Run Once It Is Ready"
         );
         let Err(error) = resolve(&template, &[], &["host.wifi_rssi".into()]) else { panic!("Refuse an Undeclared Stream") };
         assert!(error.to_string().ends_with("Install or Enable the Plugin That Declares It"));

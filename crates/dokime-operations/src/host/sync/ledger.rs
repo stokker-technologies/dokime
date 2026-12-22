@@ -410,7 +410,8 @@ async fn apply(context: &Context, entry: &Entry) -> Result<Applied> {
             if crate::host::cycles::stored::get(context, cycle).await?.is_none() && !entry.value.is_empty() {
                 let shared = CycleSummary::decode(entry.value.as_slice())?;
                 if shared.cycle_id != *cycle {
-                    return Err(Error::Invalid(format!("Sync: Cycle {cycle} Arrived Under Another Identity")));
+                    tracing::warn!(cycle, arrived = %shared.cycle_id, "Sync: Cycle Arrived Under Another Identity");
+                    return Err(Error::Invalid("Sync: A Cycle Arrived Under Another Identity".into()));
                 }
                 let summary = CycleSummary {
                     status: dokime_protocol::host::CycleStatus::Ready as i32,
@@ -448,7 +449,8 @@ async fn apply(context: &Context, entry: &Entry) -> Result<Applied> {
             let shared = SharedCase::decode(entry.value.as_slice())?;
             let planned = PlannedCase::decode(shared.payload.as_slice())?;
             if planned.case_id != *case {
-                return Err(Error::Invalid(format!("Sync: Case {case} Arrived Under Another Identity")));
+                tracing::warn!(case, arrived = %planned.case_id, "Sync: Case Arrived Under Another Identity");
+                return Err(Error::Invalid("Sync: A Case Arrived Under Another Identity".into()));
             }
             crate::host::cases::storage::adopt(context, &shared.cycle, &planned).await?;
             Ok(Applied::Done)

@@ -105,7 +105,7 @@ impl Store {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })
             .optional()?
-            .ok_or_else(|| Error::NotFound(format!("Inspect Execution: Select an Existing Execution {execution}")))?;
+            .ok_or_else(|| Error::NotFound("Inspect Execution: Select an Existing Execution".into()))?;
         let state = ExecutionState::stored(state)?;
         if state != ExecutionState::Sealed && !seal.is_empty() {
             return Err(Error::Invalid("Inspect Execution: Seal Does Not Match Evidence; Restore a Valid Backup".into()));
@@ -178,7 +178,7 @@ impl Store {
         for evidence in self.evidence_of_kinds(execution, &["step:start", "step:end"], frontier)? {
             boundary.observe(step, &evidence);
         }
-        let start = boundary.start.ok_or_else(|| Error::Invalid(format!("Read Step Statistics: Select a Started Step {step}")))?;
+        let start = boundary.start.ok_or_else(|| Error::Invalid("Read Step Statistics: Select a Started Step".into()))?;
         Ok((start, boundary.end.map(|end| end.saturating_sub(1)).unwrap_or(frontier)))
     }
 }

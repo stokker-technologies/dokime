@@ -92,7 +92,11 @@ impl Resources {
     pub fn failure(&self, scope: &str, reason: &dyn std::fmt::Display) -> impl Future<Output = Result<u64>> + Send + '_ {
         let reason = reason.to_string();
         let reason = if reason.trim().is_empty() {
-            format!("Run {scope}: It Failed Without a Reported Cause; Inspect the Host Log for This Execution")
+            tracing::warn!(execution = %self.execution, scope, "Failed Without a Reported Cause");
+            format!(
+                "Run {}: It Failed Without a Reported Cause; Inspect the Host Log for This Execution",
+                scope.split(':').next().unwrap_or_default()
+            )
         } else {
             reason
         };

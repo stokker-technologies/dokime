@@ -254,20 +254,20 @@ fn check_media(field: &Parameter, name: &str, media_type: &str) -> Result<()> {
 
 async fn fetch(context: &Context, plugin: &str, input: &FileValue) -> Result<FileReference> {
     let plugins = context.host.plugins().await?;
-    let declarations = plugins
-        .iter()
-        .find(|entry| entry.name == plugin)
+    let entry = plugins.iter().find(|entry| entry.name == plugin);
+    let label = entry.map_or_else(|| "Its Plugin".into(), dokime_protocol::model::plugin_label);
+    let declarations = entry
         .and_then(|entry| entry.description.as_ref()?.declarations.as_ref())
-        .ok_or_else(|| Error::Precondition(format!("Read Default: Connect Plugin {plugin}")))?;
+        .ok_or_else(|| Error::Precondition(format!("Read Default: Connect {label}, Which Declares the File")))?;
     let section = declarations
         .sections
         .iter()
         .find(|s| s.r#type == SECTION)
-        .ok_or_else(|| Error::Precondition(format!("Read Default: Register Files.Read on {plugin}")))?;
+        .ok_or_else(|| Error::Precondition(format!("Read Default: Register Files.Read on {label}")))?;
     let operation = FilesContribution::decode(section.payload.as_slice())?.read;
     if !declarations.operations.iter().any(|op| op.id == operation && op.visibility == harmos_protocol::model::Visibility::Protected as i32)
     {
-        return Err(Error::Invalid(format!("Read Default: Declare {operation} on {plugin}")));
+        return Err(Error::Invalid(format!("Read Default: Declare the Files.Read Operation of {label} as Protected")));
     }
     let metadata = FileMetadata {
         expected_length: Some(input.size_bytes),

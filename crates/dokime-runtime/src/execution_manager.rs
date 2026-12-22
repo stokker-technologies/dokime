@@ -197,13 +197,10 @@ impl ExecutionManager {
             .get()
             .and_then(Weak::upgrade)
             .ok_or_else(|| Error::Invalid("Start Execution: Assemble the Host Context".into()))?;
-        context
-            .host
-            .plugins()
-            .await?
-            .into_iter()
-            .find(|entry| entry.name == identifier)
-            .ok_or_else(|| Error::Invalid(format!("Start Execution: Connect Plugin {identifier}")))
+        context.host.plugins().await?.into_iter().find(|entry| entry.name == identifier).ok_or_else(|| {
+            tracing::warn!(plugin = identifier, "Start Execution: Plugin Not Connected");
+            Error::Invalid("Start Execution: Install or Enable Its Plugin".into())
+        })
     }
     pub(crate) async fn streams(
         &self, entry: &PluginEntry, streams: &[String],

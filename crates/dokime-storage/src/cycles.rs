@@ -45,7 +45,7 @@ impl Store {
     pub async fn seal_unstarted(&self, execution: &str, at: Timestamp) -> Result<()> {
         let cut = self.cut(execution)?;
         if cut.state != ExecutionState::Open || cut.frontier != 0 {
-            return Err(Error::Invalid(format!("Seal Execution {execution} as Not Run: Select Evidence That Has Never Started")));
+            return Err(Error::Invalid("Seal Execution as Not Run: Select Evidence That Has Never Started".into()));
         }
         self.close(
             execution,

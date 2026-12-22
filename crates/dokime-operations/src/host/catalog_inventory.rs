@@ -83,9 +83,17 @@ impl Inventory {
                 }
                 for record in dokime_protocol::model::RecordContracts::decode(section.payload.as_slice())?.records {
                     let id = record.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default();
-                    let descriptor = pool
-                        .get_message_by_name(&record.message)
-                        .ok_or_else(|| Error::Invalid(format!("Browse Record {id}: Rebuild Its Message Descriptors")))?;
+                    let descriptor = pool.get_message_by_name(&record.message).ok_or_else(|| {
+                        Error::Invalid(format!(
+                            "Browse {}: Rebuild Its Message Descriptors",
+                            record
+                                .metadata
+                                .as_ref()
+                                .map(|metadata| metadata.label.as_str())
+                                .filter(|label| !label.is_empty())
+                                .map_or_else(|| "a Record".into(), |label| format!("Record {label}"))
+                        ))
+                    })?;
                     let schema = dokime_protocol::host::RecordSchema {
                         record_type: id.clone(),
                         message_name: record.message,

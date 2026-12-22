@@ -103,7 +103,15 @@ pub(crate) async fn resolve(context: &Context, plan: &SelectionPlan) -> Result<C
         }
         let (plugin, suite) = matches[0];
         if suite.unavailable {
-            return Err(Error::Precondition(format!("Plan Selection: Start Plugin {plugin} So Its Suite Becomes Available")));
+            return Err(Error::Precondition(format!(
+                "Plan Selection: Start the Plugin of {} So It Becomes Available",
+                suite
+                    .metadata
+                    .as_ref()
+                    .map(|metadata| metadata.label.as_str())
+                    .filter(|label| !label.is_empty())
+                    .map_or_else(|| "the Suite".into(), |label| format!("Suite {label}"))
+            )));
         }
         let template = suite
             .templates

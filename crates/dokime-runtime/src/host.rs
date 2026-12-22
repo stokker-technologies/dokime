@@ -353,18 +353,16 @@ impl Host {
         Ok(Suites::decode(section.payload.as_slice())?)
     }
     pub fn description(&self, identifier: &str) -> Result<PluginDescription> {
-        let entry = lock(&self.plugins)?
-            .get(identifier)
-            .cloned()
-            .ok_or_else(|| Error::Invalid(format!("Inspect Plugin {identifier}: Discover Its Entry")))?;
-        let description = entry.description.ok_or_else(|| Error::Invalid(format!("Inspect Plugin {identifier}: Reconnect the Plugin")))?;
+        let entry =
+            lock(&self.plugins)?.get(identifier).cloned().ok_or_else(|| Error::Invalid("Inspect Plugin: Discover Its Entry".into()))?;
+        let description = entry.description.ok_or_else(|| Error::Invalid("Inspect Plugin: Reconnect the Plugin".into()))?;
         Ok(description)
     }
     pub fn entry_state(&self, identifier: &str) -> Result<PluginState> {
         let state = lock(&self.plugins)?
             .get(identifier)
             .map(|entry| entry.state)
-            .ok_or_else(|| Error::Invalid(format!("Read Plugin State {identifier}: Discover Its Entry")))?;
+            .ok_or_else(|| Error::Invalid("Read Plugin State: Discover Its Entry".into()))?;
         PluginState::try_from(state).map_err(|source| Error::Invalid(format!("Read Plugin State: {source}")))
     }
     pub async fn remove_plugin(&self, identifier: &str) -> Result<()> {
@@ -384,7 +382,7 @@ impl Host {
             .await?
             .into_iter()
             .find(|entry| entry.name == identifier)
-            .ok_or_else(|| Error::Invalid(format!("Remove Plugin {identifier}: Select Its Entry")))?;
+            .ok_or_else(|| Error::Invalid("Remove Plugin: Select Its Entry".into()))?;
         context
             .operations
             .call_protobuf::<Delete>(PluginsDeleteRequest {

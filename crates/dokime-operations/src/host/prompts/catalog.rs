@@ -75,7 +75,15 @@ pub(crate) async fn definitions(context: &Context) -> Result<Vec<Prompt>> {
                 if let Some(existing) = definitions.insert(id.clone(), definition.clone())
                     && existing != definition
                 {
-                    return Err(Error::Precondition(format!("Read Prompt {id}: Remove the Ambiguous Plugin Definition")));
+                    return Err(Error::Precondition(format!(
+                        "Read {}: Remove the Ambiguous Plugin Definition",
+                        definition
+                            .metadata
+                            .as_ref()
+                            .map(|metadata| metadata.label.as_str())
+                            .filter(|label| !label.is_empty())
+                            .map_or_else(|| "a Prompt".into(), |label| format!("Prompt {label}"))
+                    )));
                 }
             }
         }

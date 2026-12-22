@@ -122,9 +122,9 @@ pub(crate) async fn register(
 }
 
 pub(crate) async fn read(context: &Context, identifier: &str, cycle: Option<&str>) -> Result<PlannedCase> {
-    let (owner, case) = find(context, identifier).await?.ok_or_else(|| {
-        Error::NotFound(format!("Read Case {identifier}: Reload the Cycle and Register Its Template Before Running Again"))
-    })?;
+    let (owner, case) = find(context, identifier)
+        .await?
+        .ok_or_else(|| Error::NotFound("Read Case: Reload the Cycle and Register Its Template Before Running Again".into()))?;
     if cycle.is_some_and(|cycle| !owner.is_empty() && owner != cycle) {
         return Err(Error::Invalid("Read Case: Select a Case Registered for This Cycle".into()));
     }

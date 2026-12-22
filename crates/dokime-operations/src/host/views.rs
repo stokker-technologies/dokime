@@ -110,14 +110,15 @@ pub(crate) async fn resolve<T: Message + Default, F: Future<Output = Result<T>>>
         let position_matches = at.positions.len() == 1;
         let revision_matches = at.revisions.len() == 1 && at.revisions[0].name == name;
         if !position_matches || !revision_matches {
-            return Err(Error::Invalid(format!("Read {resource}: Supply Its Returned Cut")));
+            return Err(Error::Invalid("Read View: Supply Its Returned Cut".into()));
         }
         {
             let (reader, _cancellation) = store.read_session()?;
             reader.evidence_position(at.positions.first())?;
         }
         let Some(saved) = context.views.get(&format!("view:{name}:{}", hex(&at.revisions[0].revision))) else {
-            return Err(Error::Precondition(format!("Read {resource}: Retained View Is Unavailable; Resynchronize")));
+            tracing::debug!(resource, "Retained View Is Unavailable");
+            return Err(Error::Precondition("Read View: Retained View Is Unavailable; Resynchronize".into()));
         };
         return Ok((T::decode(&*saved)?, at.clone(), None));
     }

@@ -90,7 +90,7 @@ impl PromptManager {
                     })
                     .filter(|reason| !reason.is_empty())
                     .unwrap_or_else(|| "Start an Active Run".into());
-                return Err(Error::Invalid(format!("Wait for Execution Prompt {execution}: {reason}")));
+                return Err(Error::Invalid(format!("Wait for Prompt: {reason}")));
             }
             changed.await;
         }
