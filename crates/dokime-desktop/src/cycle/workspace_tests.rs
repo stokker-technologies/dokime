@@ -331,12 +331,14 @@ fn workspace_flow(cx: &mut TestAppContext) {
     let cycles = || runtime.block_on(super::sidebar::cycles(host.clone())).unwrap();
     assert_eq!(cycles().len(), 1);
     assert_eq!(cycles()[0].case_count, 0);
+    assert!(!cycles()[0].continue_automatically);
     act(handle, cx, |w, cx| {
         assert!(w.try_find("cases-to-add").is_none());
         field(w, cx, "Search Open Cycles", "no matching cycle");
         assert_eq!(w.find("finish").disabled(), Some(true));
         w.click("new-cycle", cx);
         field(w, cx, "Default · 20", "Plot Bench");
+        w.click(("flag", 1usize), cx);
         // One footer row: its primary action creates the cycle and adds the cases to it.
         assert!(w.try_find("create").is_none());
         assert_eq!(w.find("finish").label(), Some("Create and Add"));
