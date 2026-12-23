@@ -30,7 +30,7 @@ use arrow_array::{Array, StructArray, UInt64Array};
 use harmos_domain::message::postcard::Value;
 use prost::Message;
 use prost_types::{
-    DescriptorProto, FieldDescriptorProto, MessageOptions,
+    DescriptorProto, FieldDescriptorProto, MessageOptions, OneofDescriptorProto,
     field_descriptor_proto::{Label, Type},
 };
 use rusqlite::Connection;
@@ -2081,6 +2081,100 @@ async fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()>
     expected.push((base + 4, 4, 1_030, 9, "d".to_owned()));
     expected.push((base + 5, 5, 1_040, 10, "e".to_owned()));
     assert_eq!(observed(reopened.sample_window(window(saved))?), expected);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn interval_batches_keep_absent_optional_values_absent() -> Result<()> {
+    #[derive(Clone, PartialEq, Message)]
+    struct Point {
+        #[prost(uint64, tag = "1")]
+        x: u64,
+    }
+    #[derive(Clone, PartialEq, Message)]
+    struct OptionalRow {
+        #[prost(uint64, optional, tag = "1")]
+        value: Option<u64>,
+
+        #[prost(string, optional, tag = "2")]
+        label: Option<String>,
+
+        #[prost(double, optional, tag = "3")]
+        ratio: Option<f64>,
+
+        #[prost(bytes = "vec", optional, tag = "4")]
+        raw: Option<Vec<u8>>,
+
+        #[prost(message, optional, tag = "5")]
+        point: Option<Point>,
+    }
+
+    // Declare a Row Whose Every Field Is Optional
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    let file = &mut catalog.types.as_mut().unwrap().file[0];
+    let x = file.message_type[0].field[0].clone();
+    let row = &mut file.message_type[0];
+    for (name, number, kind) in [("ratio", 3, Type::Double), ("raw", 4, Type::Bytes), ("point", 5, Type::Message)] {
+        row.field.push(FieldDescriptorProto {
+            name: Some(name.into()),
+            number: Some(number),
+            label: Some(Label::Optional as i32),
+            r#type: Some(kind as i32),
+            type_name: (kind == Type::Message).then(|| ".fixture.Point".into()),
+            ..Default::default()
+        });
+    }
+    for (index, field) in row.field.iter_mut().enumerate() {
+        field.proto3_optional = Some(true);
+        field.oneof_index = Some(index as i32);
+        row.oneof_decl.push(OneofDescriptorProto {
+            name: Some(format!("_{}", field.name())),
+            ..Default::default()
+        });
+    }
+    file.message_type.push(DescriptorProto {
+        name: Some("Point".into()),
+        field: vec![FieldDescriptorProto { name: Some("x".into()), ..x }],
+        ..Default::default()
+    });
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    store.open_stream("execution", "readings")?;
+
+    // One Batch Holds a Full Sample, One of Zeros and One Without Any Value, Each Behind Its Presence Byte
+    let mut batch = Vec::new();
+    1_000_i64.write(&mut batch);
+    10_u64.write(&mut batch);
+    3_u64.write(&mut batch);
+    1_u8.write(&mut batch);
+    vec![Some(7_u64), Some(0), None].write(&mut batch);
+    vec![Some("a".to_owned()), Some(String::new()), None].write(&mut batch);
+    vec![Some(0.5_f64), Some(0.0), None].write(&mut batch);
+    vec![Some(vec![0_u8, 255]), Some(vec![]), None].write(&mut batch);
+    vec![Some(9_u64), Some(0), None].write(&mut batch);
+    assert_eq!(store.append_intervals("execution", "readings", &[&batch], 1).await?, 3);
+    store.flush().await?;
+
+    // Values Read Back as Written, and an Absent One Is Null, Never Zero
+    let cut = store.cut("execution")?;
+    let samples = store.sample_page("execution", "readings", 0, cut.frontier, NonZeroUsize::new(8).unwrap())?;
+    let rows = samples.iter().map(|sample| OptionalRow::decode(sample.row.as_slice())).collect::<result::Result<Vec<_>, _>>()?;
+    let filled = |value: u64, label: &str, ratio, raw: &[u8], x| OptionalRow {
+        value: Some(value),
+        label: Some(label.into()),
+        ratio: Some(ratio),
+        raw: Some(raw.into()),
+        point: Some(Point { x }),
+    };
+    assert_eq!(rows[..2], [filled(7, "a", 0.5, &[0, 255], 9), filled(0, "", 0.0, &[], 0)]);
+    assert_eq!((rows[2].value, &rows[2].label, rows[2].ratio, &rows[2].raw), (None, &None, None, &None));
+    for field in ["value", "ratio", "point.x"] {
+        let field = FieldReference::new("readings").field(field);
+        assert_eq!(store.document_value(&cut, &field.count())?.kind, Some(value::Kind::Integer(2)));
+    }
     Ok(())
 }
 
