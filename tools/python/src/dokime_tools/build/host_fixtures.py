@@ -177,7 +177,7 @@ def build(profile: str, language: str = "auto", fixture: str | None = None) -> N
     # The release preset keeps it within the bundle bound.
     if "cpp" in languages:
         subprocess.run(
-            ["mise", "-C", "sdk/cpp", "run", "build", "--", "--preset", "release", "--target", "dokime_client"],
+            ["mise", "-C", "sdk/cpp", "run", "build", "--", "--preset", "release", "--target", "dokime_testing"],
             cwd=root,
             check=True,
             creationflags=spawn_flags(),

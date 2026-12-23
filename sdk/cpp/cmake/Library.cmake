@@ -153,5 +153,11 @@ add_library(Dokime::Client ALIAS dokime_client)
 set_target_properties(dokime_client PROPERTIES EXPORT_NAME Client)
 target_link_libraries(dokime_client PUBLIC dokime_plugin dokime_client_protocol PRIVATE OpenSSL::Crypto)
 target_compile_options(dokime_client PRIVATE ${DOKIME_CXX_WARNINGS})
+# The Host a Test Starts Stays Out of Programs That Only Use the Client.
+add_library(dokime_testing STATIC src/testing.cpp)
+add_library(Dokime::Testing ALIAS dokime_testing)
+set_target_properties(dokime_testing PROPERTIES EXPORT_NAME Testing)
+target_link_libraries(dokime_testing PUBLIC dokime_client)
+target_compile_options(dokime_testing PRIVATE ${DOKIME_CXX_WARNINGS})
 
 target_compile_definitions(dokime_client PRIVATE DOKIME_SDK_VERSION="${DokimeCpp_VERSION}")

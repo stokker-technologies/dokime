@@ -196,7 +196,7 @@ def package(directory: Path, environment: dict[str, str]) -> Path:
 
     built = libraries()
     run(
-        ["cmake", "--build", str(directory), "--target", "dokime_client"],
+        ["cmake", "--build", str(directory), "--target", "dokime_testing"],
         action="Verify C++ SDK Build",
         cwd=ROOT / "sdk/cpp",
         env=environment,
