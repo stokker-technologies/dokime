@@ -162,7 +162,8 @@ fn page(r: Saved, index: usize) -> AnyView {
         let sections = s.sections(r);
         if sections.contains(&Section::StepsAndCriteria) {
             content.push(section("Steps & Criteria", "Step durations and evaluation results in execution order.", move || {
-                table(&["Name", "Result", "Duration", "Details"], s.steps(r))
+                let (columns, rows) = s.steps(r);
+                table(&columns, rows)
             }));
         }
         if executions.iter().any(|e| e.prompts.iter().any(|p| !p.prompts.is_empty())) {
@@ -222,6 +223,8 @@ pub fn quantity(value: &Quantity) -> AnyView {
     let spans = value.spans().iter().map(|span| {
         if span.unit {
             view! {<span class="unit">{span.text.clone()}</span>}.into_any()
+        } else if span.verbatim {
+            span.text.clone().into_any()
         } else {
             format::compact_decimal(&span.text).into_any()
         }
@@ -296,7 +299,12 @@ fn table<V: Into<Quantity>>(head: &[&str], rows: Vec<Vec<V>>) -> AnyView {
     }
     let headings = head.iter().map(|h| view! {<th>{h.to_string()}</th>}).collect_view();
     let rows: Vec<Vec<Quantity>> = rows.into_iter().map(|row| row.into_iter().map(Into::into).collect()).collect();
-    let body = paged(rows.len(), head.len(), move |i| {
+    let columns = head.len();
+    let body = paged(rows.len(), columns, move |i| {
+        // A Row of One Cell Under Several Columns Says More About the Row Above.
+        if let ([note], true) = (&rows[i][..], columns > 1) {
+            return view! {<tr><td class="note" colspan=columns>{quantity(note)}</td></tr>}.into_any();
+        }
         view! {<tr>{rows[i].iter().map(|v|view!{<td title=v.to_string()>{quantity(v)}</td>}).collect_view()}</tr>}.into_any()
     });
     view! {<div class="card"><table><thead><tr>{headings}</tr></thead><tbody>{body}</tbody></table></div>}.into_any()

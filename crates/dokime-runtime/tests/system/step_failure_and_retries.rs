@@ -111,23 +111,10 @@ fn step_failure_and_retries() -> Result<(), Box<dyn Error>> {
                 assert_eq!(result.counts.verdict, Some(if failures == 1 { ResultStatus::Passed } else { ResultStatus::Failed }));
                 if failures == 1 {
                     let reads = snapshot.evidence.iter().filter(|evidence| evidence.kind == "read:statistics").collect::<Vec<_>>();
-                    assert_eq!(reads.len(), 3);
+                    assert_eq!(reads.len(), 1);
                     let Some(Kind::PluginRun(run)) = snapshot.execution.origin.as_ref().unwrap().kind.as_ref() else { unreachable!() };
-                    let operation = &run.test_case.as_ref().unwrap().criteria[0].operation;
-                    assert!(reads.iter().all(|evidence| &evidence.operation == operation));
+                    assert_eq!(reads[0].operation, run.test_case.as_ref().unwrap().criteria[0].operation);
                     let read = StatisticsRead::decode(reads[0].payload.as_slice())?;
-                    let repeated = StatisticsRead::decode(reads[1].payload.as_slice())?;
-                    let mut latest = StatisticsRead::decode(reads[2].payload.as_slice())?;
-                    assert_eq!((read.after, read.through), (repeated.after, repeated.through));
-                    assert_eq!(read.response, repeated.response);
-                    assert_eq!(repeated.request.as_ref().unwrap().at, read.response.as_ref().unwrap().resolved_at);
-                    assert_eq!((latest.after, latest.through), (read.after, read.through));
-                    let first_cut = read.response.as_ref().unwrap().resolved_at.as_ref().unwrap();
-                    let latest_cut = latest.response.as_ref().unwrap().resolved_at.as_ref().unwrap();
-                    assert_eq!(latest_cut.positions[0].history, first_cut.positions[0].history);
-                    assert!(latest_cut.positions[0].sequence > first_cut.positions[0].sequence);
-                    latest.response.as_mut().unwrap().resolved_at = Some(first_cut.clone());
-                    assert_eq!(latest.response, read.response);
                     assert_eq!(read.request.as_ref().unwrap().step, "execution.execution.capture.measure");
                     let positions = snapshot
                         .samples

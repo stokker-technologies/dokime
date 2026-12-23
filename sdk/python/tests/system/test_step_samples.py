@@ -21,7 +21,7 @@ from typing import Any, Protocol, cast
 
 # Third Party Imports
 # Local Imports
-from dokime_sdk import Client, Plugin, Suite, operations
+from dokime_sdk import Client, Plugin, ResultStatus, Suite, operations
 from dokime_sdk._generated.proto.host.v1.documents_pb2 import DocumentScope
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import CapturedRecordSelection
 from dokime_sdk._generated.proto.model.v1.evidence_pb2 import SEVERITY_WARNING, EvidenceScope, Window
@@ -35,6 +35,8 @@ from dokime_sdk.templates import Context, Document, Field, Observer, Section, St
 # === Constants === #
 
 LONG = 100_000
+# Beyond What a Float Holds Exactly.
+PULSES = 2**62 + 1
 START = datetime(2027, 1, 1, tzinfo=UTC)
 
 # === Types === #
@@ -46,6 +48,10 @@ class Waveform(Stream):
     voltage: Field[float] = Field("Voltage", unit="V")
     clipped: Field[bool | None] = Field("Clipped", default=None)
     current: Field[float | None] = Field("Current", unit="A", default=None)
+
+
+class Meter(Stream):
+    pulses: Field[int] = Field("Pulses")
 
 
 class Rail(Stream):
@@ -69,13 +75,20 @@ class RailObserver(Observer):
 class Scope(TestTemplate):
     """Its Only Stream Is Written by Its Steps, So No Plugin Is Ever Asked to Sample."""
 
-    streams = (Waveform, Spare)
+    streams = (Waveform, Meter, Spare)
     execution_document = Document("Evidence", sections=[Section("Scope", cards=[TimeSeries(y=Waveform.voltage)])])
 
     @step("Acquire")
     async def acquire(self, ctx: Context) -> None:
         owner = cast(ScopePlugin, ctx.plugin)
         await ctx.sample(Waveform, [])
+        try:
+            await ctx.statistics(Waveform.voltage, step=self.acquire)
+        except OperationError as error:
+            owner.refused.append(str(error))
+        await ctx.sample(Meter, [Meter(pulses=PULSES), Meter(pulses=PULSES + 2)], interval=1)
+        owner.statistics.append(await ctx.statistics(Meter.pulses))
+        owner.counts = [await ctx.samples(stream).count() for stream in (Waveform, Meter)]
         rows = [Waveform(voltage=1.0), Waveform(voltage=2.0, clipped=True), Waveform(voltage=6.0)]
         await ctx.sample(Waveform, rows, interval=0.001, start=START)
         owner.statistics.append(await ctx.statistics(Waveform.voltage))
@@ -105,7 +118,8 @@ class Scope(TestTemplate):
 
     @criterion("Every Row Is Read")
     async def complete(self, ctx: Context) -> bool:
-        return (await ctx.statistics(Waveform.voltage)).count == 203
+        steps = [await ctx.samples(Waveform, step=step).count() for step in (self.acquire, self.repeat)]
+        return steps == [3, 200] and await ctx.samples(Waveform).count() == 203
 
 
 class Burst(TestTemplate):
@@ -149,6 +163,7 @@ class ScopePlugin(Plugin):
         self.entered, self.proceed = asyncio.Event(), asyncio.Event()
         self.refused: list[str] = []
         self.statistics: list[Any] = []
+        self.counts: list[int] = []
         self.elapsed: list[float] = []
 
 
@@ -175,13 +190,19 @@ class StepSamplesStory(unittest.IsolatedAsyncioTestCase):
         cycle = await self.client.cycle(label="Step Samples")
         execution = await cycle.execution((await self.client.cases.create(Scope))[0])
         await execution.start()
-        await self.plugin.entered.wait()
+        # A Hang Guard: a Step That Fails Before It Says So Would Leave This Waiting Forever.
+        await asyncio.wait_for(self.plugin.entered.wait(), 60)
 
         # Follow the First Call's Rows While Its Step Still Runs, Then Let the Second Step Write More.
         live = execution.samples(Waveform).follow()
         rows = [await anext(live) for _ in range(3)]
         self.assertEqual([row.value for row in rows], [Waveform(voltage=1.0), Waveform(voltage=2.0, clipped=True), Waveform(voltage=6.0)])
-        self.assertEqual((self.plugin.statistics[0].count, self.plugin.statistics[0].max), (3, 6.0))
+        # While the Run Is Open, Whole Numbers Read Exactly, and a Stream Without Samples Counts None.
+        pulses, voltage = self.plugin.statistics
+        self.assertEqual((pulses.min, pulses.last, pulses.sum), (PULSES, PULSES + 2, 2 * PULSES + 2))
+        self.assertEqual((voltage.count, voltage.max), (3, 6.0))
+        self.assertEqual(self.plugin.counts, [0, 2])
+        self.assertIn("voltage Has No Values in Step acquire", self.plugin.refused.pop(0))
         self.plugin.proceed.set()
         self.assertEqual((await anext(live)).value.voltage, 3.0)
         await live.aclose()
@@ -193,7 +214,7 @@ class StepSamplesStory(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Start at or After Its Last Sample, at 2027-01-01T00:00:00.002Z, Not at 2027-01-01T00:00:00Z", self.plugin.refused[3])
 
         # Without a Start, a Second Call Follows the First by One Interval Instead of Overlapping It.
-        await execution.seal()
+        self.assertEqual((await execution.seal()).status, ResultStatus.PASSED)
         sealed = await execution.samples(Waveform).collect()
         self.assertEqual(len(sealed), 203)
         times = [row.timestamp_ns for row in sealed]

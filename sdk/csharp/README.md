@@ -95,10 +95,10 @@ public sealed class LoadTestTemplate : TestTemplate<LoadParameters>
   }
 
   [Criterion("Voltage Within Limit")]
-  public async Task<bool> WithinLimit(Context context)
+  public async Task<Check> WithinLimit(Context context)
   {
     var voltage = await context.StatisticsAsync(Rail.Field(row => row.Voltage), step: Sweep);
-    return voltage.Min is double minimum && minimum >= Parameters.Minimum;
+    return new Check("Lowest Voltage", voltage.Min) { Min = Parameters.Minimum, Unit = "V" };
   }
 }
 ```
@@ -125,9 +125,18 @@ tiles and tables read them. A label on the plot itself wins.
   one that is cut short keeps the samples already accepted, and a retried step adds its samples after
   those of the failed attempt. A run that ends without a row in such a stream logs a warning that names
   it. `TimeSpan` and `DateTimeOffset` count in steps of 100 ns.
+- **Statistics**: `StatisticsAsync` takes a declared field and returns numbers of its type, so a `ulong` counter
+  stays exact, and `Sum` is `Int128` or `UInt128` for whole numbers; the mean, deviation, median and
+  percentiles are `double`. A field without values is refused; `await context.Samples<Rail>().CountAsync()` answers
+  whether there are any. Anything calculated from a field has no statistics.
 - **Parameters**: a property's initializer is its default. A `required` property has none, and
   a nullable one may be left out. `Sweep = new[] { 12.0, 24.0 }` expands into one case per value.
   A file shipped with the plugin is `File.Shipped("assets/project.xml")`.
+- **Checks**: a criterion returns a `Task<bool>`, a `Task<Check>` or a `Task<Check[]>`. A check takes
+  `Min` and `Max`, or `EqualTo` as in `new Check("Firmware", version) { EqualTo = "1.4.2" }`. Dokime judges
+  each one and shows its value beside its limits in the app and the report; the criterion passes when every
+  check does. Limits are inclusive, numbers compare exactly and a value that is not a number fails. An empty
+  list, or a check without a limit, is an error, as is a criterion that throws.
 - **Cases**: a case runs every declared step and criterion in order. When the parameters decide
   what runs, override `Materialize` and return the `Case`; whatever it leaves out stays as declared.
 

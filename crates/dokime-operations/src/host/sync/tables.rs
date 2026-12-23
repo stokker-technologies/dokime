@@ -43,7 +43,7 @@ use dokime_protocol::host::{
     CriterionStatus, CyclesGetRequest, ExecutionOutcome, ExecutionParameterSet, ExecutionsGetRequest, ExecutionsParametersRequest,
     ExecutionsStepsRequest, ResultStatus, StepStatus, execution_outcome,
 };
-use dokime_protocol::model::{Termination, value};
+use dokime_protocol::model::{Termination, Value, value};
 use dokime_storage::{ExecutionCut, Store, frozen_schemas};
 
 /* === Constants === */
@@ -317,6 +317,24 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<Part>> {
             ("evaluated_at", stamp()),
         ],
     );
+    // What Each Criterion Judged, One Row per Check.
+    let mut checks = Table::new(
+        "checks",
+        &["execution_id", "criterion_id", "ordinal"],
+        &[
+            ("execution_id", DataType::Utf8),
+            ("criterion_id", DataType::Utf8),
+            ("ordinal", DataType::Int64),
+            ("label", DataType::Utf8),
+            ("passed", DataType::Boolean),
+            ("number", DataType::Float64),
+            ("text", DataType::Utf8),
+            ("min", DataType::Float64),
+            ("max", DataType::Float64),
+            ("equals", DataType::Utf8),
+            ("unit", DataType::Utf8),
+        ],
+    );
     for criterion in read.criteria {
         let passed = match criterion.status() {
             CriterionStatus::Passed => Some(true),
@@ -332,6 +350,25 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<Part>> {
             Cell::Flag(passed),
             time(criterion.evaluated_at),
         ]);
+        for (ordinal, judged) in criterion.checks.into_iter().enumerate() {
+            let check = judged.check.unwrap_or_default();
+            let read = |value: Option<Value>| scalar(value.and_then(|value| value.kind));
+            let (number, value) = read(check.value);
+            let (equal, equals) = read(check.equals);
+            checks.push(vec![
+                text(execution),
+                text(&metadata.identifier),
+                count(ordinal as u64),
+                text(&check.label),
+                Cell::Flag(Some(judged.passed)),
+                Cell::Number(number),
+                Cell::Text(value),
+                Cell::Number(read(check.min).0),
+                Cell::Number(read(check.max).0),
+                Cell::Text(equals.or(equal.map(|equal| equal.to_string()))),
+                text(&check.unit),
+            ]);
+        }
     }
 
     // Each Document's Layout, for a Store That Draws Reports to Lay Them Out Over These Tables.
@@ -342,7 +379,7 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<Part>> {
     }
 
     let mut parts = Vec::new();
-    for table in [executions, cycles, steps, parameters, criteria, reports] {
+    for table in [executions, cycles, steps, parameters, criteria, checks, reports] {
         let name = format!("{execution}-{}", table.name);
         parts.extend(table.part(name)?);
     }

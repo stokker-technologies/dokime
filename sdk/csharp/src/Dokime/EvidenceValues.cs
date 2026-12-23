@@ -22,12 +22,38 @@ public sealed record Rational(BigInteger Numerator, BigInteger Denominator)
     };
   }
 }
-public sealed record Statistics(ulong Count, object? Min, object? Max, object? Mean, double Stddev, object? Median,
-  object? P05, object? P95, object? P99, object? First, object? Last, object? Sum)
+/// <summary>One field's values summarized; what the field itself holds keeps its type, so a whole number stays exact.</summary>
+/// <remarks><c>Median</c> and the percentiles are exact when a step is named; over a whole run that is still open they are
+/// estimates within one histogram bin.</remarks>
+public sealed record Statistics<T>(ulong Count, T Min, T Max, T First, T Last, double Mean, double Stddev, double Median, double P05, double P95,
+  double P99) where T : struct, INumber<T>
 {
-  internal static Statistics FromWire(Clients.Statistics value) => new(value.Count, Scalars.Optional(value.Min), Scalars.Optional(value.Max),
-    Scalars.Optional(value.Mean), value.Stddev, Scalars.Optional(value.Median), Scalars.Optional(value.P05), Scalars.Optional(value.P95),
-    Scalars.Optional(value.P99), Scalars.Optional(value.First), Scalars.Optional(value.Last), Scalars.Optional(value.Sum));
+  private readonly Value sum = new();
+
+  internal TTotal Total<TTotal>() where TTotal : struct, INumber<TTotal> => Number<TTotal>(sum);
+
+  internal Statistics(Clients.Statistics value) : this(value.Count, Number<T>(value.Min), Number<T>(value.Max), Number<T>(value.First),
+    Number<T>(value.Last), Number<double>(value.Mean), value.Stddev, Number<double>(value.Median), Number<double>(value.P05),
+    Number<double>(value.P95), Number<double>(value.P99)) => sum = value.Sum;
+
+  private static TNumber Number<TNumber>(Value value) where TNumber : struct, INumber<TNumber>
+  {
+    switch (value.KindCase)
+    {
+      case Value.KindOneofCase.Number:
+        return TNumber.CreateChecked(value.Number);
+      case Value.KindOneofCase.Integer:
+        return TNumber.CreateChecked(value.Integer);
+      case Value.KindOneofCase.UnsignedInteger:
+        return TNumber.CreateChecked(value.UnsignedInteger);
+      case Value.KindOneofCase.Exact:
+        var numerator = BigInteger.Parse(value.Exact.Numerator, CultureInfo.InvariantCulture) * (value.Exact.Negative ? -1 : 1);
+        var denominator = BigInteger.Parse(value.Exact.Denominator, CultureInfo.InvariantCulture);
+        return denominator.IsOne ? TNumber.CreateChecked(numerator) : TNumber.CreateChecked((double)numerator / (double)denominator);
+      default:
+        throw new InvalidOperationException("Read Statistics: Missing Payload");
+    }
+  }
 }
 
 public sealed record RecordRow<T>(string Identifier, ulong Sequence, long TimestampNs, long ReceivedAtNs, string RecordType,

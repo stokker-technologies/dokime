@@ -59,7 +59,14 @@ namespace Dokime;
             "YRIcCglvcGVyYXRpb24YAiABKAlSCW9wZXJhdGlvbhIeCgpyZXBlYXRhYmxl",
             "GAMgASgIUgpyZXBlYXRhYmxlImAKCUNyaXRlcmlvbhI1CghtZXRhZGF0YRgB",
             "IAEoCzIZLmRva2ltZS5tb2RlbC52MS5NZXRhZGF0YVIIbWV0YWRhdGESHAoJ",
-            "b3BlcmF0aW9uGAIgASgJUglvcGVyYXRpb24iYgoWRXhlY3V0aW9uUHJvZ3Jl",
+            "b3BlcmF0aW9uGAIgASgJUglvcGVyYXRpb24i7AEKDkNyaXRlcmlvbkNoZWNr",
+            "EhQKBWxhYmVsGAEgASgJUgVsYWJlbBIsCgV2YWx1ZRgCIAEoCzIWLmRva2lt",
+            "ZS5tb2RlbC52MS5WYWx1ZVIFdmFsdWUSKAoDbWluGAMgASgLMhYuZG9raW1l",
+            "Lm1vZGVsLnYxLlZhbHVlUgNtaW4SKAoDbWF4GAQgASgLMhYuZG9raW1lLm1v",
+            "ZGVsLnYxLlZhbHVlUgNtYXgSLgoGZXF1YWxzGAUgASgLMhYuZG9raW1lLm1v",
+            "ZGVsLnYxLlZhbHVlUgZlcXVhbHMSEgoEdW5pdBgGIAEoCVIEdW5pdCJKCg9D",
+            "cml0ZXJpb25DaGVja3MSNwoGY2hlY2tzGAEgAygLMh8uZG9raW1lLm1vZGVs",
+            "LnYxLkNyaXRlcmlvbkNoZWNrUgZjaGVja3MiYgoWRXhlY3V0aW9uUHJvZ3Jl",
             "c3NWYWx1ZRIcCgljb21wbGV0ZWQYASABKARSCWNvbXBsZXRlZBIUCgV0b3Rh",
             "bBgCIAEoBFIFdG90YWwSFAoFbGFiZWwYAyABKAlSBWxhYmVsKrIBCgtUZXJt",
             "aW5hdGlvbhIbChdURVJNSU5BVElPTl9VTlNQRUNJRklFRBAAEhkKFVRFUk1J",
@@ -78,6 +85,8 @@ namespace Dokime;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Provenance), global::Dokime.Provenance.Parser, new[]{ "Host", "Seal", "ImportedAt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Step), global::Dokime.Step.Parser, new[]{ "Metadata", "Operation", "Repeatable" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Criterion), global::Dokime.Criterion.Parser, new[]{ "Metadata", "Operation" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.CriterionCheck), global::Dokime.CriterionCheck.Parser, new[]{ "Label", "Value", "Min", "Max", "Equals_", "Unit" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.CriterionChecks), global::Dokime.CriterionChecks.Parser, new[]{ "Checks" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ExecutionProgressValue), global::Dokime.ExecutionProgressValue.Parser, new[]{ "Completed", "Total", "Label" }, null, null, null, null)
           }));
     }
@@ -2563,6 +2572,612 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class CriterionCheck : pb::IMessage<CriterionCheck>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<CriterionCheck> _parser = new pb::MessageParser<CriterionCheck>(() => new CriterionCheck());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<CriterionCheck> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Dokime.ExecutionReflection.Descriptor.MessageTypes[8]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public CriterionCheck() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public CriterionCheck(CriterionCheck other) : this() {
+      label_ = other.label_;
+      value_ = other.value_ != null ? other.value_.Clone() : null;
+      min_ = other.min_ != null ? other.min_.Clone() : null;
+      max_ = other.max_ != null ? other.max_.Clone() : null;
+      equals_ = other.equals_ != null ? other.equals_.Clone() : null;
+      unit_ = other.unit_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public CriterionCheck Clone() {
+      return new CriterionCheck(this);
+    }
+
+    /// <summary>Field number for the "label" field.</summary>
+    public const int LabelFieldNumber = 1;
+    private string label_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Label {
+      get { return label_; }
+      set {
+        label_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "value" field.</summary>
+    public const int ValueFieldNumber = 2;
+    private global::Dokime.Value value_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.Value Value {
+      get { return value_; }
+      set {
+        value_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "min" field.</summary>
+    public const int MinFieldNumber = 3;
+    private global::Dokime.Value min_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.Value Min {
+      get { return min_; }
+      set {
+        min_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "max" field.</summary>
+    public const int MaxFieldNumber = 4;
+    private global::Dokime.Value max_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.Value Max {
+      get { return max_; }
+      set {
+        max_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "equals" field.</summary>
+    public const int Equals_FieldNumber = 5;
+    private global::Dokime.Value equals_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.Value Equals_ {
+      get { return equals_; }
+      set {
+        equals_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "unit" field.</summary>
+    public const int UnitFieldNumber = 6;
+    private string unit_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Unit {
+      get { return unit_; }
+      set {
+        unit_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as CriterionCheck);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(CriterionCheck other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Label != other.Label) return false;
+      if (!object.Equals(Value, other.Value)) return false;
+      if (!object.Equals(Min, other.Min)) return false;
+      if (!object.Equals(Max, other.Max)) return false;
+      if (!object.Equals(Equals_, other.Equals_)) return false;
+      if (Unit != other.Unit) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Label.Length != 0) hash ^= Label.GetHashCode();
+      if (value_ != null) hash ^= Value.GetHashCode();
+      if (min_ != null) hash ^= Min.GetHashCode();
+      if (max_ != null) hash ^= Max.GetHashCode();
+      if (equals_ != null) hash ^= Equals_.GetHashCode();
+      if (Unit.Length != 0) hash ^= Unit.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Label.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(Label);
+      }
+      if (value_ != null) {
+        output.WriteRawTag(18);
+        output.WriteMessage(Value);
+      }
+      if (min_ != null) {
+        output.WriteRawTag(26);
+        output.WriteMessage(Min);
+      }
+      if (max_ != null) {
+        output.WriteRawTag(34);
+        output.WriteMessage(Max);
+      }
+      if (equals_ != null) {
+        output.WriteRawTag(42);
+        output.WriteMessage(Equals_);
+      }
+      if (Unit.Length != 0) {
+        output.WriteRawTag(50);
+        output.WriteString(Unit);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Label.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(Label);
+      }
+      if (value_ != null) {
+        output.WriteRawTag(18);
+        output.WriteMessage(Value);
+      }
+      if (min_ != null) {
+        output.WriteRawTag(26);
+        output.WriteMessage(Min);
+      }
+      if (max_ != null) {
+        output.WriteRawTag(34);
+        output.WriteMessage(Max);
+      }
+      if (equals_ != null) {
+        output.WriteRawTag(42);
+        output.WriteMessage(Equals_);
+      }
+      if (Unit.Length != 0) {
+        output.WriteRawTag(50);
+        output.WriteString(Unit);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Label.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Label);
+      }
+      if (value_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Value);
+      }
+      if (min_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Min);
+      }
+      if (max_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Max);
+      }
+      if (equals_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Equals_);
+      }
+      if (Unit.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Unit);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(CriterionCheck other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Label.Length != 0) {
+        Label = other.Label;
+      }
+      if (other.value_ != null) {
+        if (value_ == null) {
+          Value = new global::Dokime.Value();
+        }
+        Value.MergeFrom(other.Value);
+      }
+      if (other.min_ != null) {
+        if (min_ == null) {
+          Min = new global::Dokime.Value();
+        }
+        Min.MergeFrom(other.Min);
+      }
+      if (other.max_ != null) {
+        if (max_ == null) {
+          Max = new global::Dokime.Value();
+        }
+        Max.MergeFrom(other.Max);
+      }
+      if (other.equals_ != null) {
+        if (equals_ == null) {
+          Equals_ = new global::Dokime.Value();
+        }
+        Equals_.MergeFrom(other.Equals_);
+      }
+      if (other.Unit.Length != 0) {
+        Unit = other.Unit;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            Label = input.ReadString();
+            break;
+          }
+          case 18: {
+            if (value_ == null) {
+              Value = new global::Dokime.Value();
+            }
+            input.ReadMessage(Value);
+            break;
+          }
+          case 26: {
+            if (min_ == null) {
+              Min = new global::Dokime.Value();
+            }
+            input.ReadMessage(Min);
+            break;
+          }
+          case 34: {
+            if (max_ == null) {
+              Max = new global::Dokime.Value();
+            }
+            input.ReadMessage(Max);
+            break;
+          }
+          case 42: {
+            if (equals_ == null) {
+              Equals_ = new global::Dokime.Value();
+            }
+            input.ReadMessage(Equals_);
+            break;
+          }
+          case 50: {
+            Unit = input.ReadString();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            Label = input.ReadString();
+            break;
+          }
+          case 18: {
+            if (value_ == null) {
+              Value = new global::Dokime.Value();
+            }
+            input.ReadMessage(Value);
+            break;
+          }
+          case 26: {
+            if (min_ == null) {
+              Min = new global::Dokime.Value();
+            }
+            input.ReadMessage(Min);
+            break;
+          }
+          case 34: {
+            if (max_ == null) {
+              Max = new global::Dokime.Value();
+            }
+            input.ReadMessage(Max);
+            break;
+          }
+          case 42: {
+            if (equals_ == null) {
+              Equals_ = new global::Dokime.Value();
+            }
+            input.ReadMessage(Equals_);
+            break;
+          }
+          case 50: {
+            Unit = input.ReadString();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class CriterionChecks : pb::IMessage<CriterionChecks>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<CriterionChecks> _parser = new pb::MessageParser<CriterionChecks>(() => new CriterionChecks());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<CriterionChecks> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Dokime.ExecutionReflection.Descriptor.MessageTypes[9]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public CriterionChecks() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public CriterionChecks(CriterionChecks other) : this() {
+      checks_ = other.checks_.Clone();
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public CriterionChecks Clone() {
+      return new CriterionChecks(this);
+    }
+
+    /// <summary>Field number for the "checks" field.</summary>
+    public const int ChecksFieldNumber = 1;
+    private static readonly pb::FieldCodec<global::Dokime.CriterionCheck> _repeated_checks_codec
+        = pb::FieldCodec.ForMessage(10, global::Dokime.CriterionCheck.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.CriterionCheck> checks_ = new pbc::RepeatedField<global::Dokime.CriterionCheck>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Dokime.CriterionCheck> Checks {
+      get { return checks_; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as CriterionChecks);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(CriterionChecks other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if(!checks_.Equals(other.checks_)) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      hash ^= checks_.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      checks_.WriteTo(output, _repeated_checks_codec);
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      checks_.WriteTo(ref output, _repeated_checks_codec);
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      size += checks_.CalculateSize(_repeated_checks_codec);
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(CriterionChecks other) {
+      if (other == null) {
+        return;
+      }
+      checks_.Add(other.checks_);
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            checks_.AddEntriesFrom(input, _repeated_checks_codec);
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            checks_.AddEntriesFrom(ref input, _repeated_checks_codec);
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ExecutionProgressValue : pb::IMessage<ExecutionProgressValue>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
@@ -2577,7 +3192,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.ExecutionReflection.Descriptor.MessageTypes[8]; }
+      get { return global::Dokime.ExecutionReflection.Descriptor.MessageTypes[10]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

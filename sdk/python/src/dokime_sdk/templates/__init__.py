@@ -32,6 +32,7 @@ from . import _captures, _context, _documents, _observers, _plots
 
 Window = plugin.Window
 Case = _authoring.Case
+Check = _authoring.Check
 Criterion = _authoring.Criterion
 PromptDeclaration = _authoring.PromptDeclaration
 Record = _rows.Record
@@ -58,6 +59,7 @@ TextObserver = _observers.TextObserver
 Termination = _values.Termination
 Context = _context.Context
 RecordsQuery = _evidence.RecordsQuery
+SamplesSelection = _evidence.SamplesSelection
 SamplesQuery = _evidence.SamplesQuery
 RecordRow = _values.RecordRow
 SampleRow = _values.SampleRow
@@ -80,6 +82,7 @@ BarArrangement = _plots.BarArrangement
 ColorScale = _plots.ColorScale
 ContourRender = _plots.ContourRender
 Expression = _expressions.Expression
+FieldExpression = _expressions.FieldExpression
 Plot = _plots.Plot
 PlotStyle = _plots.PlotStyle
 Reduction = _plots.Reduction

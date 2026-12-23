@@ -283,6 +283,17 @@ template <class T> T read(const std::string &payload) {
 }
 } // namespace detail
 
+namespace detail {
+template <class V> struct Present {
+  using Type = V;
+};
+template <class V> struct Present<std::optional<V>> {
+  using Type = V;
+};
+/// A Field That May Be Missing Is Typed as the Value It Holds When Present.
+template <class V> using FieldOf = documents::FieldExpression<typename Present<V>::Type>;
+} // namespace detail
+
 /// A stream a template or observer names: `Rail::stream()`, or what `Rail::named(...)` returns.
 struct AnyStream {
   std::string label;
@@ -302,21 +313,21 @@ struct AnyRecord {
 
 template <class T> struct StreamType : AnyStream {
   /// This stream's own field, as in `channel.field(&Rail::voltage)`.
-  template <class V> documents::Expression field(V T::*member) const {
+  template <class V> detail::FieldOf<V> field(V T::*member) const {
     const auto &contract = shape->field(member);
     auto value = documents::field(identifier, contract.identifier());
     value.title = contract.label();
-    return value;
+    return detail::FieldOf<V>(std::move(value));
   }
 };
 template <class T> struct RecordType : AnyRecord {
   /// This record's own field, as in `point.field(&LoadPoint::voltage)`.
-  template <class V> documents::Expression field(V T::*member) const {
+  template <class V> detail::FieldOf<V> field(V T::*member) const {
     const auto &contract = shape->field(member);
     dokime::detail::payloads::DataExpression message;
     message.mutable_record()->set_identifier(identifier);
     message.mutable_record()->set_field(contract.identifier());
-    return documents::Expression(std::move(message), contract.label());
+    return detail::FieldOf<V>(documents::Expression(std::move(message), contract.label()));
   }
 };
 
@@ -338,7 +349,7 @@ template <class T> struct Stream {
     return {{std::move(label), std::move(identifier), &detail::shape<T>()}};
   }
   /// One field for plots, tiles and queries, as in `Rail::field(&Rail::voltage)`.
-  template <class V> static documents::Expression field(V T::*member) {
+  template <class V> static detail::FieldOf<V> field(V T::*member) {
     return stream().field(member);
   }
 };
@@ -353,7 +364,7 @@ template <class T> struct Record {
     return {{std::move(label), std::move(identifier), &detail::shape<T>()}};
   }
   /// One field for plots, tiles and queries, as in `LoadPoint::field(&LoadPoint::voltage)`.
-  template <class V> static documents::Expression field(V T::*member) {
+  template <class V> static detail::FieldOf<V> field(V T::*member) {
     return record().field(member);
   }
 };

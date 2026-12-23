@@ -141,7 +141,10 @@ impl Observer for OutputObserver {
 `type Streams = (Output, Option<Fan>, Vec<Channel>)` feeds several streams from one read.
 Refer to fields as `Output::voltage()`, filter with `Fault::code().eq(3_u64)` and align with
 `Output::voltage().at(Fault::record(), Duration::from_millis(500))`.
-`Output::named("Channel 2", "channel_2")` declares the same fields again.
+`Output::named("Channel 2", "channel_2")` declares the same fields again. An optional document
+slot takes a field with `.into()`, as in `x: Some(Output::voltage().into())`. Summarize one field with
+`ctx.statistics(Output::voltage()).step(apply).read().await?`, refused while the field has no values;
+`ctx.samples(Output::stream()).count().await?` answers whether there are any.
 
 Templates, steps, criteria, prompts, suites, plugins and operations are structs
 with public fields, filled with struct literals over a `new`/`of` default. A template's
@@ -171,6 +174,11 @@ Plugin {
 }
 .run()
 ```
+
+A criterion returns the checks it judged, each with its value, inclusive limits and unit, so the app and the
+report show how close a run came. Return a `bool` only when there is no value to show:
+`Ok(Check { max: Some(20.0.into()), unit: "mV".into(), ..Check::new("Ripple", ripple) })`, a `Vec` for several.
+Python returns `Check("Ripple", ripple, max=20.0, unit="mV")` or a list.
 
 Handlers read `ctx.parameters::<LoadParameters>()?` and write `ctx.record(Fault { code: 3 }).await?`.
 Create cases with one value each: `client.cases().create::<T>([LoadParameters { .. }])`, or `[()]`
@@ -212,7 +220,10 @@ observers, which bring their own streams and records, `records` lists the record
 handlers write, and `streams` only streams no listed observer writes. A step that reads many
 samples at once, such as an oscilloscope trace, writes them with
 `await ctx.sample(Trace, {"voltage": volts}, interval=1e-6)` to a stream in `streams` that no
-observer feeds; never store such data as records. Keep execution
+observer feeds; never store such data as records. Summarize one field with
+`await ctx.statistics(Output.voltage, step=self.apply)`: `min`, `max`, `first`, `last` and `sum` keep the
+field's type, the rest are floats, and a field without values is refused. Use
+`await ctx.samples(Output).count()` where a stream may be empty. Keep execution
 resources on the template instance and close them explicitly in cleanup. Keep unique
 evidence definitions with the owning template and share only definitions used by
 several templates.
@@ -346,6 +357,9 @@ with `.At(typeof(Fault), TimeSpan.FromSeconds(0.5))`. `Output.Named("Channel 2",
 same fields again. Create observers inside the `Observers` property, since every sampling period opens its own;
 derive from `WindowObserver<T>` for fast streams. A step writes samples it read at once with
 `await context.SampleAsync(rows, interval: ...)`, to a stream in `Streams` that no observer feeds.
+`await context.StatisticsAsync(Output.Field(row => row.Voltage), step: Apply)` returns numbers of the field's
+type and is refused while the field has no values; `await context.Samples<Output>().CountAsync()` answers
+whether there are any.
 Documents are records with init properties, label first:
 
 ```csharp
@@ -367,7 +381,9 @@ struct that leaves one out is refused. Rows, observers, parameters and templates
 `dokime::templates`; document values are aggregates in `dokime::documents`. A template
 lists its `steps`, `criteria`, `observers`, `records` and `prompts`, and `streams` only
 for streams none of its observers feed; a step writes one that nothing feeds with
-`ctx.sample(rows, {.interval = ...})`. A plugin takes a `PluginContents` aggregate
+`ctx.sample(rows, {.interval = ...})`. `ctx.statistics(Supply::field(&Supply::voltage)).max` is a
+number of the field's type, refused while the field has no values; `ctx.samples<Supply>().count()`
+answers whether there are any. A plugin takes a `PluginContents` aggregate
 (`suites`, `lanes`, `operations`, `settings`, `resources`, `secrets`, `failure`).
 Keep execution benches behind their device interface and explicit cleanup.
 

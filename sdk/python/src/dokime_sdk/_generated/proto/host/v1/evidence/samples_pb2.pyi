@@ -121,6 +121,24 @@ class SamplesAppendResponse(_message.Message, metaclass=GeneratedProtocolMessage
     def __init__(self, start_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 @final
+class SamplesCountRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    EXECUTION_FIELD_NUMBER: _ClassVar[int]
+    STREAM_FIELD_NUMBER: _ClassVar[int]
+    STEP_FIELD_NUMBER: _ClassVar[int]
+    execution: str
+    stream: str
+    step: str
+    def __init__(self, execution: _Optional[str] = ..., stream: _Optional[str] = ..., step: _Optional[str] = ...) -> None: ...
+
+@final
+class SamplesCountResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    COUNT_FIELD_NUMBER: _ClassVar[int]
+    count: int
+    def __init__(self, count: _Optional[int] = ...) -> None: ...
+
+@final
 class TelemetrySample(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     PAYLOAD_FIELD_NUMBER: _ClassVar[int]

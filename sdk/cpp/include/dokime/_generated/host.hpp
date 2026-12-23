@@ -10,6 +10,7 @@ enum class HostOperation {
   EvidenceRecordsList,
   EvidenceRecordsAppend,
   EvidenceSamplesAppend,
+  EvidenceSamplesCount,
   EvidenceTraceabilityGet,
   EvidenceTraceabilitySet,
   EvidenceStatistics,
@@ -84,6 +85,9 @@ struct HostEvidenceRecordsAppendOptions {
 struct HostEvidenceSamplesAppendOptions {
   std::optional<::google::protobuf::Timestamp> start_at;
   std::optional<std::string> request_id;
+  std::optional<::harmos::OperationPolicy> policy;
+};
+struct HostEvidenceSamplesCountOptions {
   std::optional<::harmos::OperationPolicy> policy;
 };
 struct HostEvidenceTraceabilityGetOptions {
@@ -347,8 +351,10 @@ struct HostEvidenceSamplesResource {
   Context context;
   HostEvidenceSamplesResource(Context context_value) : context(context_value) {}
   ::google::protobuf::Timestamp append(const std::string &execution, const std::string &stream, const std::uint64_t &interval_ns,
-                                       const std::uint64_t &count, const std::uint64_t &remaining, const std::string &columns,
+                                       const std::uint64_t &count_value, const std::uint64_t &remaining, const std::string &columns,
                                        HostEvidenceSamplesAppendOptions options = {});
+  std::uint64_t count(const std::string &execution, const std::string &stream, const std::string &step,
+                      HostEvidenceSamplesCountOptions options = {});
 };
 struct HostEvidenceRecordsResource {
   Context context;

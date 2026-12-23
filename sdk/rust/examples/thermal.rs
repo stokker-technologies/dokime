@@ -22,12 +22,12 @@ use std::time::Duration;
 
 // Local Imports
 use dokime::RetryPolicy;
+use dokime::Severity;
 use dokime::documents::{Document, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::prelude::*;
-use dokime::templates::{Case, Context, Materializer, SampleTimes};
+use dokime::templates::{Case, Check, Context, Materializer, SampleTimes};
 use dokime::{Setting, SettingKind};
-use dokime::{Severity, value};
 
 /* === Constants === */
 
@@ -308,17 +308,20 @@ fn counter(window: &Window) -> Result<Vec<Counter>> {
     Ok(vec![Counter { value: 1_152_921_504_606_847_975 }; samples])
 }
 
-async fn within_limit(ctx: &Context) -> Result<bool> {
-    let stats = ctx
-        .statistics(Temperature::celsius())
-        .step(hold)
-        .read()
-        .await?
-        .ok_or_else(|| Error::Invalid("Read Statistics: Missing Payload".into()))?;
-    let closed = ctx.records(Door::record()).step(hold).last_or_none().await?.is_some_and(|door| door.closed);
-    Ok(stats.count > 0
-        && matches!(stats.max.as_ref().and_then(|value| value.kind.as_ref()), Some(value::Kind::Number(value)) if *value <= ctx.get::<Bench>()?.limit)
-        && closed)
+async fn within_limit(ctx: &Context) -> Result<Vec<Check>> {
+    let stats = ctx.statistics(Temperature::celsius()).step(hold).read().await?;
+    let door = ctx.records(Door::record()).step(hold).last().await?;
+    Ok(vec![
+        Check {
+            max: Some(ctx.get::<Bench>()?.limit.into()),
+            unit: "°C".into(),
+            ..Check::new("Peak Temperature", stats.max)
+        },
+        Check {
+            equals: Some(true.into()),
+            ..Check::new("Door Closed", door.closed)
+        },
+    ])
 }
 
 async fn cleanup(ctx: &Context) -> Result<()> {

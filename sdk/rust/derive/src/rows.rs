@@ -20,7 +20,7 @@
 // Third Party Imports
 use proc_macro2::{Ident, TokenStream};
 use quote::quote;
-use syn::{DeriveInput, Visibility};
+use syn::{DeriveInput, Type, Visibility};
 
 // Local Imports
 use crate::message::Kind;
@@ -40,6 +40,8 @@ pub struct Described {
     pub name: String,
     pub label: String,
     pub unit: String,
+    /// The Type of a Present Value: an Optional Field Holds What Its Option Does.
+    pub value: Type,
     pub column: TokenStream,
 }
 
@@ -89,14 +91,24 @@ impl Declaration {
                 }
             }
         };
-        let accessors = self.fields.iter().map(|Described { ident, visibility, name, label, unit, .. }| {
-            let doc = if unit.is_empty() { label.clone() } else { format!("{label} [{unit}]") };
-            quote! {
-                #[doc = #doc]
-                #[allow(dead_code)]
-                #visibility fn #ident() -> #sdk::DataExpression { <Self as #sdk::Row>::reference(#name) }
-            }
-        });
+        let accessors = self.fields.iter().map(
+            |Described {
+                 ident,
+                 visibility,
+                 name,
+                 label,
+                 unit,
+                 value,
+                 ..
+             }| {
+                let doc = if unit.is_empty() { label.clone() } else { format!("{label} [{unit}]") };
+                quote! {
+                    #[doc = #doc]
+                    #[allow(dead_code)]
+                    #visibility fn #ident() -> #sdk::templates::FieldExpression<#value> { <Self as #sdk::Row>::reference(#name) }
+                }
+            },
+        );
         quote! {
             impl #sdk::Row for #name {
                 const IDENTIFIER: Option<&'static str> = #identifier;

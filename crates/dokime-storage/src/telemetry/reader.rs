@@ -131,6 +131,42 @@ impl Store {
         }
         Ok(0)
     }
+    /// The Saved Samples of a Stream in `(after, through]`: Whole Chunks Count From the Catalog, and Only a Chunk the
+    /// Selection Cuts Is Read.
+    pub fn sample_count(&self, execution: &str, stream: &str, after: u64, through: u64) -> Result<u64> {
+        let selection = BatchSelection {
+            execution,
+            stream,
+            after,
+            through,
+            start_ns: i64::MIN,
+            end_ns: i64::MAX,
+        };
+        let Some(read) = self.stream_read(selection, &[])? else { return Ok(0) };
+        let chunks = {
+            let connection = self.reader()?;
+            let file = self.stream_file(&connection, execution, stream)?;
+            connection
+                .prepare_cached("SELECT first,last,rows FROM arrow_chunks WHERE file=?1 AND first<=?3 AND last>?2")?
+                .query_map(params![file, after as i64, read.through.min(i64::MAX as u64) as i64], |row| {
+                    Ok((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64, row.get::<_, i64>(2)? as u64))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        let mut count = 0;
+        for (first, last, rows) in chunks {
+            if first > after && last <= read.through {
+                count += rows;
+                continue;
+            }
+            let (low, high) = (after.max(first - 1), read.through.min(last));
+            self.window(&read, low, high, (i64::MIN, i64::MAX), &mut |batch| {
+                count += batch.num_rows() as u64;
+                Ok(true)
+            })?;
+        }
+        Ok(count)
+    }
     pub fn read_batches(
         &self, selection: BatchSelection<'_>, columns: &[String], mut read: impl FnMut(RecordBatch) -> Result<bool>,
     ) -> Result<()> {

@@ -60,6 +60,8 @@ pub use crate::wire::model::CardLayout;
 pub use crate::wire::model::ColorScale;
 pub use crate::wire::model::ContourRender;
 pub use crate::wire::model::Criterion;
+pub use crate::wire::model::CriterionCheck;
+pub use crate::wire::model::CriterionChecks;
 pub use crate::wire::model::DataExpression;
 pub use crate::wire::model::Document;
 pub use crate::wire::model::DocumentFilter;

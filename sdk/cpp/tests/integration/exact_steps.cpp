@@ -23,6 +23,7 @@
 
 // Local Imports
 #include "../support/plugin_host.hpp"
+#include "dokime/host/v1/evidence.pb.h"
 #include "dokime/host/v1/evidence/records.pb.h"
 #include "dokime/host/v1/evidence/samples.pb.h"
 #include "dokime/plugin.hpp"
@@ -110,6 +111,28 @@ TEST_CASE("Steps Sharing a Method Keep Their Own Arguments and Evidence") {
         *response.mutable_start_at() = parts.back().start_at();
       return response.SerializeAsString();
     }
+    if (child.operation() == "dokime.host.v1.evidence.Samples/Count") {
+      dokime::host::v1::evidence::SamplesCountResponse response;
+      response.set_count(2);
+      return response.SerializeAsString();
+    }
+    if (child.operation() == "dokime.host.v1.Evidence/Statistics") {
+      dokime::host::v1::EvidenceStatisticsResponse response;
+      auto *statistics = response.mutable_statistics();
+      if (!harmos::plugin::decode<dokime::host::v1::EvidenceStatisticsRequest>(child.payload()).step().empty())
+        return response.SerializeAsString();
+      statistics->set_count(2);
+      for (auto *whole : {statistics->mutable_min(), statistics->mutable_max(), statistics->mutable_first(), statistics->mutable_last()})
+        whole->set_unsigned_integer(UINT64_MAX);
+      statistics->mutable_sum()->mutable_exact()->set_numerator("36893488147419103230");
+      statistics->mutable_sum()->mutable_exact()->set_denominator("1");
+      for (auto *half : {statistics->mutable_mean(), statistics->mutable_median(), statistics->mutable_p05(), statistics->mutable_p95(),
+                         statistics->mutable_p99()}) {
+        half->mutable_exact()->set_numerator("7");
+        half->mutable_exact()->set_denominator("2");
+      }
+      return response.SerializeAsString();
+    }
     const auto request = harmos::plugin::decode<dokime::host::v1::evidence::RecordsListRequest>(child.payload());
     dokime::host::v1::evidence::RecordsListResponse response;
     response.mutable_last()->set_payload(stored.at(request.selection().scope().step_id()));
@@ -140,7 +163,13 @@ TEST_CASE("Steps Sharing a Method Keep Their Own Arguments and Evidence") {
   REQUIRE(sent == 200000);
   auto evaluate = run<CriteriaEvaluateRequest>(test_case);
   evaluate.set_criterion(test_case.criteria(0).metadata().identifier());
-  REQUIRE(host.invoke<CriteriaEvaluateResponse>(test_case.criteria(0).operation(), evaluate, "run").passed());
+  const auto answer = host.invoke<CriteriaEvaluateResponse>(test_case.criteria(0).operation(), evaluate, "run");
+  const auto &checks = answer.checks().checks();
+  REQUIRE(checks.size() == 4);
+  REQUIRE((checks[0].value().unsigned_integer() == 2 && checks[0].equals().integer() == 2 && !checks[0].has_max()));
+  REQUIRE((checks[1].label() == "Highest Energy" && checks[1].max().unsigned_integer() == UINT64_MAX && checks[1].unit() == "J"));
+  REQUIRE((checks[2].value().number() == 3.5 && checks[2].min().number() == 3.5));
+  REQUIRE((checks[3].value().text() == "4" && checks[3].equals().text() == "4"));
 
   // A Case the Template No Longer Builds Is Refused, as Are Steps It Cannot Run.
   test_case.mutable_steps()->RemoveLast();

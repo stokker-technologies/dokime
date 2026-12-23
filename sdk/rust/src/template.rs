@@ -46,6 +46,7 @@ use crate::{
 use crate::{Document, Metadata, Parameter, TestCase, TestCaseTemplate, Value};
 use dokime_protocol::plugin::{
     CriteriaEvaluateRequest, ExecutionsCleanupRequest, ExecutionsInitializeRequest, StepsExecuteRequest, TestCasesMaterializeRequest,
+    criteria_evaluate_response::Answer,
 };
 
 /* === Constants === */
@@ -90,7 +91,7 @@ pub struct Criterion {
     pub identifier: String,
     pub label: String,
     pub description: String,
-    pub handler: Action<bool>,
+    pub handler: Action<Answer>,
     pub policy: Option<OperationPolicy>,
     pub replay_safe: bool,
 }
@@ -184,7 +185,7 @@ pub(crate) struct Procedure {
 pub(crate) struct BoundCase {
     pub message: TestCase,
     pub steps: Vec<Member<()>>,
-    pub criteria: Vec<Member<bool>>,
+    pub criteria: Vec<Member<Answer>>,
 }
 
 pub(crate) struct Member<T> {
@@ -468,31 +469,31 @@ impl Step {
 }
 
 impl Criterion {
-    pub fn new<H>(label: impl Into<String>, handler: H) -> Self
+    /// `handler` answers pass or fail as a `bool`, or returns what it judged as one [`Check`](crate::templates::Check) or a list.
+    pub fn new<H, V>(label: impl Into<String>, handler: H) -> Self
     where
-        H: for<'a> AsyncFn(&'a Context) -> Result<bool> + Send + Sync + 'static,
+        H: for<'a> AsyncFn(&'a Context) -> Result<V> + Send + Sync + 'static,
+        V: Into<Answer> + 'static,
     {
-        Self {
-            identifier: code_name::<H>(false),
-            ..Self::of(label.into(), Handler::new(handler))
-        }
+        Self::of::<H>(label.into(), Handler::new(async move |context: &Context| Ok(handler(context).await?.into())))
     }
 
     /// A criterion whose handler takes `arguments` after the context, so several criteria share one handler.
-    pub fn with_arguments<H, A>(label: impl Into<String>, handler: H, arguments: A) -> Self
+    pub fn with_arguments<H, A, V>(label: impl Into<String>, handler: H, arguments: A) -> Self
     where
-        H: for<'a> AsyncFn(&'a Context, A) -> Result<bool> + Send + Sync + 'static,
+        H: for<'a> AsyncFn(&'a Context, A) -> Result<V> + Send + Sync + 'static,
         A: Clone + Send + Sync + 'static,
+        V: Into<Answer> + 'static,
     {
-        Self {
-            identifier: code_name::<H>(false),
-            ..Self::of(label.into(), Handler::with_arguments(handler, arguments))
-        }
+        let handler = async move |context: &Context, arguments: A| Ok(handler(context, arguments).await?.into());
+        Self::of::<H>(label.into(), Handler::with_arguments(handler, arguments))
     }
 
-    fn of(label: String, handler: Action<bool>) -> Self {
+    fn of<H: 'static>(label: String, mut handler: Action<Answer>) -> Self {
+        // The Author's Own Function Names the Criterion, Not the Closure Around It.
+        handler.function = function::<H>();
         Self {
-            identifier: String::new(),
+            identifier: code_name::<H>(false),
             label,
             description: String::new(),
             handler,
@@ -774,8 +775,8 @@ impl Composed {
                         .find(|criterion| criterion.identifier == request.criterion && criterion.operation == operation)
                         .ok_or_else(|| Error::Invalid("Criterion Does Not Match the Frozen Test Case".into()))?;
                     crate::inputs::prepare(&context).await?;
-                    let passed = criterion.handler.execute(&context).await?;
-                    Ok(Wire(CriteriaEvaluateResponse { passed }))
+                    let answer = Some(criterion.handler.execute(&context).await?);
+                    Ok(Wire(CriteriaEvaluateResponse { answer }))
                 },
             );
             let handler = operation::declared(handler, declared.policy.clone(), declared.replay_safe);

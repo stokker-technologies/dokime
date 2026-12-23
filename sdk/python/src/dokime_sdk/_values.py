@@ -156,19 +156,27 @@ class PromptAnswer:
 
 
 @dataclass(frozen=True)
-class Statistics:
+class Statistics[T]:
+    """One Field's Values Summarized; T Is the Field's Own Type, So a Whole Number Stays Exact at Any Size.
+
+    `median` and the percentiles are exact when a step is named; over a whole run that is still open they are
+    estimates within one histogram bin.
+    """
+
+    __type_params__: ClassVar[tuple[TypeVar, ...]]
+
     count: int
-    min: Scalar
-    max: Scalar
-    mean: Scalar
+    min: T
+    max: T
+    first: T
+    last: T
+    sum: T
+    mean: float
     stddev: float
-    median: Scalar
-    p05: Scalar
-    p95: Scalar
-    p99: Scalar
-    first: Scalar
-    last: Scalar
-    sum: Scalar
+    median: float
+    p05: float
+    p95: float
+    p99: float
 
 
 @dataclass(frozen=True)

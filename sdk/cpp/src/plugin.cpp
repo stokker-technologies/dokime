@@ -653,8 +653,25 @@ void Plugin::suite(Suite suite) {
               throw invalid_argument("Evaluate Criterion: Supply the Item Bound to This Operation");
             auto ctx =
                 execution_context(transport, request, id, state, procedure->bindings, "Evaluate Criterion", request.criterion(), plugin);
+            const auto answer = procedure->rebind(request.test_case()).criteria.at(request.criterion()).evaluate(ctx);
             CriteriaEvaluateResponse response;
-            response.set_passed(procedure->rebind(request.test_case()).criteria.at(request.criterion()).evaluate(ctx));
+            if (const auto *passed = std::get_if<bool>(&answer.value)) {
+              response.set_passed(*passed);
+              return response;
+            }
+            auto *checks = response.mutable_checks();
+            for (const auto &check : std::get<vector<templates::Check>>(answer.value)) {
+              auto *judged = checks->add_checks();
+              judged->set_label(check.label);
+              *judged->mutable_value() = detail::encode_scalar(check.value.scalar);
+              if (check.min)
+                *judged->mutable_min() = detail::encode_scalar(check.min->scalar);
+              if (check.max)
+                *judged->mutable_max() = detail::encode_scalar(check.max->scalar);
+              if (check.equals)
+                *judged->mutable_equals() = detail::encode_scalar(check.equals->scalar);
+              judged->set_unit(check.unit);
+            }
             return response;
           });
       declare(evaluation, criterion.policy, criterion.replay_safe);
@@ -749,6 +766,7 @@ Plugin &Plugin::context_operations() {
   registrar.add(HostOperation::EvidenceRecordsAppend);
   registrar.add(HostOperation::EvidenceRecordsList);
   registrar.add(HostOperation::EvidenceSamplesAppend);
+  registrar.add(HostOperation::EvidenceSamplesCount);
   registrar.add(HostOperation::EvidenceStatistics);
   registrar.add(HostOperation::ExecutionsProgressGet);
   registrar.add(HostOperation::ExecutionsProgressSet);

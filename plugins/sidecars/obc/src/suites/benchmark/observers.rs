@@ -23,11 +23,11 @@
 use crate::device::{Bench, Supply};
 use crate::records::charger;
 use crate::{settings, suites};
-use dokime::Result;
 use dokime::documents::Document;
 use dokime::operations;
 use dokime::plugin::{Criterion, Handler, ObserverType, Schedule, Step, Template, TemplateParameters, Window, WindowObserver};
 use dokime::templates::Context;
+use dokime::{Result, Stream};
 
 /* === Constants === */
 
@@ -131,7 +131,7 @@ async fn capture(ctx: &Context) -> Result<()> {
     suites::wait(ctx, &bench, samples).await
 }
 async fn captured(ctx: &Context) -> Result<bool> {
-    Ok(ctx.statistics(Computation::value()).read().await?.is_some_and(|statistics| statistics.count > 0))
+    Ok(ctx.samples(Computation::stream()).count().await? > 0)
 }
 async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.get::<Bench>()?.stop();

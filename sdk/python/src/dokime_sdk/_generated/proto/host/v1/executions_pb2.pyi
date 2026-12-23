@@ -657,12 +657,32 @@ class ExecutionCriterion(_message.Message, metaclass=GeneratedProtocolMessageTyp
     STATUS_FIELD_NUMBER: _ClassVar[int]
     EVALUATED_AT_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    CHECKS_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     ordinal: int
     status: CriterionStatus
     evaluated_at: _timestamp_pb2.Timestamp
     message: str
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., ordinal: _Optional[int] = ..., status: _Optional[_Union[CriterionStatus, str]] = ..., evaluated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., message: _Optional[str] = ...) -> None: ...
+    checks: _containers.RepeatedCompositeFieldContainer[JudgedCheck]
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., ordinal: _Optional[int] = ..., status: _Optional[_Union[CriterionStatus, str]] = ..., evaluated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., message: _Optional[str] = ..., checks: _Optional[_Iterable[_Union[JudgedCheck, _Mapping]]] = ...) -> None: ...
+
+@final
+class JudgedCheck(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    CHECK_FIELD_NUMBER: _ClassVar[int]
+    PASSED_FIELD_NUMBER: _ClassVar[int]
+    check: _execution_pb2.CriterionCheck
+    passed: bool
+    def __init__(self, check: _Optional[_Union[_execution_pb2.CriterionCheck, _Mapping]] = ..., passed: _Optional[bool] = ...) -> None: ...
+
+@final
+class CriterionVerdict(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    PASSED_FIELD_NUMBER: _ClassVar[int]
+    CHECKS_FIELD_NUMBER: _ClassVar[int]
+    passed: bool
+    checks: _containers.RepeatedCompositeFieldContainer[JudgedCheck]
+    def __init__(self, passed: _Optional[bool] = ..., checks: _Optional[_Iterable[_Union[JudgedCheck, _Mapping]]] = ...) -> None: ...
 
 @final
 class ExecutionWritable(_message.Message, metaclass=GeneratedProtocolMessageType):

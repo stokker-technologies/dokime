@@ -29,24 +29,27 @@ use prost_reflect::{DescriptorPool, DynamicMessage};
 use prost_types::{self, Timestamp};
 
 // Local Imports
+use crate::client::JudgedCheck;
 use crate::client::queries::Selector;
 use crate::columns;
 use crate::context::{Execution, Local, LocalHost, timestamp, timestamp_ns};
 use crate::operation::FutureResult;
-use crate::plugin::Window;
+use crate::plugin::{CriteriaEvaluateResponse, Window};
 use crate::rows::StreamType;
 use crate::stream::Sampler;
 use crate::template::{Names, Parts};
 use crate::wire::host::evidence::{
     CapturedRecord, LogsAppendRequest, LogsAppendResponse, RecordsAppendRequest, RecordsAppendResponse, RecordsListRequest,
-    RecordsListResponse, SamplesAppendRequest, SamplesAppendResponse,
+    RecordsListResponse, SamplesAppendRequest, SamplesAppendResponse, SamplesCountRequest, SamplesCountResponse,
 };
 use crate::wire::host::executions::{ProgressGetRequest, ProgressGetResponse, ProgressSetRequest, ProgressSetResponse};
 use crate::wire::host::{
     BackendEnvironmentRequest, BackendEnvironmentResponse, EvidenceStatisticsRequest, EvidenceStatisticsResponse, PromptsCreateRequest,
     PromptsCreateResponse, Statistics,
 };
-use crate::{Classification, Context, Error, ExecutionProgressValue, Origin, Parameters, PluginRun, Result, Severity, Termination};
+use crate::{
+    Classification, Context, Error, ExactNumber, ExecutionProgressValue, Origin, Parameters, PluginRun, Result, Severity, Termination,
+};
 use crate::{Value, origin, plugin::Plugin, value};
 use harmos_protocol::host::{TimeGetRequest, TimeGetResponse, TimeSleepRequest, TimeSleepResponse};
 
@@ -92,6 +95,8 @@ pub struct Report {
 pub struct Evaluated {
     pub criterion: String,
     pub passed: bool,
+    /// What it judged, each with its own verdict; none when it answered pass or fail alone.
+    pub checks: Vec<JudgedCheck>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -351,10 +356,13 @@ impl Harness {
         }
         if failure.is_none() {
             for criterion in &bound.criteria {
-                match criterion.handler.execute(&host.context("", 1)).await {
-                    Ok(passed) => evaluated.push(Evaluated {
+                let answer = criterion.handler.execute(&host.context("", 1)).await;
+                let verdict = answer.and_then(|answer| CriteriaEvaluateResponse { answer: Some(answer) }.verdict().map_err(Error::Invalid));
+                match verdict {
+                    Ok(verdict) => evaluated.push(Evaluated {
                         criterion: criterion.identifier.clone(),
-                        passed,
+                        passed: verdict.passed,
+                        checks: verdict.checks,
                     }),
                     Err(error) => {
                         failure = Some(error);
@@ -576,6 +584,12 @@ impl Memory {
                 let start_at = Some(timestamp(self.sample(request)?));
                 Ok(SamplesAppendResponse { start_at }.encode_to_vec())
             }
+            "dokime.host.v1.evidence.Samples/Count" => {
+                let request = SamplesCountRequest::decode(request.as_slice()).map_err(decode)?;
+                scoped(&request.execution)?;
+                let count = self.statistics(&request.stream, "", &request.step)?.count;
+                Ok(SamplesCountResponse { count }.encode_to_vec())
+            }
             "dokime.host.v1.evidence.Records/List" => {
                 let request = RecordsListRequest::decode(request.as_slice()).map_err(decode)?;
                 let step = request.selection.and_then(|selection| selection.scope).and_then(|scope| scope.step_id);
@@ -771,7 +785,7 @@ impl Memory {
         Ok(start_ns)
     }
 
-    // Count, Extremes, Mean, Sum, First and Last of One Numeric Field; Exact Ranks Need a Real Host.
+    // One Numeric Field Summarized as a Host Would.
     fn statistics(&self, stream: &str, field: &str, step: &str) -> Result<Statistics> {
         let state = self.state.lock().map_err(|_| poisoned())?;
         let samples =
@@ -804,8 +818,26 @@ impl Memory {
         statistics.max = values.iter().max_by(|left, right| left.0.total_cmp(&right.0)).map(|(_, value)| value.clone());
         statistics.first = values.first().map(|(_, value)| value.clone());
         statistics.last = values.last().map(|(_, value)| value.clone());
-        statistics.sum = Some(number(sum));
-        statistics.mean = Some(number(sum / values.len() as f64));
+        let whole = |value: &Value| match value.kind {
+            Some(value::Kind::Integer(number)) => Some(i128::from(number)),
+            Some(value::Kind::UnsignedInteger(number)) => Some(i128::from(number)),
+            _ => None,
+        };
+        statistics.sum = Some(match values.iter().map(|(_, value)| whole(value)).sum::<Option<i128>>() {
+            Some(total) => exact(total),
+            None => number(sum),
+        });
+        let mean = sum / values.len() as f64;
+        statistics.mean = Some(number(mean));
+        statistics.stddev = (values.iter().map(|(value, _)| (value - mean).powi(2)).sum::<f64>() / values.len() as f64).sqrt();
+        let mut ranked = values.iter().map(|(number, _)| *number).collect::<Vec<_>>();
+        ranked.sort_by(f64::total_cmp);
+        let rank = |fraction: f64| {
+            let at = fraction * (ranked.len() - 1) as f64;
+            let (low, high) = (ranked[at.floor() as usize], ranked[at.ceil() as usize]);
+            Some(number(low + (high - low) * at.fract()))
+        };
+        (statistics.median, statistics.p05, statistics.p95, statistics.p99) = (rank(0.5), rank(0.05), rank(0.95), rank(0.99));
         Ok(statistics)
     }
 }
@@ -837,6 +869,15 @@ fn scoped(execution: &str) -> Result<()> {
         return Err(Error::Invalid(format!("Testing Host: Select the Calling Execution, Not {execution}")));
     }
     Ok(())
+}
+
+fn exact(total: i128) -> Value {
+    let kind = value::Kind::Exact(ExactNumber {
+        negative: total < 0,
+        numerator: total.unsigned_abs().to_string(),
+        denominator: "1".into(),
+    });
+    Value { kind: Some(kind) }
 }
 
 /// A Number for the Arithmetic Beside the Value as Its Field Holds It.

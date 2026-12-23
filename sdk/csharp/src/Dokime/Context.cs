@@ -41,21 +41,32 @@ public sealed partial class Context : Dokime.Operations.Context
   /// <summary>The records of one of several steps a method runs, as in <c>context.Records&lt;LoadPoint&gt;(step: "channel_2")</c>.</summary>
   public RecordsQuery<T> Records<T>(string step, RecordType<T>? record = null) where T : Record<T> => new(this, Stored(record), Frozen(step));
 
-  /// <summary>Statistics over one captured field, as in <c>context.StatisticsAsync(Rail.Field(row => row.Voltage))</c>.</summary>
-  public Task<Statistics> StatisticsAsync(Documents.Expression field, CancellationToken cancellationToken = default) => SummarizeAsync(field, "", cancellationToken);
-  /// <summary>Statistics over the samples one step captured, as in <c>context.StatisticsAsync(field, step: Sweep)</c>.</summary>
-  public Task<Statistics> StatisticsAsync(Documents.Expression field, Delegate step, CancellationToken cancellationToken = default) => SummarizeAsync(field, Frozen(step), cancellationToken);
-  /// <summary>Statistics over one of several steps a method runs, as in <c>context.StatisticsAsync(field, step: "channel_2")</c>.</summary>
-  public Task<Statistics> StatisticsAsync(Documents.Expression field, string step, CancellationToken cancellationToken = default) => SummarizeAsync(field, Frozen(step), cancellationToken);
+  /// <summary>The samples this execution saved of one stream, as in <c>context.Samples&lt;Rail&gt;().CountAsync()</c>.</summary>
+  public SamplesSelection Samples<T>(StreamType<T>? stream = null) where T : Stream<T> => new(this, Stored(stream), "");
+  /// <summary>The samples one step captured, as in <c>context.Samples&lt;Rail&gt;(step: Sweep)</c>.</summary>
+  public SamplesSelection Samples<T>(Delegate step, StreamType<T>? stream = null) where T : Stream<T> => new(this, Stored(stream), Frozen(step));
+  /// <summary>The samples one of several steps a method runs captured, as in <c>context.Samples&lt;Rail&gt;(step: "channel_2")</c>.</summary>
+  public SamplesSelection Samples<T>(string step, StreamType<T>? stream = null) where T : Stream<T> => new(this, Stored(stream), Frozen(step));
 
-  private async Task<Statistics> SummarizeAsync(Documents.Expression field, string step, CancellationToken cancellationToken)
+  /// <summary>Statistics over one captured field, as in <c>context.StatisticsAsync(Rail.Field(row => row.Voltage))</c>.</summary>
+  /// <exception cref="InvalidOperationException">The field has no values; ask <c>Samples</c> for the count where a stream may be empty.</exception>
+  public Task<Statistics<T>> StatisticsAsync<T>(Documents.FieldExpression<T> field, CancellationToken cancellationToken = default) where T : struct, System.Numerics.INumber<T> => SummarizeAsync(field, "", cancellationToken);
+  /// <summary>Statistics over the samples one step captured, as in <c>context.StatisticsAsync(field, step: Sweep)</c>.</summary>
+  public Task<Statistics<T>> StatisticsAsync<T>(Documents.FieldExpression<T> field, Delegate step, CancellationToken cancellationToken = default) where T : struct, System.Numerics.INumber<T> => SummarizeAsync(field, Frozen(step), cancellationToken);
+  /// <summary>Statistics over one of several steps a method runs, as in <c>context.StatisticsAsync(field, step: "channel_2")</c>.</summary>
+  public Task<Statistics<T>> StatisticsAsync<T>(Documents.FieldExpression<T> field, string step, CancellationToken cancellationToken = default) where T : struct, System.Numerics.INumber<T> => SummarizeAsync(field, Frozen(step), cancellationToken);
+
+  private async Task<Statistics<T>> SummarizeAsync<T>(Documents.FieldExpression<T> field, string step, CancellationToken cancellationToken) where T : struct, System.Numerics.INumber<T>
   {
     var read = field.Message.Stream ?? throw new ArgumentException("Read Statistics: Pass a Stream's Field as Declared, Such as Rail.Field(row => row.Voltage)");
-    var stream = Plugin.Adapter.Names.Streams.GetValueOrDefault(read.Identifier, read.Identifier);
-    var reply = await Host.Evidence.Statistics(stream, [], new Dokime.Window(), [], read.Field, step, cancellationToken: cancellationToken);
-    return Statistics.FromWire(reply.Statistics);
+    var reply = await Host.Evidence.Statistics(Stored(read.Identifier), [], new Dokime.Window(), [], read.Field, step, cancellationToken: cancellationToken);
+    if (reply.Statistics.Count == 0)
+      throw new InvalidOperationException($"Read Statistics: {read.Identifier}.{read.Field} Has No Values{(step.Length > 0 ? $" in Step {step}" : "")}; Ask Samples(...).CountAsync() First Whether There Are Any");
+    return new(reply.Statistics);
   }
 
+  private string Stored(string stream) => Plugin.Adapter.Names.Streams.GetValueOrDefault(stream, stream);
+  private string Stored<T>(StreamType<T>? stream) where T : Stream<T> => Stored((stream ?? (StreamType)typeof(T)).Identifier);
   private string Frozen(string step) => FrozenCase.Step(Case.Message, template.Definition.Metadata.Identifier, step);
   private string Frozen(Delegate step) => FrozenCase.Step(Case.Message, template.Definition.Metadata.Identifier, step.Method.Name, template.Operation(step) ?? "");
 
@@ -87,6 +98,59 @@ public sealed partial class Context : Dokime.Operations.Context
   {
     var at = await new Harmos.Plugins.HostRoot(Transport).Time.Get(policy?.ToWire(), cancellationToken);
     await Host.Evidence.Logs.Append(Execution, severity, message, at, Client.Identity(null), policy?.ToWire(), cancellationToken);
+  }
+}
+
+/// <summary>The samples a running execution has saved of one stream, over the whole run or one step.</summary>
+public sealed class SamplesSelection
+{
+  private readonly Context context;
+  private readonly string stream;
+  private readonly string step;
+
+  internal SamplesSelection(Context context, string stream, string step)
+  {
+    this.context = context;
+    this.stream = stream;
+    this.step = step;
+  }
+
+  public Task<ulong> CountAsync(CancellationToken cancellationToken = default) =>
+    context.Host.Evidence.Samples.Count(context.Execution, stream, step, cancellationToken: cancellationToken);
+}
+
+/// <summary>The total of a field's values, 128 bits wide for whole numbers, so it stays exact however long the run.</summary>
+public static class StatisticsTotals
+{
+  extension(Statistics<int> statistics)
+  {
+    /// <summary>The exact total.</summary>
+    public Int128 Sum => statistics.Total<Int128>();
+  }
+  extension(Statistics<long> statistics)
+  {
+    /// <summary>The exact total.</summary>
+    public Int128 Sum => statistics.Total<Int128>();
+  }
+  extension(Statistics<uint> statistics)
+  {
+    /// <summary>The exact total.</summary>
+    public UInt128 Sum => statistics.Total<UInt128>();
+  }
+  extension(Statistics<ulong> statistics)
+  {
+    /// <summary>The exact total.</summary>
+    public UInt128 Sum => statistics.Total<UInt128>();
+  }
+  extension(Statistics<float> statistics)
+  {
+    /// <summary>The total.</summary>
+    public double Sum => statistics.Total<double>();
+  }
+  extension(Statistics<double> statistics)
+  {
+    /// <summary>The total.</summary>
+    public double Sum => statistics.Total<double>();
   }
 }
 

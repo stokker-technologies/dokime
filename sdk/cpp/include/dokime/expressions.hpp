@@ -183,6 +183,12 @@ inline Expression arithmetic(const Expression &left, ArithmeticOperator op, cons
 
 /* === Public Declarations === */
 
+/// One declared field, as `Rail::field(&Rail::voltage)` reads it; `T` is the type of a value it holds.
+/// Anything computed from it is a plain `Expression`.
+template <class T> struct FieldExpression : Expression {
+  explicit FieldExpression(Expression field) : Expression(std::move(field)) {}
+};
+
 /// A field of a stream named at run time; read a declared stream's field from its struct, as in `Rail::field(&Rail::voltage)`.
 inline Expression field(std::string stream, std::string name) {
   Expression value;

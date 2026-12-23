@@ -23,6 +23,7 @@
 
 using dokime::Plugin;
 using dokime::templates::Case;
+using dokime::templates::Check;
 using dokime::templates::Context;
 using dokime::templates::Criterion;
 using dokime::templates::Field;
@@ -53,6 +54,12 @@ struct Waveform : Stream<Waveform> {
   std::optional<bool> clipped{};
   static Row definition() {
     return {.fields = {Field::of<&Waveform::voltage>("Voltage", {.unit = "V"}), Field::of<&Waveform::clipped>("Clipped")}};
+  }
+};
+struct Meter : Stream<Meter> {
+  std::optional<std::uint64_t> energy{};
+  static Row definition() {
+    return {.fields = {Field::of<&Meter::energy>("Energy")}};
   }
 };
 struct ChannelsParameters {
@@ -89,7 +96,7 @@ public:
     context.sample(waveform, {.interval = std::chrono::microseconds(1)});
   }
   void other(Context &) {}
-  bool read_back(Context &context) {
+  vector<Check> read_back(Context &context) {
     refused(
         [&] {
           context.records<Reading, &ChannelsTestTemplate::measure>();
@@ -100,13 +107,30 @@ public:
           context.records<Reading>("channel_3");
         },
         "Select Step channel_3: Name a Step This Case Runs: channel_2, channel_4");
-    return context.records<Reading>("channel_4").last().channel == 4;
+    // Only the Bare Field Has Statistics, and They Have Its Type; an Empty One Is Refused, Though It Counts.
+    refused(
+        [&] {
+          context.statistics(Meter::field(&Meter::energy), "channel_2");
+        },
+        "Read Statistics: meter.energy Has No Values in Step channels.sweep.channels.channel_2; Ask samples().count() First Whether "
+        "There Are Any");
+    const auto energy = context.statistics(Meter::field(&Meter::energy));
+    static_assert(std::is_same_v<decltype(energy.max), std::uint64_t> && std::is_same_v<decltype(energy.sum()), std::uint64_t>);
+    refused(
+        [&] {
+          energy.sum();
+        },
+        "Read Statistics: The Number Does Not Fit Its Type");
+    return {{.label = "Samples", .value = context.samples<Meter>().count(), .equals = 2},
+            {.label = "Highest Energy", .value = energy.max, .min = energy.min, .max = UINT64_MAX, .unit = "J"},
+            {.label = "Mean Energy", .value = energy.mean, .min = 3.5F},
+            {.label = "Last Channel", .value = std::to_string(context.records<Reading>("channel_4").last().channel), .equals = "4"}};
   }
   static Template definition() {
     return Template::from<ChannelsTestTemplate>({}, {.steps = {Step::method<&ChannelsTestTemplate::measure>("Measure")},
                                                      .criteria = {Criterion::method<&ChannelsTestTemplate::read_back>("Read Back")},
                                                      .records = {Reading::record()},
-                                                     .streams = {Waveform::stream()}});
+                                                     .streams = {Waveform::stream(), Meter::stream()}});
   }
 
 private:
@@ -117,7 +141,7 @@ private:
   template <class F> static void refused(F read, const string &expected) {
     try {
       read();
-    } catch (const std::invalid_argument &error) {
+    } catch (const std::exception &error) {
       if (error.what() == expected)
         return;
       throw;

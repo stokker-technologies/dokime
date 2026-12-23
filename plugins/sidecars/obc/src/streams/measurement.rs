@@ -124,7 +124,7 @@ pub fn document(id: &str, title: &str) -> Document {
             label: label.into(),
             identifier: format!("{id}.{name}"),
             description: description.into(),
-            x: Some(Measurement::elapsed_s()),
+            x: Some(Measurement::elapsed_s().into()),
             y: vec![Trace::from(field)],
             ..Default::default()
         }

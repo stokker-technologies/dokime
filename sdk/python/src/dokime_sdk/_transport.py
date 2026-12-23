@@ -116,6 +116,18 @@ def invalid(operation: str, message: str, *, request_id: str | None = None) -> O
     return OperationError(failure)
 
 
+def empty(operation: str, message: str) -> OperationError:
+    return OperationError(
+        Failure(
+            classification=failure_pb2.CLASSIFICATION_PERMANENT,
+            code="empty_selection",
+            message=message,
+            action="Ask count() First Whether There Are Any",
+            operation=operation,
+        )
+    )
+
+
 async def call[T](operation: str, pending: Awaitable[T], request_id: str | None = None) -> T:
     try:
         return await pending

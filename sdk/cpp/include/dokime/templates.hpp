@@ -13,8 +13,12 @@
 
 #include "dokime/observers.hpp"
 #include "dokime/templates/context.hpp"
+#include <cmath>
+#include <concepts>
+#include <cstdint>
 #include <stdexcept>
 #include <tuple>
+#include <variant>
 
 /* === Macros === */
 
@@ -98,13 +102,45 @@ template <class A = detail::Arguments<>> struct CriterionOptions {
   bool replay_safe = false;
   A arguments{};
 };
+/// What a check holds: a number, text, true or false, or a datetime.
+struct CheckValue {
+  Scalar scalar;
+  template <class V>
+    requires(!std::same_as<V, CheckValue> && (std::integral<V> || std::constructible_from<decltype(Scalar::value), const V &>))
+  CheckValue(const V &value) {
+    if constexpr (!std::integral<V> || std::same_as<V, bool>)
+      scalar.value = value;
+    else if constexpr (std::is_signed_v<V>)
+      scalar.value = static_cast<std::int64_t>(value);
+    else
+      scalar.value = static_cast<std::uint64_t>(value);
+  }
+};
+/// A value a criterion judged, as in `Check{.label = "Ripple", .value = ripple, .max = 20.0, .unit = "mV"}` or
+/// `Check{.label = "Firmware", .value = version, .equals = "1.4.2"}`. Limits are inclusive, numbers compare exactly, and a value that
+/// is not a number fails.
+struct Check {
+  std::string label{};
+  CheckValue value{std::nan("")};
+  std::optional<CheckValue> min{};
+  std::optional<CheckValue> max{};
+  std::optional<CheckValue> equals{};
+  std::string unit{};
+};
+/// What a criterion's method returns: pass or fail as a `bool`, one `Check`, or a `std::vector<Check>`.
+struct CriterionAnswer {
+  std::variant<bool, std::vector<Check>> value;
+  template <std::same_as<bool> B> CriterionAnswer(B passed) : value(passed) {}
+  CriterionAnswer(Check check) : value(std::vector<Check>{std::move(check)}) {}
+  CriterionAnswer(std::vector<Check> checks) : value(std::move(checks)) {}
+};
 struct Criterion : Declaration {
-  std::function<bool(Context &)> evaluate;
+  std::function<CriterionAnswer(Context &)> evaluate;
   std::optional<operations::OperationPolicy> policy{};
   bool replay_safe = false;
   // Whether Every Argument Its Method Takes Is Stated.
   bool complete = true;
-  Criterion(std::string name, std::string label, std::function<bool(Context &)> evaluate, CriterionOptions<> options = {})
+  Criterion(std::string name, std::string label, std::function<CriterionAnswer(Context &)> evaluate, CriterionOptions<> options = {})
       : Declaration(std::move(name), std::move(label), std::move(options.identifier)), evaluate(std::move(evaluate)),
         policy(std::move(options.policy)), replay_safe(options.replay_safe) {}
   template <auto Method> static Criterion method(std::string label, CriterionOptions<typename detail::Call<Method>::Stated> options = {}) {

@@ -238,6 +238,18 @@ A long call is sent in parts, so one that is cut short keeps the samples already
 retried step adds its samples after those of the failed attempt.
 A run that ends without a row in such a stream logs a warning that names it.
 
+Steps and criteria read a stream back as numbers of the field's own type:
+
+```rust,ignore
+let voltage = ctx.statistics(Rail::voltage()).step(hold).read().await?;
+let settled = voltage.max <= 12.6 && voltage.stddev < 0.05;
+```
+
+`min`, `max`, `first` and `last` have the field's type and `sum` is `i128` for whole numbers, so they
+stay exact at any size; the mean, the deviation, the median and the percentiles are `f64`. A field
+without values is refused; `ctx.samples(Rail::stream()).count().await?` answers whether there are any.
+Anything calculated from a field is a `DataExpression` and has no statistics.
+
 Each sampling period starts a fresh instance from `Default` and calls `close` when sampling stops.
 `INTERVAL_SETTING` names a plugin duration setting that gives the interval. A failed sample stays a
 hole in every stream, the execution gets a note when the observer fails and when it recovers, and
@@ -274,6 +286,24 @@ A handler reads `ctx.parameters::<SweepParameters>()?`. The field's type gives t
 `choices` limits the values and `#[dokime(flatten)]` includes a shared group. A client creates one
 case per value, `client.cases().create::<LoadSweepTestTemplate>([SweepParameters { .. }])`, or
 passes `[()]` for the template's own defaults and sweeps.
+
+A criterion returns a `bool`, or what it judged as one `Check` or a `Vec<Check>`:
+
+```rust
+use dokime::templates::{Check, Context};
+
+async fn supply(ctx: &Context) -> Result<Vec<Check>> {
+    let voltage = ctx.statistics(Rail::voltage()).read().await?;
+    Ok(vec![
+        Check { min: Some(11.8.into()), unit: "V".into(), ..Check::new("Lowest Voltage", voltage.min) },
+        Check { equals: Some("1.4.2".into()), ..Check::new("Firmware", ctx.get::<Bench>()?.firmware.as_str()) },
+    ])
+}
+```
+
+Dokime judges each check and shows its value beside its limits in the app and the report; the
+criterion passes when every check does. Limits are inclusive, numbers compare exactly and a value that
+is not a number fails. An empty list, or a check without a limit, is an error, as is a criterion that returns an error.
 
 A case runs every declared step and criterion in order. When the parameters decide what runs,
 a `Materializer` returns the `Case`; whatever it leaves out stays as declared:

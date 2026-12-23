@@ -2725,6 +2725,24 @@ pub struct ExecutionCriterion {
     pub evaluated_at: ::core::option::Option<::prost_types::Timestamp>,
     #[prost(string, optional, tag = "5")]
     pub message: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "6")]
+    pub checks: ::prost::alloc::vec::Vec<JudgedCheck>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct JudgedCheck {
+    #[prost(message, optional, tag = "1")]
+    pub check: ::core::option::Option<super::super::model::v1::CriterionCheck>,
+    #[prost(bool, tag = "2")]
+    pub passed: bool,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CriterionVerdict {
+    #[prost(bool, tag = "1")]
+    pub passed: bool,
+    #[prost(message, repeated, tag = "2")]
+    pub checks: ::prost::alloc::vec::Vec<JudgedCheck>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

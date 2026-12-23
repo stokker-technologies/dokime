@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from copy import copy
 from dataclasses import KW_ONLY, dataclass, field
 from datetime import timedelta
+from fractions import Fraction
 from types import FunctionType
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -29,9 +30,12 @@ from dokime_sdk._generated.proto.model.v1.plots_pb2 import Plot
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import TestCaseTemplate
 
 # Local Imports
+from ._generated.proto.model.v1.execution_pb2 import CriterionCheck, CriterionChecks
 from ._generated.proto.model.v1.prompts_pb2 import PROMPT_ARCHETYPE_CHOICE, Prompt
+from ._generated.proto.model.v1.scalar_pb2 import Value
 from ._generated.proto.model.v1.suites_pb2 import Suite as SuiteMessage
 from ._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry as TraceabilityEntryMessage
+from ._generated.proto.plugin.v1.criteria_pb2 import CriteriaEvaluateResponse
 from ._names import build_identifier, build_label
 from ._parameters import Parameter, Parameters
 from ._parameters import declared as declared_parameters
@@ -111,6 +115,53 @@ class Criterion:
     _: KW_ONLY
     identifier: str | None = None
     arguments: Mapping[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Check:
+    """A Value a Criterion Judged, as in `Check("Ripple", ripple, max=20.0, unit="mV")` or `Check("Firmware", version, equals="1.4.2")`.
+
+    Limits are inclusive, numbers compare exactly, and a value that is not a number fails.
+    """
+
+    label: str
+    value: Scalar
+    _: KW_ONLY
+    min: float | Fraction | None = None
+    max: float | Fraction | None = None
+    equals: Scalar = None
+    unit: str = ""
+
+    def __bool__(self) -> bool:
+        # `Check(...) and Check(...)` Would Silently Keep Only One of Them.
+        raise TypeError(f"Check {self.label}: Dokime Judges It After the Criterion Returns; Return Several Checks as a List")
+
+
+def _answer(result: object) -> CriteriaEvaluateResponse:
+    if isinstance(result, bool):
+        return CriteriaEvaluateResponse(passed=result)
+    checks = [result] if isinstance(result, Check) else result
+    if not isinstance(checks, (list, tuple)) or not all(isinstance(check, Check) for check in checks):
+        raise TypeError(f"Evaluate Criterion: Return a bool, a Check or a List of Checks, Not {type(result).__name__}")
+
+    def given(value: Scalar) -> Value | None:
+        return None if value is None else encode(value)
+
+    return CriteriaEvaluateResponse(
+        checks=CriterionChecks(
+            checks=[
+                CriterionCheck(
+                    label=check.label,
+                    value=encode(check.value),
+                    min=given(check.min),
+                    max=given(check.max),
+                    equals=given(check.equals),
+                    unit=check.unit,
+                )
+                for check in cast(Sequence[Check], checks)
+            ]
+        )
+    )
 
 
 @dataclass(frozen=True)

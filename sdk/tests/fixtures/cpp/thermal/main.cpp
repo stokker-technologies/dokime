@@ -34,6 +34,7 @@ using dokime::operations::OperationValue;
 using dokime::operations::RetryPolicy;
 using dokime::operations::Settings;
 using dokime::templates::Case;
+using dokime::templates::Check;
 using dokime::templates::Context;
 using dokime::templates::Criterion;
 using dokime::templates::Field;
@@ -149,11 +150,13 @@ public:
     ctx.sleep(milliseconds(2500));
     ctx.progress(2, 2, "Hold");
   }
-  bool within_limit(Context &ctx) {
+  vector<Check> within_limit(Context &ctx) {
     const auto statistics = ctx.statistics<&CycleTestTemplate::hold>(Temperature::field(&Temperature::celsius));
     const auto door = ctx.records<Door, &CycleTestTemplate::hold>().last();
-    const bool has_samples = statistics.count() > 0 && statistics.has_max() && statistics.max().has_number();
-    return has_samples && statistics.max().number() <= parameters.limit && door.closed;
+    if (ctx.samples<RampProfile>().count() != 3)
+      throw std::runtime_error("Read the Ramp Profile: Expected Three Samples");
+    return {{.label = "Peak Temperature", .value = statistics.max, .max = parameters.limit, .unit = "°C"},
+            {.label = "Door Closed", .value = door.closed, .equals = true}};
   }
   void cleanup(Context &ctx) {
     ctx.log("Cleaned Up");

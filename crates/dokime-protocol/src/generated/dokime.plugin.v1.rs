@@ -12,10 +12,21 @@ pub struct CriteriaEvaluateRequest {
     pub origin: ::core::option::Option<super::super::model::v1::Origin>,
 }
 #[allow(clippy::all)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CriteriaEvaluateResponse {
-    #[prost(bool, tag = "1")]
-    pub passed: bool,
+    #[prost(oneof = "criteria_evaluate_response::Answer", tags = "1, 2")]
+    pub answer: ::core::option::Option<criteria_evaluate_response::Answer>,
+}
+/// Nested message and enum types in `CriteriaEvaluateResponse`.
+pub mod criteria_evaluate_response {
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Answer {
+        #[prost(bool, tag = "1")]
+        Passed(bool),
+        #[prost(message, tag = "2")]
+        Checks(super::super::super::model::v1::CriterionChecks),
+    }
 }
 /// Generated client implementations.
 #[cfg(feature = "transport")]

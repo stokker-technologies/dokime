@@ -279,7 +279,25 @@ transfer implementation.
 `ctx.record` returns the acknowledged ordinal. `ctx.records<Confirmation>().last()`
 refuses an empty selection; `count()` reports the population. Name a step, as in
 `ctx.records<Confirmation, &ConfirmationTestTemplate::confirm>()`, to read only what it wrote.
-`ctx.statistics(Rail::field(&Rail::voltage))` summarizes a captured field, and takes a step the same way.
+`ctx.statistics(Rail::field(&Rail::voltage))` summarizes a declared field, and takes a step the same way.
+Its `min`, `max`, `first` and `last` have the field's own type, so a `std::uint64_t` counter stays exact;
+the mean, deviation, median and percentiles are `double`, and `sum()` is 64 bits wide and throws
+`std::overflow_error` past that. A field without values is refused; `ctx.samples<Rail>().count()` answers
+whether there are any. Anything calculated from a field has no statistics.
+
+A criterion's method returns a `bool`, or what it judged as one `Check` or a `std::vector<Check>`:
+
+```cpp
+std::vector<dokime::templates::Check> supply(dokime::templates::Context &ctx) {
+  const auto voltage = ctx.statistics(Rail::field(&Rail::voltage));
+  return {{.label = "Lowest Voltage", .value = voltage.min, .min = 11.8, .unit = "V"},
+          {.label = "Firmware", .value = firmware, .equals = "1.4.2"}};
+}
+```
+
+Dokime judges each check and shows its value beside its limits in the app and the report; the
+criterion passes when every check does. Limits are inclusive, numbers compare exactly and a value that
+is not a number fails. An empty list, or a check without a limit, is an error, as is a criterion that throws.
 
 A case runs every declared step and criterion in order. When the parameters decide what runs,
 give the template a `materialize()` that returns the `Case`; whatever it leaves out stays as declared:

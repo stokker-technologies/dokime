@@ -66,27 +66,32 @@ namespace Dokime.Clients.EvidenceResources;
             "IAEoDFIHY29sdW1ucxIdCgpyZXF1ZXN0X2lkGAggASgJUglyZXF1ZXN0SWRC",
             "CwoJX3N0YXJ0X2F0Ik4KFVNhbXBsZXNBcHBlbmRSZXNwb25zZRI1CghzdGFy",
             "dF9hdBgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSB3N0YXJ0",
-            "QXQihwQKD1RlbGVtZXRyeVNhbXBsZRIYCgdwYXlsb2FkGAwgASgMUgdwYXls",
-            "b2FkEhsKCXNhbXBsZV9pZBgBIAEoCVIIc2FtcGxlSWQSFgoGc3RyZWFtGAIg",
-            "ASgJUgZzdHJlYW0SJQoOc2NoZW1hX3ZlcnNpb24YAyABKA1SDXNjaGVtYVZl",
-            "cnNpb24SGgoIc2VxdWVuY2UYBCABKARSCHNlcXVlbmNlEjgKCXRpbWVzdGFt",
-            "cBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSCXRpbWVzdGFt",
-            "cBI7CgtyZWNlaXZlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1l",
-            "c3RhbXBSCnJlY2VpdmVkQXQSFgoGc291cmNlGAcgASgJUgZzb3VyY2USNAoF",
-            "c2NvcGUYCCABKAsyHi5kb2tpbWUubW9kZWwudjEuRXZpZGVuY2VTY29wZVIF",
-            "c2NvcGUSMQoGdmFsdWVzGAkgASgLMhkuZG9raW1lLm1vZGVsLnYxLk1hcFZh",
-            "bHVlUgZ2YWx1ZXMSMwoHc3VtbWFyeRgKIAEoCzIZLmRva2ltZS5tb2RlbC52",
-            "MS5NYXBWYWx1ZVIHc3VtbWFyeRI1CghtZXRhZGF0YRgLIAEoCzIZLmRva2lt",
-            "ZS5tb2RlbC52MS5NYXBWYWx1ZVIIbWV0YWRhdGEyzwIKB1NhbXBsZXMSZwoE",
-            "TGlzdBIrLmRva2ltZS5ob3N0LnYxLmV2aWRlbmNlLlNhbXBsZXNMaXN0UmVx",
-            "dWVzdBosLmRva2ltZS5ob3N0LnYxLmV2aWRlbmNlLlNhbXBsZXNMaXN0UmVz",
-            "cG9uc2UiBMjzGAESbAoFV2F0Y2gSLC5kb2tpbWUuaG9zdC52MS5ldmlkZW5j",
-            "ZS5TYW1wbGVzV2F0Y2hSZXF1ZXN0Gi0uZG9raW1lLmhvc3QudjEuZXZpZGVu",
-            "Y2UuU2FtcGxlc1dhdGNoUmVzcG9uc2UiBMjzGAEwARJtCgZBcHBlbmQSLS5k",
-            "b2tpbWUuaG9zdC52MS5ldmlkZW5jZS5TYW1wbGVzQXBwZW5kUmVxdWVzdBou",
-            "LmRva2ltZS5ob3N0LnYxLmV2aWRlbmNlLlNhbXBsZXNBcHBlbmRSZXNwb25z",
-            "ZSIEyPMYAkIjqgIgRG9raW1lLkNsaWVudHMuRXZpZGVuY2VSZXNvdXJjZXNi",
-            "BnByb3RvMw=="));
+            "QXQiXwoTU2FtcGxlc0NvdW50UmVxdWVzdBIcCglleGVjdXRpb24YASABKAlS",
+            "CWV4ZWN1dGlvbhIWCgZzdHJlYW0YAiABKAlSBnN0cmVhbRISCgRzdGVwGAMg",
+            "ASgJUgRzdGVwIiwKFFNhbXBsZXNDb3VudFJlc3BvbnNlEhQKBWNvdW50GAEg",
+            "ASgEUgVjb3VudCKHBAoPVGVsZW1ldHJ5U2FtcGxlEhgKB3BheWxvYWQYDCAB",
+            "KAxSB3BheWxvYWQSGwoJc2FtcGxlX2lkGAEgASgJUghzYW1wbGVJZBIWCgZz",
+            "dHJlYW0YAiABKAlSBnN0cmVhbRIlCg5zY2hlbWFfdmVyc2lvbhgDIAEoDVIN",
+            "c2NoZW1hVmVyc2lvbhIaCghzZXF1ZW5jZRgEIAEoBFIIc2VxdWVuY2USOAoJ",
+            "dGltZXN0YW1wGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFIJ",
+            "dGltZXN0YW1wEjsKC3JlY2VpdmVkX2F0GAYgASgLMhouZ29vZ2xlLnByb3Rv",
+            "YnVmLlRpbWVzdGFtcFIKcmVjZWl2ZWRBdBIWCgZzb3VyY2UYByABKAlSBnNv",
+            "dXJjZRI0CgVzY29wZRgIIAEoCzIeLmRva2ltZS5tb2RlbC52MS5FdmlkZW5j",
+            "ZVNjb3BlUgVzY29wZRIxCgZ2YWx1ZXMYCSABKAsyGS5kb2tpbWUubW9kZWwu",
+            "djEuTWFwVmFsdWVSBnZhbHVlcxIzCgdzdW1tYXJ5GAogASgLMhkuZG9raW1l",
+            "Lm1vZGVsLnYxLk1hcFZhbHVlUgdzdW1tYXJ5EjUKCG1ldGFkYXRhGAsgASgL",
+            "MhkuZG9raW1lLm1vZGVsLnYxLk1hcFZhbHVlUghtZXRhZGF0YTK7AwoHU2Ft",
+            "cGxlcxJnCgRMaXN0EisuZG9raW1lLmhvc3QudjEuZXZpZGVuY2UuU2FtcGxl",
+            "c0xpc3RSZXF1ZXN0GiwuZG9raW1lLmhvc3QudjEuZXZpZGVuY2UuU2FtcGxl",
+            "c0xpc3RSZXNwb25zZSIEyPMYARJsCgVXYXRjaBIsLmRva2ltZS5ob3N0LnYx",
+            "LmV2aWRlbmNlLlNhbXBsZXNXYXRjaFJlcXVlc3QaLS5kb2tpbWUuaG9zdC52",
+            "MS5ldmlkZW5jZS5TYW1wbGVzV2F0Y2hSZXNwb25zZSIEyPMYATABEm0KBkFw",
+            "cGVuZBItLmRva2ltZS5ob3N0LnYxLmV2aWRlbmNlLlNhbXBsZXNBcHBlbmRS",
+            "ZXF1ZXN0Gi4uZG9raW1lLmhvc3QudjEuZXZpZGVuY2UuU2FtcGxlc0FwcGVu",
+            "ZFJlc3BvbnNlIgTI8xgCEmoKBUNvdW50EiwuZG9raW1lLmhvc3QudjEuZXZp",
+            "ZGVuY2UuU2FtcGxlc0NvdW50UmVxdWVzdBotLmRva2ltZS5ob3N0LnYxLmV2",
+            "aWRlbmNlLlNhbXBsZXNDb3VudFJlc3BvbnNlIgTI8xgCQiOqAiBEb2tpbWUu",
+            "Q2xpZW50cy5FdmlkZW5jZVJlc291cmNlc2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.EvidenceReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.FailureReflection.Descriptor, global::Harmos.PageReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -96,6 +101,8 @@ namespace Dokime.Clients.EvidenceResources;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.EvidenceResources.SamplesWatchResponse), global::Dokime.Clients.EvidenceResources.SamplesWatchResponse.Parser, new[]{ "Samples", "ResolvedAt", "Opening", "ResyncRequired" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.EvidenceResources.SamplesAppendRequest), global::Dokime.Clients.EvidenceResources.SamplesAppendRequest.Parser, new[]{ "Execution", "Stream", "StartAt", "IntervalNs", "Count", "Remaining", "Columns", "RequestId" }, new[]{ "StartAt" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.EvidenceResources.SamplesAppendResponse), global::Dokime.Clients.EvidenceResources.SamplesAppendResponse.Parser, new[]{ "StartAt" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.EvidenceResources.SamplesCountRequest), global::Dokime.Clients.EvidenceResources.SamplesCountRequest.Parser, new[]{ "Execution", "Stream", "Step" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.EvidenceResources.SamplesCountResponse), global::Dokime.Clients.EvidenceResources.SamplesCountResponse.Parser, new[]{ "Count" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.EvidenceResources.TelemetrySample), global::Dokime.Clients.EvidenceResources.TelemetrySample.Parser, new[]{ "Payload", "SampleId", "Stream", "SchemaVersion", "Sequence", "Timestamp", "ReceivedAt", "Source", "Scope", "Values", "Summary", "Metadata" }, null, null, null, null)
           }));
     }
@@ -2391,6 +2398,476 @@ namespace Dokime.Clients.EvidenceResources;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  internal sealed partial class SamplesCountRequest : pb::IMessage<SamplesCountRequest>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<SamplesCountRequest> _parser = new pb::MessageParser<SamplesCountRequest>(() => new SamplesCountRequest());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<SamplesCountRequest> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Dokime.Clients.EvidenceResources.SamplesReflection.Descriptor.MessageTypes[6]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public SamplesCountRequest() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public SamplesCountRequest(SamplesCountRequest other) : this() {
+      execution_ = other.execution_;
+      stream_ = other.stream_;
+      step_ = other.step_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public SamplesCountRequest Clone() {
+      return new SamplesCountRequest(this);
+    }
+
+    /// <summary>Field number for the "execution" field.</summary>
+    public const int ExecutionFieldNumber = 1;
+    private string execution_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Execution {
+      get { return execution_; }
+      set {
+        execution_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "stream" field.</summary>
+    public const int StreamFieldNumber = 2;
+    private string stream_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Stream {
+      get { return stream_; }
+      set {
+        stream_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "step" field.</summary>
+    public const int StepFieldNumber = 3;
+    private string step_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Step {
+      get { return step_; }
+      set {
+        step_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as SamplesCountRequest);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(SamplesCountRequest other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Execution != other.Execution) return false;
+      if (Stream != other.Stream) return false;
+      if (Step != other.Step) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Execution.Length != 0) hash ^= Execution.GetHashCode();
+      if (Stream.Length != 0) hash ^= Stream.GetHashCode();
+      if (Step.Length != 0) hash ^= Step.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Execution.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(Execution);
+      }
+      if (Stream.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(Stream);
+      }
+      if (Step.Length != 0) {
+        output.WriteRawTag(26);
+        output.WriteString(Step);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Execution.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(Execution);
+      }
+      if (Stream.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(Stream);
+      }
+      if (Step.Length != 0) {
+        output.WriteRawTag(26);
+        output.WriteString(Step);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Execution.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Execution);
+      }
+      if (Stream.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Stream);
+      }
+      if (Step.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Step);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(SamplesCountRequest other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Execution.Length != 0) {
+        Execution = other.Execution;
+      }
+      if (other.Stream.Length != 0) {
+        Stream = other.Stream;
+      }
+      if (other.Step.Length != 0) {
+        Step = other.Step;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            Execution = input.ReadString();
+            break;
+          }
+          case 18: {
+            Stream = input.ReadString();
+            break;
+          }
+          case 26: {
+            Step = input.ReadString();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            Execution = input.ReadString();
+            break;
+          }
+          case 18: {
+            Stream = input.ReadString();
+            break;
+          }
+          case 26: {
+            Step = input.ReadString();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  internal sealed partial class SamplesCountResponse : pb::IMessage<SamplesCountResponse>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<SamplesCountResponse> _parser = new pb::MessageParser<SamplesCountResponse>(() => new SamplesCountResponse());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<SamplesCountResponse> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Dokime.Clients.EvidenceResources.SamplesReflection.Descriptor.MessageTypes[7]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public SamplesCountResponse() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public SamplesCountResponse(SamplesCountResponse other) : this() {
+      count_ = other.count_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public SamplesCountResponse Clone() {
+      return new SamplesCountResponse(this);
+    }
+
+    /// <summary>Field number for the "count" field.</summary>
+    public const int CountFieldNumber = 1;
+    private ulong count_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong Count {
+      get { return count_; }
+      set {
+        count_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as SamplesCountResponse);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(SamplesCountResponse other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Count != other.Count) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Count != 0UL) hash ^= Count.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Count != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(Count);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Count != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(Count);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Count != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(Count);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(SamplesCountResponse other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Count != 0UL) {
+        Count = other.Count;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 8: {
+            Count = input.ReadUInt64();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 8: {
+            Count = input.ReadUInt64();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   internal sealed partial class TelemetrySample : pb::IMessage<TelemetrySample>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
@@ -2405,7 +2882,7 @@ namespace Dokime.Clients.EvidenceResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.EvidenceResources.SamplesReflection.Descriptor.MessageTypes[6]; }
+      get { return global::Dokime.Clients.EvidenceResources.SamplesReflection.Descriptor.MessageTypes[8]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

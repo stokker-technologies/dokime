@@ -178,7 +178,7 @@ impl Store {
         for evidence in self.evidence_of_kinds(execution, &["step:start", "step:end"], frontier)? {
             boundary.observe(step, &evidence);
         }
-        let start = boundary.start.ok_or_else(|| Error::Invalid("Read Step Statistics: Select a Started Step".into()))?;
+        let start = boundary.start.ok_or_else(|| Error::Invalid("Read Step Samples: Select a Started Step".into()))?;
         Ok((start, boundary.end.map(|end| end.saturating_sub(1)).unwrap_or(frontier)))
     }
 }

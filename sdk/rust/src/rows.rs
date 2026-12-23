@@ -29,6 +29,7 @@ use prost_types::FileDescriptorSet;
 use crate::authoring::{code_name, plugin_member, type_label};
 use crate::columns;
 use crate::documents::RecordName;
+use crate::fields::FieldExpression;
 use crate::{DataExpression, Error, FieldContract, FieldReference, Message, Metadata, RecordContract, Result, StreamContract};
 
 /* === Constants === */
@@ -100,8 +101,8 @@ pub trait Row: Message + Sized {
     }
 
     #[doc(hidden)]
-    fn reference(field: &str) -> DataExpression {
-        declared::<Self>().reference(field)
+    fn reference<V>(field: &str) -> FieldExpression<V> {
+        FieldExpression::new(declared::<Self>().reference(field))
     }
 }
 
@@ -139,11 +140,11 @@ impl<T: Row> Named<T> {
     /// # Panics
     ///
     /// When the expression is anything but one of `T`'s fields.
-    pub fn field(&self, field: DataExpression) -> DataExpression {
-        let Some(declared) = T::FIELDS.iter().find(|declared| T::reference(declared.identifier) == field) else {
+    pub fn field<V>(&self, field: FieldExpression<V>) -> FieldExpression<V> {
+        let Some(declared) = T::FIELDS.iter().find(|declared| *T::reference::<V>(declared.identifier) == *field) else {
             panic!("Read a Field of {}: Pass One as {} Declares It", self.label, any::type_name::<T>());
         };
-        self.reference(declared.identifier)
+        FieldExpression::new(self.reference(declared.identifier))
     }
 
     fn reference(&self, field: &str) -> DataExpression {
@@ -299,7 +300,7 @@ mod tests {
 
         // A Second Stream With the Same Fields Reads Its Own.
         let channel = RailReading::named("Channel 2", "channel_2");
-        let Some(data_expression::Kind::Stream(reference)) = channel.field(RailReading::voltage()).kind else { panic!("Stream Field") };
+        let Some(data_expression::Kind::Stream(reference)) = &channel.field(RailReading::voltage()).kind else { panic!("Stream Field") };
         assert_eq!((reference.identifier.as_str(), reference.field.as_str()), ("channel_2", "voltage"));
         assert!(matches!(LoadPoint::load().kind, Some(data_expression::Kind::Record(_))));
     }

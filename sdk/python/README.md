@@ -121,6 +121,22 @@ One parameters value is one case. Without any, `default` and `sweep` decide, and
 await client.cases.create(ConnectionTestTemplate, [ConnectionParameters(serial=serial) for serial in ("A1", "A2")])
 ```
 
+A criterion returns `True` or `False`, or what it judged as one `Check` or a list of them:
+
+```python
+@criterion("Supply Within Limits")
+async def supply(self, ctx: Context) -> list[Check]:
+    voltage = await ctx.statistics(Rail.voltage, step=self.sweep)
+    return [
+        Check("Lowest Voltage", voltage.min, min=11.8, unit="V"),
+        Check("Firmware", self.firmware, equals="1.4.2"),
+    ]
+```
+
+Dokime judges each check and shows its value beside its limits in the app and the report; the
+criterion passes when every check does. Limits are inclusive, numbers compare exactly and a value that
+is not a number fails. An empty list, or a check without a limit, is an error, as is a criterion that raises.
+
 A case runs every declared step and criterion in order. When the parameters decide what runs,
 a `@materialize` method returns the `Case`; whatever it leaves out stays as declared:
 
@@ -145,6 +161,11 @@ class ChannelsTestTemplate(TestTemplate):
 `step=` reads one step's evidence: `ctx.records(Reading, step=self.measure)` when a single
 step runs the handler, or `step="channel_2"` by identifier. A handler several steps run is
 refused, and the message lists their identifiers. On a client's execution, pass the identifier.
+
+`await ctx.statistics(Rail.voltage, step=self.measure)` summarizes one stream field. `min`, `max`, `first`,
+`last` and `sum` have the field's own type, so whole numbers stay exact at any size; `mean`, `stddev`,
+`median`, `p05`, `p95` and `p99` are floats. A field without values is refused, and so is a calculated
+expression. Ask `await ctx.samples(Rail).count()` when a stream may be empty.
 
 ```python
 from dokime_sdk.templates import Document, Parameter, Parameters, Repeat, Section, TimeSeries, Traceability

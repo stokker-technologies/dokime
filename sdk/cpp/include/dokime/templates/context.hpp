@@ -16,9 +16,12 @@
 #include "dokime/parameters.hpp"
 #include "dokime/values.hpp"
 #include <chrono>
+#include <concepts>
+#include <cstdint>
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <typeindex>
 
 /* === Macros === */
@@ -72,7 +75,71 @@ struct Executions {
   void clear();
 };
 template <auto Method> struct Call;
+
+// A Whole Number Converts Exactly or Not at All.
+template <class T> T number(const Value &value) {
+  if constexpr (std::floating_point<T>) {
+    if (value.has_exact())
+      return static_cast<T>((value.exact().negative() ? -1 : 1) * std::stod(value.exact().numerator()) /
+                            std::stod(value.exact().denominator()));
+    if (value.has_number())
+      return static_cast<T>(value.number());
+    if (value.has_integer())
+      return static_cast<T>(value.integer());
+    if (value.has_unsigned_integer())
+      return static_cast<T>(value.unsigned_integer());
+  } else {
+    if (value.has_integer() && std::in_range<T>(value.integer()))
+      return static_cast<T>(value.integer());
+    if (value.has_unsigned_integer() && std::in_range<T>(value.unsigned_integer()))
+      return static_cast<T>(value.unsigned_integer());
+    // A Total Past 64 Bits Travels as a Fraction Over One.
+    if (value.has_exact() || value.has_integer() || value.has_unsigned_integer())
+      throw std::overflow_error("Read Statistics: The Number Does Not Fit Its Type");
+  }
+  throw std::runtime_error("Read Statistics: Missing Payload");
+}
 } // namespace detail
+
+/// The number types a stream field can hold.
+template <class T>
+concept Numeric = std::floating_point<T> || (std::integral<T> && !std::same_as<T, bool>);
+
+/// One field's values summarized; what the field itself holds keeps its type, so a whole number stays exact.
+template <Numeric T> struct FieldStatistics {
+  std::uint64_t count;
+  T min;
+  T max;
+  T first;
+  T last;
+  double mean;
+  double stddev;
+  /// Exact when a step is named; over a whole run that is still open, an estimate within one histogram bin, as are the
+  /// percentiles.
+  double median;
+  double p05;
+  double p95;
+  double p99;
+
+  explicit FieldStatistics(const dokime::Statistics &read)
+      : count(read.count()), min(detail::number<T>(read.min())), max(detail::number<T>(read.max())), first(detail::number<T>(read.first())),
+        last(detail::number<T>(read.last())), mean(detail::number<double>(read.mean())), stddev(read.stddev()),
+        median(detail::number<double>(read.median())), p05(detail::number<double>(read.p05())), p95(detail::number<double>(read.p95())),
+        p99(detail::number<double>(read.p99())), sum_(read.sum()) {}
+
+  /// The exact total of a whole-number field, 64 bits wide; a larger one throws `std::overflow_error`.
+  auto sum() const {
+    if constexpr (std::floating_point<T>)
+      return detail::number<double>(sum_);
+    else if constexpr (std::signed_integral<T>)
+      return detail::number<std::int64_t>(sum_);
+    else
+      return detail::number<std::uint64_t>(sum_);
+  }
+
+private:
+  Value sum_;
+};
 
 class Context : public operations::Context {
   Context(harmos::plugin::Context &transport, TestCase test_case, std::string item, std::shared_ptr<detail::Resources> resources,
@@ -142,12 +209,33 @@ public:
   template <class T> RecordsQuery<T> records(const std::string &step, const std::optional<RecordType<T>> &record = {}) {
     return RecordsQuery<T>(*this, stored(record.value_or(T::record())), frozen_step(step));
   }
-  /// Statistics over one captured field, as in `context.statistics(Rail::field(&Rail::voltage))`; a step narrows them the same way.
-  template <auto Method = nullptr> Statistics statistics(const documents::Expression &field) {
-    return statistics_of(field, step<Method>());
+  /// The samples this execution saved of one stream.
+  class SamplesSelection {
+  public:
+    std::uint64_t count() const;
+
+  private:
+    friend class Context;
+    SamplesSelection(Context &context, std::string stream, std::string step)
+        : context_(context), stream_(std::move(stream)), step_(std::move(step)) {}
+    Context &context_;
+    std::string stream_;
+    std::string step_;
+  };
+  /// The samples of one stream, as in `context.samples<Rail>().count()`; a step narrows them as it does `records`.
+  template <class T, auto Method = nullptr> SamplesSelection samples(const std::optional<StreamType<T>> &stream = {}) {
+    return SamplesSelection(*this, stored_stream(stream.value_or(T::stream()).identifier), step<Method>());
   }
-  Statistics statistics(const documents::Expression &field, const std::string &step) {
-    return statistics_of(field, frozen_step(step));
+  template <class T> SamplesSelection samples(const std::string &step, const std::optional<StreamType<T>> &stream = {}) {
+    return SamplesSelection(*this, stored_stream(stream.value_or(T::stream()).identifier), frozen_step(step));
+  }
+  /// Statistics over one captured field, as in `context.statistics(Rail::field(&Rail::voltage))`; a step narrows them the same
+  /// way. A field without values is refused: ask `samples` for the count where a stream may be empty.
+  template <auto Method = nullptr, Numeric T> FieldStatistics<T> statistics(const documents::FieldExpression<T> &field) {
+    return FieldStatistics<T>(statistics_of(field, step<Method>()));
+  }
+  template <Numeric T> FieldStatistics<T> statistics(const documents::FieldExpression<T> &field, const std::string &step) {
+    return FieldStatistics<T>(statistics_of(field, frozen_step(step)));
   }
 
 private:
@@ -165,6 +253,7 @@ private:
       return frozen_step(detail::method_name<Method>(), resolve<Method>());
   }
   std::string frozen_step(const std::string &step, const std::string &operation = {}) const;
+  std::string stored_stream(const std::string &identifier) const;
   Statistics statistics_of(const documents::Expression &field, const std::string &step);
   void append_samples(const AnyStream &stream, std::size_t count, const SampleTimes &times,
                       const std::function<const void *(std::size_t)> &row);

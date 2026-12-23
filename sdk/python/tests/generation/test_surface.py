@@ -24,12 +24,14 @@ from dokime_sdk.operations import Context, Model, Request, Resource, Secret, Set
 from dokime_sdk.templates import (
     Expression,
     Field,
+    FieldExpression,
     Filter,
     LogMatch,
     Parameter,
     Parameters,
     Record,
     Source,
+    Statistics,
     Stream,
     TestTemplate,
     TextObserver,
@@ -90,6 +92,7 @@ class Confirmation(Record):
 class Counter(Stream):
     identifier = "example.counter"
     value: Field[int] = Field("Count")
+    drift: Field[float | None] = Field("Drift", default=None)
 
 
 class ConfirmationTestTemplate(TestTemplate):
@@ -122,10 +125,17 @@ class ExamplePlugin(Plugin):
 
 
 def fields_surface() -> None:
-    assert_type(Counter.value, Expression)
+    assert_type(Counter.value, FieldExpression[int])
+    assert_type(Counter.value.max() * 2, Expression)
     assert_type(Counter(value=1).value, int)
     assert_type(Confirmation.confirmed == True, Filter)  # noqa: E712  # The comparison is the filter.
     assert_type(Counter.named("Second", identifier="second"), type[Counter])
+
+
+async def statistics_surface(ctx: dokime_sdk.templates.Context) -> None:
+    assert_type(await ctx.statistics(Counter.value), Statistics[int])
+    assert_type(await ctx.statistics(Counter.drift), Statistics[float])
+    assert_type(await ctx.samples(Counter).count(), int)
 
 
 async def matches_surface(ctx: dokime_sdk.templates.Context) -> None:

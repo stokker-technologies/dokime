@@ -13,7 +13,7 @@
 # Standard Library Imports
 from datetime import timedelta
 from enum import IntEnum
-from typing import TYPE_CHECKING, NoReturn, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, TypeVar, cast
 
 # Third Party Imports
 # Local Imports
@@ -86,35 +86,35 @@ class Expression:
     def __repr__(self) -> str:
         return f"Expression({describe(self.message)})"
 
-    def label(self, label: str) -> Self:
+    def label(self, label: str) -> "Expression":
         value = DataExpression()
         value.CopyFrom(self.message)
         value.label = label
-        return type(self)(value, title=label)
+        return Expression(value, title=label)
 
     # Arithmetic Combines Row by Row; an Aggregate Operand Is One Value Over the Whole Run (`v - v.median()`).
-    def __add__(self, other: "Expression | float") -> Self:
+    def __add__(self, other: "Expression | float") -> "Expression":
         return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_ADD)
 
-    def __radd__(self, other: float) -> Self:
+    def __radd__(self, other: float) -> "Expression":
         return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_ADD, reflected=True)
 
-    def __sub__(self, other: "Expression | float") -> Self:
+    def __sub__(self, other: "Expression | float") -> "Expression":
         return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_SUBTRACT)
 
-    def __rsub__(self, other: float) -> Self:
+    def __rsub__(self, other: float) -> "Expression":
         return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_SUBTRACT, reflected=True)
 
-    def __mul__(self, other: "Expression | float") -> Self:
+    def __mul__(self, other: "Expression | float") -> "Expression":
         return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_MULTIPLY)
 
-    def __rmul__(self, other: float) -> Self:
+    def __rmul__(self, other: float) -> "Expression":
         return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_MULTIPLY, reflected=True)
 
-    def __truediv__(self, other: "Expression | float") -> Self:
+    def __truediv__(self, other: "Expression | float") -> "Expression":
         return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_DIVIDE)
 
-    def __rtruediv__(self, other: float) -> Self:
+    def __rtruediv__(self, other: float) -> "Expression":
         return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_DIVIDE, reflected=True)
 
     # A Comparison Keeps the Rows It Holds For; `==` Answers a Filter, Never a Boolean.
@@ -142,59 +142,59 @@ class Expression:
     def exists(self) -> Filter:
         return self._filter(FilterOperatorMessage.FILTER_OPERATOR_EXISTS, None)
 
-    def at(self, record: "type[Record] | str", *, within: float | timedelta | None = None) -> Self:
+    def at(self, record: "type[Record] | str", *, within: float | timedelta | None = None) -> "Expression":
         """The Value Held When Each Record Was Written; `within` Drops One Older Than That, in Seconds or a timedelta."""
         value = AtExpression(record_type=record if isinstance(record, str) else record.identifier)
         if within is not None:
             value.within_s = seconds(within)
         return self._transform(TransformExpression(at=value))
 
-    def per_case(self) -> Self:
+    def per_case(self) -> "Expression":
         return self._transform(TransformExpression(per_case=True))
 
-    def aggregate(self, kind: Aggregate, *, percentile: float = 0.0) -> Self:
+    def aggregate(self, kind: Aggregate, *, percentile: float = 0.0) -> "Expression":
         if type(kind) is not Aggregate:
             raise TypeError("expected Aggregate, not text or an integer")
         value = DataExpression(label=self.message.label)
         value.aggregate.input.CopyFrom(self.message)
         value.aggregate.kind = cast(AggregateMessage, int(kind))
         value.aggregate.percentile = percentile
-        return type(self)(value, title=self._title)
+        return Expression(value, title=self._title)
 
-    def percentile(self, rank: float) -> Self:
+    def percentile(self, rank: float) -> "Expression":
         return self.aggregate(Aggregate.PERCENTILE, percentile=rank)
 
-    def count(self) -> Self:
+    def count(self) -> "Expression":
         return self.aggregate(Aggregate.COUNT)
 
-    def sum(self) -> Self:
+    def sum(self) -> "Expression":
         return self.aggregate(Aggregate.SUM)
 
-    def min(self) -> Self:
+    def min(self) -> "Expression":
         return self.aggregate(Aggregate.MIN)
 
-    def max(self) -> Self:
+    def max(self) -> "Expression":
         return self.aggregate(Aggregate.MAX)
 
-    def mean(self) -> Self:
+    def mean(self) -> "Expression":
         return self.aggregate(Aggregate.MEAN)
 
-    def std(self) -> Self:
+    def std(self) -> "Expression":
         return self.aggregate(Aggregate.STDDEV)
 
-    def median(self) -> Self:
+    def median(self) -> "Expression":
         return self.aggregate(Aggregate.MEDIAN)
 
-    def rms(self) -> Self:
+    def rms(self) -> "Expression":
         return self.aggregate(Aggregate.RMS)
 
-    def first(self) -> Self:
+    def first(self) -> "Expression":
         return self.aggregate(Aggregate.FIRST)
 
-    def last(self) -> Self:
+    def last(self) -> "Expression":
         return self.aggregate(Aggregate.LAST)
 
-    def _arithmetic(self, other: "Expression | float", operator: ArithmeticOperatorMessage, *, reflected: bool = False) -> Self:
+    def _arithmetic(self, other: "Expression | float", operator: ArithmeticOperatorMessage, *, reflected: bool = False) -> "Expression":
         if isinstance(other, Expression):
             operand = other.message
         elif isinstance(other, (int, float)) and not isinstance(other, bool):
@@ -207,26 +207,32 @@ class Expression:
         value.arithmetic.left.CopyFrom(left)
         value.arithmetic.operator = operator
         value.arithmetic.right.CopyFrom(right)
-        return type(self)(value, title=self.message.label)
+        return Expression(value, title=self.message.label)
 
     def _filter(self, operator: FilterOperatorMessage, value: Scalar) -> Filter:
         if isinstance(value, Expression):
             raise TypeError("Compare Expression: Compare It With a Value, Not Another Expression")
         return Filter(DocumentFilter(expression=self.message, operator=operator, value=encode(value)))
 
-    def _transform(self, transform: TransformExpression) -> Self:
+    def _transform(self, transform: TransformExpression) -> "Expression":
         value = DataExpression(label=self.message.label)
         value.transform.CopyFrom(transform)
         value.transform.input.CopyFrom(self.message)
-        return type(self)(value, title=self._title)
+        return Expression(value, title=self._title)
+
+
+class FieldExpression[T](Expression):
+    """One Declared Field, as `Rail.voltage` Reads It; T Is the Type of Its Values. Anything Computed From It Is an Expression."""
+
+    __type_params__: ClassVar[tuple[TypeVar, ...]]
 
 
 # === Public Functions === #
 
 
-def field(stream: str, name: str) -> Expression:
+def field(stream: str, name: str) -> FieldExpression[Any]:
     """A Field of a Stream Named at Run Time; Read a Declared Stream's Field From Its Class, as in `Rail.voltage`."""
-    return Expression(DataExpression(stream=FieldReference(identifier=stream, field=name)))
+    return FieldExpression(DataExpression(stream=FieldReference(identifier=stream, field=name)))
 
 
 def reference(value: Expression) -> FieldReference:

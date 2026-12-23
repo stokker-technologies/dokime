@@ -176,6 +176,8 @@ pub(super) async fn parameters(
 pub(super) struct StepLine {
     pub label: String,
     pub status: model::Status,
+    pub value: dokime_presentation::quantity::Quantity,
+    pub limits: dokime_presentation::quantity::Quantity,
     pub duration: dokime_presentation::quantity::Quantity,
     pub message: String,
 }
@@ -200,12 +202,15 @@ pub(super) async fn steps(host: host::Session, id: String) -> Result<Vec<StepLin
                     model::Record::Step(_) => "Step",
                     model::Record::Criterion(_) => "Criterion",
                 }
+                .to_owned()
             } else {
                 r.label
             };
             StepLine {
-                label: label.to_owned(),
+                label,
                 status: r.status,
+                value: r.value,
+                limits: r.limits,
                 duration: r.duration.unwrap_or_default(),
                 message: r.message.to_owned(),
             }

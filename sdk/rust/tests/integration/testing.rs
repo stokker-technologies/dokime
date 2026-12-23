@@ -24,9 +24,9 @@ use prost_types::Timestamp;
 // Local Imports
 use dokime::operations;
 use dokime::prelude::*;
-use dokime::templates::{Context, SampleTimes};
+use dokime::templates::{Check, Context, SampleTimes};
 use dokime::testing::{Answer, CaseParameters, Evaluated, Harness, Logged, Prompted};
-use dokime::{ExecutionProgressValue, PromptAction, Severity, Termination, Value, value::Kind};
+use dokime::{ExecutionProgressValue, PromptAction, Severity, Termination};
 
 /* === Constants === */
 
@@ -155,13 +155,17 @@ async fn soak(ctx: &Context) -> Result<()> {
     Ok(())
 }
 
-async fn held(ctx: &Context) -> Result<bool> {
-    let statistics = ctx.statistics(Temperature::celsius()).step(soak).read().await?.unwrap_or_default();
-    Ok(statistics.count == 4
-        && statistics.mean
-            == Some(Value {
-                kind: Some(Kind::Number(ctx.parameters::<Setpoint>()?.celsius)),
-            }))
+async fn held(ctx: &Context) -> Result<Vec<Check>> {
+    let statistics = ctx.statistics(Temperature::celsius()).step(soak).read().await?;
+    let setpoint = ctx.parameters::<Setpoint>()?.celsius;
+    Ok(vec![
+        Check { equals: Some(4.into()), ..Check::new("Samples", statistics.count) },
+        Check {
+            max: Some(setpoint.into()),
+            unit: "°C".into(),
+            ..Check::new("Mean Temperature", statistics.mean)
+        },
+    ])
 }
 
 /* === Tests === */
@@ -171,13 +175,9 @@ async fn author_soaks_an_oven_without_a_host() -> Result<()> {
     // Run the Template In-Process; the Declared Prompt Takes Its First Non-Cancel Action.
     let report = Harness::new(plugin(), "oven.oven.soak").run().await?;
     assert!(report.passed(), "{report:?}");
-    assert_eq!(
-        report.criteria(),
-        [Evaluated {
-            criterion: "oven.oven.soak.held".into(),
-            passed: true
-        }]
-    );
+    let [Evaluated { criterion, passed: true, checks }] = report.criteria() else { panic!("{report:?}") };
+    assert_eq!(criterion, "oven.oven.soak.held");
+    assert_eq!(checks.iter().map(|judged| judged.passed).collect::<Vec<_>>(), [true, true]);
     assert_eq!(
         report.prompts(),
         [Prompted {
@@ -235,11 +235,15 @@ async fn a_step_writes_the_waveforms_it_measured() -> Result<()> {
         };
         let row = |voltage, clipped| Waveform { voltage, clipped };
         ctx.sample(Waveform::stream(), &[], SampleTimes::default()).await?;
+        assert_eq!(ctx.samples(Waveform::stream()).count().await?, 0);
+        let empty = ctx.statistics(Waveform::voltage()).read().await.unwrap_err().to_string();
+        assert!(empty.contains("waveform.voltage Has No Values"), "{empty}");
         ctx.sample(Waveform::stream(), &[row(1.0, Some(true)), row(2.0, None)], SampleTimes { start: Some(start), ..spaced }).await?;
 
         // Without a Start, the Next Call Follows Those Samples, Which Lie in the Future of a Clock at Zero.
         ctx.sample(Waveform::stream(), &vec![row(3.0, None); 200_000], spaced).await?;
-        assert_eq!(ctx.statistics(Waveform::voltage()).read().await?.unwrap_or_default().count, 200_002);
+        let statistics = ctx.statistics(Waveform::voltage()).read().await?;
+        assert_eq!((statistics.count, statistics.max, statistics.last), (200_002, 3.0, 3.0));
 
         // Refuse What a Host Refuses: Rows Without an Interval, an Earlier Start and an Observed Stream.
         let refused = |answer: Result<()>, action: &str| assert!(answer.unwrap_err().to_string().contains(action), "{action}");

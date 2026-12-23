@@ -237,16 +237,25 @@ pub fn progress(e: &ExecutionDetail, steps: &[ExecutionStep], now: Option<&Times
     }
     Quantity::join(parts, " · ")
 }
+#[derive(Clone, Copy)]
 pub enum Record<'a> {
     Step(&'a ExecutionStep),
     Criterion(&'a ExecutionCriterion),
 }
+/// One line of Steps & Criteria: a step, a criterion, or one of several checks under its criterion.
 pub struct StepRow<'a> {
     pub record: Record<'a>,
-    pub label: &'a str,
+    pub label: String,
     pub status: Status,
+    /// What a check judged and the limits it had to keep. A table leaves both columns out when no row has [limits](limited).
+    pub value: Quantity,
+    pub limits: Quantity,
     pub duration: Option<Quantity>,
     pub message: &'a str,
+}
+/// Whether any row has a value and limits to show.
+pub fn limited(rows: &[StepRow]) -> bool {
+    rows.iter().any(|row| !row.limits.is_empty())
 }
 pub fn step_rows<'a>(page: &'a ExecutionsStepsResponse, now: Option<&Timestamp>) -> Vec<StepRow<'a>> {
     let mut records: Vec<_> = page.steps.iter().map(Record::Step).chain(page.criteria.iter().map(Record::Criterion)).collect();
@@ -256,7 +265,7 @@ pub fn step_rows<'a>(page: &'a ExecutionsStepsResponse, now: Option<&Timestamp>)
     });
     records
         .into_iter()
-        .map(|record| {
+        .flat_map(|record| {
             let (meta, status, duration, message) = match record {
                 Record::Step(s) => {
                     let status = match s.status() {
@@ -287,15 +296,78 @@ pub fn step_rows<'a>(page: &'a ExecutionsStepsResponse, now: Option<&Timestamp>)
                     c.message.as_deref().unwrap_or_default(),
                 ),
             };
-            StepRow {
+            let checks = match record {
+                Record::Step(_) => &[][..],
+                Record::Criterion(c) => &c.checks[..],
+            };
+            // A Single Check Is Its Criterion; Several Follow It, Indented.
+            let (value, limits) = if let [check] = checks { judged(check) } else { Default::default() };
+            let label = meta.as_ref().map_or_else(String::new, |m| m.label.clone());
+            let several = if checks.len() > 1 { checks } else { &[] };
+            let row = StepRow {
                 record,
-                label: meta.as_ref().map_or("", |m| m.label.as_str()),
+                label,
                 status,
+                value,
+                limits,
                 duration,
                 message,
-            }
+            };
+            std::iter::once(row).chain(several.iter().map(move |check| {
+                let (value, limits) = judged(check);
+                StepRow {
+                    record,
+                    // One Line, So a Narrow Column Does Not Wrap It Back Out of Its Indent.
+                    label: format!("    {}", check.check.as_ref().map_or("", |c| c.label.as_str())).replace(' ', "\u{a0}"),
+                    status: if check.passed { Status::Passed } else { Status::Failed },
+                    value,
+                    limits,
+                    duration: None,
+                    message: "",
+                }
+            }))
         })
         .collect()
+}
+/// A check's value and limits as every view shows them. The value is rounded as any measured one, with as many more digits as it
+/// takes not to contradict the verdict: 20.0004 mV that failed 20 mV never reads 20 mV.
+pub fn judged(judged: &JudgedCheck) -> (Quantity, Quantity) {
+    let Some(check) = &judged.check else { return Default::default() };
+    let text = |v: &Value, exact: bool| match v.kind {
+        Some(Kind::Number(n)) if n.is_nan() => "Not a Number".into(),
+        Some(Kind::Number(n)) if n.is_infinite() => if n > 0. { "Infinity" } else { "-Infinity" }.into(),
+        Some(Kind::Number(n)) if exact => format::shortest(&n),
+        Some(Kind::Boolean(on)) => if on { "True" } else { "False" }.into(),
+        _ => format::value(v, None),
+    };
+    let limits = |exact| match (&check.equals, &check.min, &check.max) {
+        (Some(equals), ..) => format!("=\u{a0}{}", text(equals, exact)),
+        (_, Some(min), Some(max)) => format!("{} to {}", text(min, exact), text(max, exact)),
+        (_, Some(min), _) => format!("≥\u{a0}{}", text(min, exact)),
+        (_, _, Some(max)) => format!("≤\u{a0}{}", text(max, exact)),
+        _ => String::new(),
+    };
+    let Some(value) = &check.value else { return Default::default() };
+    let full = text(value, true);
+    let number = matches!(value.kind, Some(Kind::Number(_) | Kind::Exact(_))).then(|| format::numeric(value)).flatten();
+    let (shown, exact) = match number {
+        Some(n) => {
+            let limit = |v: &Option<Value>| v.as_ref().and_then(|v| text(v, false).parse::<f64>().ok().or_else(|| format::numeric(v)));
+            let (equals, min, max) = (limit(&check.equals), limit(&check.min), limit(&check.max));
+            let agrees = |shown: &String| {
+                shown.parse::<f64>().is_ok_and(|n| {
+                    judged.passed == (equals.is_none_or(|v| n == v) && min.is_none_or(|v| n >= v) && max.is_none_or(|v| n <= v))
+                })
+            };
+            let rounded = format::measured(value);
+            let scientific = rounded.contains('e');
+            let longer = (3..=17).map(|d| if scientific { format!("{n:.d$e}") } else { format!("{n:.d$}") });
+            std::iter::once(rounded.clone()).chain(longer).find(agrees).map_or((full.clone(), true), |shown| (shown, false))
+        }
+        None => (full.clone(), false),
+    };
+    let unit = if matches!(value.kind, Some(Kind::Number(n)) if n.is_nan()) { "" } else { &check.unit };
+    (Quantity::rounded(shown, full, unit).verbatim(), Quantity::new(limits(exact), &check.unit))
 }
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Section {

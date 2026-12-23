@@ -138,6 +138,30 @@ class Criterion(_message.Message, metaclass=GeneratedProtocolMessageType):
     def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., operation: _Optional[str] = ...) -> None: ...
 
 @final
+class CriterionCheck(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    MIN_FIELD_NUMBER: _ClassVar[int]
+    MAX_FIELD_NUMBER: _ClassVar[int]
+    EQUALS_FIELD_NUMBER: _ClassVar[int]
+    UNIT_FIELD_NUMBER: _ClassVar[int]
+    label: str
+    value: _scalar_pb2.Value
+    min: _scalar_pb2.Value
+    max: _scalar_pb2.Value
+    equals: _scalar_pb2.Value
+    unit: str
+    def __init__(self, label: _Optional[str] = ..., value: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., min: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., max: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., equals: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., unit: _Optional[str] = ...) -> None: ...
+
+@final
+class CriterionChecks(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    CHECKS_FIELD_NUMBER: _ClassVar[int]
+    checks: _containers.RepeatedCompositeFieldContainer[CriterionCheck]
+    def __init__(self, checks: _Optional[_Iterable[_Union[CriterionCheck, _Mapping]]] = ...) -> None: ...
+
+@final
 class ExecutionProgressValue(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     COMPLETED_FIELD_NUMBER: _ClassVar[int]

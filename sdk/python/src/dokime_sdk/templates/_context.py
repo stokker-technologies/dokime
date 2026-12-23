@@ -14,7 +14,8 @@
 from collections import ChainMap
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from fractions import Fraction
+from typing import TYPE_CHECKING, Any, cast
 
 # Third Party Imports
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -24,13 +25,15 @@ from harmos import plugin
 from .. import _inputs, operations
 from .._authoring import PromptDeclaration, TraceabilityEntry, _Template, frozen_step, prompt
 from .._client import create_note
-from .._evidence import RecordsQuery
-from .._expressions import Expression, reference
+from .._evidence import RecordsQuery, SamplesSelection
+from .._expressions import Expression, FieldExpression, reference
 from .._generated.proto.host.v1.documents_pb2 import DocumentsAppendPartsRequest
 from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
 from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue, TestCase
+from .._generated.proto.model.v1.scalar_pb2 import Value
 from .._rows import Record, Stream
 from .._transfers import publish_artifact
+from .._transport import empty
 from .._values import Artifact, File, Note, Scalar, Statistics, Termination, decode, seconds
 from ._captures import Capture, CaptureResult, Environment, Source
 from ._documents import Section, SectionCard
@@ -140,41 +143,50 @@ class Context(operations.Context):
         """Read a Record's Rows; a Text Observer's Are Its `matches`."""
         return RecordsQuery._for_context(self, record, step=self._step(step))
 
-    async def statistics(
+    def samples(self, stream: type[Stream], *, step: Callable[..., object] | str | None = None) -> SamplesSelection:
+        """The Samples Saved So Far, as in `await ctx.samples(Rail).count()`."""
+        return SamplesSelection(self, stream, self._step(step))
+
+    async def statistics[N: (int, float)](
         self,
-        field: Expression,
+        field: FieldExpression[N] | FieldExpression[N | None],
         *,
         step: Callable[..., object] | str | None = None,
-    ) -> Statistics:
-        """Summarize One Stream Field, as in `ctx.statistics(Rail.voltage, step=self.hold)`."""
+    ) -> Statistics[N]:
+        """Summarize One Stream Field, as in `ctx.statistics(Rail.voltage, step=self.hold)`; Refused While It Has No Values."""
+        if not isinstance(field, Expression) or field.message.WhichOneof("kind") != "stream":
+            raise TypeError("Read Statistics: Pass One Stream Field, Such as Rail.voltage; a Calculated Value Has None")
         selected = reference(field)
-        if field.message.WhichOneof("kind") != "stream":
-            raise TypeError("Read Statistics: Pass a Stream's Field, Such as Rail.voltage")
-        local = {stream.identifier: identity for stream, identity in self._template._streams.items()}
+        identities = {stream.identifier: identity for stream, identity in self._template._streams.items()}
         response = await self._host.evidence.statistics(
-            local.get(selected.identifier, selected.identifier),
-            [],
-            Window(),
-            [],
-            selected.field,
-            self._step(step),
+            identities.get(selected.identifier, selected.identifier), [], Window(), [], selected.field, self._step(step)
         )
         value = response.statistics
-        fields = ("min", "max", "mean", "median", "p05", "p95", "p99", "first", "last", "sum")
-        values = {name: decode(getattr(value, name)) if value.HasField(name) else None for name in fields}
+        if value.count == 0:
+            within = "" if step is None else f" in Step {step if isinstance(step, str) else getattr(step, '__name__', step)}"
+            raise empty("evidence.statistics", f"{selected.identifier}.{selected.field} Has No Values{within}")
+
+        def own(item: Value) -> N:
+            number = decode(item)
+            # A Total Past 64 Bits Travels as an Exact Fraction Over One.
+            return cast(N, int(number) if isinstance(number, Fraction) else number)
+
+        def real(item: Value) -> float:
+            return float(cast(Fraction | float, decode(item)))
+
         return Statistics(
             count=value.count,
-            min=values["min"],
-            max=values["max"],
-            mean=values["mean"],
+            min=own(value.min),
+            max=own(value.max),
+            first=own(value.first),
+            last=own(value.last),
+            sum=own(value.sum),
+            mean=real(value.mean),
             stddev=value.stddev,
-            median=values["median"],
-            p05=values["p05"],
-            p95=values["p95"],
-            p99=values["p99"],
-            first=values["first"],
-            last=values["last"],
-            sum=values["sum"],
+            median=real(value.median),
+            p05=real(value.p05),
+            p95=real(value.p95),
+            p99=real(value.p99),
         )
 
     def _step(self, step: Callable[..., object] | str | None) -> str:

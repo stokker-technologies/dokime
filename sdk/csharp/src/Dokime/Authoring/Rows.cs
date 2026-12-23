@@ -47,7 +47,9 @@ public sealed class FieldAttribute(string label) : Attribute
 public abstract class Row<T> : IMessage<T> where T : Row<T>
 {
   /// <summary>One field for plots, tiles and queries, as in <c>Rail.Field(row => row.Voltage)</c>.</summary>
-  public static Expression Field<TValue>(System.Linq.Expressions.Expression<Func<T, TValue>> field) => RowShape<T>.Current.Field(field, null);
+  public static FieldExpression<TValue> Field<TValue>(System.Linq.Expressions.Expression<Func<T, TValue>> field) => new(RowShape<T>.Current.Field(field, null));
+  /// <summary>A field that may be missing, typed as the value it holds when present.</summary>
+  public static FieldExpression<TValue> Field<TValue>(System.Linq.Expressions.Expression<Func<T, TValue?>> field) where TValue : struct => new(RowShape<T>.Current.Field(field, null));
 
   MessageDescriptor IMessage.Descriptor => RowShape<T>.Current.Descriptor;
   int IMessage.CalculateSize() => RowShape<T>.Current.Slots.Sum(slot => slot.Size((T)this));
@@ -117,7 +119,9 @@ public sealed class StreamType<T> : StreamType where T : Stream<T>
   {
   }
   /// <summary>This stream's own field, as in <c>channel.Field(row => row.Voltage)</c>.</summary>
-  public Expression Field<TValue>(System.Linq.Expressions.Expression<Func<T, TValue>> field) => RowShape<T>.Current.Field(field, Identifier);
+  public FieldExpression<TValue> Field<TValue>(System.Linq.Expressions.Expression<Func<T, TValue>> field) => new(RowShape<T>.Current.Field(field, Identifier));
+  /// <summary>A field that may be missing, typed as the value it holds when present.</summary>
+  public FieldExpression<TValue> Field<TValue>(System.Linq.Expressions.Expression<Func<T, TValue?>> field) where TValue : struct => new(RowShape<T>.Current.Field(field, Identifier));
 }
 
 /// <summary>A record a template or observer lists: <c>typeof(LoadPoint)</c>, or what <c>LoadPoint.Named(...)</c> returns.</summary>
@@ -152,7 +156,9 @@ public sealed class RecordType<T> : RecordType where T : Record<T>
   {
   }
   /// <summary>This record's own field, as in <c>limit.Field(row => row.Load)</c>.</summary>
-  public Expression Field<TValue>(System.Linq.Expressions.Expression<Func<T, TValue>> field) => RowShape<T>.Current.Field(field, Identifier);
+  public FieldExpression<TValue> Field<TValue>(System.Linq.Expressions.Expression<Func<T, TValue>> field) => new(RowShape<T>.Current.Field(field, Identifier));
+  /// <summary>A field that may be missing, typed as the value it holds when present.</summary>
+  public FieldExpression<TValue> Field<TValue>(System.Linq.Expressions.Expression<Func<T, TValue?>> field) where TValue : struct => new(RowShape<T>.Current.Field(field, Identifier));
 }
 
 /// <summary>A record a document reads: its class, a named one, or the identifier of one another plugin writes.</summary>

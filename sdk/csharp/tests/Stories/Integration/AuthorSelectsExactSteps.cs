@@ -57,13 +57,14 @@ public sealed class AuthorSelectsExactSteps
     }
 
     [Criterion("Read Back")]
-    public async Task<bool> ReadBack(Context context)
+    public async Task<Check[]> ReadBack(Context context)
     {
       Assert.Equal("Select Step Measure: Several Steps Run It, So Name One by Its Identifier: channel_2, channel_4",
         Assert.Throws<ArgumentException>(() => context.Records<Reading>(step: Measure)).Message);
       Assert.Equal("Select Step channel_3: Name a Step This Case Runs: channel_2, channel_4",
         Assert.Throws<ArgumentException>(() => context.Records<Reading>(step: "channel_3")).Message);
-      return (await context.Records<Reading>(step: "channel_4").LastAsync()).Channel == 4;
+      var last = await context.Records<Reading>(step: "channel_4").LastAsync();
+      return [new Check("Last Channel", last.Channel) { EqualTo = 4 }, new Check("Ripple", 3.5f) { Min = 0, Max = (Int128)20, Unit = "mV" }];
     }
   }
 
@@ -116,7 +117,18 @@ public sealed class AuthorSelectsExactSteps
     var outcome = await server.Wire.InvokeAsync<CriteriaEvaluateResponse>(description, testCase.Criteria[0].Operation,
       new CriteriaEvaluateRequest { Execution = "run", Criterion = testCase.Criteria[0].Metadata.Identifier, TestCase = testCase, Origin = origin }, "run", child =>
         new RecordsListResponse { Last = new CapturedRecord { Payload = stored[RecordsListRequest.Parser.ParseFrom(child.Payload).Selection.Scope.StepId] } }.ToByteString());
-    Assert.True(outcome.Passed);
+    Assert.Equal(
+      [
+        new CriterionCheck { Label = "Last Channel", Value = new Value { Integer = 4 }, Equals_ = new Value { Integer = 4 } },
+        new CriterionCheck
+        {
+          Label = "Ripple",
+          Value = new Value { Number = 3.5 },
+          Min = new Value { Integer = 0 },
+          Max = new Value { Exact = new ExactNumber { Numerator = "20", Denominator = "1" } },
+          Unit = "mV",
+        },
+      ], outcome.Checks.Checks);
 
     // A Case the Template No Longer Builds Is Refused Before Any Step Runs.
     var changed = testCase.Clone();
