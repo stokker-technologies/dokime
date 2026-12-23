@@ -170,6 +170,15 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
             assert_eq!(previous.test_case.as_ref().unwrap().steps.len(), 3);
             assert!(!result.executions[0].evidence.iter().any(|evidence| evidence.step == "execution.execution.capture.tail"));
 
+            // Refuse to Run an Edited Case, Which Its Materializer No Longer Builds
+            let mut edited = result.executions[0].execution.origin.clone().unwrap();
+            let Some(origin::Kind::PluginRun(run)) = edited.kind.as_mut() else { unreachable!() };
+            run.test_case.as_mut().unwrap().steps[0].metadata.as_mut().unwrap().label = "Edited".into();
+            let refused = host.start_cycle(vec![edited], "").await?.wait().await?;
+            let failures = refused.executions[0].evidence.iter().filter(|evidence| evidence.kind.ends_with(":failure"));
+            let failures = failures.map(|evidence| String::from_utf8_lossy(&evidence.payload)).collect::<Vec<_>>();
+            assert!(failures.iter().any(|failure| failure.contains("Create the Case Again")), "{failures:?}");
+
             // Refuse a Failed Rematerialization Without Creating Execution Evidence
             let before = host.executions()?;
             let mut invalid = stale;

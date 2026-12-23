@@ -804,6 +804,7 @@ impl Composed {
                     async move |transport: &plugin::Context, Wire(request): Wire<ExecutionsInitializeRequest>| {
                         let context =
                             Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &procedure)?;
+                        procedure.rebind(context.test_case()?)?;
                         crate::inputs::prepare(&context).await?;
                         initialize.execute(&context).await?;
                         Ok(Wire(ExecutionsInitializeResponse {}))

@@ -380,7 +380,10 @@ class Plugin:
             if session is None:
                 case = _build(template, request.test_case.parameters)
                 if case.message != request.test_case:
-                    raise ValueError(f"{kind.title()} Execution: Frozen Test Case Does Not Match Materialization")
+                    raise ValueError(
+                        f"Run {template.identifier}: Create the Case Again; "
+                        "Its Materializer No Longer Builds the Same Case From These Parameters"
+                    )
                 session = _Session(template.instance(), case, origin.SerializeToString(deterministic=True))
                 self._sessions[key] = session
             if session.case.message != request.test_case or session.origin != origin.SerializeToString(deterministic=True):

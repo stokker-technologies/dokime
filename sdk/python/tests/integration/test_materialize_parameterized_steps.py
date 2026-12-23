@@ -124,6 +124,16 @@ class MaterializationStory(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(author._sessions)
 
+        # An Edited Case Is Refused Before Any Handler Runs.
+        author.events.clear()
+        case.steps[0].metadata.label = "Edited"
+        origin = {"plugin_run": {"plugin": author.identifier, "template": template.identifier, "test_case": case}}
+        transport = plugin.Context(Request(scope="edited", attempt=1), author.identifier, {})
+        definition, handler = handlers["channels.channels.channels.initialize"]
+        with self.assertRaisesRegex(ValueError, "Run channels.channels.channels: Create the Case Again"):
+            await handler(transport, cast(Any, definition.request)(execution="edited", test_case=case, origin=origin))
+        self.assertFalse(author.events)
+
     async def test_plugin_observers_use_the_actual_plugin_without_execution_fields(self) -> None:
         contexts: list[dokime_sdk.operations.Context] = []
 

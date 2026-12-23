@@ -162,7 +162,7 @@ public:
 
   Case materialize() {
     if (parameters.burst)
-      return {.streams = {{burst}}};
+      return {.streams = {{burst()}}};
     vector<StreamSource> channels;
     for (int index = 0; index < 128; ++index)
       channels.push_back(channel(index));
@@ -179,13 +179,15 @@ public:
     for (int index = 0; index < 128; ++index)
       observers.push_back(Observer::from<CounterObserver>({.stream = channel(index), .interval = milliseconds(1)}));
     observers.push_back(
-        Observer::from<CounterObserver>({.stream = burst, .interval = milliseconds(1), .interval_setting = "load_interval"}));
+        Observer::from<CounterObserver>({.stream = burst(), .interval = milliseconds(1), .interval_setting = "load_interval"}));
     return Template::from<LoadTestTemplate>("Thermal Load",
                                             {.steps = {Step::method<&LoadTestTemplate::hold>("Hold")}, .observers = move(observers)});
   }
 
 private:
-  inline static const auto burst = Counter::named("Single-Stream Ceiling", "burst");
+  static StreamType<Counter> burst() {
+    return Counter::named("Single-Stream Ceiling", "burst");
+  }
   static StreamType<Counter> channel(int index) {
     const auto number = to_string(1000 + index).substr(1);
     return Counter::named("Channel " + number, "channel_" + number);

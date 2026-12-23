@@ -667,9 +667,10 @@ void Plugin::suite(Suite suite) {
       definition.set_initialize(build_identifier("initialize", {}, id));
       registrar.add(Operation<ExecutionsInitializeRequest, ExecutionsInitializeResponse>(
           build_identifier("initialize", {}, id), VISIBILITY_PROTECTED,
-          [state, plugin, bindings, id, initialize = move(value.initialize)](harmos::plugin::Context &transport,
-                                                                             ExecutionsInitializeRequest request) {
+          [state, plugin, procedure, bindings, id, initialize = move(value.initialize)](harmos::plugin::Context &transport,
+                                                                                        ExecutionsInitializeRequest request) {
             auto ctx = execution_context(transport, request, id, state, bindings, "Initialize Execution", {}, plugin);
+            procedure->rebind(request.test_case());
             if (initialize)
               initialize(ctx);
             return ExecutionsInitializeResponse{};
