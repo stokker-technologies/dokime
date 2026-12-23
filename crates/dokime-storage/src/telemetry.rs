@@ -22,6 +22,7 @@ pub(crate) mod samples;
 /* === Re-Exports === */
 
 pub use reader::BatchSelection;
+pub use samples::Columns;
 
 /* === Imports === */
 

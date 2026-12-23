@@ -218,6 +218,7 @@ impl StreamType {
         StreamContract {
             identifier: plugin_member(plugin, &self.identifier),
             fields: self.fields,
+            ..Default::default()
         }
     }
 }

@@ -410,7 +410,6 @@ class AuthoringStory(unittest.TestCase):
             ({"bare": Parameter[bool]("Bare")}, "Parameters Class"),
             ({"records": (Unread,)}, "List Record Classes in records"),
             ({"streams": (Unwritten,)}, "List Stream Classes in streams"),
-            ({"streams": (Unread,)}, "List the Observer That Writes It"),
             ({"observers": (Unwritten,)}, r"streams = \(Rail,\)"),
         ):
             template = type("BareTestTemplate", (TestTemplate,), body)

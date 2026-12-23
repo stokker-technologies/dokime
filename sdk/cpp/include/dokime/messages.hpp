@@ -838,5 +838,6 @@ using ::dokime::detail::payloads::plugin::LogsAppendResponse;
 using ::dokime::detail::payloads::plugin::ProgressSetResponse;
 using ::dokime::detail::payloads::plugin::PromptsCreateResponse;
 using ::dokime::detail::payloads::plugin::RecordsAppendResponse;
+using ::dokime::detail::payloads::plugin::SamplesAppendResponse;
 using ::dokime::detail::payloads::plugin::TraceabilitySetResponse;
 } // namespace dokime::plugin

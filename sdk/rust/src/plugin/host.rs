@@ -38,6 +38,8 @@ use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::evidence::RecordsAppendResponse;
 use dokime_protocol::host::evidence::RecordsListRequest;
 use dokime_protocol::host::evidence::RecordsListResponse;
+use dokime_protocol::host::evidence::SamplesAppendRequest;
+use dokime_protocol::host::evidence::SamplesAppendResponse;
 use dokime_protocol::host::evidence::TraceabilityGetRequest;
 use dokime_protocol::host::evidence::TraceabilityGetResponse;
 use dokime_protocol::host::evidence::TraceabilitySetRequest;
@@ -123,6 +125,7 @@ pub enum HostOperation {
     EvidenceLogsAppend,
     EvidenceRecordsList,
     EvidenceRecordsAppend,
+    EvidenceSamplesAppend,
     EvidenceTraceabilityGet,
     EvidenceTraceabilitySet,
     EvidenceStatistics,
@@ -162,7 +165,7 @@ pub enum HostOperation {
     TimeSleep,
 }
 impl HostOperation {
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::BackendEnvironment,
         Self::ContentArtifactsCreate,
         Self::DocumentsAppendParts,
@@ -170,6 +173,7 @@ impl HostOperation {
         Self::EvidenceLogsAppend,
         Self::EvidenceRecordsList,
         Self::EvidenceRecordsAppend,
+        Self::EvidenceSamplesAppend,
         Self::EvidenceTraceabilityGet,
         Self::EvidenceTraceabilitySet,
         Self::EvidenceStatistics,
@@ -219,6 +223,7 @@ impl Registration for HostOperation {
             HostOperation::EvidenceLogsAppend => ctx.register(Dependency::<LogsAppendRequest>::new()),
             HostOperation::EvidenceRecordsList => ctx.register(Dependency::<RecordsListRequest>::new()),
             HostOperation::EvidenceRecordsAppend => ctx.register(Dependency::<RecordsAppendRequest>::new()),
+            HostOperation::EvidenceSamplesAppend => ctx.register(Dependency::<SamplesAppendRequest>::new()),
             HostOperation::EvidenceTraceabilityGet => ctx.register(Dependency::<TraceabilityGetRequest>::new()),
             HostOperation::EvidenceTraceabilitySet => ctx.register(Dependency::<TraceabilitySetRequest>::new()),
             HostOperation::EvidenceStatistics => ctx.register(Dependency::<EvidenceStatisticsRequest>::new()),
@@ -336,6 +341,12 @@ pub struct HostEvidenceRecordsListOptions {
 }
 #[derive(Default)]
 pub struct HostEvidenceRecordsAppendOptions {
+    pub request_id: Option<String>,
+    pub policy: Option<OperationPolicy>,
+}
+#[derive(Default)]
+pub struct HostEvidenceSamplesAppendOptions {
+    pub start_at: Option<Timestamp>,
     pub request_id: Option<String>,
     pub policy: Option<OperationPolicy>,
 }
@@ -620,6 +631,7 @@ pub struct HostEvidenceResource {
     pub logs: HostEvidenceLogsResource,
     pub notes: HostEvidenceNotesResource,
     pub records: HostEvidenceRecordsResource,
+    pub samples: HostEvidenceSamplesResource,
     pub traceability: HostEvidenceTraceabilityResource,
 }
 impl HostEvidenceResource {
@@ -628,6 +640,7 @@ impl HostEvidenceResource {
             logs: HostEvidenceLogsResource::new(context.clone()),
             notes: HostEvidenceNotesResource::new(context.clone()),
             records: HostEvidenceRecordsResource::new(context.clone()),
+            samples: HostEvidenceSamplesResource::new(context.clone()),
             traceability: HostEvidenceTraceabilityResource::new(context.clone()),
             context,
         }
@@ -748,6 +761,40 @@ impl HostEvidenceRecordsResource {
         };
         let response: RecordsAppendResponse = self.context.operation_with(request, options.policy).await?;
         Ok(response)
+    }
+}
+#[derive(Clone)]
+pub struct HostEvidenceSamplesResource {
+    context: Context,
+}
+impl HostEvidenceSamplesResource {
+    fn new(context: Context) -> Self {
+        Self { context }
+    }
+    pub async fn append(
+        &self, execution: String, stream: String, interval_ns: u64, count: u64, remaining: u64, columns: Vec<u8>,
+    ) -> Result<Timestamp> {
+        self.append_with(execution, stream, interval_ns, count, remaining, columns, HostEvidenceSamplesAppendOptions::default()).await
+    }
+    pub async fn append_with(
+        &self, execution: String, stream: String, interval_ns: u64, count: u64, remaining: u64, columns: Vec<u8>,
+        options: HostEvidenceSamplesAppendOptions,
+    ) -> Result<Timestamp> {
+        let request = SamplesAppendRequest {
+            execution,
+            stream,
+            start_at: options.start_at,
+            interval_ns,
+            count,
+            remaining,
+            columns,
+            request_id: match options.request_id {
+                Some(value) => value,
+                None => harmos::client::request_id()?,
+            },
+        };
+        let response: SamplesAppendResponse = self.context.operation_with(request, options.policy).await?;
+        response.start_at.ok_or_else(|| Error::Invalid("Read EvidenceSamplesAppend: Missing Payload".into()))
     }
 }
 #[derive(Clone)]

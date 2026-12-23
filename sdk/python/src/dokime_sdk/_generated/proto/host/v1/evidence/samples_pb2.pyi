@@ -93,6 +93,34 @@ class SamplesWatchResponse(_message.Message, metaclass=GeneratedProtocolMessageT
     def __init__(self, samples: _Optional[_Iterable[_Union[TelemetrySample, _Mapping]]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., opening: _Optional[bool] = ..., resync_required: _Optional[_Union[_failure_pb2.Failure, _Mapping]] = ...) -> None: ...
 
 @final
+class SamplesAppendRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    EXECUTION_FIELD_NUMBER: _ClassVar[int]
+    STREAM_FIELD_NUMBER: _ClassVar[int]
+    START_AT_FIELD_NUMBER: _ClassVar[int]
+    INTERVAL_NS_FIELD_NUMBER: _ClassVar[int]
+    COUNT_FIELD_NUMBER: _ClassVar[int]
+    REMAINING_FIELD_NUMBER: _ClassVar[int]
+    COLUMNS_FIELD_NUMBER: _ClassVar[int]
+    REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
+    execution: str
+    stream: str
+    start_at: _timestamp_pb2.Timestamp
+    interval_ns: int
+    count: int
+    remaining: int
+    columns: bytes
+    request_id: str
+    def __init__(self, execution: _Optional[str] = ..., stream: _Optional[str] = ..., start_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., interval_ns: _Optional[int] = ..., count: _Optional[int] = ..., remaining: _Optional[int] = ..., columns: _Optional[bytes] = ..., request_id: _Optional[str] = ...) -> None: ...
+
+@final
+class SamplesAppendResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    START_AT_FIELD_NUMBER: _ClassVar[int]
+    start_at: _timestamp_pb2.Timestamp
+    def __init__(self, start_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+@final
 class TelemetrySample(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     PAYLOAD_FIELD_NUMBER: _ClassVar[int]

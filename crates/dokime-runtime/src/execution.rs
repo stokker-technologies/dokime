@@ -45,6 +45,8 @@ use crate::{
 use dokime_operations::Resources;
 use dokime_operations::host::Context;
 use dokime_operations::host::evidence::notes;
+use dokime_operations::host::evidence::samples::append::Writers;
+use dokime_operations::host::executions::streams::Streams;
 use dokime_operations::host::reports;
 use dokime_protocol::host::evidence::{NoteWritable, NotesCreateRequest};
 use dokime_protocol::host::execution_outcome::Attribution;
@@ -546,13 +548,14 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     let runtime =
         host.inner.runtime.get().and_then(Weak::upgrade).ok_or_else(|| Error::Invalid("Start Execution: Assemble the Runtime".into()))?;
     let plugins = host.inner.library_plugins.get().ok_or_else(|| Error::Invalid("Start Execution: Assemble Plugins".into()))?;
-    let mut owners = host.streams(&entry, &case.streams).await?.owners;
+    let Streams { mut owners, written, .. } = host.streams(&entry, &case.streams).await?;
     let own_streams = owners.remove(&entry.name).unwrap_or_default();
     let (time, controller) = ExecutionTime::open(host.inner.settings.clock.as_ref());
     control.attach(time.clone())?;
     host.inner.store.open_streams(&execution, &case.streams)?;
     let frozen = Declarations::decode(host.inner.store.cut(&execution)?.execution.catalog.as_slice())?;
-    let scope = SampleScope::new(&frozen, &case.streams)?;
+    let sampled = case.streams.iter().filter(|stream| !written.contains(stream)).cloned().collect::<Vec<_>>();
+    let scope = SampleScope::new(&frozen, &sampled)?;
     lock(&host.inner.sample_scopes)?.insert(execution.clone(), scope);
     let resources = Resources {
         plugin: Arc::new(entry.clone()),
@@ -570,6 +573,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         attempt: Arc::new(AtomicU32::new(0)),
         clock: time.clone(),
         prompts: host.inner.prompts.clone(),
+        written: Arc::new(Writers::new(written)),
     };
     let mut call_context = OperationHost::context(&runtime.operations).clone();
     call_context.insert(time.clone()).map_err(|source| Error::Invalid(format!("Bind Execution Samples: {source}")))?;
@@ -692,6 +696,8 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                             },
                         )
                         .await;
+                    // Rows a Cut-Short Step Already Sent Belong to It, So They Land Before Its End.
+                    dispatch.resources.written.settle().await;
                     let phase = match &result {
                         Ok(_) => ExecutionCommandPhase::Completed,
                         Err(Error::Stopped(reason)) => {

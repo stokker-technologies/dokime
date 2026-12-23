@@ -67,7 +67,7 @@ from ._generated.proto.plugin.v1.steps_pb2 import StepsExecuteRequest, StepsExec
 from ._generated.proto.plugin.v1.test_cases_pb2 import TestCasesMaterializeRequest, TestCasesMaterializeResponse
 from ._generated.proto.plugin.v1.traceability_pb2 import TraceabilityReadRequest, TraceabilityReadResponse
 from ._names import build_identifier, build_label
-from ._rows import Record, Stream
+from ._rows import Record, Samples, Stream
 from ._values import Scalar, decode, duration, encode, seconds
 from .templates._context import Context
 from .templates._observers import BinaryObserver, _Follower
@@ -129,6 +129,13 @@ class Plugin:
             if declaration in self._streams:
                 raise ValueError(f"Declare Stream {declaration.__name__}: Write It From One Observer or @stream Method")
             self._streams[declaration] = build_identifier("", declaration.identifier, prefix=self.identifier)
+        # A Template's Own Stream That Nothing Produces Is Written by Its Steps With ctx.sample.
+        self._sampled: list[type[Stream]] = []
+        for declaration in dict.fromkeys(item for template in drafts for item in template.declared()[0]):
+            local = "." not in declaration.identifier or declaration.identifier.startswith(f"{self.identifier}.")
+            if local and declaration not in self._streams:
+                self._sampled.append(declaration)
+                self._streams[declaration] = build_identifier("", declaration.identifier, prefix=self.identifier)
         written = [record for template in drafts for record in template.declared()[1]]
         written += [record for item in self._observers for record in item.records]
         self._records = {record: build_identifier("", record.identifier, prefix=self.identifier) for record in dict.fromkeys(written)}
@@ -222,12 +229,7 @@ class Plugin:
             )
         if self._streams:
             contributions.append(
-                StreamContracts(
-                    streams=[
-                        StreamContract(identifier=identity, fields=declaration._contracts())
-                        for declaration, identity in self._streams.items()
-                    ]
-                )
+                StreamContracts(streams=[self._stream_contract(declaration, identity) for declaration, identity in self._streams.items()])
             )
         prompts = [value for template in templates for value in template._prompts.values()]
         if prompts:
@@ -244,7 +246,7 @@ class Plugin:
             requires=requires,
             sections=contributions,
             settings=[field._definition(name) for item in self._settings for name, field in item._fields().items()],
-            messages=[record._message() for record in self._records],
+            messages=[row._message() for row in (*self._records, *self._sampled)],
         )
         self._plugin = harmos.plugin.Plugin(
             id=self.identifier,
@@ -446,6 +448,13 @@ class Plugin:
             raise TypeError(f"{where}: List Stream Classes in streams")
         return stream
 
+    def _stream_contract(self, declaration: type[Stream], identity: str) -> StreamContract:
+        contract = StreamContract(identifier=identity, fields=declaration._contracts())
+        if declaration in self._sampled:
+            columns_type(declaration._message(), identity)
+            contract.label, contract.row = declaration.label, declaration._message().DESCRIPTOR.full_name
+        return contract
+
     def _observer(self, declaration: type[Observer]) -> Callable[..., Awaitable[Message]]:
         (stream,) = declaration.streams
         identity = self._streams[stream]
@@ -470,7 +479,11 @@ class Plugin:
             context = dokime_sdk.operations.Context(transport, self)
             result = await _logs.run(context, instance._sample, context, *arguments)
             if arguments:
-                return stream._columns(identity, result, arguments[0].count)
+                if (count := stream._count(result)) != arguments[0].count:
+                    raise ValueError(
+                        f"Sample {stream.__name__}: Return {arguments[0].count} Samples, One per Instant of the Window, Not {count}"
+                    )
+                return stream._columns(identity, cast(Samples, result))
             if type(result) is not stream:
                 raise TypeError(f"Sample {declaration.__name__}: Return One {stream._instead_of(result)}")
             return result._encode()

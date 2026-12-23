@@ -337,6 +337,7 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<host::evidence::notes::set::Operation>, settings.mutation_timeout),
         (factory::<host::evidence::records::append::Operation>, settings.mutation_timeout),
         (factory::<host::evidence::records::list::Operation>, settings.read_timeout),
+        (factory::<host::evidence::samples::append::Operation>, settings.mutation_timeout),
         (factory::<host::evidence::samples::list::Operation>, settings.read_timeout),
         (factory::<host::evidence::statistics::Operation>, settings.read_timeout),
         (factory::<host::evidence::traceability::get::Operation>, settings.read_timeout),

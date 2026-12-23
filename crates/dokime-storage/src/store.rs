@@ -658,6 +658,15 @@ impl Store {
         }
         Ok(())
     }
+    /// Save What an Execution Admitted So Far, So Its Next Read Sees It.
+    pub async fn save_samples(&self, execution: &str) -> Result<()> {
+        let through = wait_lock(&self.through)?.get(execution).cloned();
+        if let Some(through) = through {
+            self.saved(&through).await?;
+            self.saved_through(through.sequence);
+        }
+        Ok(())
+    }
     /// Save Everything Admitted So Far Now, Without Waiting for the Next Flush.
     pub async fn flush(&self) -> Result<u64> {
         Ok(self.storage()?.flush().await?.sequence)

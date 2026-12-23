@@ -97,6 +97,7 @@ fn observer_records_fan_out_to_two_capturing_executions_only() -> Result<(), Box
             attempt: Arc::new(AtomicU32::new(1)),
             clock: Arc::new(FixedClock),
             prompts: host.prompts.clone(),
+            written: Default::default(),
         };
 
         // Append and Replay One Observer Record Through the Host Handler.

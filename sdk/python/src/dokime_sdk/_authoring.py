@@ -233,8 +233,9 @@ class _Template:
         bound._lifecycle = {name: build_identifier(name, prefix=bound.identifier) for name in ("materialize", "initialize", "cleanup")}
         bound._prompts = {}
         own, written = self.declared()
-        bound._streams = {stream: streams[stream] if stream in streams else _foreign(self.instance, stream) for stream in own}
+        bound._streams = {stream: streams.get(stream, stream.identifier) for stream in own}
         bound._records = {record: records[record] for record in written}
+        # Another Plugin's Stream Keeps the Qualified Identifier Its Declaration States.
         # Documents Name Streams and Records by Their Local Identifiers; Every Declaration of the Plugin May Appear in One.
         bound._stream_names = {stream.identifier: identity for stream, identity in (*streams.items(), *bound._streams.items())}
         bound._record_names = {record.identifier: identity for record, identity in records.items()}
@@ -517,16 +518,6 @@ def require_async(handler: object, action: str) -> None:
 
 
 # === Private Functions === #
-
-
-def _foreign(template: type, stream: type[Stream]) -> str:
-    """Another Plugin's Stream Keeps the Qualified Identifier Its Declaration States."""
-    if "." not in stream.identifier:
-        raise ValueError(
-            f"Use Stream {stream.__name__} on {template.__name__}: List the Observer That Writes It in observers, "
-            "Produce It With @stream, or State the Owning Plugin's Qualified Identifier"
-        )
-    return stream.identifier
 
 
 def frozen_step(case: TestCase, template: str, step: str, *, operation: str = "") -> str:

@@ -153,6 +153,7 @@ fn caller(host: &Host, execution: &str) -> Context {
         attempt: Arc::new(AtomicU32::new(1)),
         clock: Arc::new(FixedClock),
         prompts: host.prompts.clone(),
+        written: Default::default(),
     });
     caller
 }

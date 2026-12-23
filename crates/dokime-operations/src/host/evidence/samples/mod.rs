@@ -11,5 +11,6 @@
 
 /* === Modules === */
 
+pub mod append;
 pub mod list;
 pub mod watch;

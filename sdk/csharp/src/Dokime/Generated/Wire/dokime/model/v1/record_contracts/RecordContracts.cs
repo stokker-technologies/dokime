@@ -34,13 +34,14 @@ namespace Dokime;
             "UgZmaWVsZHMiWQoNRmllbGRDb250cmFjdBIeCgppZGVudGlmaWVyGAEgASgJ",
             "UgppZGVudGlmaWVyEhQKBWxhYmVsGAIgASgJUgVsYWJlbBISCgR1bml0GAMg",
             "ASgJUgR1bml0IkwKD1N0cmVhbUNvbnRyYWN0cxI5CgdzdHJlYW1zGAEgAygL",
-            "Mh8uZG9raW1lLm1vZGVsLnYxLlN0cmVhbUNvbnRyYWN0UgdzdHJlYW1zImgK",
-            "DlN0cmVhbUNvbnRyYWN0Eh4KCmlkZW50aWZpZXIYASABKAlSCmlkZW50aWZp",
-            "ZXISNgoGZmllbGRzGAIgAygLMh4uZG9raW1lLm1vZGVsLnYxLkZpZWxkQ29u",
-            "dHJhY3RSBmZpZWxkcyJKCglMaXN0ZW5lcnMSPQoJbGlzdGVuZXJzGAEgAygL",
-            "Mh8uZG9raW1lLm1vZGVsLnYxLlJlY29yZExpc3RlbmVyUglsaXN0ZW5lcnMi",
-            "RgoOUmVjb3JkTGlzdGVuZXISHAoJb3BlcmF0aW9uGAEgASgJUglvcGVyYXRp",
-            "b24SFgoGcmVjb3JkGAIgASgJUgZyZWNvcmRCCaoCBkRva2ltZWIGcHJvdG8z"));
+            "Mh8uZG9raW1lLm1vZGVsLnYxLlN0cmVhbUNvbnRyYWN0UgdzdHJlYW1zIpAB",
+            "Cg5TdHJlYW1Db250cmFjdBIeCgppZGVudGlmaWVyGAEgASgJUgppZGVudGlm",
+            "aWVyEjYKBmZpZWxkcxgCIAMoCzIeLmRva2ltZS5tb2RlbC52MS5GaWVsZENv",
+            "bnRyYWN0UgZmaWVsZHMSFAoFbGFiZWwYAyABKAlSBWxhYmVsEhAKA3JvdxgE",
+            "IAEoCVIDcm93IkoKCUxpc3RlbmVycxI9CglsaXN0ZW5lcnMYASADKAsyHy5k",
+            "b2tpbWUubW9kZWwudjEuUmVjb3JkTGlzdGVuZXJSCWxpc3RlbmVycyJGCg5S",
+            "ZWNvcmRMaXN0ZW5lchIcCglvcGVyYXRpb24YASABKAlSCW9wZXJhdGlvbhIW",
+            "CgZyZWNvcmQYAiABKAlSBnJlY29yZEIJqgIGRG9raW1lYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.MetadataReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -48,7 +49,7 @@ namespace Dokime;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.RecordContract), global::Dokime.RecordContract.Parser, new[]{ "Metadata", "Message", "Fields" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.FieldContract), global::Dokime.FieldContract.Parser, new[]{ "Identifier", "Label", "Unit" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.StreamContracts), global::Dokime.StreamContracts.Parser, new[]{ "Streams" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.StreamContract), global::Dokime.StreamContract.Parser, new[]{ "Identifier", "Fields" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.StreamContract), global::Dokime.StreamContract.Parser, new[]{ "Identifier", "Fields", "Label", "Row" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Listeners), global::Dokime.Listeners.Parser, new[]{ "Listeners_" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.RecordListener), global::Dokime.RecordListener.Parser, new[]{ "Operation", "Record" }, null, null, null, null)
           }));
@@ -1010,6 +1011,8 @@ namespace Dokime;
     public StreamContract(StreamContract other) : this() {
       identifier_ = other.identifier_;
       fields_ = other.fields_.Clone();
+      label_ = other.label_;
+      row_ = other.row_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1042,6 +1045,30 @@ namespace Dokime;
       get { return fields_; }
     }
 
+    /// <summary>Field number for the "label" field.</summary>
+    public const int LabelFieldNumber = 3;
+    private string label_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Label {
+      get { return label_; }
+      set {
+        label_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "row" field.</summary>
+    public const int RowFieldNumber = 4;
+    private string row_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Row {
+      get { return row_; }
+      set {
+        row_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -1059,6 +1086,8 @@ namespace Dokime;
       }
       if (Identifier != other.Identifier) return false;
       if(!fields_.Equals(other.fields_)) return false;
+      if (Label != other.Label) return false;
+      if (Row != other.Row) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1068,6 +1097,8 @@ namespace Dokime;
       int hash = 1;
       if (Identifier.Length != 0) hash ^= Identifier.GetHashCode();
       hash ^= fields_.GetHashCode();
+      if (Label.Length != 0) hash ^= Label.GetHashCode();
+      if (Row.Length != 0) hash ^= Row.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1091,6 +1122,14 @@ namespace Dokime;
         output.WriteString(Identifier);
       }
       fields_.WriteTo(output, _repeated_fields_codec);
+      if (Label.Length != 0) {
+        output.WriteRawTag(26);
+        output.WriteString(Label);
+      }
+      if (Row.Length != 0) {
+        output.WriteRawTag(34);
+        output.WriteString(Row);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1106,6 +1145,14 @@ namespace Dokime;
         output.WriteString(Identifier);
       }
       fields_.WriteTo(ref output, _repeated_fields_codec);
+      if (Label.Length != 0) {
+        output.WriteRawTag(26);
+        output.WriteString(Label);
+      }
+      if (Row.Length != 0) {
+        output.WriteRawTag(34);
+        output.WriteString(Row);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1120,6 +1167,12 @@ namespace Dokime;
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Identifier);
       }
       size += fields_.CalculateSize(_repeated_fields_codec);
+      if (Label.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Label);
+      }
+      if (Row.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Row);
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -1136,6 +1189,12 @@ namespace Dokime;
         Identifier = other.Identifier;
       }
       fields_.Add(other.fields_);
+      if (other.Label.Length != 0) {
+        Label = other.Label;
+      }
+      if (other.Row.Length != 0) {
+        Row = other.Row;
+      }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -1163,6 +1222,14 @@ namespace Dokime;
             fields_.AddEntriesFrom(input, _repeated_fields_codec);
             break;
           }
+          case 26: {
+            Label = input.ReadString();
+            break;
+          }
+          case 34: {
+            Row = input.ReadString();
+            break;
+          }
         }
       }
     #endif
@@ -1188,6 +1255,14 @@ namespace Dokime;
           }
           case 18: {
             fields_.AddEntriesFrom(ref input, _repeated_fields_codec);
+            break;
+          }
+          case 26: {
+            Label = input.ReadString();
+            break;
+          }
+          case 34: {
+            Row = input.ReadString();
             break;
           }
         }

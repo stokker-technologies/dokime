@@ -49,6 +49,14 @@ pub(crate) type Targets = HashMap<(String, String), Arc<Target>>;
 
 /* === Structs === */
 
+/// Evenly Spaced Samples: the First at `start_ns`, Their Values One `harmos.columns.<row>` Message.
+pub struct Columns<'a> {
+    pub start_ns: i64,
+    pub interval_ns: u64,
+    pub count: usize,
+    pub values: &'a [u8],
+}
+
 /// Where One Execution Stream's Samples Go: Its Registered Schema and That Schema's Payload Layout.
 pub(crate) struct Target {
     key: SchemaKey,
@@ -187,6 +195,14 @@ impl Store {
         Ok(times.len() as u64)
     }
 
+    /// Admit Evenly Spaced Samples Given as Their Row's Columns Message, Numbered From `sequence`.
+    pub async fn append_columns(&self, execution: &str, stream: &str, sequence: u64, columns: Columns<'_>) -> Result<()> {
+        let codec = self.codec(&*self.reader()?, execution, stream)?;
+        let values = codec.columns(columns.values, columns.count)?;
+        let times = (0..columns.count as u64).map(|index| columns.start_ns + (index * columns.interval_ns) as i64).collect::<Vec<_>>();
+        self.append_values(execution, stream, sequence, &times, &values).await
+    }
+
     /// Admit Samples Given as Encoded Rows of Their Streams' Frozen Messages, as Tools and Tests Write Them.
     pub async fn append_samples(&self, execution: &str, samples: &[Sample]) -> Result<()> {
         let mut streams = BTreeMap::<&str, Vec<&Sample>>::new();
@@ -238,7 +254,7 @@ impl Store {
         });
     }
 
-    fn saved_through(&self, sequence: u64) {
+    pub(crate) fn saved_through(&self, sequence: u64) {
         let saved = {
             let Ok(mut admitted) = self.admitted.lock() else { return };
             let count = admitted.iter().take_while(|admitted| admitted.through <= sequence).count();

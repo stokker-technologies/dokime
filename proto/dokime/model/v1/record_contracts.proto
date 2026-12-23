@@ -49,9 +49,14 @@ message StreamContracts {
 }
 
 // Adds field labels and units to a declared stream, whose own label is its description.
+// A stream that steps write has no producer to declare it, so its contract also carries its label and row.
 message StreamContract {
   string identifier = 1;
   repeated .dokime.model.v1.FieldContract fields = 2;
+  // Set only for a stream that steps write.
+  string label = 3;
+  // Full name of the row message, set only for a stream that steps write.
+  string row = 4;
 }
 
 // Listeners value owned by this resource.

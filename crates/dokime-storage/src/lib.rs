@@ -69,7 +69,7 @@ pub use spectrum::Spectrum;
 pub use store::{CREDENTIALS, DATABASE, EVIDENCE, HOST_ENTRIES, IDENTITY, LEASE, LOGS, PLUGINS, ReadCancellation, Store, Tally};
 pub use stream_windows::{NumericBin, NumericWindow, SampleWindow};
 pub use telemetry::{
-    BatchSelection,
+    BatchSelection, Columns,
     config::{PreviewSettings, StorageSettings, storage_defaults},
 };
 

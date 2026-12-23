@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from dokime_sdk._generated.proto.model.v1 import metadata_pb2 as dokime_dot_model_dot_v1_dot_metadata__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n&dokime/model/v1/record_contracts.proto\x12\x0f\x64okime.model.v1\x1a\x1e\x64okime/model/v1/metadata.proto\"C\n\x0fRecordContracts\x12\x30\n\x07records\x18\x01 \x03(\x0b\x32\x1f.dokime.model.v1.RecordContract\"~\n\x0eRecordContract\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12\x0f\n\x07message\x18\x02 \x01(\t\x12.\n\x06\x66ields\x18\x03 \x03(\x0b\x32\x1e.dokime.model.v1.FieldContract\"@\n\rFieldContract\x12\x12\n\nidentifier\x18\x01 \x01(\t\x12\r\n\x05label\x18\x02 \x01(\t\x12\x0c\n\x04unit\x18\x03 \x01(\t\"C\n\x0fStreamContracts\x12\x30\n\x07streams\x18\x01 \x03(\x0b\x32\x1f.dokime.model.v1.StreamContract\"T\n\x0eStreamContract\x12\x12\n\nidentifier\x18\x01 \x01(\t\x12.\n\x06\x66ields\x18\x02 \x03(\x0b\x32\x1e.dokime.model.v1.FieldContract\"?\n\tListeners\x12\x32\n\tlisteners\x18\x01 \x03(\x0b\x32\x1f.dokime.model.v1.RecordListener\"3\n\x0eRecordListener\x12\x11\n\toperation\x18\x01 \x01(\t\x12\x0e\n\x06record\x18\x02 \x01(\tB\t\xaa\x02\x06\x44okimeb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n&dokime/model/v1/record_contracts.proto\x12\x0f\x64okime.model.v1\x1a\x1e\x64okime/model/v1/metadata.proto\"C\n\x0fRecordContracts\x12\x30\n\x07records\x18\x01 \x03(\x0b\x32\x1f.dokime.model.v1.RecordContract\"~\n\x0eRecordContract\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12\x0f\n\x07message\x18\x02 \x01(\t\x12.\n\x06\x66ields\x18\x03 \x03(\x0b\x32\x1e.dokime.model.v1.FieldContract\"@\n\rFieldContract\x12\x12\n\nidentifier\x18\x01 \x01(\t\x12\r\n\x05label\x18\x02 \x01(\t\x12\x0c\n\x04unit\x18\x03 \x01(\t\"C\n\x0fStreamContracts\x12\x30\n\x07streams\x18\x01 \x03(\x0b\x32\x1f.dokime.model.v1.StreamContract\"p\n\x0eStreamContract\x12\x12\n\nidentifier\x18\x01 \x01(\t\x12.\n\x06\x66ields\x18\x02 \x03(\x0b\x32\x1e.dokime.model.v1.FieldContract\x12\r\n\x05label\x18\x03 \x01(\t\x12\x0b\n\x03row\x18\x04 \x01(\t\"?\n\tListeners\x12\x32\n\tlisteners\x18\x01 \x03(\x0b\x32\x1f.dokime.model.v1.RecordListener\"3\n\x0eRecordListener\x12\x11\n\toperation\x18\x01 \x01(\t\x12\x0e\n\x06record\x18\x02 \x01(\tB\t\xaa\x02\x06\x44okimeb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -42,9 +42,9 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_STREAMCONTRACTS']._serialized_start=354
   _globals['_STREAMCONTRACTS']._serialized_end=421
   _globals['_STREAMCONTRACT']._serialized_start=423
-  _globals['_STREAMCONTRACT']._serialized_end=507
-  _globals['_LISTENERS']._serialized_start=509
-  _globals['_LISTENERS']._serialized_end=572
-  _globals['_RECORDLISTENER']._serialized_start=574
-  _globals['_RECORDLISTENER']._serialized_end=625
+  _globals['_STREAMCONTRACT']._serialized_end=535
+  _globals['_LISTENERS']._serialized_start=537
+  _globals['_LISTENERS']._serialized_end=600
+  _globals['_RECORDLISTENER']._serialized_start=602
+  _globals['_RECORDLISTENER']._serialized_end=653
 # @@protoc_insertion_point(module_scope)

@@ -2399,6 +2399,10 @@ pub struct StreamContract {
     pub identifier: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "2")]
     pub fields: ::prost::alloc::vec::Vec<FieldContract>,
+    #[prost(string, tag = "3")]
+    pub label: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub row: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
