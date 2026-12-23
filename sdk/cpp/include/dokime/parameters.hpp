@@ -133,9 +133,9 @@ public:
       if (!options.sweep.empty() || !options.choices.empty())
         throw result.refuse("State sweep and choices on a Parameter That Is Not a List");
     }
-    for (const V item : options.choices)
+    for (const auto &item : options.choices)
       *wire.add_choices() = result.encode<V>(item);
-    for (const V item : options.sweep)
+    for (const auto &item : options.sweep)
       *wire.mutable_expression()->mutable_array()->add_values()->mutable_literal() = result.encode<V>(item);
     if (!options.sweep.empty())
       wire.mutable_expansion()->set_cartesian(true);

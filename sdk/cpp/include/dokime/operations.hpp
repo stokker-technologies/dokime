@@ -75,7 +75,7 @@ protected:
       *declaration.mutable_minimum() = encode(*options.minimum);
     if (options.maximum)
       *declaration.mutable_maximum() = encode(*options.maximum);
-    for (const T choice : options.choices)
+    for (const auto &choice : options.choices)
       *declaration.add_choices() = encode(choice);
     declaration.set_required(options.required);
     declarations_.push_back(std::move(declaration));
@@ -317,10 +317,10 @@ private:
 template <class Q, class R> struct OperationValue {
   std::string identifier;
   Visibility visibility = Visibility::Public;
-  std::function<R(Context &, Q)> handler;
-  std::optional<OperationPolicy> policy;
+  std::function<R(Context &, Q)> handler{};
+  std::optional<OperationPolicy> policy{};
   bool replay_safe = false;
-  std::optional<Lane> lane;
+  std::optional<Lane> lane{};
 
 private:
   friend class dokime::Plugin;

@@ -38,8 +38,8 @@ namespace dokime::documents {
 /// One plotted value: its own y, optional z and colour, drawn against the plot's axes.
 struct Trace {
   std::optional<Expression> y;
-  std::optional<Expression> z;
-  std::optional<Expression> color;
+  std::optional<Expression> z{};
+  std::optional<Expression> color{};
   ColorScale color_scale = COLOR_SCALE_THERMAL;
   TraceAxis axis = TRACE_AXIS_LEFT;
 };
@@ -54,33 +54,33 @@ struct Plotted {
 /// One row or column of a grid chart: its key, label, order and optional group.
 struct GridAxisEntry {
   std::string key;
-  std::string label;
+  std::string label{};
   std::int32_t order = 0;
-  std::optional<std::string> group;
+  std::optional<std::string> group{};
 };
 
 /// Marks the grid cell where row and column meet.
 struct GridHighlight {
   Expression row;
   Expression column;
-  std::string label;
+  std::string label{};
 };
 
 /// A horizontal line at an expression's value; `.value = 3.3` draws a constant.
 struct ReferenceLine {
   Expression value;
-  std::string label;
-  std::string color;
+  std::string label{};
+  std::string color{};
 };
 
 /// A shaded range between min and max, or around a center within a tolerance.
 struct ReferenceBand {
-  std::optional<Expression> min;
-  std::optional<Expression> max;
-  std::optional<Expression> center;
-  std::optional<Expression> tolerance;
-  std::string label;
-  std::string color;
+  std::optional<Expression> min{};
+  std::optional<Expression> max{};
+  std::optional<Expression> center{};
+  std::optional<Expression> tolerance{};
+  std::string label{};
+  std::string color{};
 };
 
 /// A grid chart's row, column and frame bindings with their entries and highlights.
@@ -88,193 +88,193 @@ struct Grid {
   Expression row;
   Expression column;
   Expression frame;
-  std::vector<GridAxisEntry> rows;
-  std::vector<GridAxisEntry> columns;
-  std::vector<GridHighlight> highlights;
-  std::string summary_label;
+  std::vector<GridAxisEntry> rows{};
+  std::vector<GridAxisEntry> columns{};
+  std::vector<GridHighlight> highlights{};
+  std::string summary_label{};
 };
 
 struct TimeSeries {
   static constexpr PlotKind kind = PLOT_KIND_TIME_SERIES;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
-  std::optional<Expression> series_by;
+  std::optional<std::uint32_t> rows{};
+  std::optional<Expression> series_by{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
+  std::vector<Filter> filters{};
   PlotStyle style = PLOT_STYLE_UNSPECIFIED;
   AxisScale y_scale = AXIS_SCALE_UNSPECIFIED;
-  std::optional<std::uint32_t> display_points;
-  std::vector<ReferenceLine> reference_lines;
-  std::vector<ReferenceBand> reference_bands;
+  std::optional<std::uint32_t> display_points{};
+  std::vector<ReferenceLine> reference_lines{};
+  std::vector<ReferenceBand> reference_bands{};
   /// Records drawn as markers along the time axis, as in `.markers = {Trip::record()}`.
-  std::vector<RecordName> markers;
+  std::vector<RecordName> markers{};
 };
 
 struct FrequencySeries {
   static constexpr PlotKind kind = PLOT_KIND_FREQUENCY_SERIES;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
+  std::optional<std::uint32_t> rows{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
+  std::vector<Filter> filters{};
   PlotStyle style = PLOT_STYLE_UNSPECIFIED;
   AxisScale x_scale = AXIS_SCALE_UNSPECIFIED;
   AxisScale y_scale = AXIS_SCALE_UNSPECIFIED;
-  std::optional<double> sample_rate_hz;
-  std::optional<std::uint32_t> input_samples;
-  std::vector<ReferenceLine> reference_lines;
-  std::vector<ReferenceBand> reference_bands;
+  std::optional<double> sample_rate_hz{};
+  std::optional<std::uint32_t> input_samples{};
+  std::vector<ReferenceLine> reference_lines{};
+  std::vector<ReferenceBand> reference_bands{};
 };
 
 struct Xy {
   static constexpr PlotKind kind = PLOT_KIND_XY;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   std::optional<Expression> x;
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
-  std::optional<Expression> series_by;
+  std::optional<std::uint32_t> rows{};
+  std::optional<Expression> series_by{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
+  std::vector<Filter> filters{};
   PlotStyle style = PLOT_STYLE_UNSPECIFIED;
   AxisScale x_scale = AXIS_SCALE_UNSPECIFIED;
   AxisScale y_scale = AXIS_SCALE_UNSPECIFIED;
-  std::optional<XyInterval> interval;
-  std::optional<std::uint32_t> display_points;
-  std::vector<ReferenceLine> reference_lines;
-  std::vector<ReferenceBand> reference_bands;
+  std::optional<XyInterval> interval{};
+  std::optional<std::uint32_t> display_points{};
+  std::vector<ReferenceLine> reference_lines{};
+  std::vector<ReferenceBand> reference_bands{};
 };
 
 struct Trajectory {
   static constexpr PlotKind kind = PLOT_KIND_TRAJECTORY;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   std::optional<Expression> x;
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
-  std::optional<Expression> series_by;
+  std::optional<std::uint32_t> rows{};
+  std::optional<Expression> series_by{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
+  std::vector<Filter> filters{};
   PlotStyle style = PLOT_STYLE_UNSPECIFIED;
   AxisScale x_scale = AXIS_SCALE_UNSPECIFIED;
   AxisScale y_scale = AXIS_SCALE_UNSPECIFIED;
-  std::optional<std::uint32_t> display_points;
-  std::vector<ReferenceLine> reference_lines;
-  std::vector<ReferenceBand> reference_bands;
+  std::optional<std::uint32_t> display_points{};
+  std::vector<ReferenceLine> reference_lines{};
+  std::vector<ReferenceBand> reference_bands{};
 };
 
 /// A contour reads each trace's z over the plot's x and the trace's y.
 struct Contour {
   static constexpr PlotKind kind = PLOT_KIND_CONTOUR;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   std::optional<Expression> x;
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
+  std::optional<std::uint32_t> rows{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
-  std::optional<Reduction> reduction;
+  std::vector<Filter> filters{};
+  std::optional<Reduction> reduction{};
   ContourRender render = CONTOUR_RENDER_UNSPECIFIED;
-  std::vector<ReferenceLine> reference_lines;
-  std::vector<ReferenceBand> reference_bands;
+  std::vector<ReferenceLine> reference_lines{};
+  std::vector<ReferenceBand> reference_bands{};
 };
 
 /// A heat strip shows each cell's last value unless another reduction is chosen.
 struct HeatStrip {
   static constexpr PlotKind kind = PLOT_KIND_HEAT_STRIP;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
-  std::optional<Expression> cells;
-  std::optional<Expression> facet;
+  std::optional<std::uint32_t> rows{};
+  std::optional<Expression> cells{};
+  std::optional<Expression> facet{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
+  std::vector<Filter> filters{};
   std::optional<Reduction> reduction = REDUCTION_LAST;
 };
 
 struct GridChart {
   static constexpr PlotKind kind = PLOT_KIND_GRID_CHART;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
+  std::optional<std::uint32_t> rows{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
-  std::optional<Reduction> reduction;
+  std::vector<Filter> filters{};
+  std::optional<Reduction> reduction{};
   std::optional<Grid> grid;
 };
 
@@ -282,24 +282,24 @@ struct GridChart {
 struct Bar {
   static constexpr PlotKind kind = PLOT_KIND_BAR;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   std::optional<Expression> x;
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
-  std::optional<Expression> series_by;
+  std::optional<std::uint32_t> rows{};
+  std::optional<Expression> series_by{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
-  std::optional<BarArrangement> arrangement;
+  std::vector<Filter> filters{};
+  std::optional<BarArrangement> arrangement{};
   bool pareto = false;
 };
 
@@ -307,74 +307,74 @@ struct Bar {
 struct Pie {
   static constexpr PlotKind kind = PLOT_KIND_PIE;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   std::optional<Expression> x;
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
+  std::optional<std::uint32_t> rows{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
-  std::optional<double> hole;
+  std::vector<Filter> filters{};
+  std::optional<double> hole{};
 };
 
 /// A histogram bins each trace's y.
 struct Histogram {
   static constexpr PlotKind kind = PLOT_KIND_HISTOGRAM;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
-  std::optional<Expression> series_by;
+  std::optional<std::uint32_t> rows{};
+  std::optional<Expression> series_by{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
-  std::optional<std::uint32_t> bins;
+  std::vector<Filter> filters{};
+  std::optional<std::uint32_t> bins{};
 };
 
 struct BoxPlot {
   static constexpr PlotKind kind = PLOT_KIND_BOX_PLOT;
   /// The plot's title; left empty, the first trace names it.
-  std::string label;
+  std::string label{};
   /// A stable identifier; left empty, it derives from the label.
-  std::string identifier;
+  std::string identifier{};
   /// One sentence on what the plot shows, under its title.
-  std::string description;
+  std::string description{};
   /// The plotted values, one trace each; a value alone draws on the left axis.
   std::vector<Plotted> y;
   /// Wins over the units the plotted fields declare.
-  std::string unit;
+  std::string unit{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
-  std::optional<Expression> series_by;
+  std::optional<std::uint32_t> rows{};
+  std::optional<Expression> series_by{};
   /// Keeps the rows every comparison holds for, as in `.filters = {Rail::field(&Rail::voltage) > 12.0}`.
-  std::vector<Filter> filters;
+  std::vector<Filter> filters{};
 };
 
 struct Tile {
   std::string label;
   Expression value;
   /// Wins over the unit the value's field declares.
-  std::string unit;
+  std::string unit{};
 };
 
 /// A card of headline values.
@@ -382,9 +382,9 @@ struct Summary {
   std::string label = "Summary";
   std::vector<Tile> tiles;
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
+  std::optional<std::uint32_t> rows{};
 };
 
 /// A Markdown card.
@@ -392,28 +392,28 @@ struct Text {
   std::string label;
   std::string markdown;
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
+  std::optional<std::uint32_t> rows{};
 };
 
 /// The execution's records.
 struct Records {
   std::string label = "Records";
-  std::string identifier;
+  std::string identifier{};
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
+  std::optional<std::uint32_t> rows{};
 };
 
 /// The execution's traceability evidence.
 struct Traceability {
   std::string label = "Traceability";
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
+  std::optional<std::uint32_t> rows{};
 };
 
 struct Layout;
@@ -445,35 +445,35 @@ public:
 /// No widths stacks the cards in one column; `.widths = {1, 1}` sets two cards side by side.
 struct Layout {
   /// Relative column widths; `{2, 1}` gives the first column two thirds of the width.
-  std::vector<std::uint32_t> widths;
+  std::vector<std::uint32_t> widths{};
   std::vector<Card> cards;
   /// The columns the card spans: of twelve in a section, or of its layout's widths.
-  std::optional<std::uint32_t> columns;
+  std::optional<std::uint32_t> columns{};
   /// The rows the card spans in its section or layout.
-  std::optional<std::uint32_t> rows;
+  std::optional<std::uint32_t> rows{};
 };
 
 /// Repeats a section once per distinct value, labelled from the template.
 struct Repeat {
   Expression value;
-  std::string label_template;
-  std::optional<Expression> order_by;
+  std::string label_template{};
+  std::optional<Expression> order_by{};
 };
 
 /// A titled group of cards and nested sections, optionally repeated once per distinct value.
 struct Section {
   std::string label;
-  std::string identifier;
-  std::vector<Card> cards;
-  std::vector<Section> sections;
-  std::optional<Repeat> repeat;
+  std::string identifier{};
+  std::vector<Card> cards{};
+  std::vector<Section> sections{};
+  std::optional<Repeat> repeat{};
   /// Starts the section closed; readers can still open and close every section.
   bool collapsed = false;
 };
 
 struct Document {
   std::string label;
-  std::string identifier;
+  std::string identifier{};
   std::vector<Section> sections;
 };
 

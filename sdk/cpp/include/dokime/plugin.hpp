@@ -31,8 +31,8 @@ struct TraceabilityEntry {
   std::string identifier;
   Value value;
   std::string label;
-  std::string unit;
-  std::string section;
+  std::string unit{};
+  std::string section{};
 };
 } // namespace dokime::operations
 
@@ -111,19 +111,19 @@ private:
 };
 // Plugin Metadata and Members, Apart From the Identifier and Version.
 struct PluginContents {
-  std::optional<std::string> label;
-  std::string description;
-  std::vector<std::string> tags;
-  std::map<std::string, Scalar> attributes;
-  std::vector<Suite> suites;
-  std::vector<Lane> lanes;
+  std::optional<std::string> label{};
+  std::string description{};
+  std::vector<std::string> tags{};
+  std::map<std::string, Scalar> attributes{};
+  std::vector<Suite> suites{};
+  std::vector<Lane> lanes{};
 
-  std::vector<PluginOperation> operations;
-  std::vector<PluginSettings> settings;
-  std::vector<PluginResource> resources;
+  std::vector<PluginOperation> operations{};
+  std::vector<PluginSettings> settings{};
+  std::vector<PluginResource> resources{};
   /// The credentials it reads with `context.secret`.
-  std::vector<operations::Secret> secrets;
-  FailureMapper failure;
+  std::vector<operations::Secret> secrets{};
+  FailureMapper failure{};
   TraceabilityHandler traceability{};
 };
 
