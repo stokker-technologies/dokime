@@ -50,7 +50,7 @@ struct Reading : Record<Reading> {
 };
 struct Waveform : Stream<Waveform> {
   double voltage = 0;
-  std::optional<bool> clipped;
+  std::optional<bool> clipped{};
   static Row definition() {
     return {.fields = {Field::of<&Waveform::voltage>("Voltage", {.unit = "V"}), Field::of<&Waveform::clipped>("Clipped")}};
   }

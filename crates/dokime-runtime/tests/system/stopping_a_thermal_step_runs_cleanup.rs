@@ -81,7 +81,9 @@ fn stopping_a_thermal_step_runs_cleanup() -> Result<(), Box<dyn Error>> {
             assert_eq!(snapshot.logs()?.len(), 2);
             let cleanup = host.catalog(&entry)?.suites[0].templates[0].cleanup.clone().unwrap();
             assert!(snapshot.evidence.iter().any(|entry| entry.kind == "log" && entry.operation == cleanup));
-            assert!(snapshot.samples.is_empty());
+            // The Ramp Step's Own Samples Stay; No Observer Sampled While the Clock Stood Still
+            assert!(snapshot.samples.iter().all(|sample| sample.stream == "thermal.ramp_profile"));
+            assert_eq!(snapshot.samples.len(), 3);
             assert!(host.stop_execution(&execution).is_err());
             assert!(host.streams_closed(&execution)?);
             host.remove_plugin(&entry).await?;

@@ -95,9 +95,7 @@ pub async fn handle(resources: &Resources, request: SamplesAppendRequest) -> Res
     // A Call That Waited for the Writer May Find Its Run Closed.
     resources.check_action_scope(execution, ID)?;
     let start_ns = place(&request, writer.last_ns, resources.clock.now_ns())?;
-    let response = SamplesAppendResponse {
-        start_at: Some(timestamp(start_ns)),
-    };
+    let response = SamplesAppendResponse { start_at: Some(timestamp(start_ns)) };
     let (store, execution) = (resources.store.clone(), execution.to_owned());
     // A Step That Stops or Times Out Never Leaves a Part Half Written.
     let written = tokio::spawn(async move {

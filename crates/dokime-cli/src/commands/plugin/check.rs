@@ -31,8 +31,8 @@ use serde::Serialize;
 // Local Imports
 use crate::{Result, settings::Settings};
 use dokime_protocol::model::{
-    DataExpression, Document, FieldContract, Metadata, RecordContracts, StreamContracts, Suites, TestCaseTemplate, data_expression, written_streams,
-    plugin_metadata, transform_expression,
+    DataExpression, Document, FieldContract, Metadata, RecordContracts, StreamContracts, Suites, TestCaseTemplate, data_expression,
+    plugin_metadata, transform_expression, written_streams,
 };
 
 /* === Constants === */

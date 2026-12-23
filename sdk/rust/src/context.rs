@@ -48,7 +48,9 @@ use crate::templates::{
     DocumentPart, Environment, PromptAnswer, RecordRow, SampleTimes, StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
 };
 use crate::wire::host::EvidenceStatisticsRequest;
-use crate::wire::host::evidence::{CapturedRecordSelection, LogsAppendRequest, RecordsAppendRequest, RecordsListRequest, SamplesAppendRequest};
+use crate::wire::host::evidence::{
+    CapturedRecordSelection, LogsAppendRequest, RecordsAppendRequest, RecordsListRequest, SamplesAppendRequest,
+};
 use crate::{AnnotationOwner, NoteWritable, OperatorNote, PromptAction};
 use crate::{
     ArtifactMetadata,

@@ -81,7 +81,7 @@ struct Counter : Stream<Counter> {
 // What the Chamber Controller Logged While It Ramped, Read Back at Once.
 struct RampProfile : Stream<RampProfile> {
   double setpoint = 0;
-  optional<bool> heater;
+  optional<bool> heater{};
   static Row definition() {
     return {.fields = {Field::of<&RampProfile::setpoint>("Setpoint", {.unit = "°C"}), Field::of<&RampProfile::heater>("Heater On")},
             .package = "thermal"};

@@ -14,6 +14,7 @@
 
 #[rustfmt::skip]
 #[allow(dead_code, reason = "The Shared Generator Emits the Complete Internal Host Transport")]
+#[allow(clippy::too_many_arguments, reason = "Generated Calls Take Every Required Field of Their Request")]
 mod host;
 #[rustfmt::skip]
 mod types;

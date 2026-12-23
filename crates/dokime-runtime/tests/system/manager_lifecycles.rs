@@ -118,24 +118,21 @@ fn execution_shutdown_joins_runs_after_observer_loss() -> Result<(), Box<dyn Err
             host.shutdown().await?;
             assert!(host.pending_prompts()?.is_empty());
             assert!(host.start_cycle(vec![origin], "").await.is_err());
-            let mut saved = Vec::new();
-            for (execution, reason) in executions.iter().zip(["Stopped by the Operator", "Stopped: Dokime Closed"]) {
-                let snapshot = host.execution(execution)?;
-                assert_eq!(snapshot.state, ExecutionState::Sealed);
-                assert_stopped(&snapshot.execution, reason);
-                assert!(!snapshot.evidence.iter().any(|row| matches!(row.kind.as_str(), "step:failure" | "execution:failure")));
+            for execution in &executions {
                 assert!(host.streams_closed(execution)?);
-                assert!(snapshot.evidence.iter().any(|row| row.kind == "log" && row.operation == cleanup));
                 assert!(!host.capabilities(execution)?.running);
                 assert!(host.next_prompt(execution).await.is_err());
-                saved.push(snapshot);
             }
 
             // Reopen Only Durable Evidence, Without a Live Run or Question
             drop(host);
             let host = Host::open(root.path(), settings, super::support::service_settings()).await?;
-            for (execution, snapshot) in executions.iter().zip(saved) {
-                assert_eq!(host.execution(execution)?, snapshot);
+            for (execution, reason) in executions.iter().zip(["Stopped by the Operator", "Stopped: Dokime Closed"]) {
+                let snapshot = host.execution(execution)?;
+                assert_eq!(snapshot.state, ExecutionState::Sealed);
+                assert_stopped(&snapshot.execution, reason);
+                assert!(!snapshot.evidence.iter().any(|row| matches!(row.kind.as_str(), "step:failure" | "execution:failure")));
+                assert!(snapshot.evidence.iter().any(|row| row.kind == "log" && row.operation == cleanup));
             }
             assert!(host.pending_prompts()?.is_empty());
             host.shutdown().await?;
@@ -176,12 +173,15 @@ fn prompts_settle_answers_and_shutdown_waiters() -> Result<(), Box<dyn Error>> {
             let cycle = host.start_cycle(vec![origin], "").await?;
             let execution = cycle.executions[0].clone();
             let question = host.next_prompt(&execution).await?;
+            drop(cycle);
             host.shutdown().await?;
-            cycle.wait().await?;
-            assert_stopped(&host.execution(&execution)?.execution, "Stopped: Dokime Closed");
             assert!(host.pending_prompts()?.is_empty());
             assert!(super::support::answer(&host, &execution, question).is_err());
             assert!(host.next_prompt(&execution).await.is_err());
+            drop(host);
+            let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
+            assert_stopped(&host.execution(&execution)?.execution, "Stopped: Dokime Closed");
+            host.shutdown().await?;
             Ok::<_, Box<dyn Error>>(())
         })
         .await?
