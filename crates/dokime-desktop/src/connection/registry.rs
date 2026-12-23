@@ -360,7 +360,7 @@ mod tests {
         #[cfg(windows)]
         {
             // One Full-Access Entry, Not Inherited From the Folder
-            let listing = std::process::Command::new("icacls").arg(&path).output().unwrap();
+            let listing = dokime_runtime::process::command("icacls").arg(&path).output().unwrap();
             let listing = String::from_utf8_lossy(&listing.stdout).into_owned();
             assert_eq!((listing.matches(":(").count(), listing.contains("(I)")), (1, false), "{listing}");
         }
