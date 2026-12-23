@@ -14,6 +14,7 @@
 // Standard Library Imports
 #include <any>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -62,6 +63,13 @@ template <> struct MemberKind<Bytes> {
   static constexpr bool optional = false;
   static constexpr bool list = false;
 };
+// A Record's Text Map Travels as Repeated Entries.
+using TextMap = std::map<std::string, std::string>;
+template <> struct MemberKind<TextMap> {
+  using Element = TextMap::value_type;
+  static constexpr bool optional = false;
+  static constexpr bool list = true;
+};
 
 template <class V> constexpr FieldDescriptorProto::Type wire_type() {
   if constexpr (std::is_same_v<V, bool>)
@@ -74,6 +82,8 @@ template <class V> constexpr FieldDescriptorProto::Type wire_type() {
     return FieldDescriptorProto::TYPE_STRING;
   else if constexpr (std::is_same_v<V, Bytes>)
     return FieldDescriptorProto::TYPE_BYTES;
+  else if constexpr (std::is_same_v<V, TextMap::value_type>)
+    return FieldDescriptorProto::TYPE_MESSAGE;
   else {
     static_assert(std::is_integral_v<V> && (sizeof(V) == 4 || sizeof(V) == 8),
                   "Declare Field: Give It the Type bool, a 32 or 64 Bit Integer, float, double, std::string or std::vector<std::uint8_t>, "
@@ -88,7 +98,11 @@ template <class V> constexpr FieldDescriptorProto::Type wire_type() {
 template <class V> void put(Message &message, const FieldDescriptor *field, const V &value) {
   const auto &reflection = *message.GetReflection();
   const bool many = field->is_repeated();
-  if constexpr (std::is_same_v<V, bool>)
+  if constexpr (std::is_same_v<V, TextMap::value_type>) {
+    auto &entry = *reflection.AddMessage(&message, field);
+    entry.GetReflection()->SetString(&entry, field->message_type()->map_key(), value.first);
+    entry.GetReflection()->SetString(&entry, field->message_type()->map_value(), value.second);
+  } else if constexpr (std::is_same_v<V, bool>)
     many ? reflection.AddBool(&message, field, value) : reflection.SetBool(&message, field, value);
   else if constexpr (std::is_same_v<V, double>)
     many ? reflection.AddDouble(&message, field, value) : reflection.SetDouble(&message, field, value);
@@ -111,7 +125,11 @@ template <class V> void put(Message &message, const FieldDescriptor *field, cons
 
 template <class V> V take(const Message &message, const FieldDescriptor *field, int index) {
   const auto &reflection = *message.GetReflection();
-  if constexpr (std::is_same_v<V, bool>)
+  if constexpr (std::is_same_v<V, TextMap::value_type>) {
+    const auto &entry = reflection.GetRepeatedMessage(message, field, index);
+    return {entry.GetReflection()->GetString(entry, field->message_type()->map_key()),
+            entry.GetReflection()->GetString(entry, field->message_type()->map_value())};
+  } else if constexpr (std::is_same_v<V, bool>)
     return index < 0 ? reflection.GetBool(message, field) : reflection.GetRepeatedBool(message, field, index);
   else if constexpr (std::is_same_v<V, double>)
     return index < 0 ? reflection.GetDouble(message, field) : reflection.GetRepeatedDouble(message, field, index);
@@ -189,7 +207,7 @@ public:
       if constexpr (Kind::list) {
         value.clear();
         for (int index = 0; index < message.GetReflection()->FieldSize(message, descriptor); ++index)
-          value.push_back(detail::take<Element>(message, descriptor, index));
+          value.insert(value.end(), detail::take<Element>(message, descriptor, index));
       } else if constexpr (Kind::optional) {
         value.reset();
         if (message.GetReflection()->HasField(message, descriptor))

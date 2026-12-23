@@ -36,6 +36,9 @@
 namespace dokime::templates {
 enum class HostOperation;
 class Observer;
+namespace detail {
+class Follower;
+}
 } // namespace dokime::templates
 
 namespace dokime::operations {
@@ -167,6 +170,9 @@ struct PluginState {
   std::map<std::type_index, std::shared_ptr<ResourceEntry>> resources;
   std::mutex opened_gate;
   std::vector<std::shared_ptr<operations::Resource>> opened;
+  // Host Follows Whose Sampling Period Ended.
+  std::mutex follows_gate;
+  std::vector<std::uint64_t> ended_follows;
   std::map<std::type_index, std::function<std::shared_ptr<const operations::Settings>(const harmos::SettingValues &)>> settings;
   std::map<std::type_index, std::shared_ptr<const operations::Settings>> snapshots;
   void activate(operations::Context &context);
@@ -257,7 +263,7 @@ public:
   /// `Trip::named(...)` returned. Outside an execution it reaches every execution capturing at that time.
   template <class T>
     requires std::derived_from<T, templates::Record<T>>
-  std::uint64_t record(const T &value, const std::optional<templates::RecordType<T>> &record = {}) {
+  std::uint64_t record(const T &value, const std::type_identity_t<std::optional<templates::RecordType<T>>> &record = {}) {
     return append_record(stored(record.value_or(T::record())), templates::detail::encode(value));
   }
   template <class T> std::shared_ptr<T> resource() {
@@ -308,6 +314,7 @@ protected:
 private:
   friend class dokime::Plugin;
   friend class dokime::templates::Observer;
+  friend class dokime::templates::detail::Follower;
   friend struct dokime::detail::PluginState;
   template <class Q, class R> friend struct OperationValue;
   template <class Q, class R> friend class BoundOperation;

@@ -111,6 +111,7 @@ def cpp_dependency(root: Path, *, check: bool = False) -> None:
         "find_package(Protobuf CONFIG REQUIRED)\n"
         "find_package(gRPC CONFIG REQUIRED)\n"
         "find_package(OpenSSL REQUIRED)\n"
+        "find_package(re2 CONFIG REQUIRED)\n"
         "include(FetchContent)\n"
         "# The Library Release Owns Its Internal Wire Headers and Generated Context; Only Its Libraries Are Built.\n"
         "FetchContent_Declare(harmos\n"

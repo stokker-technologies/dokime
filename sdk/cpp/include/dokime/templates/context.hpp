@@ -206,7 +206,8 @@ public:
   /// `context.sample(waveform, {.interval = 1us})`; `stream` names one `Waveform::named(...)` returned. A long call is sent in
   /// parts; one that is cut short keeps the samples already accepted.
   template <class T>
-  void sample(const std::vector<T> &rows, const SampleTimes &times = {}, const std::optional<StreamType<T>> &stream = {}) {
+  void sample(const std::vector<T> &rows, const SampleTimes &times = {},
+              const std::type_identity_t<std::optional<StreamType<T>>> &stream = {}) {
     append_samples(stream.value_or(T::stream()), rows.size(), times, [&rows](std::size_t index) -> const void * {
       return &rows[index];
     });

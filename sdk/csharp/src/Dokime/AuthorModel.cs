@@ -96,7 +96,7 @@ public abstract class Plugin
       Adapter.Suites.Select(suite => new SuiteDescription(suite.Metadata.Identifier, suite.Metadata.Label,
         suite.Templates.Select(template => new TemplateDescription(template.Definition.Metadata.Identifier,
           template.Definition.Metadata.Label, template.Steps.Select(step => step.Identifier).ToArray(),
-          template.Criteria.Select(criterion => criterion.Identifier).ToArray(), template.Observers.SelectMany(observer => observer.Records).Concat(template.Records).Select(record => Adapter.Names.Records[record.Identifier]).Distinct().ToArray())).ToArray())).ToArray(),
+          template.Criteria.Select(criterion => criterion.Identifier).ToArray(), template.Observers.SelectMany(observer => observer.Written).Concat(template.Records).Select(record => Adapter.Names.Records[record.Identifier]).Distinct().ToArray())).ToArray())).ToArray(),
       declarations.Operations.Select(operation => new OperationDescription(operation.Id, operation.Lane)).ToArray(),
       declarations.Lanes.Select(lane => new LaneDescription(lane.Name, lane.Serial,
         lane.CapacityCase == Harmos.LaneDeclaration.CapacityOneofCase.Concurrent ? lane.Concurrent : null, lane.Unbounded)).ToArray());

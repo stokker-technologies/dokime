@@ -228,7 +228,7 @@ def package(directory: Path, environment: dict[str, str]) -> Path:
         names = [name.split(":")[0].strip() for name in fields.get("Depends", "").split(",") if name.strip()]
         depends.setdefault(fields["Package"], set()).update(names)
     closure = set()
-    pending = ["grpc", "protobuf", "openssl"]
+    pending = ["grpc", "protobuf", "openssl", "re2"]
     if cache.get("DOKIME_BUILD_TESTS", "").upper() in {"ON", "TRUE", "YES", "1"}:
         pending.append("catch2")
     while pending:

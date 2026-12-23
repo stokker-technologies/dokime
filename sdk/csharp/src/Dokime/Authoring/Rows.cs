@@ -42,7 +42,7 @@ public sealed class FieldAttribute(string label) : Attribute
 
 /// <summary>What streams and records share: a class whose <see cref="FieldAttribute"/> properties are one row.</summary>
 /// <remarks>Properties hold bool, int, uint, long, ulong, float, double, string or ByteString, one of these made nullable, or an
-/// IReadOnlyList of one.</remarks>
+/// IReadOnlyList of one. A record may also hold an IReadOnlyDictionary of string to string.</remarks>
 public abstract class Row<T> : IMessage<T> where T : Row<T>
 {
   /// <summary>One field for plots, tiles and queries, as in <c>Rail.Field(row => row.Voltage)</c>.</summary>
@@ -218,6 +218,7 @@ internal sealed class RowShape<T> : RowShape where T : Row<T>
     Label = attribute.Label.Length == 0 ? AuthorNames.Label(type.Name, "") : attribute.Label;
     Identifier = Identifiers.Build(type.Name, attribute.Identifier);
     var message = new DescriptorProto { Name = type.Name };
+    var record = IsBase(typeof(Record<>));
     var accessors = new List<string?>();
     var slots = new List<Slot<T>>();
     foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public).OrderBy(property => property.MetadataToken))
@@ -229,6 +230,26 @@ internal sealed class RowShape<T> : RowShape where T : Row<T>
         throw new ArgumentException($"{name}: Label {property.Name} With [Field(\"...\")]");
       if (property.SetMethod is null)
         throw new ArgumentException($"{name}: Give {property.Name} an init Accessor");
+      if (record && property.PropertyType == typeof(IReadOnlyDictionary<string, string>))
+      {
+        var map = new FieldDescriptorProto
+        {
+          Name = Identifiers.Build(property.Name),
+          Number = slots.Count + 1,
+          Type = ProtobufType.Message,
+          Label = FieldDescriptorProto.Types.Label.Repeated
+        };
+        // The Wire Format Reads a Map as Repeated Entries of a Message Named After Its Field.
+        var entry = string.Concat(map.Name.Split('_', StringSplitOptions.RemoveEmptyEntries).Select(word => char.ToUpperInvariant(word[0]) + word[1..])) + "Entry";
+        map.TypeName = $".{attribute.Package}.{type.Name}.{entry}";
+        message.NestedType.Add(new DescriptorProto { Name = entry, Field = { Text("key", 1), Text("value", 2) }, Options = new() { MapEntry = true } });
+        message.Field.Add(map);
+        accessors.Add(null);
+        members.Add(property, slots.Count);
+        Fields.Add(new FieldContract { Identifier = map.Name, Label = field.Label, Unit = field.Unit });
+        slots.Add(new MapSlot<T>(property, map.Number));
+        continue;
+      }
       var kind = PropertyKind.Of(property);
       if (!Scalar.Types.TryGetValue(kind.Type, out var scalar))
         throw new ArgumentException($"{name}: Give {property.Name} the Type bool, int, uint, long, ulong, float, double, string or ByteString, "
@@ -270,8 +291,17 @@ internal sealed class RowShape<T> : RowShape where T : Row<T>
       Syntax = "proto3",
       MessageType = { message }
     };
-    var generated = new GeneratedClrTypeInfo(type, Parser, [.. accessors!], new string[message.OneofDecl.Count], null, null, null);
+    var generated = new GeneratedClrTypeInfo(type, Parser, [.. accessors!], new string[message.OneofDecl.Count], null, null, new GeneratedClrTypeInfo[message.NestedType.Count]);
     Descriptor = FileDescriptor.FromGeneratedCode(file.ToByteArray(), [], new GeneratedClrTypeInfo(null, null, [generated])).MessageTypes[0];
+
+    static FieldDescriptorProto Text(string name, int number) =>
+      new()
+      {
+        Name = name,
+        Number = number,
+        Type = ProtobufType.String,
+        Label = FieldDescriptorProto.Types.Label.Optional
+      };
   }
 
   internal override System.Type Type => typeof(T);
@@ -402,6 +432,31 @@ internal abstract class OpenSlot<T, TValue>(FieldCodec<TValue> codec) : Slot<T>
       value.WriteTo(output, Element);
     }
   }
+}
+
+internal sealed class MapSlot<T>(PropertyInfo property, int number) : Slot<T>
+{
+  private readonly MapField<string, string>.Codec codec = new(FieldCodec.ForString(WireFormat.MakeTag(1, Wire.LengthDelimited)),
+    FieldCodec.ForString(WireFormat.MakeTag(2, Wire.LengthDelimited)), WireFormat.MakeTag(number, Wire.LengthDelimited));
+  private readonly Func<T, IReadOnlyDictionary<string, string>?> get = property.GetMethod!.CreateDelegate<Func<T, IReadOnlyDictionary<string, string>?>>();
+  private readonly Action<T, IReadOnlyDictionary<string, string>> set = property.SetMethod!.CreateDelegate<Action<T, IReadOnlyDictionary<string, string>>>();
+  private MapField<string, string> Entries(T row)
+  {
+    var entries = new MapField<string, string>();
+    foreach (var (key, value) in get(row) ?? new Dictionary<string, string>())
+      entries.Add(key, value);
+    return entries;
+  }
+  internal override int Size(T row) => Entries(row).CalculateSize(codec);
+  internal override void Write(T row, CodedOutputStream output) => Entries(row).WriteTo(output, codec);
+  internal override void Read(T row, CodedInputStream input)
+  {
+    var entries = Entries(row);
+    entries.AddEntriesFrom(input, codec);
+    set(row, new Dictionary<string, string>(entries));
+  }
+  internal override void WriteColumn(IReadOnlyList<T> rows, int number, CodedOutputStream output) =>
+    throw new NotSupportedException($"Sample {typeof(T).Name}: Keep {property.Name} in a Record, Which Is Not Sampled");
 }
 
 internal sealed class ListSlot<T, TValue>(PropertyInfo property, FieldCodec<TValue> codec) : OpenSlot<T, TValue>(codec)

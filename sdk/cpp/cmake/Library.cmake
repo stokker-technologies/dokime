@@ -139,14 +139,14 @@ else()
   set(DOKIME_CXX_WARNINGS -Wall -Wextra -Werror)
 endif()
 add_library(dokime_plugin STATIC src/plugin.cpp src/context.cpp src/operations.cpp src/rows.cpp src/documents.cpp src/configuration.cpp
-  src/transport.cpp src/transfers.cpp src/inputs.cpp src/generated/host.cpp)
+  src/transport.cpp src/transfers.cpp src/inputs.cpp src/observers.cpp src/generated/host.cpp)
 add_library(Dokime::Plugin ALIAS dokime_plugin)
 set_target_properties(dokime_plugin PROPERTIES EXPORT_NAME Plugin)
 target_compile_features(dokime_plugin PUBLIC cxx_std_20)
 target_include_directories(dokime_plugin PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(dokime_plugin PUBLIC dokime_plugin_protocol PRIVATE OpenSSL::Crypto)
+target_link_libraries(dokime_plugin PUBLIC dokime_plugin_protocol PRIVATE OpenSSL::Crypto re2::re2)
 target_compile_options(dokime_plugin PRIVATE ${DOKIME_CXX_WARNINGS})
 add_library(dokime_client STATIC src/client.cpp src/handles.cpp src/connection.cpp)
 add_library(Dokime::Client ALIAS dokime_client)
