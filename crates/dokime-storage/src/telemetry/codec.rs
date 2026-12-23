@@ -147,7 +147,16 @@ impl Codec {
             if length != count {
                 return Err(Error::Data("send one value per sample in every interval column"));
             }
-            columns.push(interval_column(&mut input, &field.kind(), arrow.data_type(), count)?);
+            // An Optional Field's Elements Each Carry a Presence Byte Before Their Value.
+            columns.push(if field.field_descriptor_proto().proto3_optional() {
+                let mut element = || match read::<u8>(&mut input)? {
+                    0 => Ok(None),
+                    _ => postcard_value(&mut input, &field.kind(), 0).map(Some),
+                };
+                column(arrow.data_type(), &(0..count).map(|_| element()).collect::<Result<Vec<_>>>()?)?
+            } else {
+                interval_column(&mut input, &field.kind(), arrow.data_type(), count)?
+            });
         }
         input.finish().map_err(malformed)?;
         let values: ArrayRef = if fields.is_empty() {
