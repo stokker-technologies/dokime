@@ -282,6 +282,15 @@ internal sealed class RowShape<T> : RowShape where T : Row<T>
   {
     get;
   }
+  /// <summary>These rows as the columns message a host takes, which holds every field once per row.</summary>
+  internal ByteString Columns(IReadOnlyList<T> rows)
+  {
+    var buffer = new MemoryStream();
+    using (var output = new CodedOutputStream(buffer, leaveOpen: true))
+      foreach (var (index, slot) in Slots.Index())
+        slot.WriteColumn(rows, index + 1, output);
+    return ByteString.CopyFrom(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
+  }
   internal MessageParser<T> Parser { get; } = new(Activator.CreateInstance<T>);
   internal override object Declared => declared ??= Array.Find([typeof(Stream<>), typeof(Record<>)], IsBase) switch
   {
@@ -351,6 +360,8 @@ internal abstract class Slot<T>
   internal abstract void Read(T row, CodedInputStream input);
   /// <summary>This property's values over many rows.</summary>
   internal abstract IList Column(IReadOnlyList<T> rows);
+  /// <summary>Writes this property's values over many rows as the repeated field <paramref name="number"/>.</summary>
+  internal abstract void WriteColumn(IReadOnlyList<T> rows, int number, CodedOutputStream output);
 }
 
 internal sealed class ValueSlot<T, TValue>(PropertyInfo property, FieldCodec<TValue> codec) : Slot<T>
@@ -362,16 +373,34 @@ internal sealed class ValueSlot<T, TValue>(PropertyInfo property, FieldCodec<TVa
   internal override void Write(T row, CodedOutputStream output) => codec.WriteTagAndValue(output, Value(row));
   internal override void Read(T row, CodedInputStream input) => set(row, codec.Read(input));
   internal override IList Column(IReadOnlyList<T> rows) => rows.Select(Value).ToArray();
+  internal override void WriteColumn(IReadOnlyList<T> rows, int number, CodedOutputStream output)
+  {
+    RepeatedField<TValue> values = [.. rows.Select(Value)];
+    values.WriteTo(output, codec);
+  }
 }
 
 /// <summary>A field that may hold no value or several, so a stated zero is still written.</summary>
 internal abstract class OpenSlot<T, TValue>(FieldCodec<TValue> codec) : Slot<T>
 {
+  // In a Column, Each Row Holds a Message of Its Own, Whose First Field Is Left Out With the Value.
+  private static readonly Scalar Kind = Scalar.Types[typeof(TValue)];
+  private static readonly FieldCodec<TValue> Element = (FieldCodec<TValue>)Kind.Codec(WireFormat.MakeTag(1, Kind.Wire));
   private protected abstract IEnumerable<TValue> Values(T row);
   private protected RepeatedField<TValue> Entries(T row) => [.. Values(row)];
   internal override int Size(T row) => Entries(row).CalculateSize(codec);
   internal override void Write(T row, CodedOutputStream output) => Entries(row).WriteTo(output, codec);
   internal override IList Column(IReadOnlyList<T> rows) => throw new NotSupportedException();
+  internal override void WriteColumn(IReadOnlyList<T> rows, int number, CodedOutputStream output)
+  {
+    foreach (var row in rows)
+    {
+      var value = Entries(row);
+      output.WriteTag(number, Wire.LengthDelimited);
+      output.WriteLength(value.CalculateSize(Element));
+      value.WriteTo(output, Element);
+    }
+  }
 }
 
 internal sealed class ListSlot<T, TValue>(PropertyInfo property, FieldCodec<TValue> codec) : OpenSlot<T, TValue>(codec)

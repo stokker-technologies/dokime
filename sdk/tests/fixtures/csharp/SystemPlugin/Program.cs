@@ -48,6 +48,22 @@ public sealed class Counter : Dokime.Templates.Stream<Counter>
   }
 }
 
+// What the Chamber Controller Logged While It Ramped, Read Back at Once.
+[Row("Ramp Profile", Package = "thermal")]
+public sealed class RampProfile : Dokime.Templates.Stream<RampProfile>
+{
+  [Field("Setpoint", Unit = "°C")]
+  public double Setpoint
+  {
+    get; init;
+  }
+  [Field("Heater On")]
+  public bool? Heater
+  {
+    get; init;
+  }
+}
+
 [Row("Door Check", Package = "thermal")]
 public sealed class Door : Record<Door>
 {
@@ -91,6 +107,7 @@ public sealed class CycleParameters : Parameters
 public sealed class CycleTestTemplate : TestTemplate<CycleParameters>
 {
   public override IReadOnlyList<Observer> Observers => [new TemperatureObserver(), new CounterObserver()];
+  public override IReadOnlyList<StreamSource> Streams => [typeof(RampProfile)];
   public override IReadOnlyList<RecordType> Records => [typeof(Door)];
 
   public override Task InitializeAsync(Context context, CancellationToken cancellationToken = default) => context.LogAsync("Initialized", cancellationToken: cancellationToken);
@@ -98,7 +115,12 @@ public sealed class CycleTestTemplate : TestTemplate<CycleParameters>
   private static readonly Dokime.Operations.OperationPolicy Retried = new(Retries: new(3, TimeSpan.FromMilliseconds(100)));
 
   [Step("Ramp to Target", Policy = nameof(Retried), ReplaySafe = true)]
-  public Task Ramp(Context context) => context.ProgressAsync(1, 2, "Ramp to Target");
+  public async Task Ramp(Context context)
+  {
+    RampProfile[] logged = [new() { Setpoint = 25.0, Heater = true }, new() { Setpoint = 60.0, Heater = true }, new() { Setpoint = 84.0 }];
+    await context.SampleAsync(logged, interval: TimeSpan.FromSeconds(1));
+    await context.ProgressAsync(1, 2, "Ramp to Target");
+  }
 
   [Step("Hold", Repeatable = true)]
   public async Task Hold(Context context)

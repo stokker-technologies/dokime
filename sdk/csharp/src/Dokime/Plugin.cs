@@ -186,9 +186,9 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     // Name Every Stream and Record First, So Any Document May Read What Another Template Declares.
     foreach (var template in Suites.SelectMany(suite => suite.Templates))
       Register(registrar, template);
-    foreach (var stream in Suites.SelectMany(suite => suite.Templates).SelectMany(template => template.Streams).OfType<PluginStream>())
-      if (!fed.ContainsKey(Names.Stream(stream.Stream.Identifier)))
-        throw new ArgumentException($"Capture Stream {stream.Stream.Label}: Feed It From an Observer or Producer of This Plugin");
+    foreach (var listed in Suites.SelectMany(suite => suite.Templates).SelectMany(template => template.Streams).OfType<PluginStream>())
+      if (!fed.ContainsKey(Names.Stream(listed.Stream.Identifier)))
+        Write(registrar, listed.Stream);
     var section = new Suites();
     foreach (var suite in Suites)
     {
@@ -303,6 +303,25 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       throw new ArgumentException($"Declare Observer of {stream.Identifier}: Feed Each Stream From One Observer");
     streams.Streams.Add(new StreamContract { Identifier = identity, Fields = { stream.Shape.Fields } });
     return identity;
+  }
+
+  /// <summary>Declare a stream no observer or producer feeds, which the steps of the templates listing it write.</summary>
+  private void Write(Registrar registrar, StreamType stream)
+  {
+    var identity = Names.Stream(stream.Identifier);
+    var row = stream.Shape.Descriptor;
+    if (streams.Streams.FirstOrDefault(known => known.Identifier == identity) is { } known)
+    {
+      if (known.Row != row.FullName)
+        throw new ArgumentException($"Declare Stream {identity}: Share One Row Class Across Templates");
+      return;
+    }
+    if (string.IsNullOrWhiteSpace(stream.Label))
+      throw new ArgumentException($"Declare Stream {stream.Identifier}: Give It a Label");
+    if (row.Fields.InFieldNumberOrder().FirstOrDefault(field => field.IsRepeated) is { } list)
+      throw new ArgumentException($"Declare Stream {stream.Identifier}: Give {list.Name} One Value per Row, Not a List");
+    stream.Shape.Register(registrar);
+    streams.Streams.Add(new StreamContract { Identifier = identity, Label = stream.Label, Row = row.FullName, Fields = { stream.Shape.Fields } });
   }
 
   private void Store(Registrar registrar, RecordType record)

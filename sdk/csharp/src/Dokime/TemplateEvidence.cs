@@ -8,6 +8,7 @@
  */
 
 using Dokime.Clients;
+using Google.Protobuf.WellKnownTypes;
 
 namespace Dokime.Templates;
 
@@ -24,6 +25,40 @@ public sealed partial class Context
     var reply = await Host.Content.Artifacts.Create(file, name, mime, new ArtifactScope { ExecutionId = Execution }, identity + "/artifact", cancellationToken: cancellationToken);
     return Artifact.FromWire(reply.Artifact);
   }
+  private const int PartBytes = 1024 * 1024;
+
+  /// <summary>Writes samples this step already holds to a stream its template lists and nothing else feeds, as in
+  /// <c>context.SampleAsync(rows, interval: TimeSpan.FromMicroseconds(1))</c>.</summary>
+  /// <remarks>Only a single row does without <paramref name="interval"/>. <paramref name="start"/> is the first row's time; without it the
+  /// last row lands now, or the first follows the stream's last sample if that is later. <paramref name="stream"/> names one returned by
+  /// <c>Waveform.Named(...)</c>. A long call is sent in parts; one that is cut short keeps the samples already accepted.</remarks>
+  public async Task SampleAsync<T>(IReadOnlyList<T> rows, TimeSpan interval = default, DateTimeOffset? start = null, StreamType<T>? stream = null,
+    CancellationToken cancellationToken = default) where T : Stream<T>
+  {
+    StreamType named = stream is null ? typeof(T) : stream;
+    var identity = Plugin.Adapter.Names.Streams.GetValueOrDefault(named.Identifier)
+      ?? throw new ArgumentException($"Sample Stream {named.Label}: List It in the Template's Streams");
+    if (interval < TimeSpan.Zero)
+      throw new ArgumentException($"Sample Stream {identity}: Give a Positive interval Between Rows");
+    var intervalNs = interval.Ticks * TimeSpan.NanosecondsPerTick;
+    var at = start is null ? null : Timestamp.FromDateTimeOffset(start.Value);
+    for (int first = 0, size = rows.Count; first < rows.Count; first += size)
+    {
+      // A Part Stays Well Within the Host's Message Limit; Rows Above It Halve the Part Until It Fits.
+      size = Math.Min(size, rows.Count - first);
+      var columns = RowShape<T>.Current.Columns([.. rows.Skip(first).Take(size)]);
+      while (columns.Length > PartBytes && size > 1)
+      {
+        size = (size + 1) / 2;
+        columns = RowShape<T>.Current.Columns([.. rows.Skip(first).Take(size)]);
+      }
+      at = await Host.Evidence.Samples.Append(Execution, identity, (ulong)intervalNs, (ulong)size, (ulong)(rows.Count - first), columns, at,
+        Client.Identity(null), cancellationToken: cancellationToken);
+      var elapsedNs = size * intervalNs;
+      at += new Duration { Seconds = elapsedNs / 1_000_000_000, Nanos = (int)(elapsedNs % 1_000_000_000) };
+    }
+  }
+
   public async Task ProgressAsync(ulong completed, ulong total, string label = "", CancellationToken cancellationToken = default)
   {
     var current = await Host.Executions.Progress.Get(cancellationToken: cancellationToken);

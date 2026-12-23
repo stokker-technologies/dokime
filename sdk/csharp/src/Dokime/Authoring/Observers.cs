@@ -84,8 +84,8 @@ public abstract class WindowObserver<T> : Observer where T : Stream<T>
 /// <summary>The samples one <see cref="WindowObserver{T}"/> call answers.</summary>
 public sealed record SampleWindow(DateTimeOffset Start, TimeSpan Period, ulong Count);
 
-/// <summary>What a template's <c>Streams</c> lists: a <see cref="Producer{T}"/>, a stream another member of the plugin feeds, or
-/// the identifier of a stream another plugin owns.</summary>
+/// <summary>What a template's <c>Streams</c> lists: a <see cref="Producer{T}"/>, a stream another member of the plugin feeds, the
+/// identifier of a stream another plugin owns, or a stream nothing feeds, which its steps write with <c>context.SampleAsync</c>.</summary>
 public abstract class StreamSource
 {
   private protected StreamSource()
