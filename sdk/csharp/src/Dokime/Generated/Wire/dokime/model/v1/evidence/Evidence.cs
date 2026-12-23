@@ -25,7 +25,7 @@ namespace Dokime;
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
             "Ch5kb2tpbWUvbW9kZWwvdjEvZXZpZGVuY2UucHJvdG8SD2Rva2ltZS5tb2Rl",
-            "bC52MRofZ29vZ2xlL3Byb3RvYnVmL3RpbWVzdGFtcC5wcm90byKDAwoQQXJ0",
+            "bC52MRofZ29vZ2xlL3Byb3RvYnVmL3RpbWVzdGFtcC5wcm90byKdAwoQQXJ0",
             "aWZhY3RNZXRhZGF0YRIfCgthcnRpZmFjdF9pZBgBIAEoCVIKYXJ0aWZhY3RJ",
             "ZBIbCgl1cGxvYWRfaWQYAiABKAlSCHVwbG9hZElkEjQKBXNjb3BlGAMgASgL",
             "Mh4uZG9raW1lLm1vZGVsLnYxLkFydGlmYWN0U2NvcGVSBXNjb3BlEhoKCGZp",
@@ -34,38 +34,39 @@ namespace Dokime;
             "dGVzEhYKBnNoYTI1NhgHIAEoCVIGc2hhMjU2EjQKBXN0YXRlGAggASgOMh4u",
             "ZG9raW1lLm1vZGVsLnYxLkFydGlmYWN0U3RhdGVSBXN0YXRlEjkKCmNyZWF0",
             "ZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUgljcmVh",
-            "dGVkQXRCDwoNX2NvbnRlbnRfdHlwZSKfAQoNQXJ0aWZhY3RTY29wZRIeCghj",
-            "eWNsZV9pZBgBIAEoCUgAUgdjeWNsZUlkiAEBEhwKB2Nhc2VfaWQYAiABKAlI",
-            "AVIGY2FzZUlkiAEBEiYKDGV4ZWN1dGlvbl9pZBgDIAEoCUgCUgtleGVjdXRp",
-            "b25JZIgBAUILCglfY3ljbGVfaWRCCgoIX2Nhc2VfaWRCDwoNX2V4ZWN1dGlv",
-            "bl9pZCJJCg5FdmlkZW5jZU9yaWdpbhI3CgRraW5kGAEgASgLMiMuZG9raW1l",
-            "Lm1vZGVsLnYxLkV2aWRlbmNlT3JpZ2luS2luZFIEa2luZCKoAQoSRXZpZGVu",
-            "Y2VPcmlnaW5LaW5kEhoKB2RlZmF1bHQYASABKAhIAFIHZGVmYXVsdBIoCg5p",
-            "bml0aWFsaXphdGlvbhgCIAEoCEgAUg5pbml0aWFsaXphdGlvbhIoCg9zdGVw",
-            "X2F0dGVtcHRfaWQYAyABKAlIAFINc3RlcEF0dGVtcHRJZBIaCgdjbGVhbnVw",
-            "GAQgASgISABSB2NsZWFudXBCBgoEa2luZCLRAwoNRXZpZGVuY2VTY29wZRIi",
-            "CgpzZXNzaW9uX2lkGAEgASgJSABSCXNlc3Npb25JZIgBARIeCghjeWNsZV9p",
-            "ZBgCIAEoCUgBUgdjeWNsZUlkiAEBEhwKB2Nhc2VfaWQYAyABKAlIAlIGY2Fz",
-            "ZUlkiAEBEiYKDGV4ZWN1dGlvbl9pZBgEIAEoCUgDUgtleGVjdXRpb25JZIgB",
-            "ARIcCgdzdGVwX2lkGAUgASgJSARSBnN0ZXBJZIgBARImCgxjcml0ZXJpb25f",
-            "aWQYBiABKAlIBVILY3JpdGVyaW9uSWSIAQESJAoLdGVtcGxhdGVfaWQYByAB",
-            "KAlIBlIKdGVtcGxhdGVJZIgBARIeCghzdWl0ZV9pZBgIIAEoCUgHUgdzdWl0",
-            "ZUlkiAEBEjcKBm9yaWdpbhgJIAEoCzIfLmRva2ltZS5tb2RlbC52MS5Fdmlk",
-            "ZW5jZU9yaWdpblIGb3JpZ2luQg0KC19zZXNzaW9uX2lkQgsKCV9jeWNsZV9p",
-            "ZEIKCghfY2FzZV9pZEIPCg1fZXhlY3V0aW9uX2lkQgoKCF9zdGVwX2lkQg8K",
-            "DV9jcml0ZXJpb25faWRCDgoMX3RlbXBsYXRlX2lkQgsKCV9zdWl0ZV9pZCJo",
-            "CgZXaW5kb3cSMAoFc3RhcnQYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGlt",
-            "ZXN0YW1wUgVzdGFydBIsCgNlbmQYAiABKAsyGi5nb29nbGUucHJvdG9idWYu",
-            "VGltZXN0YW1wUgNlbmQqdwoIU2V2ZXJpdHkSGAoUU0VWRVJJVFlfVU5TUEVD",
-            "SUZJRUQQABISCg5TRVZFUklUWV9ERUJVRxABEhEKDVNFVkVSSVRZX0lORk8Q",
-            "AhIUChBTRVZFUklUWV9XQVJOSU5HEAMSFAoQU0VWRVJJVFlfRkFJTFVSRRAE",
-            "KmgKDUFydGlmYWN0U3RhdGUSHgoaQVJUSUZBQ1RfU1RBVEVfVU5TUEVDSUZJ",
-            "RUQQABIbChdBUlRJRkFDVF9TVEFURV9DT01QTEVURRABEhoKFkFSVElGQUNU",
-            "X1NUQVRFX0dST1dJTkcQAkIJqgIGRG9raW1lYgZwcm90bzM="));
+            "dGVkQXQSGAoHY2FwdGlvbhgKIAEoCVIHY2FwdGlvbkIPCg1fY29udGVudF90",
+            "eXBlIp8BCg1BcnRpZmFjdFNjb3BlEh4KCGN5Y2xlX2lkGAEgASgJSABSB2N5",
+            "Y2xlSWSIAQESHAoHY2FzZV9pZBgCIAEoCUgBUgZjYXNlSWSIAQESJgoMZXhl",
+            "Y3V0aW9uX2lkGAMgASgJSAJSC2V4ZWN1dGlvbklkiAEBQgsKCV9jeWNsZV9p",
+            "ZEIKCghfY2FzZV9pZEIPCg1fZXhlY3V0aW9uX2lkIkkKDkV2aWRlbmNlT3Jp",
+            "Z2luEjcKBGtpbmQYASABKAsyIy5kb2tpbWUubW9kZWwudjEuRXZpZGVuY2VP",
+            "cmlnaW5LaW5kUgRraW5kIqgBChJFdmlkZW5jZU9yaWdpbktpbmQSGgoHZGVm",
+            "YXVsdBgBIAEoCEgAUgdkZWZhdWx0EigKDmluaXRpYWxpemF0aW9uGAIgASgI",
+            "SABSDmluaXRpYWxpemF0aW9uEigKD3N0ZXBfYXR0ZW1wdF9pZBgDIAEoCUgA",
+            "Ug1zdGVwQXR0ZW1wdElkEhoKB2NsZWFudXAYBCABKAhIAFIHY2xlYW51cEIG",
+            "CgRraW5kItEDCg1FdmlkZW5jZVNjb3BlEiIKCnNlc3Npb25faWQYASABKAlI",
+            "AFIJc2Vzc2lvbklkiAEBEh4KCGN5Y2xlX2lkGAIgASgJSAFSB2N5Y2xlSWSI",
+            "AQESHAoHY2FzZV9pZBgDIAEoCUgCUgZjYXNlSWSIAQESJgoMZXhlY3V0aW9u",
+            "X2lkGAQgASgJSANSC2V4ZWN1dGlvbklkiAEBEhwKB3N0ZXBfaWQYBSABKAlI",
+            "BFIGc3RlcElkiAEBEiYKDGNyaXRlcmlvbl9pZBgGIAEoCUgFUgtjcml0ZXJp",
+            "b25JZIgBARIkCgt0ZW1wbGF0ZV9pZBgHIAEoCUgGUgp0ZW1wbGF0ZUlkiAEB",
+            "Eh4KCHN1aXRlX2lkGAggASgJSAdSB3N1aXRlSWSIAQESNwoGb3JpZ2luGAkg",
+            "ASgLMh8uZG9raW1lLm1vZGVsLnYxLkV2aWRlbmNlT3JpZ2luUgZvcmlnaW5C",
+            "DQoLX3Nlc3Npb25faWRCCwoJX2N5Y2xlX2lkQgoKCF9jYXNlX2lkQg8KDV9l",
+            "eGVjdXRpb25faWRCCgoIX3N0ZXBfaWRCDwoNX2NyaXRlcmlvbl9pZEIOCgxf",
+            "dGVtcGxhdGVfaWRCCwoJX3N1aXRlX2lkImgKBldpbmRvdxIwCgVzdGFydBgB",
+            "IAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSBXN0YXJ0EiwKA2Vu",
+            "ZBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSA2VuZCp3CghT",
+            "ZXZlcml0eRIYChRTRVZFUklUWV9VTlNQRUNJRklFRBAAEhIKDlNFVkVSSVRZ",
+            "X0RFQlVHEAESEQoNU0VWRVJJVFlfSU5GTxACEhQKEFNFVkVSSVRZX1dBUk5J",
+            "TkcQAxIUChBTRVZFUklUWV9GQUlMVVJFEAQqaAoNQXJ0aWZhY3RTdGF0ZRIe",
+            "ChpBUlRJRkFDVF9TVEFURV9VTlNQRUNJRklFRBAAEhsKF0FSVElGQUNUX1NU",
+            "QVRFX0NPTVBMRVRFEAESGgoWQVJUSUZBQ1RfU1RBVEVfR1JPV0lORxACQgmq",
+            "AgZEb2tpbWViBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Severity), typeof(global::Dokime.ArtifactState), }, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ArtifactMetadata), global::Dokime.ArtifactMetadata.Parser, new[]{ "ArtifactId", "UploadId", "Scope", "Filename", "ContentType", "SizeBytes", "Sha256", "State", "CreatedAt" }, new[]{ "ContentType" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ArtifactMetadata), global::Dokime.ArtifactMetadata.Parser, new[]{ "ArtifactId", "UploadId", "Scope", "Filename", "ContentType", "SizeBytes", "Sha256", "State", "CreatedAt", "Caption" }, new[]{ "ContentType" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ArtifactScope), global::Dokime.ArtifactScope.Parser, new[]{ "CycleId", "CaseId", "ExecutionId" }, new[]{ "CycleId", "CaseId", "ExecutionId" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.EvidenceOrigin), global::Dokime.EvidenceOrigin.Parser, new[]{ "Kind" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.EvidenceOriginKind), global::Dokime.EvidenceOriginKind.Parser, new[]{ "Default", "Initialization", "StepAttemptId", "Cleanup" }, new[]{ "Kind" }, null, null, null),
@@ -138,6 +139,7 @@ namespace Dokime;
       sha256_ = other.sha256_;
       state_ = other.state_;
       createdAt_ = other.createdAt_ != null ? other.createdAt_.Clone() : null;
+      caption_ = other.caption_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -269,6 +271,18 @@ namespace Dokime;
       }
     }
 
+    /// <summary>Field number for the "caption" field.</summary>
+    public const int CaptionFieldNumber = 10;
+    private string caption_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Caption {
+      get { return caption_; }
+      set {
+        caption_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -293,6 +307,7 @@ namespace Dokime;
       if (Sha256 != other.Sha256) return false;
       if (State != other.State) return false;
       if (!object.Equals(CreatedAt, other.CreatedAt)) return false;
+      if (Caption != other.Caption) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -309,6 +324,7 @@ namespace Dokime;
       if (Sha256.Length != 0) hash ^= Sha256.GetHashCode();
       if (State != global::Dokime.ArtifactState.Unspecified) hash ^= State.GetHashCode();
       if (createdAt_ != null) hash ^= CreatedAt.GetHashCode();
+      if (Caption.Length != 0) hash ^= Caption.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -363,6 +379,10 @@ namespace Dokime;
         output.WriteRawTag(74);
         output.WriteMessage(CreatedAt);
       }
+      if (Caption.Length != 0) {
+        output.WriteRawTag(82);
+        output.WriteString(Caption);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -409,6 +429,10 @@ namespace Dokime;
         output.WriteRawTag(74);
         output.WriteMessage(CreatedAt);
       }
+      if (Caption.Length != 0) {
+        output.WriteRawTag(82);
+        output.WriteString(Caption);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -445,6 +469,9 @@ namespace Dokime;
       }
       if (createdAt_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(CreatedAt);
+      }
+      if (Caption.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Caption);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -490,6 +517,9 @@ namespace Dokime;
           CreatedAt = new global::Google.Protobuf.WellKnownTypes.Timestamp();
         }
         CreatedAt.MergeFrom(other.CreatedAt);
+      }
+      if (other.Caption.Length != 0) {
+        Caption = other.Caption;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -552,6 +582,10 @@ namespace Dokime;
             input.ReadMessage(CreatedAt);
             break;
           }
+          case 82: {
+            Caption = input.ReadString();
+            break;
+          }
         }
       }
     #endif
@@ -611,6 +645,10 @@ namespace Dokime;
               CreatedAt = new global::Google.Protobuf.WellKnownTypes.Timestamp();
             }
             input.ReadMessage(CreatedAt);
+            break;
+          }
+          case 82: {
+            Caption = input.ReadString();
             break;
           }
         }

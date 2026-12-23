@@ -524,7 +524,7 @@ class ContentArtifactsResource:
         *,
         scope: ArtifactScope | None = None,
         request_id: str | None = None,
-        metadata: dokime_sdk._generated.proto.model.v1.metadata_pb2.Metadata | None = None,
+        caption: str | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
@@ -535,7 +535,7 @@ class ContentArtifactsResource:
             filename=filename,
             content_type=content_type,
             request_id=request_id if request_id is not None else str(uuid4()),
-            metadata=metadata,
+            caption=caption,
         )
         response = await unary(
             self._channel,

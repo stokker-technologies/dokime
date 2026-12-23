@@ -29,7 +29,7 @@ use crate::suites::{self, SimulationParameters, SupplyParameters};
 use dokime::documents::Document;
 use dokime::plugin::{Criterion, Handler, ObserverType, Step, Template, TemplateParameters};
 use dokime::templates::Context;
-use dokime::{Error, Result, Value, value};
+use dokime::{ArtifactFile, Error, Result, Value, value};
 
 /* === Constants === */
 
@@ -192,7 +192,8 @@ async fn inspection(ctx: &Context) -> Result<()> {
     });
     let bytes = serde_json::to_vec_pretty(&summary)
         .map_err(|error| Error::Invalid(format!("Attach Steady-State Summary: Correct the Measurement Data: {error}")))?;
-    suites::attach(ctx, "steady-state-summary.json", "application/json", &bytes).await
+    ctx.artifact(ArtifactFile::new("steady-state-summary.json", bytes)).await?;
+    Ok(())
 }
 async fn efficiency(ctx: &Context) -> Result<bool> {
     let bench = ctx.get::<Bench>()?;

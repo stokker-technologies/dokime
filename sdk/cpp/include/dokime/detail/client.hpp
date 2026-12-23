@@ -101,7 +101,7 @@ struct ProgressState {
 UploadOperations uploads(const std::shared_ptr<ClientState> &client);
 std::vector<std::uint8_t> download(const std::shared_ptr<ClientState> &client, const harmos::FileReference &file);
 Artifact publish_artifact(const std::shared_ptr<ClientState> &client, const ArtifactScope &scope, const std::string &name,
-                          const std::vector<std::uint8_t> &data, const std::string &mime, std::optional<std::string> request_id);
+                          const ArtifactContent &content, const ArtifactOptions &options, std::optional<std::string> request_id);
 void validate_schema(const std::shared_ptr<ExecutionState> &execution, const std::string &identity, std::string_view message);
 } // namespace dokime::detail
 

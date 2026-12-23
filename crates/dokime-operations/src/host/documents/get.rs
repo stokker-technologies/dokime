@@ -437,10 +437,10 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                     plot_id: plot.metadata.as_ref().map(|metadata| metadata.identifier.clone()),
                     ..Default::default()
                 }),
-                Some(card::Body::Evidence(kind)) => document_card_body::Kind::Owner(DocumentOwnerReference {
-                    kind: evidence_kind(*kind)? as i32,
-                    ..Default::default()
-                }),
+                Some(card::Body::Evidence(kind)) => match evidence_kind(*kind) {
+                    Some(kind) => document_card_body::Kind::Owner(DocumentOwnerReference { kind: kind as i32, ..Default::default() }),
+                    None => continue,
+                },
                 // Layouts Became Grid Nodes Above.
                 Some(card::Body::Arrangement(_)) | None => return Err(Error::Invalid("Get Document: Supply Each Card's Body".into())),
             };
@@ -787,17 +787,15 @@ fn filters(card: &Card) -> Vec<PlotFilter> {
         })
         .collect()
 }
-fn evidence_kind(kind: i32) -> Result<DocumentCardKind> {
-    Ok(match EvidenceCard::try_from(kind) {
-        Ok(EvidenceCard::Steps) => DocumentCardKind::Steps,
-        Ok(EvidenceCard::Criteria) => DocumentCardKind::Criteria,
-        Ok(EvidenceCard::Traceability) => DocumentCardKind::Traceability,
-        Ok(EvidenceCard::Notes) => DocumentCardKind::Notes,
-        Ok(EvidenceCard::Records) => DocumentCardKind::Records,
-        Ok(EvidenceCard::Artifacts) => DocumentCardKind::Artifacts,
-        Ok(EvidenceCard::Media) => DocumentCardKind::Media,
-        _ => return Err(Error::Invalid("Capture Document: Select a Declared Evidence Card".into())),
-    })
+/// The Evidence a Card Shows; None for the Steps, Criteria and Notes Cards of Older Runs, Which the App Shows by Itself.
+fn evidence_kind(kind: i32) -> Option<DocumentCardKind> {
+    match EvidenceCard::try_from(kind).ok()? {
+        EvidenceCard::Traceability => Some(DocumentCardKind::Traceability),
+        EvidenceCard::Records => Some(DocumentCardKind::Records),
+        EvidenceCard::Artifacts => Some(DocumentCardKind::Artifacts),
+        EvidenceCard::Media => Some(DocumentCardKind::Media),
+        EvidenceCard::Unspecified => None,
+    }
 }
 
 /* === Tests === */

@@ -73,6 +73,7 @@ pub use plugin::Plugin;
 pub use prompt::Prompt;
 pub use rows::{Named, Record, RecordType, Row, RowField, Stream};
 pub use suite::Suite;
+pub use transfers::{ArtifactContent, ArtifactFile};
 
 /* === Imports === */
 

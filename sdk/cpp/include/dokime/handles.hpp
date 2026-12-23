@@ -143,7 +143,8 @@ public:
   void seal(std::optional<std::string> request_id = {});
   std::vector<std::uint8_t> evidence();
   Note note(const std::string &text, std::optional<std::string> request_id = {});
-  Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream",
+  /// Attaches bytes or a file; its folder comes from the name.
+  Artifact artifact(const std::string &name, const ArtifactContent &content, const ArtifactOptions &options = {},
                     std::optional<std::string> request_id = {});
 
 private:
@@ -176,7 +177,8 @@ public:
   Outcome seal(std::optional<std::string> request_id = {});
   std::vector<std::uint8_t> evidence();
   Note note(const std::string &text, std::optional<std::string> request_id = {});
-  Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream",
+  /// Attaches bytes or a file; its folder comes from the name.
+  Artifact artifact(const std::string &name, const ArtifactContent &content, const ArtifactOptions &options = {},
                     std::optional<std::string> request_id = {});
   /// The records of one type, as in `execution.records<Trip>()`; `record` names one `Trip::named(...)` returned or another plugin's, and
   /// `step` keeps what one step of its case wrote, as in `"channel_2"`.

@@ -151,7 +151,8 @@ pub(super) async fn upload(host: Session, id: String, folder: String, path: Path
         .create_with(
             file,
             name,
-            "application/octet-stream",
+            // The Host Tells the Type From the Name, as for Every Other Artifact.
+            "",
             api::ContentArtifactsCreateOptions {
                 scope: Some(ArtifactScope {
                     execution_id: Some(id),

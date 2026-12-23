@@ -20,6 +20,8 @@ pub struct ArtifactMetadata {
     pub state: i32,
     #[prost(message, optional, tag = "9")]
     pub created_at: ::core::option::Option<::prost_types::Timestamp>,
+    #[prost(string, tag = "10")]
+    pub caption: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1525,10 +1527,7 @@ pub struct SummaryTile {
 #[repr(i32)]
 pub enum EvidenceCard {
     Unspecified = 0,
-    Steps = 1,
-    Criteria = 2,
     Traceability = 3,
-    Notes = 4,
     Records = 5,
     Artifacts = 6,
     Media = 7,
@@ -1541,10 +1540,7 @@ impl EvidenceCard {
     pub fn as_str_name(&self) -> &'static str {
         match self {
             Self::Unspecified => "EVIDENCE_CARD_UNSPECIFIED",
-            Self::Steps => "EVIDENCE_CARD_STEPS",
-            Self::Criteria => "EVIDENCE_CARD_CRITERIA",
             Self::Traceability => "EVIDENCE_CARD_TRACEABILITY",
-            Self::Notes => "EVIDENCE_CARD_NOTES",
             Self::Records => "EVIDENCE_CARD_RECORDS",
             Self::Artifacts => "EVIDENCE_CARD_ARTIFACTS",
             Self::Media => "EVIDENCE_CARD_MEDIA",
@@ -1554,10 +1550,7 @@ impl EvidenceCard {
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
             "EVIDENCE_CARD_UNSPECIFIED" => Some(Self::Unspecified),
-            "EVIDENCE_CARD_STEPS" => Some(Self::Steps),
-            "EVIDENCE_CARD_CRITERIA" => Some(Self::Criteria),
             "EVIDENCE_CARD_TRACEABILITY" => Some(Self::Traceability),
-            "EVIDENCE_CARD_NOTES" => Some(Self::Notes),
             "EVIDENCE_CARD_RECORDS" => Some(Self::Records),
             "EVIDENCE_CARD_ARTIFACTS" => Some(Self::Artifacts),
             "EVIDENCE_CARD_MEDIA" => Some(Self::Media),

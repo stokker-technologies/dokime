@@ -2,7 +2,6 @@ from google.protobuf.reflection import GeneratedProtocolMessageType
 from typing import final
 
 from dokime_sdk._generated.proto.model.v1 import evidence_pb2 as _evidence_pb2
-from dokime_sdk._generated.proto.model.v1 import metadata_pb2 as _metadata_pb2
 from harmos._generated.proto.model.v1 import callers_pb2 as _callers_pb2
 from harmos._generated.proto.model.v1 import failure_pb2 as _failure_pb2
 from harmos._generated.proto.model.v1 import file_pb2 as _file_pb2
@@ -47,14 +46,14 @@ class ArtifactsCreateRequest(_message.Message, metaclass=GeneratedProtocolMessag
     FILENAME_FIELD_NUMBER: _ClassVar[int]
     CONTENT_TYPE_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
-    METADATA_FIELD_NUMBER: _ClassVar[int]
+    CAPTION_FIELD_NUMBER: _ClassVar[int]
     file: _file_pb2.FileReference
     scope: _evidence_pb2.ArtifactScope
     filename: str
     content_type: str
     request_id: str
-    metadata: _metadata_pb2.Metadata
-    def __init__(self, file: _Optional[_Union[_file_pb2.FileReference, _Mapping]] = ..., scope: _Optional[_Union[_evidence_pb2.ArtifactScope, _Mapping]] = ..., filename: _Optional[str] = ..., content_type: _Optional[str] = ..., request_id: _Optional[str] = ..., metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ...) -> None: ...
+    caption: str
+    def __init__(self, file: _Optional[_Union[_file_pb2.FileReference, _Mapping]] = ..., scope: _Optional[_Union[_evidence_pb2.ArtifactScope, _Mapping]] = ..., filename: _Optional[str] = ..., content_type: _Optional[str] = ..., request_id: _Optional[str] = ..., caption: _Optional[str] = ...) -> None: ...
 
 @final
 class ArtifactsCreateResponse(_message.Message, metaclass=GeneratedProtocolMessageType):

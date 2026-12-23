@@ -142,15 +142,20 @@ impl Artifacts {
                     .child(row.file.as_ref().map_or(if closed { IconName::Folder } else { IconName::FolderOpen }, icon)),
             )
             .child(
-                div()
+                h_flex()
                     .id(if row.file.is_some() { "open" } else { "folder" })
                     .flex_1()
-                    .truncate()
+                    .min_w_0()
+                    .gap_3()
                     .tooltip({
-                        let name = row.name.clone();
+                        let name = row.file.as_ref().map_or_else(|| row.name.clone(), |file| artifacts::titled(row.name.clone(), file));
                         move |w, cx| component::tooltip::Tooltip::new(name.clone()).build(w, cx)
                     })
-                    .child(row.name.clone())
+                    .child(div().flex_none().max_w_full().truncate().child(row.name.clone()))
+                    .children(row.file.as_ref().filter(|file| !file.caption.is_empty()).map(|file| {
+                        let caption = SharedString::from(&file.caption);
+                        div().min_w_0().truncate().text_sm().text_color(theme.muted_foreground).child(caption.clone()).test_text(caption)
+                    }))
                     .test_support()
                     .test_text(row.name.clone()),
             );
@@ -199,7 +204,7 @@ impl Artifacts {
     }
 
     fn gallery(&mut self, files: Vec<&ArtifactMetadata>, cx: &mut Context<Self>) -> Div {
-        let mut grid = h_flex().flex_wrap().gap_3().p_3();
+        let mut grid = h_flex().flex_wrap().items_start().gap_3().p_3();
         for file in files {
             let id = file.artifact_id.clone();
             let open = file.clone();
@@ -224,8 +229,24 @@ impl Artifacts {
                             .id("open")
                             .cursor_pointer()
                             .hover(|d| d.bg(cx.theme().muted))
+                            .tooltip({
+                                let title = artifacts::titled(name.clone(), file);
+                                move |w, cx| component::tooltip::Tooltip::new(title.clone()).build(w, cx)
+                            })
                             .child(preview)
                             .child(div().truncate().child(name.clone()).test_text(name))
+                            .when(!file.caption.is_empty(), |d| {
+                                let caption = SharedString::from(&file.caption);
+                                d.child(
+                                    div()
+                                        .line_clamp(2)
+                                        .text_ellipsis()
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(caption.clone())
+                                        .test_text(caption),
+                                )
+                            })
                             .on_click(cx.listener(move |this, _, w, cx| this.open(&open, w, cx)))
                             .test_support(),
                     )

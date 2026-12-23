@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from google.protobuf import timestamp_pb2 as google_dot_protobuf_dot_timestamp__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1e\x64okime/model/v1/evidence.proto\x12\x0f\x64okime.model.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xaa\x02\n\x10\x41rtifactMetadata\x12\x13\n\x0b\x61rtifact_id\x18\x01 \x01(\t\x12\x11\n\tupload_id\x18\x02 \x01(\t\x12-\n\x05scope\x18\x03 \x01(\x0b\x32\x1e.dokime.model.v1.ArtifactScope\x12\x10\n\x08\x66ilename\x18\x04 \x01(\t\x12\x19\n\x0c\x63ontent_type\x18\x05 \x01(\tH\x00\x88\x01\x01\x12\x12\n\nsize_bytes\x18\x06 \x01(\x04\x12\x0e\n\x06sha256\x18\x07 \x01(\t\x12-\n\x05state\x18\x08 \x01(\x0e\x32\x1e.dokime.model.v1.ArtifactState\x12.\n\ncreated_at\x18\t \x01(\x0b\x32\x1a.google.protobuf.TimestampB\x0f\n\r_content_type\"\x81\x01\n\rArtifactScope\x12\x15\n\x08\x63ycle_id\x18\x01 \x01(\tH\x00\x88\x01\x01\x12\x14\n\x07\x63\x61se_id\x18\x02 \x01(\tH\x01\x88\x01\x01\x12\x19\n\x0c\x65xecution_id\x18\x03 \x01(\tH\x02\x88\x01\x01\x42\x0b\n\t_cycle_idB\n\n\x08_case_idB\x0f\n\r_execution_id\"C\n\x0e\x45videnceOrigin\x12\x31\n\x04kind\x18\x01 \x01(\x0b\x32#.dokime.model.v1.EvidenceOriginKind\"w\n\x12\x45videnceOriginKind\x12\x11\n\x07\x64\x65\x66\x61ult\x18\x01 \x01(\x08H\x00\x12\x18\n\x0einitialization\x18\x02 \x01(\x08H\x00\x12\x19\n\x0fstep_attempt_id\x18\x03 \x01(\tH\x00\x12\x11\n\x07\x63leanup\x18\x04 \x01(\x08H\x00\x42\x06\n\x04kind\"\xf6\x02\n\rEvidenceScope\x12\x17\n\nsession_id\x18\x01 \x01(\tH\x00\x88\x01\x01\x12\x15\n\x08\x63ycle_id\x18\x02 \x01(\tH\x01\x88\x01\x01\x12\x14\n\x07\x63\x61se_id\x18\x03 \x01(\tH\x02\x88\x01\x01\x12\x19\n\x0c\x65xecution_id\x18\x04 \x01(\tH\x03\x88\x01\x01\x12\x14\n\x07step_id\x18\x05 \x01(\tH\x04\x88\x01\x01\x12\x19\n\x0c\x63riterion_id\x18\x06 \x01(\tH\x05\x88\x01\x01\x12\x18\n\x0btemplate_id\x18\x07 \x01(\tH\x06\x88\x01\x01\x12\x15\n\x08suite_id\x18\x08 \x01(\tH\x07\x88\x01\x01\x12/\n\x06origin\x18\t \x01(\x0b\x32\x1f.dokime.model.v1.EvidenceOriginB\r\n\x0b_session_idB\x0b\n\t_cycle_idB\n\n\x08_case_idB\x0f\n\r_execution_idB\n\n\x08_step_idB\x0f\n\r_criterion_idB\x0e\n\x0c_template_idB\x0b\n\t_suite_id\"\\\n\x06Window\x12)\n\x05start\x18\x01 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12\'\n\x03\x65nd\x18\x02 \x01(\x0b\x32\x1a.google.protobuf.Timestamp*w\n\x08Severity\x12\x18\n\x14SEVERITY_UNSPECIFIED\x10\x00\x12\x12\n\x0eSEVERITY_DEBUG\x10\x01\x12\x11\n\rSEVERITY_INFO\x10\x02\x12\x14\n\x10SEVERITY_WARNING\x10\x03\x12\x14\n\x10SEVERITY_FAILURE\x10\x04*h\n\rArtifactState\x12\x1e\n\x1a\x41RTIFACT_STATE_UNSPECIFIED\x10\x00\x12\x1b\n\x17\x41RTIFACT_STATE_COMPLETE\x10\x01\x12\x1a\n\x16\x41RTIFACT_STATE_GROWING\x10\x02\x42\t\xaa\x02\x06\x44okimeb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1e\x64okime/model/v1/evidence.proto\x12\x0f\x64okime.model.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbb\x02\n\x10\x41rtifactMetadata\x12\x13\n\x0b\x61rtifact_id\x18\x01 \x01(\t\x12\x11\n\tupload_id\x18\x02 \x01(\t\x12-\n\x05scope\x18\x03 \x01(\x0b\x32\x1e.dokime.model.v1.ArtifactScope\x12\x10\n\x08\x66ilename\x18\x04 \x01(\t\x12\x19\n\x0c\x63ontent_type\x18\x05 \x01(\tH\x00\x88\x01\x01\x12\x12\n\nsize_bytes\x18\x06 \x01(\x04\x12\x0e\n\x06sha256\x18\x07 \x01(\t\x12-\n\x05state\x18\x08 \x01(\x0e\x32\x1e.dokime.model.v1.ArtifactState\x12.\n\ncreated_at\x18\t \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12\x0f\n\x07\x63\x61ption\x18\n \x01(\tB\x0f\n\r_content_type\"\x81\x01\n\rArtifactScope\x12\x15\n\x08\x63ycle_id\x18\x01 \x01(\tH\x00\x88\x01\x01\x12\x14\n\x07\x63\x61se_id\x18\x02 \x01(\tH\x01\x88\x01\x01\x12\x19\n\x0c\x65xecution_id\x18\x03 \x01(\tH\x02\x88\x01\x01\x42\x0b\n\t_cycle_idB\n\n\x08_case_idB\x0f\n\r_execution_id\"C\n\x0e\x45videnceOrigin\x12\x31\n\x04kind\x18\x01 \x01(\x0b\x32#.dokime.model.v1.EvidenceOriginKind\"w\n\x12\x45videnceOriginKind\x12\x11\n\x07\x64\x65\x66\x61ult\x18\x01 \x01(\x08H\x00\x12\x18\n\x0einitialization\x18\x02 \x01(\x08H\x00\x12\x19\n\x0fstep_attempt_id\x18\x03 \x01(\tH\x00\x12\x11\n\x07\x63leanup\x18\x04 \x01(\x08H\x00\x42\x06\n\x04kind\"\xf6\x02\n\rEvidenceScope\x12\x17\n\nsession_id\x18\x01 \x01(\tH\x00\x88\x01\x01\x12\x15\n\x08\x63ycle_id\x18\x02 \x01(\tH\x01\x88\x01\x01\x12\x14\n\x07\x63\x61se_id\x18\x03 \x01(\tH\x02\x88\x01\x01\x12\x19\n\x0c\x65xecution_id\x18\x04 \x01(\tH\x03\x88\x01\x01\x12\x14\n\x07step_id\x18\x05 \x01(\tH\x04\x88\x01\x01\x12\x19\n\x0c\x63riterion_id\x18\x06 \x01(\tH\x05\x88\x01\x01\x12\x18\n\x0btemplate_id\x18\x07 \x01(\tH\x06\x88\x01\x01\x12\x15\n\x08suite_id\x18\x08 \x01(\tH\x07\x88\x01\x01\x12/\n\x06origin\x18\t \x01(\x0b\x32\x1f.dokime.model.v1.EvidenceOriginB\r\n\x0b_session_idB\x0b\n\t_cycle_idB\n\n\x08_case_idB\x0f\n\r_execution_idB\n\n\x08_step_idB\x0f\n\r_criterion_idB\x0e\n\x0c_template_idB\x0b\n\t_suite_id\"\\\n\x06Window\x12)\n\x05start\x18\x01 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12\'\n\x03\x65nd\x18\x02 \x01(\x0b\x32\x1a.google.protobuf.Timestamp*w\n\x08Severity\x12\x18\n\x14SEVERITY_UNSPECIFIED\x10\x00\x12\x12\n\x0eSEVERITY_DEBUG\x10\x01\x12\x11\n\rSEVERITY_INFO\x10\x02\x12\x14\n\x10SEVERITY_WARNING\x10\x03\x12\x14\n\x10SEVERITY_FAILURE\x10\x04*h\n\rArtifactState\x12\x1e\n\x1a\x41RTIFACT_STATE_UNSPECIFIED\x10\x00\x12\x1b\n\x17\x41RTIFACT_STATE_COMPLETE\x10\x01\x12\x1a\n\x16\x41RTIFACT_STATE_GROWING\x10\x02\x42\t\xaa\x02\x06\x44okimeb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,20 +33,20 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'dokime_sdk._generated.proto
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'\252\002\006Dokime'
-  _globals['_SEVERITY']._serialized_start=1178
-  _globals['_SEVERITY']._serialized_end=1297
-  _globals['_ARTIFACTSTATE']._serialized_start=1299
-  _globals['_ARTIFACTSTATE']._serialized_end=1403
+  _globals['_SEVERITY']._serialized_start=1195
+  _globals['_SEVERITY']._serialized_end=1314
+  _globals['_ARTIFACTSTATE']._serialized_start=1316
+  _globals['_ARTIFACTSTATE']._serialized_end=1420
   _globals['_ARTIFACTMETADATA']._serialized_start=85
-  _globals['_ARTIFACTMETADATA']._serialized_end=383
-  _globals['_ARTIFACTSCOPE']._serialized_start=386
-  _globals['_ARTIFACTSCOPE']._serialized_end=515
-  _globals['_EVIDENCEORIGIN']._serialized_start=517
-  _globals['_EVIDENCEORIGIN']._serialized_end=584
-  _globals['_EVIDENCEORIGINKIND']._serialized_start=586
-  _globals['_EVIDENCEORIGINKIND']._serialized_end=705
-  _globals['_EVIDENCESCOPE']._serialized_start=708
-  _globals['_EVIDENCESCOPE']._serialized_end=1082
-  _globals['_WINDOW']._serialized_start=1084
-  _globals['_WINDOW']._serialized_end=1176
+  _globals['_ARTIFACTMETADATA']._serialized_end=400
+  _globals['_ARTIFACTSCOPE']._serialized_start=403
+  _globals['_ARTIFACTSCOPE']._serialized_end=532
+  _globals['_EVIDENCEORIGIN']._serialized_start=534
+  _globals['_EVIDENCEORIGIN']._serialized_end=601
+  _globals['_EVIDENCEORIGINKIND']._serialized_start=603
+  _globals['_EVIDENCEORIGINKIND']._serialized_end=722
+  _globals['_EVIDENCESCOPE']._serialized_start=725
+  _globals['_EVIDENCESCOPE']._serialized_end=1099
+  _globals['_WINDOW']._serialized_start=1101
+  _globals['_WINDOW']._serialized_end=1193
 # @@protoc_insertion_point(module_scope)

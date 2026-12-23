@@ -280,37 +280,14 @@ public sealed class Client : IAsyncDisposable
     return new Note(note.NoteId, note.Message, note.HasAuthor ? note.Author : null, note.CreatedAt.ToDateTimeOffset(), note.Scope.CycleId, string.IsNullOrEmpty(note.Scope.ExecutionId) ? null : note.Scope.ExecutionId);
   }
 
-  internal async Task<Artifact> ArtifactAsync(ArtifactScope scope, string name, byte[] data, string mime, string? requestId, CancellationToken cancellationToken)
+  internal async Task<Artifact> ArtifactAsync(ArtifactScope scope, string name, ArtifactContent content, string mime, string caption, string? requestId, CancellationToken cancellationToken)
   {
     var identity = Identity(requestId);
     var options = Options(cancellationToken);
-    var reply = await Transport.Files.Uploads.Create(new FileMetadata { ExpectedLength = (ulong)data.Length }, identity + "/create", options);
-    var upload = reply.Upload;
-    try
-    {
-      if (reply.ChunkBytes == 0 || reply.ChunkBytes >= reply.MessageBytes || reply.ChunkBytes > int.MaxValue)
-        throw new InvalidDataException("Upload Artifact: Request Valid Transfer Limits");
-      for (var offset = 0; offset < data.Length;)
-      {
-        var size = Math.Min((int)reply.ChunkBytes, data.Length - offset);
-        var appended = await Transport.Files.Uploads.Append(upload, (ulong)offset, ByteString.CopyFrom(data, offset, size), identity + $"/append/{offset}", options);
-        offset += size;
-        upload = appended.Upload;
-        if (upload.AcceptedLength != (ulong)offset)
-          throw new InvalidDataException("Upload Artifact: Resume from the Host-Acknowledged Offset");
-      }
-      var digest = ByteString.CopyFrom(SHA256.HashData(data));
-      var published = await Transport.Files.Uploads.Publish(upload, (ulong)data.Length, digest, identity + "/publish", options);
-      if (published.Upload.Length != (ulong)data.Length || published.Upload.Sha256 != digest)
-        throw new InvalidDataException("Upload Artifact: Publish the Unchanged Length and SHA-256");
-      var attached = await Transport.Content.Artifacts.Create(published.Upload, name, mime, scope, identity + "/artifact", context: options);
-      return Artifact.FromWire(attached.Artifact);
-    }
-    catch
-    {
-      await Transport.Files.Uploads.Delete(upload, identity + "/abandon", CleanupOptions());
-      throw;
-    }
+    var owner = scope.HasExecutionId ? $"execution/{scope.ExecutionId}" : $"cycle/{scope.CycleId}";
+    var file = await Transport.Files.UploadAsync(content, owner, identity, options, CleanupOptions());
+    var attached = await Transport.Content.Artifacts.Create(file, name, mime, scope, identity + "/artifact", caption: caption, context: options);
+    return Artifact.FromWire(attached.Artifact);
   }
 }
 
@@ -336,8 +313,8 @@ public sealed record PromptField(string Name, string Label, string Unit, object?
 public sealed record PromptQuestion(string Identifier, string Label, string Text, IReadOnlyList<string> Choices, IReadOnlyList<PromptField> Fields, string Execution);
 /// <summary>The choice taken, a form's values by field name, or a cancellation. A field left out keeps its value.</summary>
 public sealed record PromptAnswer(string Choice = "", IReadOnlyDictionary<string, object?>? Values = null, bool Cancelled = false);
-public sealed record Artifact(string Identifier, string Name, string Mime, ulong SizeBytes, byte[] Sha256, string? Cycle, string? Execution)
+public sealed record Artifact(string Identifier, string Name, string Mime, ulong SizeBytes, byte[] Sha256, string? Cycle, string? Execution, string Caption = "")
 {
   internal static Artifact FromWire(ArtifactMetadata value) => new(value.ArtifactId, value.Filename, value.ContentType, value.SizeBytes,
-    Convert.FromHexString(value.Sha256), string.IsNullOrEmpty(value.Scope?.CycleId) ? null : value.Scope.CycleId, string.IsNullOrEmpty(value.Scope?.ExecutionId) ? null : value.Scope.ExecutionId);
+    Convert.FromHexString(value.Sha256), string.IsNullOrEmpty(value.Scope?.CycleId) ? null : value.Scope.CycleId, string.IsNullOrEmpty(value.Scope?.ExecutionId) ? null : value.Scope.ExecutionId, value.Caption);
 }

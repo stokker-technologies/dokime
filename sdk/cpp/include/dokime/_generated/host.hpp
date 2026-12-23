@@ -56,7 +56,7 @@ struct HostBackendEnvironmentOptions {
 struct HostContentArtifactsCreateOptions {
   std::optional<::dokime::ArtifactScope> scope;
   std::optional<std::string> request_id;
-  std::optional<::dokime::Metadata> metadata;
+  std::optional<std::string> caption;
   std::optional<::harmos::OperationPolicy> policy;
 };
 struct HostDocumentsAppendPartsOptions {

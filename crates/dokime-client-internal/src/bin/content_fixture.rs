@@ -534,11 +534,6 @@ async fn capture(ctx: &Context) -> Result<()> {
     let file = published.upload.ok_or_else(|| Error::Invalid("Capture: Missing Published Content".into()))?;
     let request = ArtifactsCreateRequest {
         request_id: "capture/attach".into(),
-        metadata: Some(Metadata {
-            identifier: "producer.txt".into(),
-            label: "producer.txt".into(),
-            ..Default::default()
-        }),
         file: Some(file),
         filename: "producer.txt".into(),
         content_type: "text/plain".into(),

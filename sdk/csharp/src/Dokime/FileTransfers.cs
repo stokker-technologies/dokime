@@ -10,50 +10,47 @@ using Dokime.Transport;
 
 namespace Dokime;
 
+/// <summary>What a file holds: bytes in memory, or a file on disk, which is sent in parts and never read whole.</summary>
+public readonly struct ArtifactContent
+{
+  private readonly byte[]? bytes;
+  private readonly FileInfo? file;
+
+  private ArtifactContent(byte[]? bytes, FileInfo? file) => (this.bytes, this.file) = (bytes, file);
+
+  public static implicit operator ArtifactContent(byte[] bytes) => new(bytes, null);
+  public static implicit operator ArtifactContent(FileInfo file) => new(null, file);
+
+  internal System.IO.Stream Open() => file is null ? new MemoryStream(bytes ?? [], writable: false) : file.OpenRead();
+}
+
 internal static class FileTransfers
 {
-  public static Task<FileReference> UploadAsync(this FilesResource files, string path, CallOptions context = default)
-      => UploadAsync(path, context.CancellationToken,
-          metadata => files.Uploads.Create(metadata, context: context),
-          (upload, offset, data) => files.Uploads.Append(upload, offset, data, context: context),
-          (upload, length, digest) => files.Uploads.Publish(upload, length, digest, context: context),
-          upload => files.Uploads.Delete(upload, context: new CallOptions(headers: context.Headers)));
+  internal static Task<FileReference> UploadAsync(this FilesResource files, ArtifactContent content, string scope, string identity,
+      CallOptions context, CallOptions cleanup) =>
+    UploadAsync(content, scope, context.CancellationToken,
+      metadata => files.Uploads.Create(metadata, identity + "/create", context),
+      (upload, offset, data) => files.Uploads.Append(upload, offset, data, identity + $"/append/{offset}", context),
+      (upload, length, digest) => files.Uploads.Publish(upload, length, digest, identity + "/publish", context),
+      upload => files.Uploads.Delete(upload, identity + "/abandon", cleanup));
 
-  public static Task<FileReference> UploadAsync(this HostFilesResource files, string path,
-      OperationPolicy? policy = null, CancellationToken cancellationToken = default)
-      => UploadAsync(path, cancellationToken,
-          metadata => files.Uploads.Create(metadata, policy: policy, cancellationToken: cancellationToken),
-          (upload, offset, data) => files.Uploads.Append(upload, offset, data, policy: policy, cancellationToken: cancellationToken),
-          (upload, length, digest) => files.Uploads.Publish(upload, length, digest, policy: policy, cancellationToken: cancellationToken),
-          upload => files.Uploads.Delete(upload));
+  internal static Task<FileReference> UploadAsync(this HostFilesResource files, ArtifactContent content, string scope, string identity,
+      CancellationToken cancellationToken) =>
+    UploadAsync(content, scope, cancellationToken,
+      metadata => files.Uploads.Create(metadata, request_id: identity + "/create", cancellationToken: cancellationToken),
+      (upload, offset, data) => files.Uploads.Append(upload, offset, data, request_id: identity + $"/append/{offset}", cancellationToken: cancellationToken),
+      (upload, length, digest) => files.Uploads.Publish(upload, length, digest, request_id: identity + "/publish", cancellationToken: cancellationToken),
+      upload => files.Uploads.Delete(upload, request_id: identity + "/abandon"));
 
-  internal static async Task<FileReference> UploadBytesAsync(this HostFilesResource files, byte[] data, string requestId, CancellationToken cancellationToken)
-  {
-    using var source = new MemoryStream(data, writable: false);
-    return await UploadAsync(source, cancellationToken,
-      metadata => files.Uploads.Create(metadata, request_id: requestId + "/create", cancellationToken: cancellationToken),
-      (upload, offset, bytes) => files.Uploads.Append(upload, offset, bytes, request_id: requestId + $"/append/{offset}", cancellationToken: cancellationToken),
-      (upload, length, digest) => files.Uploads.Publish(upload, length, digest, request_id: requestId + "/publish", cancellationToken: cancellationToken),
-      upload => files.Uploads.Delete(upload, request_id: requestId + "/abandon"));
-  }
-
-  private static async Task<FileReference> UploadAsync(string path, CancellationToken cancellationToken,
-      Func<FileMetadata, Task<UploadsCreateResponse>> create,
-      Func<Upload, ulong, ByteString, Task<UploadsAppendResponse>> append,
-      Func<Upload, ulong, ByteString, Task<UploadsPublishResponse>> publish,
-      Func<Upload, Task<UploadsDeleteResponse>> delete)
-  {
-    await using var source = System.IO.File.OpenRead(path);
-    return await UploadAsync(source, cancellationToken, create, append, publish, delete);
-  }
-
-  private static async Task<FileReference> UploadAsync(System.IO.Stream source, CancellationToken cancellationToken,
+  private static async Task<FileReference> UploadAsync(ArtifactContent content, string scope, CancellationToken cancellationToken,
     Func<FileMetadata, Task<UploadsCreateResponse>> create,
     Func<Upload, ulong, ByteString, Task<UploadsAppendResponse>> append,
     Func<Upload, ulong, ByteString, Task<UploadsPublishResponse>> publish,
     Func<Upload, Task<UploadsDeleteResponse>> delete)
   {
-    var created = await create(new FileMetadata { ExpectedLength = (ulong)source.Length });
+    await using var source = content.Open();
+    var expected = (ulong)source.Length;
+    var created = await create(new FileMetadata { Scope = scope, ExpectedLength = expected });
     var upload = created.Upload ?? throw new InvalidDataException("Upload File: Missing Upload");
     try
     {
@@ -74,6 +71,8 @@ internal static class FileTransfers
         upload = accepted;
         digest.AppendData(buffer, 0, size);
       }
+      if (offset != expected)
+        throw new InvalidDataException("Upload File: Its Size Changed While It Was Read; Publish It Once Nothing Writes to It");
       var hash = ByteString.CopyFrom(digest.GetHashAndReset());
       var result = await publish(upload, offset, hash).ConfigureAwait(false);
       var published = result.Upload ?? throw new InvalidDataException("Upload File: Missing Published Reference");

@@ -51,7 +51,7 @@ use dokime_client_internal::FilesUploadsResumeOptions;
 use dokime_client_internal::FilesWatchOptions;
 use dokime_protocol::host::content::ArtifactsCreateRequest;
 use dokime_protocol::host::evidence_subject;
-use dokime_protocol::model::{ArtifactMetadata, Metadata, Value, value};
+use dokime_protocol::model::ArtifactMetadata;
 use dokime_runtime::Host;
 use dokime_runtime::PluginProcess;
 use dokime_storage::CONTENT_CHUNK_BYTES;
@@ -269,18 +269,7 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                 filename: "attached.bin".into(),
                 content_type: "application/octet-stream".into(),
                 request_id: "attach".into(),
-                metadata: Some(Metadata {
-                    attributes: HashMap::from([
-                        (
-                            "sensor".into(),
-                            Value {
-                                kind: Some(value::Kind::Text("temperature".into())),
-                            },
-                        ),
-                        ("run".into(), Value { kind: Some(value::Kind::Integer(42)) }),
-                    ]),
-                    ..Default::default()
-                }),
+                caption: Some("Load Step at 5 A".into()),
             };
             let attached = artifacts
                 .create_with(
@@ -290,7 +279,7 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                     ContentArtifactsCreateOptions {
                         scope: Some(((request.clone()).scope).unwrap_or_default()),
                         request_id: Some((request.clone()).request_id),
-                        metadata: (request.clone()).metadata,
+                        caption: request.caption.clone(),
                         ..Default::default()
                     },
                 )
@@ -304,7 +293,7 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                         ContentArtifactsCreateOptions {
                             scope: Some(((request.clone()).scope).unwrap_or_default()),
                             request_id: Some((request.clone()).request_id),
-                            metadata: (request.clone()).metadata,
+                            caption: request.caption.clone(),
                             ..Default::default()
                         }
                     )
@@ -322,7 +311,7 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                         ContentArtifactsCreateOptions {
                             scope: Some(changed.scope.unwrap()),
                             request_id: Some(changed.request_id),
-                            metadata: changed.metadata,
+                            caption: changed.caption,
                             ..Default::default()
                         }
                     )
@@ -340,7 +329,7 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                         ContentArtifactsCreateOptions {
                             scope: Some(((foreign.clone()).scope).unwrap_or_default()),
                             request_id: Some((foreign.clone()).request_id),
-                            metadata: (foreign.clone()).metadata,
+                            caption: foreign.caption.clone(),
                             ..Default::default()
                         }
                     )
@@ -349,6 +338,7 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
             );
             let committed = attached.clone();
             let attached = attached.artifact.unwrap();
+            assert_eq!(attached.caption, "Load Step at 5 A");
             let stored = artifacts.get(attached.artifact_id.clone()).await?.file.unwrap();
             assert_eq!(stored.length, bytes.len() as u64);
             let mut actual = Vec::new();
@@ -374,7 +364,7 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
             let replay = || ContentArtifactsCreateOptions {
                 scope: request.scope.clone(),
                 request_id: Some(request.request_id.clone()),
-                metadata: request.metadata.clone(),
+                caption: request.caption.clone(),
                 ..Default::default()
             };
             let file = request.file.clone().unwrap();
@@ -425,7 +415,7 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                     ContentArtifactsCreateOptions {
                         scope: Some(request.scope.clone().unwrap()),
                         request_id: Some(request.request_id.clone()),
-                        metadata: request.metadata.clone(),
+                        caption: request.caption.clone(),
                         ..Default::default()
                     },
                 )

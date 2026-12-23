@@ -301,6 +301,9 @@ pub(crate) async fn attach_artifact(
     context: &Context, mut request: ArtifactsCreateRequest, input: bool,
 ) -> Result<ArtifactsCreateResponse> {
     let scope = owner(context, &mut request)?;
+    if request.content_type.is_empty() {
+        request.content_type = crate::host::files::sources::media_type(&request.filename).into();
+    }
     let selected = request.scope.clone().unwrap_or_default();
     let reference = request.file.as_ref().ok_or_else(|| Error::Invalid("Create Artifact: Select Published Content".into()))?;
     let file = reference.metadata.as_ref().ok_or_else(|| Error::Invalid("Create Artifact: Select a Named File Reference".into()))?;
@@ -327,6 +330,7 @@ pub(crate) async fn attach_artifact(
             sha256: crate::host::views::hex(&reference.sha256),
             state: ArtifactState::Complete as i32,
             created_at: Some(crate::host::projection::timestamp(context.host.now_ns())),
+            caption: request.caption.clone().unwrap_or_default(),
         };
         let stored = StoredArtifact {
             request: Some(request.clone()),
@@ -419,6 +423,7 @@ pub(crate) async fn restore_artifact(context: &Context, mut stored: StoredArtifa
         scope: Some(scope.clone()),
         filename: artifact.filename.clone(),
         content_type: artifact.content_type.clone().unwrap_or_default(),
+        caption: (!artifact.caption.is_empty()).then(|| artifact.caption.clone()),
         request_id: request_id.to_owned(),
         ..Default::default()
     });
@@ -446,7 +451,7 @@ pub(crate) async fn overwrite(
         filename: filename.into(),
         content_type: content_type.into(),
         request_id: format!("overwrite/{filename}"),
-        metadata: None,
+        ..Default::default()
     };
     let owner = owner(context, &mut request)?;
     let identifier = artifact_identifier(&owner, &request.request_id);
@@ -462,6 +467,7 @@ pub(crate) async fn overwrite(
         sha256: crate::host::views::hex(&file.sha256),
         state: ArtifactState::Complete as i32,
         created_at: Some(crate::host::projection::timestamp(context.host.now_ns())),
+        ..Default::default()
     };
     let recorded = async {
         let _guard = context.administration.lock().await;

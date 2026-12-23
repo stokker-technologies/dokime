@@ -22,7 +22,7 @@ pub struct ArtifactsGetResponse {
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
 #[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ArtifactsCreateRequest {
     #[prost(message, optional, tag = "1")]
     pub file: ::core::option::Option<::harmos_protocol::model::FileReference>,
@@ -34,8 +34,8 @@ pub struct ArtifactsCreateRequest {
     pub content_type: ::prost::alloc::string::String,
     #[prost(string, tag = "5")]
     pub request_id: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "6")]
-    pub metadata: ::core::option::Option<super::super::super::model::v1::Metadata>,
+    #[prost(string, optional, tag = "7")]
+    pub caption: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

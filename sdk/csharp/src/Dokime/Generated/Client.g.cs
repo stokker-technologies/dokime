@@ -537,7 +537,7 @@ internal sealed class ContentArtifactsResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.ContentResources.ArtifactsCreateResponse> Create(global::Harmos.FileReference file, string filename, string contentType, global::Dokime.ArtifactScope? scope = null, string? requestId = null, global::Dokime.Metadata? metadata = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.ContentResources.ArtifactsCreateResponse> Create(global::Harmos.FileReference file, string filename, string contentType, global::Dokime.ArtifactScope? scope = null, string? requestId = null, string? caption = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.ContentResources.ArtifactsCreateRequest
     {
@@ -550,9 +550,9 @@ internal sealed class ContentArtifactsResource
     {
       request.Scope = scope;
     }
-    if (metadata is not null)
+    if (caption is not null)
     {
-      request.Metadata = metadata;
+      request.Caption = caption;
     }
     var method = new Method<global::Dokime.Clients.ContentResources.ArtifactsCreateRequest, global::Dokime.Clients.ContentResources.ArtifactsCreateResponse>(MethodType.Unary, "dokime.host.v1.content.Artifacts", "Create",
         Marshallers.Create<global::Dokime.Clients.ContentResources.ArtifactsCreateRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ContentResources.ArtifactsCreateRequest.Parser.ParseFrom(bytes)),

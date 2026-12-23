@@ -61,7 +61,7 @@ string frozen_step(const TestCase &test_case, const string &template_id, const s
 } // namespace dokime::detail
 
 namespace dokime::templates {
-Artifact Context::artifact(const string &name, const vector<std::uint8_t> &data, const string &mime) {
+Artifact Context::artifact(const string &name, const ArtifactContent &content, const ArtifactOptions &options) {
   const auto identity = dokime::detail::mutation_identity({});
   auto resources = host();
   dokime::detail::UploadOperations uploads{[&](const harmos::FileMetadata &metadata, const string &id) {
@@ -86,13 +86,13 @@ Artifact Context::artifact(const string &name, const vector<std::uint8_t> &data,
                                            }};
   harmos::FileMetadata metadata;
   metadata.set_scope("execution/" + execution());
-  metadata.set_media_type(mime);
-  metadata.set_expected_length(data.size());
-  const auto file = dokime::detail::upload_bytes(uploads, data, metadata, identity);
-  HostContentArtifactsCreateOptions options;
-  options.scope.emplace().set_execution_id(execution());
-  options.request_id = identity + "/attach";
-  const auto result = resources.content.artifacts.create(file, name, mime, options);
+  metadata.set_media_type(options.mime);
+  const auto file = dokime::detail::upload(uploads, content, metadata, identity);
+  HostContentArtifactsCreateOptions attach;
+  attach.scope.emplace().set_execution_id(execution());
+  attach.request_id = identity + "/attach";
+  attach.caption = options.caption;
+  const auto result = resources.content.artifacts.create(file, name, options.mime, attach);
   return dokime::detail::artifact_value(result.artifact());
 }
 Environment Context::environment() {

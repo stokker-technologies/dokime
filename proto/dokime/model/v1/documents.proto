@@ -104,11 +104,10 @@ message SummaryTile {
 
 // EvidenceCard choices.
 enum EvidenceCard {
+  // Steps, criteria and notes, which the app and the report show by themselves.
+  reserved 1, 2, 4;
   EVIDENCE_CARD_UNSPECIFIED = 0;
-  EVIDENCE_CARD_STEPS = 1;
-  EVIDENCE_CARD_CRITERIA = 2;
   EVIDENCE_CARD_TRACEABILITY = 3;
-  EVIDENCE_CARD_NOTES = 4;
   EVIDENCE_CARD_RECORDS = 5;
   EVIDENCE_CARD_ARTIFACTS = 6;
   EVIDENCE_CARD_MEDIA = 7;

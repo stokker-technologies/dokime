@@ -291,8 +291,11 @@ and saved settings. Only `dokime::templates::Context` provides execution identit
 parameters, prompts, records, statistics, progress, logs, traceability and
 documents. Carrier contexts and the untyped host dispatcher are private.
 Template contexts also capture files, manage continuous capture, publish artifacts
-and read the host process environment. Artifact uploads share the client's fenced
-transfer implementation.
+and read the host process environment.
+
+`ctx.artifact("scope/burst-01.png", std::filesystem::path("burst-01.png"), {.caption = "Load Step at 5 A"})` attaches a
+file, which is sent in parts, so its size does not matter; a vector of bytes works too. The folder comes from the name,
+and the type from its extension unless `.mime` states it. The caption shows beside the file in the app and the report.
 
 `ctx.prompt("Continue?", {"Yes", "No"})` asks a question and returns the choice. A form is a struct whose fields are
 declared like parameters:

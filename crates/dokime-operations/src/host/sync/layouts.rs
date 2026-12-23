@@ -55,9 +55,9 @@ pub struct Layout {
 /// The Layout of the Template's Execution Document.
 ///
 /// A page per top-level section holds that section's cards and those of its nested sections. Time series become line
-/// visuals and XY plots scatter visuals over the table of the stream or record they plot; step, criterion and record
-/// cards become table visuals; summary tiles over an aggregated field become card visuals. Cards with no reporting
-/// table behind them are left out.
+/// visuals and XY plots scatter visuals over the table of the stream or record they plot; record cards become table
+/// visuals; summary tiles over an aggregated field become card visuals. Cards with no reporting table behind them are
+/// left out. The last page, Results, lists the steps, criteria and checks of every run.
 pub fn layouts(cut: &ExecutionCut) -> Result<Vec<Layout>> {
     let catalog = Declarations::decode(cut.execution.catalog.as_slice())?;
     let template = match cut.execution.origin.as_ref().and_then(|origin| origin.kind.as_ref()) {
@@ -95,7 +95,7 @@ pub fn table_name(source: &str) -> String {
 /* === Private Functions === */
 
 fn layout(document: &Document, records: &[String]) -> Value {
-    let pages = document
+    let mut pages = document
         .sections
         .iter()
         .filter_map(|section| {
@@ -105,6 +105,8 @@ fn layout(document: &Document, records: &[String]) -> Value {
             (!visuals.is_empty()).then(|| json!({ "label": label, "visuals": visuals }))
         })
         .collect::<Vec<_>>();
+    let results = [("steps", "Steps"), ("criteria", "Criteria"), ("checks", "Checks")].map(|(name, label)| table(name, label));
+    pages.push(json!({ "label": "Results", "visuals": results }));
     json!({ "pages": pages })
 }
 
@@ -117,10 +119,13 @@ fn cards(section: &Section, records: &[String], visuals: &mut Vec<Value>) {
     }
 }
 
+fn table(name: &str, label: &str) -> Value {
+    json!({ "kind": "table", "label": label, "table": name })
+}
+
 /// The Visuals One Card Becomes.
 fn visual(card: &Card, records: &[String]) -> Vec<Value> {
     let label = card.metadata.as_ref().map(|metadata| metadata.label.clone()).unwrap_or_default();
-    let table = |table: &str, label: &str| json!({ "kind": "table", "label": label, "table": table });
     match card.body.as_ref() {
         Some(card::Body::Plot(plot)) => {
             let label = plot.metadata.as_ref().map(|metadata| metadata.label.clone()).filter(|label| !label.is_empty()).unwrap_or(label);
@@ -151,8 +156,6 @@ fn visual(card: &Card, records: &[String]) -> Vec<Value> {
                 .collect()
         }
         Some(card::Body::Evidence(kind)) => match EvidenceCard::try_from(*kind) {
-            Ok(EvidenceCard::Steps) => vec![table("steps", &label)],
-            Ok(EvidenceCard::Criteria) => vec![table("criteria", &label)],
             Ok(EvidenceCard::Records) => records.iter().map(|record| table(&format!("record_{}", table_name(record)), record)).collect(),
             _ => Vec::new(),
         },
@@ -257,5 +260,9 @@ mod tests {
         assert_eq!(visuals[0]["y"], serde_json::json!(["supply_volts", "amps"]));
         assert_eq!(visuals[1]["table"], "record_dut_attempt", "nested sections join their page; markdown has no visual");
         assert_eq!(visuals.as_array().unwrap().len(), 2);
+        let results = &layout["pages"][1];
+        assert_eq!(results["label"], "Results");
+        let shown = results["visuals"].as_array().unwrap().iter().map(|visual| visual["table"].as_str().unwrap());
+        assert_eq!(shown.collect::<Vec<_>>(), ["steps", "criteria", "checks"]);
     }
 }

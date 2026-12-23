@@ -17,12 +17,16 @@ public sealed partial class Context
   public Task<Note> NoteAsync(string text, CancellationToken cancellationToken = default) =>
     throw new InvalidOperationException("Attach Execution Note: Publish the Plugin Notes/Create Admission Contract and Regenerate Bindings");
 
-  public async Task<Artifact> ArtifactAsync(string name, byte[] data, string mime = "application/octet-stream",
+  /// <summary>Attaches bytes or a file, as in
+  /// <c>context.ArtifactAsync("scope/burst-01.png", new FileInfo("burst-01.png"), caption: "Load Step at 5 A")</c>.</summary>
+  /// <remarks>The folder comes from the name and the type from its extension, unless <paramref name="mime"/> states it. The caption
+  /// shows beside the file in the app and the report.</remarks>
+  public async Task<Artifact> ArtifactAsync(string name, ArtifactContent content, string mime = "", string caption = "",
     CancellationToken cancellationToken = default)
   {
     var identity = Client.Identity(null);
-    var file = await FileTransfers.UploadBytesAsync(Host.Files, data, identity, cancellationToken);
-    var reply = await Host.Content.Artifacts.Create(file, name, mime, new ArtifactScope { ExecutionId = Execution }, identity + "/artifact", cancellationToken: cancellationToken);
+    var file = await Host.Files.UploadAsync(content, $"execution/{Execution}", identity, cancellationToken);
+    var reply = await Host.Content.Artifacts.Create(file, name, mime, new ArtifactScope { ExecutionId = Execution }, identity + "/artifact", caption: caption, cancellationToken: cancellationToken);
     return Artifact.FromWire(reply.Artifact);
   }
   private const int PartBytes = 1024 * 1024;

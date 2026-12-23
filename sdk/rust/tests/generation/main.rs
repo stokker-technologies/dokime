@@ -20,6 +20,7 @@
 // Third Party Imports
 
 // Local Imports
+use dokime::ArtifactFile;
 use dokime::client::Client;
 use dokime::templates::{Context, Source};
 use std::error;
@@ -44,7 +45,7 @@ use std::error;
 pub async fn generated_surface(client: &Client, context: &Context) -> Result<(), Box<dyn error::Error>> {
     let _ = client.plugins().list().await?;
     let _ = context.copy(Source::default(), String::new()).await?;
-    let _ = context.artifact("capture.bin", Vec::new(), "application/octet-stream").await?;
+    let _ = context.artifact(ArtifactFile::new("capture.bin", Vec::new())).await?;
     Ok(())
 }
 

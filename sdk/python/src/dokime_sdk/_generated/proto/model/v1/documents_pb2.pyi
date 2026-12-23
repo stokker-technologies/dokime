@@ -17,18 +17,12 @@ DESCRIPTOR: _descriptor.FileDescriptor
 class EvidenceCard(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     EVIDENCE_CARD_UNSPECIFIED: _ClassVar[EvidenceCard]
-    EVIDENCE_CARD_STEPS: _ClassVar[EvidenceCard]
-    EVIDENCE_CARD_CRITERIA: _ClassVar[EvidenceCard]
     EVIDENCE_CARD_TRACEABILITY: _ClassVar[EvidenceCard]
-    EVIDENCE_CARD_NOTES: _ClassVar[EvidenceCard]
     EVIDENCE_CARD_RECORDS: _ClassVar[EvidenceCard]
     EVIDENCE_CARD_ARTIFACTS: _ClassVar[EvidenceCard]
     EVIDENCE_CARD_MEDIA: _ClassVar[EvidenceCard]
 EVIDENCE_CARD_UNSPECIFIED: EvidenceCard
-EVIDENCE_CARD_STEPS: EvidenceCard
-EVIDENCE_CARD_CRITERIA: EvidenceCard
 EVIDENCE_CARD_TRACEABILITY: EvidenceCard
-EVIDENCE_CARD_NOTES: EvidenceCard
 EVIDENCE_CARD_RECORDS: EvidenceCard
 EVIDENCE_CARD_ARTIFACTS: EvidenceCard
 EVIDENCE_CARD_MEDIA: EvidenceCard

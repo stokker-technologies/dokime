@@ -526,6 +526,15 @@ class SoakTestTemplate(TestTemplate):
         await ctx.note(f"Captured {len(result.artifacts)} Logs With {len(result.gaps)} Gaps")
 ```
 
+`ctx.artifact` attaches bytes, or a file by its path, which is sent in parts, so its size does not matter:
+
+```python
+await ctx.artifact("scope/burst-01.png", Path("burst-01.png"), caption="Load Step at 5 A")
+```
+
+The folder comes from the name, and the type from its extension unless `mime` states it. The caption shows beside the
+file in the app and the report. Cycles and executions of a client take the same call.
+
 A `TextObserver` follows its `source` and matches each complete line against named
 `patterns`. Each hit writes a `LogMatch` with its `pattern`, `file`, `line` and named
 `groups`; read them back as `ctx.records(DeviceLog.matches)`. Its stream counts the hits.

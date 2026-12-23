@@ -177,7 +177,9 @@ public:
   /// Adds a section, or one card, to the execution's document while it runs.
   void document(const documents::Section &part, std::string section = {});
   void document(const documents::Card &part, std::string section = {});
-  Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream");
+  /// Attaches bytes or a file, as in `context.artifact("scope/burst-01.png", path, {.caption = "Load Step at 5 A"})`. The
+  /// folder comes from the name.
+  Artifact artifact(const std::string &name, const ArtifactContent &content, const ArtifactOptions &options = {});
   Environment environment();
   /// Opens a form with the values it holds and returns it as submitted; `description` replaces the form's own. Throws
   /// `PromptCancelled` when the operator cancels it.
