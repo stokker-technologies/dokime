@@ -466,8 +466,10 @@ impl Shell {
                         .pr_1()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child(div().w(row_height(cx)).flex_none())
-                        .child(div().flex_1().child("Name")),
+                        // Starts where a cycle's name does, past its chevron and icon.
+                        .child(div().w(slot(cx)).flex_none())
+                        .child(div().size_3p5().flex_none())
+                        .child(div().ml_1().flex_1().child("Name")),
                     wide,
                     ["Status", "Progress", "Operator", "Time"],
                 ))
@@ -702,40 +704,10 @@ impl Shell {
                     .text_sm()
                     .when(selected, |d| d.bg(cx.theme().accent).font_weight(FontWeight::SEMIBOLD))
                     .when(t.focus[full as usize].is_focused(w) && t.cursor == index, |d| d.bg(cx.theme().secondary));
-                // The Cycles page selects executions to compare in a leading column of its own, so a
-                // checkbox never sits under Status where it reads like a status symbol.
-                if full {
-                    let id = execution.and_then(|n| n.id()).map(str::to_owned);
-                    let check = h_flex().justify_center().w(row_height(cx)).h_full().flex_none().when_some(id, |d, id| {
-                        d.child(
-                            Checkbox::new("check")
-                                .size(row_height(cx))
-                                .items_center()
-                                .justify_center()
-                                .checked(t.checked.contains(&id))
-                                .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                                    cx.stop_propagation();
-                                    if *on {
-                                        this.tree.checked.push(id.clone())
-                                    } else {
-                                        this.tree.checked.retain(|key| key != &id)
-                                    }
-                                    cx.notify()
-                                })),
-                        )
-                    });
-                    row = row.child(check);
-                }
-                let lead = if full { row_height(cx) } else { px(0.) };
                 let levels = item.depth - usize::from(full);
                 for depth in 0..levels {
                     row = row.child(
-                        div()
-                            .absolute()
-                            .left(lead + slot(cx) * 0.5 + step * depth as f32)
-                            .h_full()
-                            .border_l_1()
-                            .border_color(cx.theme().border),
+                        div().absolute().left(slot(cx) * 0.5 + step * depth as f32).h_full().border_l_1().border_color(cx.theme().border),
                     );
                 }
                 row = row.child(div().w(step * levels as f32).flex_none());
@@ -751,7 +723,29 @@ impl Shell {
                     ))
                 };
                 row = if let Some(open) = expanded {
-                    row.aria_expanded(open).child(button("fold", chevron(open)).tooltip("Toggle Group"))
+                    row.aria_expanded(open).child(button("fold", chevron(open)).accessibility_label("Toggle Group"))
+                } else if let Some(id) = execution.filter(|_| full).and_then(|n| n.id()).map(str::to_owned) {
+                    // Executions have nothing to fold, so on the Cycles page the box that picks them for
+                    // Compare takes the chevron's place and every name keeps to its level's indent.
+                    row.child(
+                        Checkbox::new("check")
+                            .accessibility_label("Select to Compare")
+                            .w(slot(cx))
+                            .h(row_height(cx))
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .checked(t.checked.contains(&id))
+                            .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                                cx.stop_propagation();
+                                if *on {
+                                    this.tree.checked.push(id.clone())
+                                } else {
+                                    this.tree.checked.retain(|key| key != &id)
+                                }
+                                cx.notify()
+                            })),
+                    )
                 } else {
                     row.child(div().w(slot(cx)).flex_none())
                 };
