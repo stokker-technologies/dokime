@@ -212,7 +212,10 @@ observers, which bring their own streams and records, `records` lists the record
 handlers write, and `streams` only streams no listed observer writes. A step that reads many
 samples at once, such as an oscilloscope trace, writes them with
 `await ctx.sample(Trace, {"voltage": volts}, interval=1e-6)` to a stream in `streams` that no
-observer feeds; never store such data as records. Keep execution
+observer feeds; never store such data as records. Summarize one field with
+`await ctx.statistics(Output.voltage, step=self.apply)`: `min`, `max`, `first`, `last` and `sum` keep the
+field's type, the rest are floats, and a field without values is refused. Use
+`await ctx.samples(Output).count()` where a stream may be empty. Keep execution
 resources on the template instance and close them explicitly in cleanup. Keep unique
 evidence definitions with the owning template and share only definitions used by
 several templates.

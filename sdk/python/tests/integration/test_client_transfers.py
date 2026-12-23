@@ -12,8 +12,8 @@
 
 # Standard Library Imports
 import unittest
-from fractions import Fraction
 from hashlib import sha256
+from typing import Any, cast
 
 # Third Party Imports
 from google.protobuf.descriptor_pb2 import FileDescriptorSet
@@ -45,7 +45,7 @@ from dokime_sdk._generated.proto.host.v1.files.uploads_pb2_grpc import UploadsSe
 # Local Imports
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk.operations import OperationError
-from dokime_sdk.templates import Context, Document, Field, Observer, Record, Section, Stream, Termination, Text
+from dokime_sdk.templates import Context, Document, Field, Observer, Record, Section, Stream, Termination, Text, field
 from dokime_sdk.templates import TestTemplate as Template
 
 # Type Checking Imports
@@ -190,12 +190,18 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
                 self, request: evidence_pb2.EvidenceStatisticsRequest, context: ServicerContext
             ) -> evidence_pb2.EvidenceStatisticsResponse:
                 owner.requests.append(request)
+                if request.field == "unsaved":
+                    return evidence_pb2.EvidenceStatisticsResponse(statistics={})
                 return evidence_pb2.EvidenceStatisticsResponse(
                     statistics={
                         "count": 3,
-                        "mean": {"exact": {"numerator": "7", "denominator": "3"}},
                         "min": {"integer": 1},
                         "max": {"unsigned_integer": 2**64 - 1},
+                        "first": {"integer": 1},
+                        "last": {"unsigned_integer": 2**64 - 1},
+                        "sum": {"exact": {"numerator": str(2**65), "denominator": "1"}},
+                        "mean": {"exact": {"numerator": "7", "denominator": "2"}},
+                        **{name: {"number": 2.0} for name in ("median", "p05", "p95", "p99")},
                         "stddev": 1.25,
                     }
                 )
@@ -298,10 +304,12 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         self.assertIs(context.termination, None)
         self.requests.clear()
         statistics = await context.statistics(Voltage.volts)
-        self.assertEqual(
-            (statistics.count, statistics.min, statistics.max, statistics.mean, statistics.stddev), (3, 1, 2**64 - 1, Fraction(7, 3), 1.25)
-        )
-        self.assertIsNone(statistics.median)
+        self.assertEqual((statistics.count, statistics.max, statistics.sum), (3, 2**64 - 1, 2**65))
+        self.assertEqual((type(statistics.sum), statistics.mean, statistics.stddev), (int, 3.5, 1.25))
+        with self.assertRaisesRegex(OperationError, "voltage.unsaved Has No Values"):
+            await context.statistics(field("voltage", "unsaved"))
+        with self.assertRaisesRegex(TypeError, "a Calculated Value Has None"):
+            await context.statistics(cast(Any, Voltage.volts * 2))
         self.requests.clear()
         measured = Section("Measured")
         await context.document(measured, section="results")

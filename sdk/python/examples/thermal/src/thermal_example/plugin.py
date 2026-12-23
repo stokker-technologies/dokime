@@ -109,8 +109,7 @@ class ThermalCycleTestTemplate(TestTemplate):
     async def within_limit(self, ctx: Context) -> bool:
         stats = await ctx.statistics(Temperature.celsius, step=self.hold)
         door = await ctx.records(Door, step=self.hold).last()
-        maximum = stats.max
-        return stats.count > 0 and isinstance(maximum, (int, float)) and maximum <= self.target_celsius and door.closed
+        return stats.max <= self.target_celsius and door.closed
 
     async def cleanup(self, ctx: Context) -> None:
         log.info("Cleaned Up")

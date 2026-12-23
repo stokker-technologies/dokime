@@ -24,7 +24,7 @@ from pydantic import ConfigDict, create_model
 from pydantic.fields import FieldInfo
 
 # Local Imports
-from ._expressions import Expression
+from ._expressions import Expression, FieldExpression
 from ._generated.proto.model.v1.expressions_pb2 import DataExpression, FieldReference, TransformExpression
 from ._generated.proto.model.v1.record_contracts_pb2 import FieldContract
 from ._names import build_identifier, build_label
@@ -64,12 +64,12 @@ class Field[T]:
         self.name = name
 
     @overload
-    def __get__(self, instance: None, owner: type) -> Expression: ...
+    def __get__(self, instance: None, owner: type) -> FieldExpression[T]: ...
 
     @overload
     def __get__(self, instance: object, owner: type) -> T: ...
 
-    def __get__(self, instance: object | None, owner: type) -> Expression | T:
+    def __get__(self, instance: object | None, owner: type) -> FieldExpression[T] | T:
         if instance is not None:
             return cast(T, getattr(cast(_Row, instance)._values, self.name))
         return cast(type[_Row], owner)._expression(self)
@@ -183,9 +183,9 @@ class _Row:
         )
 
     @classmethod
-    def _expression(cls, field: Field[Any]) -> Expression:
+    def _expression[T](cls, field: Field[T]) -> FieldExpression[T]:
         selected = FieldReference(identifier=cls.identifier, field=field.name)
-        return Expression(DataExpression(**{cls._kind.lower(): selected}), title=field.label)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        return FieldExpression(DataExpression(**{cls._kind.lower(): selected}), title=field.label)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
     @classmethod
     def _message(cls) -> type[Message]:

@@ -146,6 +146,11 @@ class ChannelsTestTemplate(TestTemplate):
 step runs the handler, or `step="channel_2"` by identifier. A handler several steps run is
 refused, and the message lists their identifiers. On a client's execution, pass the identifier.
 
+`await ctx.statistics(Rail.voltage, step=self.measure)` summarizes one stream field. `min`, `max`, `first`,
+`last` and `sum` have the field's own type, so whole numbers stay exact at any size; `mean`, `stddev`,
+`median`, `p05`, `p95` and `p99` are floats. A field without values is refused, and so is a calculated
+expression. Ask `await ctx.samples(Rail).count()` when a stream may be empty.
+
 ```python
 from dokime_sdk.templates import Document, Parameter, Parameters, Repeat, Section, TimeSeries, Traceability
 

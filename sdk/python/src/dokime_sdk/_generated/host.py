@@ -48,7 +48,12 @@ from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import (
     RecordsListRequest,
     RecordsListResponse,
 )
-from dokime_sdk._generated.proto.host.v1.evidence.samples_pb2 import SamplesAppendRequest, SamplesAppendResponse
+from dokime_sdk._generated.proto.host.v1.evidence.samples_pb2 import (
+    SamplesAppendRequest,
+    SamplesAppendResponse,
+    SamplesCountRequest,
+    SamplesCountResponse,
+)
 from dokime_sdk._generated.proto.host.v1.evidence.traceability_pb2 import (
     TraceabilityGetRequest,
     TraceabilityGetResponse,
@@ -135,6 +140,7 @@ class HostOperation(Enum):
     EVIDENCE_RECORDS_LIST = "dokime.host.v1.evidence.Records/List"
     EVIDENCE_RECORDS_APPEND = "dokime.host.v1.evidence.Records/Append"
     EVIDENCE_SAMPLES_APPEND = "dokime.host.v1.evidence.Samples/Append"
+    EVIDENCE_SAMPLES_COUNT = "dokime.host.v1.evidence.Samples/Count"
     EVIDENCE_TRACEABILITY_GET = "dokime.host.v1.evidence.Traceability/Get"
     EVIDENCE_TRACEABILITY_SET = "dokime.host.v1.evidence.Traceability/Set"
     EVIDENCE_STATISTICS = "dokime.host.v1.Evidence/Statistics"
@@ -205,6 +211,9 @@ _EVIDENCE_RECORDS_APPEND = Operation(
 )
 _EVIDENCE_SAMPLES_APPEND = Operation(
     HostOperation.EVIDENCE_SAMPLES_APPEND.value, SamplesAppendRequest, SamplesAppendResponse, visibility=VISIBILITY_PUBLIC, watch=False
+)
+_EVIDENCE_SAMPLES_COUNT = Operation(
+    HostOperation.EVIDENCE_SAMPLES_COUNT.value, SamplesCountRequest, SamplesCountResponse, visibility=VISIBILITY_PUBLIC, watch=False
 )
 _EVIDENCE_TRACEABILITY_GET = Operation(
     HostOperation.EVIDENCE_TRACEABILITY_GET.value,
@@ -339,6 +348,8 @@ def host_requirement(operation: HostOperation) -> Operation[Message, Message]:
             return cast(Operation[Message, Message], _EVIDENCE_RECORDS_APPEND)
         case HostOperation.EVIDENCE_SAMPLES_APPEND:
             return cast(Operation[Message, Message], _EVIDENCE_SAMPLES_APPEND)
+        case HostOperation.EVIDENCE_SAMPLES_COUNT:
+            return cast(Operation[Message, Message], _EVIDENCE_SAMPLES_COUNT)
         case HostOperation.EVIDENCE_TRACEABILITY_GET:
             return cast(Operation[Message, Message], _EVIDENCE_TRACEABILITY_GET)
         case HostOperation.EVIDENCE_TRACEABILITY_SET:
@@ -644,6 +655,11 @@ class HostEvidenceSamplesResource:
         if not response.HasField("start_at"):
             raise ValueError("Read EVIDENCE_SAMPLES_APPEND: Missing Payload")
         return response.start_at
+
+    async def count(self, execution: str, stream: str, step: str, *, policy: OperationPolicy | None = None) -> int:
+        request = SamplesCountRequest(execution=execution, stream=stream, step=step)
+        response = await self._context._call(_EVIDENCE_SAMPLES_COUNT, request, policy=policy)
+        return response.count
 
 
 class HostEvidenceTraceabilityResource:

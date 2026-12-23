@@ -35,7 +35,7 @@ from ._generated.proto.host.v1.evidence.samples_pb2 import SamplesListResponse, 
 from ._generated.proto.host.v1.executions_pb2 import EXECUTION_STATE_OPEN
 from ._generated.proto.model.v1.evidence_pb2 import EvidenceScope, Window
 from ._rows import Record, Stream, _Row
-from ._transport import call, invalid, reopen
+from ._transport import call, empty, invalid, reopen
 from ._values import RecordRow, SampleRow, Scalar, decode
 
 # Type Checking Imports
@@ -185,7 +185,7 @@ class RecordsQuery[T]:
     async def last(self) -> T:
         reply = await self._page(PageRequest(page_size=1))
         if not reply.HasField("last"):
-            raise invalid("evidence.records.list", "The Selected Records Are Empty")
+            raise empty("evidence.records.list", "The Selected Records Are Empty")
         return (await self._decode(reply.last)).value
 
     async def follow(self) -> AsyncGenerator[RecordRow[T]]:
@@ -210,6 +210,18 @@ class RecordsQuery[T]:
                         yield await self._decode(row, "evidence.records.watch")
         finally:
             await frames.aclose()
+
+
+class SamplesSelection:
+    """The Samples a Running Execution Has Saved of One Stream, Over the Whole Run or One Step."""
+
+    def __init__(self, context: "Context", stream: type[Stream], step: str) -> None:
+        self._context = context
+        self._stream = context._resolve(stream)
+        self._step = step
+
+    async def count(self) -> int:
+        return await self._context._host.evidence.samples.count(self._context.execution, self._stream, self._step)
 
 
 class SamplesQuery[T]:
@@ -295,7 +307,7 @@ class SamplesQuery[T]:
         await _prepare(self._execution, self._name)
         reply = await self._page(PageRequest(page_size=1), latest=True)
         if not reply.samples:
-            raise invalid("evidence.samples.list", "The Selected Samples Are Empty")
+            raise empty("evidence.samples.list", "The Selected Samples Are Empty")
         return (await self._decode(reply.samples[-1])).value
 
     def follow(self) -> AsyncGenerator[SampleRow[T]]:

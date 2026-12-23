@@ -944,6 +944,7 @@ using ::dokime::host::v1::PromptsCreateResponse;
 using ::dokime::host::v1::evidence::LogsAppendResponse;
 using ::dokime::host::v1::evidence::RecordsAppendResponse;
 using ::dokime::host::v1::evidence::SamplesAppendResponse;
+using ::dokime::host::v1::evidence::SamplesCountResponse;
 using ::dokime::host::v1::evidence::TraceabilitySetResponse;
 using ::dokime::host::v1::executions::ProgressSetResponse;
 using ::dokime::host::v1::files::CapturesCopyResponse;

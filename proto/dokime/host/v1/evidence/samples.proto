@@ -40,6 +40,10 @@ service Samples {
   rpc Append(.dokime.host.v1.evidence.SamplesAppendRequest) returns (.dokime.host.v1.evidence.SamplesAppendResponse) {
     option (harmos.model.v1.callers) = PLUGINS;
   }
+  // Count the samples the calling execution saved of one stream, over the whole run or one step.
+  rpc Count(.dokime.host.v1.evidence.SamplesCountRequest) returns (.dokime.host.v1.evidence.SamplesCountResponse) {
+    option (harmos.model.v1.callers) = PLUGINS;
+  }
 }
 
 // === Requests and Responses === //
@@ -109,6 +113,19 @@ message SamplesAppendRequest {
 message SamplesAppendResponse {
   // Time of this part's first row.
   .google.protobuf.Timestamp start_at = 1;
+}
+
+// SamplesCountRequest for Samples.Count.
+message SamplesCountRequest {
+  string execution = 1;
+  string stream = 2;
+  // Omitted, the whole run counts.
+  string step = 3;
+}
+
+// SamplesCountResponse for Samples.Count.
+message SamplesCountResponse {
+  uint64 count = 1;
 }
 
 // === Resources === //

@@ -29,6 +29,7 @@ internal enum HostOperation
   EvidenceRecordsList,
   EvidenceRecordsAppend,
   EvidenceSamplesAppend,
+  EvidenceSamplesCount,
   EvidenceTraceabilityGet,
   EvidenceTraceabilitySet,
   EvidenceStatistics,
@@ -77,6 +78,7 @@ internal static class HostContracts
   internal static readonly Operation<global::Dokime.Clients.EvidenceResources.RecordsListRequest, global::Dokime.Clients.EvidenceResources.RecordsListResponse> EvidenceRecordsList = new("dokime.host.v1.evidence.Records/List", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.EvidenceResources.RecordsAppendRequest, global::Dokime.Clients.EvidenceResources.RecordsAppendResponse> EvidenceRecordsAppend = new("dokime.host.v1.evidence.Records/Append", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.EvidenceResources.SamplesAppendRequest, global::Dokime.Clients.EvidenceResources.SamplesAppendResponse> EvidenceSamplesAppend = new("dokime.host.v1.evidence.Samples/Append", Visibility.Public, watch: false);
+  internal static readonly Operation<global::Dokime.Clients.EvidenceResources.SamplesCountRequest, global::Dokime.Clients.EvidenceResources.SamplesCountResponse> EvidenceSamplesCount = new("dokime.host.v1.evidence.Samples/Count", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.EvidenceResources.TraceabilityGetRequest, global::Dokime.Clients.EvidenceResources.TraceabilityGetResponse> EvidenceTraceabilityGet = new("dokime.host.v1.evidence.Traceability/Get", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.EvidenceResources.TraceabilitySetRequest, global::Dokime.Clients.EvidenceResources.TraceabilitySetResponse> EvidenceTraceabilitySet = new("dokime.host.v1.evidence.Traceability/Set", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.EvidenceStatisticsRequest, global::Dokime.Clients.EvidenceStatisticsResponse> EvidenceStatistics = new("dokime.host.v1.Evidence/Statistics", Visibility.Public, watch: false);
@@ -116,6 +118,7 @@ internal static class HostRequirements
     HostOperation.EvidenceRecordsList => plugin.Requires(HostContracts.EvidenceRecordsList),
     HostOperation.EvidenceRecordsAppend => plugin.Requires(HostContracts.EvidenceRecordsAppend),
     HostOperation.EvidenceSamplesAppend => plugin.Requires(HostContracts.EvidenceSamplesAppend),
+    HostOperation.EvidenceSamplesCount => plugin.Requires(HostContracts.EvidenceSamplesCount),
     HostOperation.EvidenceTraceabilityGet => plugin.Requires(HostContracts.EvidenceTraceabilityGet),
     HostOperation.EvidenceTraceabilitySet => plugin.Requires(HostContracts.EvidenceTraceabilitySet),
     HostOperation.EvidenceStatistics => plugin.Requires(HostContracts.EvidenceStatistics),
@@ -351,6 +354,17 @@ internal sealed class HostEvidenceSamplesResource(Context context)
     }
     var response = await context.Operation(HostContracts.EvidenceSamplesAppend, request, policy, cancellationToken);
     return response.StartAt ?? throw new InvalidOperationException("Read EvidenceSamplesAppend: Missing Payload");
+  }
+  public async Task<ulong> Count(string execution, string stream, string step, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  {
+    var request = new global::Dokime.Clients.EvidenceResources.SamplesCountRequest
+    {
+      Execution = execution,
+      Stream = stream,
+      Step = step,
+    };
+    var response = await context.Operation(HostContracts.EvidenceSamplesCount, request, policy, cancellationToken);
+    return response.Count;
   }
 }
 internal sealed class HostEvidenceTraceabilityResource(Context context)

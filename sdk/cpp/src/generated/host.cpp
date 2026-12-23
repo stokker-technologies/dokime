@@ -65,6 +65,8 @@ using ::dokime::host::v1::evidence::RecordsListRequest;
 using ::dokime::host::v1::evidence::RecordsListResponse;
 using ::dokime::host::v1::evidence::SamplesAppendRequest;
 using ::dokime::host::v1::evidence::SamplesAppendResponse;
+using ::dokime::host::v1::evidence::SamplesCountRequest;
+using ::dokime::host::v1::evidence::SamplesCountResponse;
 using ::dokime::host::v1::evidence::TraceabilityGetRequest;
 using ::dokime::host::v1::evidence::TraceabilityGetResponse;
 using ::dokime::host::v1::evidence::TraceabilitySetRequest;
@@ -506,7 +508,7 @@ Receipt HostFilesResource::delete_(const FileReference &file, HostFilesDeleteOpt
   return response;
 }
 Timestamp HostEvidenceSamplesResource::append(const string &execution, const string &stream, const uint64_t &interval_ns,
-                                              const uint64_t &count, const uint64_t &remaining, const string &columns,
+                                              const uint64_t &count_value, const uint64_t &remaining, const string &columns,
                                               HostEvidenceSamplesAppendOptions options) {
   SamplesAppendRequest request;
   request.set_execution(execution);
@@ -515,7 +517,7 @@ Timestamp HostEvidenceSamplesResource::append(const string &execution, const str
     *request.mutable_start_at() = *options.start_at;
   }
   request.set_interval_ns(interval_ns);
-  request.set_count(count);
+  request.set_count(count_value);
   request.set_remaining(remaining);
   request.set_columns(columns);
   request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
@@ -525,6 +527,16 @@ Timestamp HostEvidenceSamplesResource::append(const string &execution, const str
     throw runtime_error("Read EvidenceSamplesAppend: Missing Payload");
   }
   return std::move(*response.mutable_start_at());
+}
+uint64_t HostEvidenceSamplesResource::count(const string &execution, const string &stream, const string &step,
+                                            HostEvidenceSamplesCountOptions options) {
+  SamplesCountRequest request;
+  request.set_execution(execution);
+  request.set_stream(stream);
+  request.set_step(step);
+  auto operation = Operation<SamplesCountRequest, SamplesCountResponse>("dokime.host.v1.evidence.Samples/Count", VISIBILITY_PUBLIC);
+  auto response = context.operation(operation, request, options.policy).get();
+  return response.count();
 }
 ::dokime::RecordsListResponse HostEvidenceRecordsResource::list(const string &record_type, const vector<uint32_t> &versions,
                                                                 const Window &between, const CapturedRecordSelection &selection,
@@ -686,6 +698,9 @@ Registrar &Registrar::add(templates::HostOperation operation) {
   case HostOperation::EvidenceSamplesAppend:
     return add(
         Dependency{Operation<SamplesAppendRequest, SamplesAppendResponse>("dokime.host.v1.evidence.Samples/Append", VISIBILITY_PUBLIC)});
+  case HostOperation::EvidenceSamplesCount:
+    return add(
+        Dependency{Operation<SamplesCountRequest, SamplesCountResponse>("dokime.host.v1.evidence.Samples/Count", VISIBILITY_PUBLIC)});
   case HostOperation::EvidenceTraceabilityGet:
     return add(Dependency{
         Operation<TraceabilityGetRequest, TraceabilityGetResponse>("dokime.host.v1.evidence.Traceability/Get", VISIBILITY_PUBLIC)});
