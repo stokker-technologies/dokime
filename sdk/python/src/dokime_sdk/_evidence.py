@@ -365,7 +365,8 @@ class SamplesQuery[T: Payload]:
                     "data": polars.Binary,
                 }.get(next(iter(kind)), polars.Object)
                 if len(kind) == 1
-                else polars.Object
+                # A Field Every Sample Left Out Has No Type, but Still Calculates.
+                else (polars.Object if kind else polars.Null)
             )
             columns[name] = polars.Series(name, [row.values.get(name) for row in rows], dtype=dtype)
         return polars.DataFrame(list(columns.values()))

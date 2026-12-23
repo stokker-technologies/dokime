@@ -97,7 +97,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
                 timestamp={"seconds": 1, "nanos": index},
                 received_at={"seconds": 2, "nanos": index},
                 scope={"execution_id": "execution"},
-                values={"values": {"value": {"unsigned_integer": 2**64 - 1}}},
+                values={"values": {"value": {"unsigned_integer": 2**64 - 1}, "drift": {"null": {}}}},
                 payload=UInt64Value(value=2**64 - 1).SerializeToString(),
             )
 
@@ -251,6 +251,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         frame = await query.to_polars()
         self.assertEqual(frame["value"].to_list(), [2**64 - 1, 2**64 - 1])
         self.assertEqual(str(frame["value"].dtype), "UInt64")
+        self.assertIsNone(frame["drift"].mean())
         self.assertEqual(frame["timestamp"].cast(int).to_list(), [1_000_000_001, 1_000_000_002])
 
     async def test_follow_reopens_without_repeats_until_a_pass_opened_after_close_ends(self) -> None:
