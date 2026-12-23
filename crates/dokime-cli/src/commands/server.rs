@@ -22,7 +22,6 @@ use std::{
 };
 
 // Third Party Imports
-use tokio::io::AsyncReadExt;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{EnvFilter, prelude::*};
 
@@ -48,6 +47,9 @@ pub(crate) struct Args {
 
     #[arg(long, help = "Read Host Variables From This File; Process Variables Take Precedence")]
     env_file: Option<PathBuf>,
+
+    #[arg(long, help = "Stop Once Standard Input Ends, So the Host Never Outlives the Program That Started It")]
+    stop_on_input_end: bool,
 }
 
 /* === Enums === */
@@ -64,13 +66,11 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: Settings
     let server = start(&storage, endpoint, args.controlled_clock, args.env_file.as_deref(), &settings, false).await?;
     println!("http://{}", server.endpoint());
     io::stdout().flush()?;
-    let mut input = [0u8; 1];
-    let mut stdin = tokio::io::stdin();
-    loop {
-        tokio::select! {
-            result = tokio::signal::ctrl_c() => { result?; break; }
-            result = stdin.read(&mut input) => { if result? == 0 { break; } }
-        }
+    let (mut input, mut ignored) = (tokio::io::stdin(), tokio::io::sink());
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result?,
+        result = terminated() => result?,
+        result = tokio::io::copy(&mut input, &mut ignored), if args.stop_on_input_end => { result?; }
     }
     server.close().await?;
     Ok(())
@@ -102,5 +102,16 @@ pub(crate) async fn start(
 }
 
 /* === Private Functions === */
+
+/// Resolves when a service manager or container asks the host to stop.
+async fn terminated() -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?.recv().await;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    std::future::pending().await
+}
 
 /* === Tests === */

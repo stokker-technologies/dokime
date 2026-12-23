@@ -179,11 +179,29 @@ fn axis(expr: Option<&DataExpression>, fallback: &str, unit: &str) -> (String, S
     format::field(expr.and_then(trace_key).unwrap_or(fallback), unit)
 }
 
+/// The trace a series draws. The host sorts its series and names them by the field in the plot's own stream, else
+/// by the trace's label, else by the source and field.
+fn trace<'a>(plot: &'a Plot, data: &PlotPayload, s: &PlotSeries) -> Option<&'a Trace> {
+    let find = |named: &dyn Fn(&DataExpression) -> bool| plot.traces.iter().find(|t| t.y.as_ref().is_some_and(named));
+    let own = |y: &DataExpression| {
+        let input = match &y.kind {
+            Some(Kind::Aggregate(a)) => a.input.as_deref().and_then(|input| input.kind.as_ref()),
+            kind => kind.as_ref(),
+        };
+        matches!(input, Some(Kind::Stream(r)) if r.identifier == data.stream && r.field == s.key)
+    };
+    let sourced = |y: &DataExpression| match &y.kind {
+        Some(Kind::Stream(r) | Kind::Record(r)) => y.label.is_empty() && s.key == format!("{} {}", r.identifier, r.field),
+        _ => false,
+    };
+    find(&own).or_else(|| find(&|y| trace_key(y) == Some(&s.key))).or_else(|| find(&sourced))
+}
+
 fn name(plot: &Plot, data: &PlotPayload, s: &PlotSeries) -> String {
     if data.series_by.is_some() || plot.series_by.is_some() || plot.facet.is_some() || plot.kind() == PlotKind::HeatStrip {
         return s.label.clone();
     }
-    if let Some(y) = plot.traces.iter().filter_map(|t| t.y.as_ref()).find(|y| trace_key(y) == Some(&s.key))
+    if let Some(y) = trace(plot, data, s).and_then(|t| t.y.as_ref())
         && !y.label.is_empty()
     {
         return y.label.clone();
@@ -398,9 +416,9 @@ pub fn project(
     };
     let field = plot.traces.first().and_then(|t| t.y.as_ref());
     let trace = |i: usize| {
-        let key = data.series.get(i).map(|s| s.key.as_str());
+        let named = data.series.get(i).and_then(|s| trace(plot, data, s));
         let i = if data.series_by.as_deref() == Some("Run") { i % plot.traces.len().max(1) } else { i };
-        plot.traces.iter().find(|t| t.y.as_ref().and_then(trace_key) == key).or_else(|| plot.traces.get(i)).or_else(|| plot.traces.first())
+        named.or_else(|| plot.traces.get(i)).or_else(|| plot.traces.first())
     };
     let right = |i| trace(i).is_some_and(|t| t.axis() == TraceAxis::Right);
     let common = |axis| {
@@ -1027,6 +1045,64 @@ mod tests {
         assert_eq!(t.axes.right_unit, "W");
         assert_eq!(t.y[0].axis, p::TraceAxis::Right);
         assert!(t.y[0].y[1].is_nan());
+    }
+
+    #[test]
+    fn labelled_traces_keep_their_axis_and_name_in_any_order() {
+        let trace = |stream: &str, field: &str, label: &str, axis| Trace {
+            y: Some(DataExpression {
+                label: label.into(),
+                kind: Some(Kind::Stream(FieldReference {
+                    identifier: stream.into(),
+                    field: field.into(),
+                })),
+            }),
+            axis: axis as i32,
+            ..Default::default()
+        };
+        // The Host Answers in the Order of Its Field Names, Not of the Traces
+        let drawn = |traces: Vec<Trace>, keys: [&str; 2]| {
+            let plot = Plot {
+                kind: PlotKind::TimeSeries as i32,
+                traces,
+                ..Default::default()
+            };
+            let envelope = PlotEnvelope {
+                payload: Some(PlotPayload {
+                    stream: "supply".into(),
+                    series: keys
+                        .map(|key| PlotSeries {
+                            key: key.into(),
+                            label: key.into(),
+                            ..Default::default()
+                        })
+                        .into(),
+                    frame: Some(PlotFrame {
+                        mode: Some(PlotCartesianMode::Aligned as i32),
+                        time: vec![0.],
+                        series: vec![
+                            PlotColumn {
+                                y: vec![NullableNumber { value: Some(1.) }],
+                                ..Default::default()
+                            };
+                            2
+                        ],
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let p::Plot::TimeSeries(plot) = project(&plot, &envelope, None, None, &p::Theme::light(), |_, _| None).unwrap() else {
+                panic!()
+            };
+            plot.y.iter().map(|trace| (trace.label.clone(), trace.axis)).collect::<Vec<_>>()
+        };
+        let labelled = vec![trace("supply", "voltage", "Rail", TraceAxis::Left), trace("supply", "current", "Load", TraceAxis::Right)];
+        assert_eq!(drawn(labelled, ["current", "voltage"]), [("Load".into(), p::TraceAxis::Right), ("Rail".into(), p::TraceAxis::Left)]);
+        let namesakes = vec![trace("supply", "value", "", TraceAxis::Left), trace("load", "value", "", TraceAxis::Right)];
+        let axes = drawn(namesakes, ["load value", "value"]).into_iter().map(|(_, axis)| axis).collect::<Vec<_>>();
+        assert_eq!(axes, [p::TraceAxis::Right, p::TraceAxis::Left]);
     }
 
     #[test]

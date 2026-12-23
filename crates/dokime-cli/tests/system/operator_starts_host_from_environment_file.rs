@@ -54,7 +54,7 @@ fn operator_starts_host_from_environment_file() -> Result<(), Box<dyn std::error
                 command
                     .env_remove("RUST_LOG")
                     .current_dir(directory.path())
-                    .args(["--endpoint", "127.0.0.1:0", "server", "--controlled-clock", "--storage"])
+                    .args(["--endpoint", "127.0.0.1:0", "server", "--controlled-clock", "--stop-on-input-end", "--storage"])
                     .arg(&storage)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
@@ -108,6 +108,16 @@ DOKIME_KEY=retired
                 drop(host.stdin.take());
                 assert!(host.wait().await?.success());
             }
+
+            // Keep Running Without Any Input, as a Service Does
+            let mut service = super::command();
+            service.args(["--endpoint", "127.0.0.1:0", "server", "--controlled-clock", "--storage"]).arg(&storage);
+            let mut host = service.stdin(Stdio::null()).stdout(Stdio::piped()).kill_on_drop(true).spawn()?;
+            let mut lines = BufReader::new(host.stdout.take().unwrap()).lines();
+            let endpoint = lines.next_line().await?.ok_or("Start Host: Missing Listener Announcement")?;
+            super::run(&["--endpoint", &endpoint, "status", "--json"]).await?;
+            assert!(host.try_wait()?.is_none());
+            host.kill().await?;
             Ok(())
         })
         .await?
