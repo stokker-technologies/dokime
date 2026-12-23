@@ -59,9 +59,8 @@ def run(
         if language == "rust":
             binaries = archive.binaries(directory, profile)
             names = sorted(set(binaries.values()))
-            # C# and C++ Equivalence Stories Need Plugin Fixtures CI Does Not Build.
-            unshipped = [f"test({sdk}_plugin_matches_rust_thermal_evidence)" for sdk in ("csharp", "cpp")]
-            exclusion = ["-E", f"not ({' or '.join(unshipped)})"] if unshipped else []
+            # The C# and C++ Plugins Are Not Among the Fixtures This Job Receives.
+            exclusion = ["-E", "not (test(csharp_plugin) or test(cpp_plugin))"]
             expression, rest = nextest.selection(category, [*extra, *exclusion], names)
             measured = nextest.overrides(rules, category, coverage=True, binaries=binaries)
             configuration = scratch / "nextest.toml"

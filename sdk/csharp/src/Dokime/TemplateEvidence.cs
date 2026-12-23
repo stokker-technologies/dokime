@@ -14,8 +14,16 @@ namespace Dokime.Templates;
 
 public sealed partial class Context
 {
-  public Task<Note> NoteAsync(string text, CancellationToken cancellationToken = default) =>
-    throw new InvalidOperationException("Attach Execution Note: Publish the Plugin Notes/Create Admission Contract and Regenerate Bindings");
+  /// <summary>Adds a note to this execution, written by the plugin.</summary>
+  public async Task<Note> NoteAsync(string text, CancellationToken cancellationToken = default)
+  {
+    // Without an Owner, the Note Belongs to the Calling Plugin's Own Execution.
+    var reply = await Host.Evidence.Notes.Create(new(), new()
+    {
+      Message = text
+    }, Client.Identity(null), cancellationToken: cancellationToken);
+    return Note.FromWire(reply.Note);
+  }
 
   /// <summary>Attaches bytes or a file, as in
   /// <c>context.ArtifactAsync("scope/burst-01.png", new FileInfo("burst-01.png"), caption: "Load Step at 5 A")</c>.</summary>

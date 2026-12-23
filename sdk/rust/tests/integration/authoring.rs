@@ -322,7 +322,7 @@ async fn author_serve_materialize_and_execute_a_thermal_suite() -> TestResult {
     let stats = criterion.child().await?;
     let query = EvidenceStatisticsRequest::decode(stats.payload.as_slice())?;
     assert!(query.scope.is_none());
-    assert_eq!(query.step, "thermal.thermal.cycle.hold");
+    assert!(query.step.is_empty());
     assert_eq!(query.field, "celsius");
     let held = Some(Value { kind: Some(value::Kind::Number(84.0)) });
     criterion

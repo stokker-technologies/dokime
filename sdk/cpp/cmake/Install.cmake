@@ -1,4 +1,4 @@
-install(TARGETS dokime_plugin dokime_client dokime_plugin_protocol dokime_client_protocol
+install(TARGETS dokime_plugin dokime_client dokime_testing dokime_plugin_protocol dokime_client_protocol
   EXPORT DokimeTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 foreach(header IN LISTS plugin_messages client_messages client_services)

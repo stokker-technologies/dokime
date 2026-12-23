@@ -110,6 +110,14 @@ string mutation_identity(optional<string> request_id) {
     throw invalid_argument("Mutate Resource: Supply a Nonempty Request Identity");
   return request_id ? *request_id : harmos::detail::request_id();
 }
+Note note_value(const OperatorNote &value) {
+  Note note{value.note_id(), value.message(), {}, instant(value.created_at()), value.scope().cycle_id(), {}};
+  if (value.has_author())
+    note.author = value.author();
+  if (!value.scope().execution_id().empty())
+    note.execution = value.scope().execution_id();
+  return note;
+}
 Artifact artifact_value(const ArtifactMetadata &value) {
   Artifact result;
   result.identifier = value.artifact_id();

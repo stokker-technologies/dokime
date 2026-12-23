@@ -14,6 +14,7 @@
 #include "dokime/documents.hpp"
 #include "dokime/operations.hpp"
 #include "dokime/parameters.hpp"
+#include "dokime/templates/captures.hpp"
 #include "dokime/values.hpp"
 #include <chrono>
 #include <concepts>
@@ -180,6 +181,14 @@ public:
   /// Attaches bytes or a file, as in `context.artifact("scope/burst-01.png", path, {.caption = "Load Step at 5 A"})`. The
   /// folder comes from the name.
   Artifact artifact(const std::string &name, const ArtifactContent &content, const ArtifactOptions &options = {});
+  /// Adds a note to this execution, written by the plugin.
+  Note note(const std::string &text);
+  /// Copies the selected files once, as they are now, into artifacts under `output`.
+  CaptureResult copy(const Source &source, const std::string &output);
+  /// Appends each selected file's new bytes to one growing artifact, as in `context.stream(source, "logs", {.interval = 500ms})`.
+  Capture stream(const Source &source, const std::string &output, const CaptureOptions &options = {});
+  /// Copies every new or changed file whole, keeping one artifact per file with its latest version.
+  Capture mirror(const Source &source, const std::string &output, const CaptureOptions &options = {});
   Environment environment();
   /// Opens a form with the values it holds and returns it as submitted; `description` replaces the form's own. Throws
   /// `PromptCancelled` when the operator cancels it.
@@ -197,7 +206,8 @@ public:
   /// `context.sample(waveform, {.interval = 1us})`; `stream` names one `Waveform::named(...)` returned. A long call is sent in
   /// parts; one that is cut short keeps the samples already accepted.
   template <class T>
-  void sample(const std::vector<T> &rows, const SampleTimes &times = {}, const std::optional<StreamType<T>> &stream = {}) {
+  void sample(const std::vector<T> &rows, const SampleTimes &times = {},
+              const std::type_identity_t<std::optional<StreamType<T>>> &stream = {}) {
     append_samples(stream.value_or(T::stream()), rows.size(), times, [&rows](std::size_t index) -> const void * {
       return &rows[index];
     });
@@ -257,6 +267,7 @@ public:
 
 private:
   friend class dokime::Plugin;
+  friend class Capture;
   friend struct Template;
   template <auto Method> friend struct detail::Call;
 
@@ -320,6 +331,7 @@ private:
   friend struct HostSecretsResource;
   friend struct HostTimeResource;
   HostRoot host();
+  std::uint32_t interval_ms(const std::string &output, const CaptureOptions &options);
   std::optional<Termination> termination_;
   TestCase test_case_;
   std::string item_;

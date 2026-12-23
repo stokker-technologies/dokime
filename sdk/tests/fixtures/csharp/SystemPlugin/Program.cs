@@ -8,7 +8,7 @@ await new ThermalPlugin().RunAsync();
 public sealed class ThermalPlugin : Dokime.Plugin
 {
   public override string Version => "1.0.0";
-  public override IReadOnlyList<Type> Suites => [typeof(ThermalSuite)];
+  public override IReadOnlyList<Type> Suites => [typeof(ThermalSuite), typeof(CaptureSuite)];
   public override IReadOnlyList<Delegate> Operations => [(Func<Dokime.Operations.Context, byte[], Task<byte[]>>)Echo];
   public override IReadOnlyList<Type> Settings => [typeof(ThermalSettings)];
 
@@ -19,7 +19,10 @@ public sealed class ThermalPlugin : Dokime.Plugin
 public sealed class ThermalSettings : Dokime.Operations.Settings
 {
   public override IReadOnlyList<Dokime.Operations.Setting> Declarations =>
-    [new Dokime.Operations.DurationSetting("Load Interval", "load_interval", TimeSpan.FromMilliseconds(1))];
+  [
+    new Dokime.Operations.DurationSetting("Load Interval", "load_interval", TimeSpan.FromMilliseconds(1)),
+    new Dokime.Operations.DurationSetting("Capture Interval", "capture_interval", TimeSpan.FromMilliseconds(50)),
+  ];
 }
 
 public sealed class ThermalSuite : Suite
@@ -134,7 +137,8 @@ public sealed class CycleTestTemplate : TestTemplate<CycleParameters>
   [Criterion("Temperature Within Limit")]
   public async Task<Check[]> WithinLimit(Context context)
   {
-    var statistics = await context.StatisticsAsync(Temperature.Field(row => row.Celsius), step: Hold);
+    // The Host Settles Every Stream Before Criteria, While a Step's Last Samples May Still Be on Their Way When It Ends.
+    var statistics = await context.StatisticsAsync(Temperature.Field(row => row.Celsius));
     var record = await context.Records<Door>(step: Hold).LastAsync();
     if (await context.Samples<RampProfile>().CountAsync() != 3)
       throw new InvalidOperationException("Read the Ramp Profile: Expected Three Samples");

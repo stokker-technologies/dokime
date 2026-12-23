@@ -111,6 +111,7 @@ def cpp_dependency(root: Path, *, check: bool = False) -> None:
         "find_package(Protobuf CONFIG REQUIRED)\n"
         "find_package(gRPC CONFIG REQUIRED)\n"
         "find_package(OpenSSL REQUIRED)\n"
+        "find_package(re2 CONFIG REQUIRED)\n"
         "include(FetchContent)\n"
         "# The Library Release Owns Its Internal Wire Headers and Generated Context; Only Its Libraries Are Built.\n"
         "FetchContent_Declare(harmos\n"
@@ -353,7 +354,10 @@ def _render(root: Path, executable: Path, language: str, scratch: Path) -> None:
         internal = re.compile(rf"::dokime::(model::)?({'|'.join(names)})\b")
         for path in scratch.rglob("host.?pp"):
             source = path.read_text(encoding="utf-8")
-            path.write_text(internal.sub(r"::dokime::detail::payloads::\1\2", source), encoding="utf-8", newline="\n")
+            source = internal.sub(r"::dokime::detail::payloads::\1\2", source)
+            # Beside the Author's Own Source, the Library's Keeps Its Full Name.
+            source = re.sub(r"\bconst Source ?&", "const ::harmos::Source &", source.replace("using ::harmos::Source;\n", ""))
+            path.write_text(source, encoding="utf-8", newline="\n")
         sources = [str(path) for path in scratch.rglob("*") if path.suffix in (".hpp", ".cpp")]
         _run(root, [_venv_tool("clang-format"), f"--style={CPP_STYLE}", "-i", *sources])
 

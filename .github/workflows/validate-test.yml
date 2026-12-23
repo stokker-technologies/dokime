@@ -42,6 +42,10 @@ name: Validation / Test
         description: Unique Suite Identifier
         type: string
         required: true
+      cpp-plugin:
+        description: Run Against the C++ Test Plugin This Run's SDK Check Built
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -88,6 +92,22 @@ jobs:
       with:
         name: build-bench-${{ inputs.platform }}
         path: target/ci
+    # Without the Plugin Only Its Own Tests Fail, and They Name What Is Missing.
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      if: inputs.cpp-plugin
+      continue-on-error: true
+      with:
+        name: test-plugin-cpp-${{ env.PROFILE }}-${{ inputs.platform }}
+        path: target/ci/cpp-plugin
+    - name: Select the C++ Test Plugin
+      if: inputs.cpp-plugin
+      shell: bash
+      env:
+        PLUGIN: target/ci/cpp-plugin/dokime-system-suite${{ inputs.platform == 'windows' && '.exe' || '' }}
+      run: |
+        # Artifacts Drop the Executable Bit.
+        if [ -f "$PLUGIN" ]; then chmod +x "$PLUGIN"; fi
+        echo "DOKIME_CPP_THERMAL_PLUGIN=$GITHUB_WORKSPACE/$PLUGIN" >> "$GITHUB_ENV"
     - id: cpp-cache
       if: contains(inputs.command, '--language cpp')
       uses: ./.github/actions/cpp-cache

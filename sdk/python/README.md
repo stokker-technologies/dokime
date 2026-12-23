@@ -538,7 +538,7 @@ file in the app and the report. Cycles and executions of a client take the same 
 
 A `TextObserver` follows its `source` and matches each complete line against named
 `patterns`. Each hit writes a `LogMatch` with its `pattern`, `file`, `line` and named
-`groups`; read them back as `ctx.records(DeviceLog.matches)`. Its stream counts the hits.
+`groups`; read them back as `ctx.records(DeviceLog.matches)`. `DeviceLog.stream` counts the hits.
 Lines decode with `encoding`, UTF-8 by default
 with invalid bytes replaced. A trailing partial line waits for its newline until it
 holds 1 MiB, then is emitted as a line. Override the async `sample(self, ctx, lines)`

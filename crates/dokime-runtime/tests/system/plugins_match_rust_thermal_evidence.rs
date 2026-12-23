@@ -1,6 +1,6 @@
 /* ***
  *
- * dokime-rust-workspace
+ * Dokime
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -26,6 +26,7 @@ use dokime_client_internal::ResultStatus;
 use dokime_protocol::host::PromptsCreateResponse;
 use dokime_protocol::model::value;
 use dokime_runtime::Host;
+use dokime_runtime::PluginProcess;
 use dokime_storage::ExecutionState;
 use dokime_storage::OutcomeCounts;
 use std::collections::HashMap;
@@ -49,22 +50,43 @@ use std::error::Error;
 
 /* === Private Functions === */
 
-#[test]
-fn python_plugin_matches_rust_thermal_evidence() -> Result<(), Box<dyn Error>> {
-    super::support::run(Box::pin(async {
+/// Run the Rust Reference, Then One Language's Plugin at Each Placement, and Compare Their Sealed Evidence.
+fn matches_rust(language: &'static str, placements: &'static [bool]) -> Result<(), Box<dyn Error>> {
+    super::support::run(Box::pin(async move {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
-            // Run the Rust Reference and Each SDK Placement with the Same Controlled Inputs
             let mut reference = None;
-            for placement in [None].into_iter().chain([false].into_iter().map(Some)) {
+            for placement in [None].into_iter().chain(placements.iter().copied().map(Some)) {
                 let root = super::support::tempdir()?;
                 let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
+                let mut remote = None;
                 let mut python = None;
                 let entry = match placement {
                     None => host.add_managed("thermal", &super::support::thermal_fixture()?, &[]).await?,
-                    Some(_) => {
+                    Some(_) if language == "python" => {
                         let child = super::support::PythonPlugin::start().await?;
                         let entry = host.add_remote("thermal", &child.url).await?;
                         python = Some(child);
+                        entry
+                    }
+                    Some(true) => {
+                        // A Bundle Carries the Libraries and Settings Beside Its Executable
+                        let executable = super::support::language_fixture(language)?;
+                        let folder = executable.parent().ok_or("Bundle Fixture: Select Its Artifact Folder")?;
+                        let mut assets = Vec::new();
+                        for entry in std::fs::read_dir(folder)? {
+                            let path = entry?.path();
+                            let library = path.extension().is_some_and(|extension| extension == "dll" || extension == "so");
+                            if path.is_file() && path != executable && (language == "csharp" || library) {
+                                assets.push(path);
+                            }
+                        }
+                        host.add_managed("thermal", &executable, &assets).await?
+                    }
+                    Some(false) => {
+                        let executable = super::support::language_fixture(language)?;
+                        let child = PluginProcess::start(&executable, true, &super::support::settings().placement).await?;
+                        let entry = host.add_remote("thermal", child.endpoint()).await?;
+                        remote = Some(child);
                         entry
                     }
                 };
@@ -124,6 +146,9 @@ fn python_plugin_matches_rust_thermal_evidence() -> Result<(), Box<dyn Error>> {
                 // Reopen the Sealed Evidence After Removing Every Live Plugin
                 host.remove_plugin(&entry).await?;
                 host.shutdown().await?;
+                if let Some(mut child) = remote {
+                    child.close().await?;
+                }
                 if let Some(child) = python {
                     child.close().await?;
                 }
@@ -139,3 +164,18 @@ fn python_plugin_matches_rust_thermal_evidence() -> Result<(), Box<dyn Error>> {
 }
 
 /* === Tests === */
+
+#[test]
+fn cpp_plugin_matches_rust_thermal_evidence() -> Result<(), Box<dyn Error>> {
+    matches_rust("cpp", &[false, true])
+}
+
+#[test]
+fn csharp_plugin_matches_rust_thermal_evidence() -> Result<(), Box<dyn Error>> {
+    matches_rust("csharp", &[false, true])
+}
+
+#[test]
+fn python_plugin_matches_rust_thermal_evidence() -> Result<(), Box<dyn Error>> {
+    matches_rust("python", &[false])
+}

@@ -74,15 +74,8 @@ internal sealed class Wire(CallInvoker calls)
     while (await call.ResponseStream.MoveNext())
     {
       var frame = Descriptor("InstanceInvokeResponse").Parser.ParseFrom(call.ResponseStream.Current);
-      var nested = Field<IMessage?>(frame, "child");
-      if (nested is not null)
-      {
-        var payload = child?.Invoke(new Child(Field<string>(nested, "operation"), Field<ByteString>(nested, "payload"),
-            Field<string>(nested, "json"), Field<ByteString>(nested, "fingerprint")))
-            ?? throw new InvalidOperationException("Invoke: Unexpected Child Call");
-        var response = Frame("ChildResponse", ("call", Field<ulong>(nested, "call")), ("payload", payload));
-        await call.RequestStream.WriteAsync(Frame("InstanceInvokeRequest", ("child", response)).ToByteString());
-      }
+      if (Answer(frame, child) is { } answer)
+        await call.RequestStream.WriteAsync(Frame("InstanceInvokeRequest", ("child", answer)).ToByteString());
       var terminal = Field<IMessage?>(frame, "response");
       if (terminal is null)
         continue;
@@ -95,21 +88,43 @@ internal sealed class Wire(CallInvoker calls)
     throw new InvalidOperationException("Invoke: Missing Unary Operation Response");
   }
 
+  private IMessage? Answer(IMessage frame, Func<Child, ByteString>? child)
+  {
+    if (Field<IMessage?>(frame, "child") is not { } nested)
+      return null;
+    var payload = child?.Invoke(new Child(Field<string>(nested, "operation"), Field<ByteString>(nested, "payload"),
+        Field<string>(nested, "json"), Field<ByteString>(nested, "fingerprint")))
+        ?? throw new InvalidOperationException("Invoke: Unexpected Child Call");
+    return Frame("ChildResponse", ("call", Field<ulong>(nested, "call")), ("payload", payload));
+  }
+
   /// <summary>Grant One Interval Window and Return the Columns of Its Single Answering Part.</summary>
-  internal async Task<ByteString> WindowAsync(string stream, string scope, Timestamp start, Duration period, ulong count)
+  internal async Task<ByteString> WindowAsync(string stream, string scope, Timestamp start, Duration period, ulong count,
+      Func<Child, ByteString>? child = null)
   {
     using var call = calls.AsyncDuplexStreamingCall(Method(MethodType.DuplexStreaming, "Samples"), null, new CallOptions());
     var selection = Frame("SamplesSelection", ("stream", stream), ("scope", scope));
     await call.RequestStream.WriteAsync(Frame("InstanceSamplesRequest", ("open", selection)).ToByteString());
+    // Demand Opens and Ends the Sampling Period, as the Host Does.
+    var demand = Frame("CollectionDemand");
+    Field<System.Collections.IList>(demand, "streams").Add(stream);
+    await call.RequestStream.WriteAsync(Frame("InstanceSamplesRequest", ("demand", demand)).ToByteString());
     var window = Frame("Window", ("start", start), ("period", period), ("count", count), ("sequence", 1ul));
     await call.RequestStream.WriteAsync(Frame("InstanceSamplesRequest", ("window", window)).ToByteString());
-    if (!await call.ResponseStream.MoveNext())
-      throw new InvalidOperationException("Answer Window: Missing Sample Batch");
-    var frame = Descriptor("InstanceSamplesResponse").Parser.ParseFrom(call.ResponseStream.Current);
-    var batch = Field<IMessage?>(frame, "batch") ?? throw new InvalidOperationException("Answer Window: Expected a Sample Batch");
+    IMessage? batch = null;
+    while (batch is null)
+    {
+      if (!await call.ResponseStream.MoveNext())
+        throw new InvalidOperationException("Answer Window: Missing Sample Batch");
+      var frame = Descriptor("InstanceSamplesResponse").Parser.ParseFrom(call.ResponseStream.Current);
+      if (Answer(frame, child) is { } answer)
+        await call.RequestStream.WriteAsync(Frame("InstanceSamplesRequest", ("child", answer)).ToByteString());
+      batch = Field<IMessage?>(frame, "batch");
+    }
     if (Field<ulong>(batch, "offset") != 0 || Field<ulong>(batch, "count") != count || !Field<bool>(batch, "last"))
       throw new InvalidOperationException("Answer Window: Expected One Complete Part");
     var columns = Field<ByteString>(batch, "columns");
+    await call.RequestStream.WriteAsync(Frame("InstanceSamplesRequest", ("demand", Frame("CollectionDemand"))).ToByteString());
     await call.RequestStream.CompleteAsync();
     while (await call.ResponseStream.MoveNext())
     {

@@ -37,6 +37,10 @@ public abstract class Observer
   /// <summary>Releases what this instance holds, once its sampling period ends.</summary>
   public virtual Task CloseAsync() => Task.CompletedTask;
 
+  /// <summary>Every record it writes, its own form's included.</summary>
+  internal virtual IReadOnlyList<RecordType> Written => Records;
+  internal virtual Task EndAsync() => CloseAsync();
+
   internal abstract IReadOnlyList<StreamType> Observed
   {
     get;
@@ -208,7 +212,7 @@ internal sealed class Sampling<TObserver>(Func<Observer> create) where TObserver
       var closing = current;
       current = null;
       if (closing is not null)
-        await closing.CloseAsync();
+        await closing.EndAsync();
     }
     finally
     {
