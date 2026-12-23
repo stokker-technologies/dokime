@@ -107,7 +107,8 @@ class ThermalCycleTestTemplate(TestTemplate):
 
     @criterion("Temperature Within Limit", identifier="within_limit")
     async def within_limit(self, ctx: Context) -> list[Check]:
-        stats = await ctx.statistics(Temperature.celsius, step=self.hold)
+        # The Host Settles Every Stream Before Criteria, While a Step's Last Samples May Still Be on Their Way When It Ends.
+        stats = await ctx.statistics(Temperature.celsius)
         door = await ctx.records(Door, step=self.hold).last()
         return [
             Check("Peak Temperature", stats.max, max=self.target_celsius, unit="°C"),

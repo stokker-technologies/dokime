@@ -52,7 +52,7 @@ use dokime_operations::host::executions::streams::Streams;
 use dokime_operations::host::reports;
 use dokime_protocol::host::evidence::{LogsAppendRequest, NoteWritable, NotesCreateRequest};
 use dokime_protocol::host::execution_outcome::Attribution;
-use dokime_protocol::host::executions::ExecutionCommandPhase;
+use dokime_protocol::host::executions::{ExecutionCommandPhase, ExecutionCommandReceipt};
 use dokime_protocol::host::{EvaluatedOutcome, ExecutionMode, ExecutionOutcome, ResultStatus, UnevaluatedOutcome};
 use dokime_protocol::model::origin;
 use dokime_protocol::model::{Origin, Severity, Suites, Termination};
@@ -100,7 +100,7 @@ struct Demand {
     /// The Plugin Registered Its Unit, So the Host May Grant Stream Windows; Pauses Before That Are Left to This Grant.
     granted: bool,
     opened: bool,
-    /// A Pause Closed the Demand; Resume Reopens It.
+    /// The Pause State the Demand Last Followed, So a Resume Reopens It Whenever the Pause Arrived.
     held: bool,
     /// Evaluation Has Begun, So Nothing Reopens the Demand.
     ended: bool,
@@ -468,20 +468,34 @@ fn launch(
     Ok(Cycle { identifier, executions, store, result })
 }
 
+/// A Command's Receipt Once Its Work Ended, With the Reason It Did Not Complete.
+fn settled(
+    command: ExecutionCommandReceipt, phase: ExecutionCommandPhase, failure: Option<&Error>, now_ns: i64,
+) -> ExecutionCommandReceipt {
+    ExecutionCommandReceipt {
+        phase: phase as i32,
+        detail: failure.map(ToString::to_string),
+        updated_at: Some(Timestamp {
+            seconds: now_ns.div_euclid(1_000_000_000),
+            nanos: now_ns.rem_euclid(1_000_000_000) as i32,
+        }),
+        ..command
+    }
+}
+
 /// Close the Sample Demand While the Run Is Paused and Reopen It on Resume; Returns Only on a Failure.
 async fn follow_pauses(control: &RunControl, demand: &tokio::sync::Mutex<Demand>, bindings: &[(ScopedBinding, Vec<String>)]) -> Result<()> {
-    let mut paused = false;
     loop {
-        paused = control.pause_changed(paused).await?;
+        let held = demand.lock().await.held;
+        let paused = control.pause_changed(held).await?;
         let mut demand = demand.lock().await;
+        demand.held = paused;
         if demand.ended || !demand.granted {
             continue;
         }
         if paused {
             demand.close(bindings).await?;
-            demand.held = true;
-        } else if demand.held && control.stop_reason()?.is_none() {
-            demand.held = false;
+        } else if control.stop_reason()?.is_none() {
             demand.open(bindings).await?;
         }
     }
@@ -656,9 +670,9 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 {
                     let mut demand = demand.lock().await;
                     demand.granted = true;
-                    if control.is_paused()? {
-                        demand.held = true;
-                    } else if let Err(error) = demand.open(&active.bindings).await {
+                    if !demand.held
+                        && let Err(error) = demand.open(&active.bindings).await
+                    {
                         dispatch.resources.failure("streams", &error, error.cause()).await?;
                         return Err(error);
                     }
@@ -712,14 +726,8 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                         }
                     };
                     dispatch.resources.evidence("step:end", Vec::new(), None).await?;
-                    if let Some(mut command) = command {
-                        command.phase = phase as i32;
-                        command.detail = result.as_ref().err().map(ToString::to_string);
-                        let now = host.now_ns();
-                        command.updated_at = Some(Timestamp {
-                            seconds: now.div_euclid(1_000_000_000),
-                            nanos: now.rem_euclid(1_000_000_000) as i32,
-                        });
+                    if let Some(command) = command {
+                        let command = settled(command, phase, result.as_ref().err(), host.now_ns());
                         dokime_operations::host::executions::commands::save(&dispatch.resources.context, &command).await?;
                     }
                     control.complete_step(index)?;
@@ -794,8 +802,9 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 Err(error) = follow_pauses(&control, &demand, &active.bindings) => Err(error),
             }
         };
-        if let Some(mut command) = control.take_pending()? {
-            command.phase = if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Interrupted } as i32;
+        if let Some(command) = control.take_pending()? {
+            let phase = if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Interrupted };
+            let command = settled(command, phase, result.as_ref().err(), host.now_ns());
             dokime_operations::host::executions::commands::save(&dispatch.resources.context, &command).await?;
         }
         let failure = result.err().filter(|error| !matches!(error, Error::Stopped(_)));

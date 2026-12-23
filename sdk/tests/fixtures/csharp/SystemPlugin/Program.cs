@@ -137,7 +137,8 @@ public sealed class CycleTestTemplate : TestTemplate<CycleParameters>
   [Criterion("Temperature Within Limit")]
   public async Task<Check[]> WithinLimit(Context context)
   {
-    var statistics = await context.StatisticsAsync(Temperature.Field(row => row.Celsius), step: Hold);
+    // The Host Settles Every Stream Before Criteria, While a Step's Last Samples May Still Be on Their Way When It Ends.
+    var statistics = await context.StatisticsAsync(Temperature.Field(row => row.Celsius));
     var record = await context.Records<Door>(step: Hold).LastAsync();
     if (await context.Samples<RampProfile>().CountAsync() != 3)
       throw new InvalidOperationException("Read the Ramp Profile: Expected Three Samples");
