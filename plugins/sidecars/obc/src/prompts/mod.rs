@@ -7,15 +7,13 @@
  * ***
  */
 
-// Shared Inspection Prompt Catalog
+// Shared Forms
 
 /* === Modules === */
 
 pub mod inspection;
 
 /* === Re-Exports === */
-
-pub use inspection::catalog;
 
 /* === Imports === */
 

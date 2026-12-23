@@ -76,6 +76,15 @@ pub fn parameters(input: TokenStream) -> TokenStream {
     parameters::expand(&parse_macro_input!(input as DeriveInput)).unwrap_or_else(syn::Error::into_compile_error).into()
 }
 
+/// A Form for the Operator From a Struct, Declared Like Parameters and Asked With `ctx.prompt`.
+///
+/// `#[dokime(label = "Charger Inspection", description = "...")]` on the struct says what the form asks. A field opens
+/// with the value it is given; an `Option<_>` field may stay blank, unless `#[dokime(required)]` makes the operator answer it.
+#[proc_macro_derive(Prompt, attributes(dokime))]
+pub fn prompt(input: TokenStream) -> TokenStream {
+    parameters::prompt(&parse_macro_input!(input as DeriveInput)).unwrap_or_else(syn::Error::into_compile_error).into()
+}
+
 /* === Private Functions === */
 
 fn expand(input: &DeriveInput, kind: Kind) -> TokenStream {

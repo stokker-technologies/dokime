@@ -22,7 +22,7 @@ use std::sync::{Mutex, PoisonError};
 
 // Local Imports
 use crate::device::{Bench, Supply};
-use crate::prompts::inspection::{CHECK, inspect};
+use crate::prompts::inspection::Inspection;
 use crate::records::charger::{self, Completed, HoldEvent, Initialized, Started};
 use crate::streams::measurement::{self, MeasurementObserver};
 use crate::suites::{self, SimulationParameters, SupplyParameters};
@@ -76,7 +76,6 @@ pub fn template() -> Template {
         tags: vec!["device".into(), "efficiency".into()],
         parameters: TemplateParameters::of::<ThreePhaseParameters>(),
         records: charger::catalog(),
-        prompts: crate::prompts::catalog().into(),
         observers: vec![ObserverType::of::<MeasurementObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![
@@ -169,15 +168,18 @@ async fn measure(ctx: &Context) -> Result<()> {
     Ok(())
 }
 async fn inspection(ctx: &Context) -> Result<()> {
-    let answer = inspect(ctx, CHECK, "Waveform and Charger Status Indicator Stable").await?;
+    let opened = Inspection {
+        note: "Waveform and Charger Status Indicator Stable".into(),
+        ..Default::default()
+    };
+    let inspection = ctx.prompt(opened, None).await?;
     let decision = ctx.get::<Mutex<Decision>>()?;
-    *decision.lock().unwrap_or_else(PoisonError::into_inner) = Decision { accepted: answer.accepted };
+    *decision.lock().unwrap_or_else(PoisonError::into_inner) = Decision { accepted: inspection.passed };
     let bench = ctx.get::<Bench>()?;
     ctx.record(Completed {
         sample_count: bench.index(),
-        prompt_action: answer.action.clone(),
-        operator_note: answer.note.clone(),
-        accepted: answer.accepted && bench.fault().is_none(),
+        operator_note: inspection.note.clone(),
+        accepted: inspection.passed && bench.fault().is_none(),
     })
     .await?;
     // Attach the Measurement and Operator Decision
@@ -186,7 +188,7 @@ async fn inspection(ctx: &Context) -> Result<()> {
         "supply": { "voltage_rms_v": supply.voltage_rms_v, "load_ohm": supply.load_ohm,
             "reactance_ohm": supply.reactance_ohm, "frequency_hz": supply.frequency_hz,
             "phases": supply.phases, "current_limit_a": supply.current_limit_a },
-        "sample_count": bench.index(), "prompt_action": answer.action, "operator_note": answer.note, "accepted": answer.accepted,
+        "sample_count": bench.index(), "operator_note": inspection.note, "accepted": inspection.passed,
     });
     let bytes = serde_json::to_vec_pretty(&summary)
         .map_err(|error| Error::Invalid(format!("Attach Steady-State Summary: Correct the Measurement Data: {error}")))?;

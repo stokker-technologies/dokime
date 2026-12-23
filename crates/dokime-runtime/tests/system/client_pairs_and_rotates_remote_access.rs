@@ -42,7 +42,7 @@ use dokime_client_internal::EvidenceRecordsListOptions;
 use dokime_client_internal::EvidenceSamplesListOptions;
 use dokime_client_internal::FilesReadOptions;
 use dokime_client_internal::PluginsListOptions;
-use dokime_client_internal::PromptDefinitionsListOptions;
+use dokime_client_internal::PromptsListOptions;
 use dokime_client_internal::ReportsCreateOptions;
 use dokime_client_internal::SelectionPlan;
 use dokime_client_internal::SettingsGetOptions;
@@ -231,9 +231,9 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
             let prompts = Client::from_channel(channel.clone(), super::support::client_settings())?.prompts.clone();
             assert_eq!(
                 Client::from_channel(channel.clone(), super::support::client_settings())?
-                    .prompt_definitions
+                    .prompts
                     .clone()
-                    .list()
+                    .list(String::new(), true)
                     .await
                     .unwrap_err()
                     .code(),
@@ -243,14 +243,18 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
             context_request.metadata.insert("authorization", key.parse()?);
             assert!(
                 Client::from_channel(channel.clone(), super::support::client_settings())?
-                    .prompt_definitions
+                    .prompts
                     .clone()
-                    .list_with(PromptDefinitionsListOptions {
-                        context: context_request,
-                        ..Default::default()
-                    })
+                    .list_with(
+                        String::new(),
+                        true,
+                        PromptsListOptions {
+                            context: context_request,
+                            ..Default::default()
+                        }
+                    )
                     .await?
-                    .values
+                    .prompts
                     .is_empty()
             );
 

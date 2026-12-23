@@ -262,7 +262,7 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
                 )?;
                 let execution = executions["executions"][0]["summary"]["execution_id"].as_str().ok_or("Start Cycle: Missing Execution")?;
                 super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", execution, "--json"]).await?;
-                super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", execution, "--action", "0"]).await?;
+                super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", execution, "--choice", "Yes"]).await?;
                 super::run(&["--endpoint", &endpoint, "execution", "wait", execution]).await?;
                 let report = directory.path().join("rust.html");
                 if let Err(error) =
@@ -352,7 +352,7 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
                 )?;
                 let execution = executions["executions"][0]["summary"]["execution_id"].as_str().unwrap();
                 super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", execution, "--json"]).await?;
-                super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", execution, "--action", "0"]).await?;
+                super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", execution, "--choice", "Yes"]).await?;
                 super::run(&["--endpoint", &endpoint, "execution", "wait", execution]).await?;
                 let report = directory.path().join("python.html");
                 if let Err(error) =

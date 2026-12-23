@@ -25,8 +25,8 @@ use prost_types::Timestamp;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::{Check, Context, SampleTimes};
-use dokime::testing::{Answer, CaseParameters, Evaluated, Harness, Logged, Prompted};
-use dokime::{ExecutionProgressValue, PromptAction, Severity, Termination};
+use dokime::testing::{Answer, CaseParameters, Evaluated, Harness, Logged, Prompted, Reply};
+use dokime::{ExecutionProgressValue, Severity, Termination};
 
 /* === Constants === */
 
@@ -69,6 +69,18 @@ struct Soaked {
     confirmed: bool,
 }
 
+/// What the operator finds at the oven door.
+#[derive(Debug, PartialEq, dokime::Prompt)]
+#[dokime(label = "Door Check", description = "Look at the oven door.")]
+struct Door {
+    #[dokime(label = "Door Closed", default = false)]
+    closed: bool,
+    #[dokime(label = "Gap", unit = "mm", min = 0, max = 5, required)]
+    gap: Option<f64>,
+    #[dokime(label = "Remark")]
+    remark: Option<String>,
+}
+
 struct Oven {
     celsius: f64,
 }
@@ -99,15 +111,10 @@ impl Observer for OvenTemperature {
 /* === Private Functions === */
 
 fn plugin() -> Plugin {
-    let door = Prompt {
-        actions: vec![PromptAction::new("cancel", "Cancel"), PromptAction::new("closed", "Closed")],
-        ..Prompt::new("door", "Door", "Is the Door Closed?")
-    };
     let soak = Template {
         identifier: "soak".into(),
         label: "Soak".into(),
         records: vec![Soaked::record().into()],
-        prompts: vec![door],
         parameters: TemplateParameters::of::<Setpoint>(),
         initialize: Some(Handler::new(async |ctx: &Context| {
             ctx.set(Oven {
@@ -140,7 +147,7 @@ fn plugin() -> Plugin {
 }
 
 async fn soak(ctx: &Context) -> Result<()> {
-    let door = ctx.prompt_answer(Prompt::new("door", "Door", "Close the Door"), Default::default()).await?;
+    let door = ctx.prompt(Door { closed: true, gap: Some(0.5), remark: None }, "Close the door, then look at it.").await?;
     let hold_s = ctx.parameters::<Setpoint>()?.hold_s;
     if hold_s == 0 {
         return Err(Error::Invalid("Soak: Hold for at Least One Second".into()));
@@ -149,7 +156,7 @@ async fn soak(ctx: &Context) -> Result<()> {
     ctx.progress(1, 1, "Soaked").await?;
     let soaked = Soaked {
         celsius: ctx.get::<Oven>()?.celsius,
-        confirmed: door.action == "closed",
+        confirmed: door.closed,
     };
     ctx.record(soaked).await?;
     Ok(())
@@ -172,7 +179,7 @@ async fn held(ctx: &Context) -> Result<Vec<Check>> {
 
 #[tokio::test]
 async fn author_soaks_an_oven_without_a_host() -> Result<()> {
-    // Run the Template In-Process; the Declared Prompt Takes Its First Non-Cancel Action.
+    // Run the Template In-Process; the Form Is Submitted as It Opened.
     let report = Harness::new(plugin(), "oven.oven.soak").run().await?;
     assert!(report.passed(), "{report:?}");
     let [Evaluated { criterion, passed: true, checks }] = report.criteria() else { panic!("{report:?}") };
@@ -182,8 +189,9 @@ async fn author_soaks_an_oven_without_a_host() -> Result<()> {
         report.prompts(),
         [Prompted {
             step: "oven.oven.soak.soak".into(),
-            prompt_type: "oven.oven.soak.door".into(),
-            action: "closed".into(),
+            prompt: "oven.oven.soak.door".into(),
+            choice: String::new(),
+            cancelled: false,
         }]
     );
 
@@ -211,7 +219,10 @@ async fn author_soaks_an_oven_without_a_host() -> Result<()> {
     // Answer the Prompt Programmatically and Change the Parameters for a Failing Run.
     let report = Harness {
         parameters: CaseParameters::of(Setpoint { celsius: 40.0, hold_s: 0 }),
-        answers: vec![Answer::new("oven.oven.soak.door", "cancel")],
+        answers: vec![Answer {
+            prompt: "oven.oven.soak.door".into(),
+            reply: Reply::Cancel,
+        }],
         ..Harness::new(plugin(), "oven.oven.soak")
     }
     .run()
@@ -219,7 +230,7 @@ async fn author_soaks_an_oven_without_a_host() -> Result<()> {
     assert_eq!(report.termination(), Termination::Failed);
     assert!(!report.passed());
     assert!(report.criteria().is_empty());
-    assert_eq!(report.prompts()[0].action, "cancel");
+    assert!(report.prompts()[0].cancelled);
     assert!(report.samples(Temperature::stream())?.is_empty());
     assert_eq!(report.logs()[0].message, format!("{:?}", Some(Termination::Failed)));
     Ok(())

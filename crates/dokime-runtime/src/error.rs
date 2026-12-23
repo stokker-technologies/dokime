@@ -97,6 +97,16 @@ pub enum Error {
 
 /* === Implementations === */
 
+impl Error {
+    /// The Deepest Failure a Plugin Reported That Says What Kind It Was.
+    pub(crate) fn cause(&self) -> Option<&Failure> {
+        let Self::Plugin(failure) = self else { return None };
+        std::iter::successors(Some(&**failure), |failure| failure.cause.as_deref())
+            .filter(|failure| failure.classification() != Classification::Unspecified || !failure.code.is_empty())
+            .last()
+    }
+}
+
 /* === Public Functions === */
 
 /// The One Failure a Host or Plugin Status Carries in Its Details; a Status Without One Becomes Its Own.
@@ -118,7 +128,7 @@ pub fn status_failure(status: &tonic::Status) -> Failure {
     })
 }
 
-/// A Failure and Its Causes on One Line, Each With Its Action, Ending in the Deepest Classification and Code.
+/// A Failure and Its Causes on One Line, Each With Its Action, for a Person to Read. Its Kind and Code Stay in the Failure.
 pub fn failure_text(failure: &Failure) -> String {
     let mut message = String::new();
     let mut cause = Some(failure);
@@ -134,9 +144,6 @@ pub fn failure_text(failure: &Failure) -> String {
             message.push_str(&failure.action);
         }
         cause = failure.cause.as_deref();
-        if cause.is_none() && failure.classification() != Classification::Unspecified && !failure.code.is_empty() {
-            message.push_str(&format!(" [{:?}, {}]", failure.classification(), failure.code));
-        }
     }
     message.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -185,7 +192,8 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains(&cause.message));
         assert!(message.contains(&cause.action));
-        assert!(message.contains(&cause.code));
+        assert!(!message.contains(&cause.code));
+        assert_eq!(error.cause().map(|cause| cause.code.as_str()), Some("NOT_FOUND"));
         assert_eq!(message.lines().count(), 1);
         let Error::Plugin(failure) = error else { unreachable!() };
         assert_eq!(failure.cause.unwrap().classification, cause.classification);

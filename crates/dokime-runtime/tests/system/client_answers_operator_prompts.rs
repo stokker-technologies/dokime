@@ -36,7 +36,6 @@ use dokime_client_internal::ExecutionsCommandsCreateOptions;
 use dokime_client_internal::ExecutionsProgressWatchOptions;
 use dokime_client_internal::ExecutionsStartOptions;
 use dokime_client_internal::ExecutionsStopOptions;
-use dokime_client_internal::PromptKind;
 use dokime_client_internal::PromptsAnswersCreateOptions;
 use dokime_client_internal::PromptsListOptions;
 use dokime_protocol::host::prompts::AnswersCreateRequest;
@@ -110,7 +109,7 @@ fn client_answers_operator_prompts() -> Result<(), Box<dyn Error>> {
                 )
                 .await?;
             assert_eq!(pending.prompts.len(), 1);
-            assert_eq!(pending.prompts[0].prompt.as_ref().unwrap().kind, PromptKind::Choice as i32);
+            assert_eq!(pending.prompts[0].prompt.as_ref().unwrap().definition.as_ref().unwrap().choices, ["Yes", "No"]);
             let prompt_id = pending.prompts[0].prompt.as_ref().unwrap().prompt_id.clone();
             assert!(
                 prompts
@@ -144,7 +143,7 @@ fn client_answers_operator_prompts() -> Result<(), Box<dyn Error>> {
             assert!(prompts.get(prompt_id.clone()).await?.prompt.unwrap().response.is_none());
             let request = AnswersCreateRequest {
                 parent: prompt_id.clone(),
-                action: "0".into(),
+                choice: "Yes".into(),
                 accepted: true,
                 request_id: "operator-answer".into(),
                 ..Default::default()
@@ -152,7 +151,7 @@ fn client_answers_operator_prompts() -> Result<(), Box<dyn Error>> {
             let receipt = answers
                 .create_with(
                     (request.clone()).parent,
-                    (request.clone()).action,
+                    (request.clone()).choice,
                     ((request.clone()).values).unwrap_or_default(),
                     (request.clone()).accepted,
                     PromptsAnswersCreateOptions {
@@ -165,7 +164,7 @@ fn client_answers_operator_prompts() -> Result<(), Box<dyn Error>> {
                 answers
                     .create_with(
                         (request.clone()).parent,
-                        (request.clone()).action,
+                        (request.clone()).choice,
                         ((request.clone()).values).unwrap_or_default(),
                         (request.clone()).accepted,
                         PromptsAnswersCreateOptions {
@@ -184,7 +183,7 @@ fn client_answers_operator_prompts() -> Result<(), Box<dyn Error>> {
                 answers
                     .create_with(
                         prompt_id.clone(),
-                        "1",
+                        "No",
                         Default::default(),
                         Default::default(),
                         PromptsAnswersCreateOptions {
@@ -266,7 +265,7 @@ fn client_answers_operator_prompts() -> Result<(), Box<dyn Error>> {
                     runtime.next().await?.unwrap();
                 };
                 assert!(!questions.contains(&question));
-                client.prompts.answers.create(question.clone(), "0", MapValue::default(), true).await?;
+                client.prompts.answers.create(question.clone(), "Yes", MapValue::default(), true).await?;
                 questions.push(question);
                 loop {
                     let saved = commands.get(command, repeated.clone()).await?.command.unwrap();

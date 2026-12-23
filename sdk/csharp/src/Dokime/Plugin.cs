@@ -20,7 +20,6 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
   private readonly Dictionary<string, System.Type?> fed = new(StringComparer.Ordinal);
   internal StoredNames Names { get; } = new(identifier);
   private readonly SecretsDeclarations secrets = new();
-  private readonly PromptDefinitions prompts = new();
   private bool built;
   private readonly Dictionary<System.Type, Dokime.Operations.Settings> settings = new();
   private Dictionary<System.Type, Dokime.Operations.Settings> snapshots = new();
@@ -159,8 +158,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
   {
     if (built)
       return transport;
-    if (author.Failure is { } failure)
-      transport.FailureMapper(failure);
+    transport.FailureMapper(error => author.Failure?.Invoke(error) ?? (error as PromptCancelledException)?.Failure);
     transport.Register(Register);
     built = true;
     return transport;
@@ -208,8 +206,6 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       registrar.Register(streams);
     if (records.Records.Count > 0)
       registrar.Register(records);
-    if (prompts.Prompts.Count > 0)
-      registrar.Register(prompts);
     if (secrets.Secrets.Count > 0)
       registrar.Register(secrets);
     var read = author.TraceabilityAsync;
@@ -391,16 +387,6 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
           _ => throw new ArgumentException($"{operation}: Return a bool, a Check or a List of Checks")
         };
       });
-    }
-    foreach (var prompt in template.Prompts)
-    {
-      var identity = template.Resolve(prompt);
-      var value = prompt.Definition.Clone();
-      value.Metadata ??= new Metadata();
-      value.Metadata.Identifier = identity;
-      value.OwnerSuite = template.OwnerSuite;
-      value.Template = name;
-      prompts.Prompts.Add(value);
     }
     registrar.Register(new Operation<TestCasesMaterializeRequest, TestCasesMaterializeResponse>(definition.Materialize, Visibility.Protected), (raw, request) =>
     {

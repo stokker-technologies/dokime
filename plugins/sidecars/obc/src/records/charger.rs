@@ -58,8 +58,6 @@ pub struct Faulted {
 pub struct Completed {
     #[dokime(label = "Samples")]
     pub sample_count: u64,
-    #[dokime(label = "Operator Answer")]
-    pub prompt_action: String,
     #[dokime(label = "Operator Note")]
     pub operator_note: String,
     #[dokime(label = "Accepted")]

@@ -20,7 +20,7 @@ pub use crate::fields::{FieldExpression, FieldStatistics, Numeric};
 pub use crate::follow::{BinaryObserver, Bytes, Line, LogHits, LogMatch, TextObserver};
 pub use crate::inputs::File;
 pub use crate::operation::Handler;
-pub use crate::prompt::{Prompt, Question};
+pub use crate::prompt::{PROMPT_CANCELLED, Prompt};
 pub use crate::rows::{Named, Record, RecordType, Row, Stream};
 pub use crate::stream::{Observer, ObserverType, Producer, Rows, Schedule, Streams, WindowObserver};
 pub use crate::template::{Case, Criterion, Materializer, Step, StepSelector, Template, TemplateParameters, TemplateStream};
@@ -29,14 +29,14 @@ pub use crate::{CaptureGapReason, CriterionCheck as Check, Source};
 /* === Imports === */
 
 // Standard Library Imports
-use std::{collections::HashMap, time::Duration};
+use std::time::Duration;
 
 // Third Party Imports
 use prost_types::Timestamp;
 
 // Local Imports
+use crate::Card;
 use crate::model::Section;
-use crate::{Card, Value};
 
 /* === Constants === */
 
@@ -54,12 +54,6 @@ pub struct SampleTimes {
     /// The first sample's time. Without it the last sample lands now, or the first follows the stream's last one if that
     /// is later.
     pub start: Option<Timestamp>,
-}
-
-pub struct PromptAnswer {
-    pub accepted: bool,
-    pub action: String,
-    pub values: HashMap<String, Value>,
 }
 
 /// One Artifact a Capture Wrote Into Its Execution.

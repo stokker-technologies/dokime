@@ -304,9 +304,7 @@ class PromptsService final : public dokime::host::v1::Prompts::Service {
     prompt->set_prompt_id("question");
     prompt->mutable_scope()->set_execution_id("execution");
     prompt->mutable_definition()->set_message("Continue?");
-    auto *action = prompt->mutable_definition()->add_actions();
-    action->set_identifier("yes");
-    action->set_label("Yes");
+    prompt->mutable_definition()->add_choices("Yes");
     writer->Write(frame);
     writer->Write(frame);
     return Status::OK;
@@ -318,7 +316,7 @@ public:
   std::atomic<int> count = 0;
   Status Create(ServerContext *, const dokime::host::v1::prompts::AnswersCreateRequest *request,
                 dokime::host::v1::prompts::AnswersCreateResponse *) override {
-    if (request->parent() != "question" || request->action() != "yes")
+    if (request->parent() != "question" || request->choice() != "Yes" || !request->accepted())
       return {StatusCode::INVALID_ARGUMENT, "Answer the Bound Question"};
     if (++count == 1)
       answered.set_value();
@@ -573,7 +571,7 @@ TEST_CASE("The Client Answers Each Pending Prompt Once") {
   client.on_prompt([](const dokime::PromptQuestion &question) {
     if (question.identifier != "question" || question.execution != "execution" || question.choices != std::vector<string>{"Yes"})
       throw std::invalid_argument("Answer Test Prompt: Retain the Host Question and Choices");
-    return dokime::PromptAnswer{"Yes"};
+    return dokime::PromptAnswer{.choice = "Yes"};
   });
   answered.get();
   client.close();

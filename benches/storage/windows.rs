@@ -34,7 +34,7 @@ use super::publication::{Fixture, settings};
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{PromptAction, Setting, SettingKind};
+use dokime::{Setting, SettingKind};
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_runtime::{HostSettings, PluginProcess, SchedulerClock, services};
 use prost::Message;
@@ -152,12 +152,6 @@ pub fn serve() -> Result<()> {
         identifier: "windows".into(),
         label: "Windows".into(),
         records: vec![Produced::record().into()],
-        prompts: [("ready", "Ready"), ("captured", "Captured")]
-            .map(|(id, label)| Prompt {
-                actions: vec![PromptAction::new("0", "Continue")],
-                ..Prompt::new(id, label, "Continue the Measurement?")
-            })
-            .into(),
         parameters: TemplateParameters::of::<Capture>(),
         steps: vec![Step {
             identifier: "capture".into(),
@@ -236,13 +230,13 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
                         for _ in 0..measured {
                             let host = HostSettings { clock: source(), ..settings() };
                             let fixture = Fixture::new(host, plugin.endpoint(), "storage.windows.windows", rows as usize).await;
-                            fixture.prompt("ready").await;
+                            fixture.prompt("Ready").await;
                             let started = Instant::now();
-                            fixture.release("ready").await;
-                            fixture.prompt("captured").await;
+                            fixture.release("Ready").await;
+                            fixture.prompt("Captured").await;
                             let taken = started.elapsed();
                             elapsed += taken;
-                            fixture.release("captured").await;
+                            fixture.release("Captured").await;
                             let completed = fixture.cycle.wait().await.unwrap();
                             let execution = &completed.executions[0];
                             // The Real Clock Also Samples While the Ready Prompt Waits, So Its Rate Counts Every Stored Sample.
@@ -312,15 +306,7 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
 /* === Private Functions === */
 
 async fn capture(context: &Context, period: Duration) -> Result<()> {
-    context
-        .prompt(
-            Prompt {
-                actions: vec![PromptAction::new("0", "Continue")],
-                ..Prompt::new("ready", "Ready", "Continue the Measurement?")
-            },
-            &[],
-        )
-        .await?;
+    context.ask("Ready", &["Continue"]).await?;
     let rows = context.parameters::<Capture>()?.rows;
     // A Controlled Sleep Settles After Every Window Due by Its End, So It Stores Every Requested Sample.
     let span = period.checked_mul(u32::try_from(rows).map_err(|_| Error::Invalid("Capture: Too Many Samples".into()))?);
@@ -329,15 +315,7 @@ async fn capture(context: &Context, period: Duration) -> Result<()> {
     let rows = ANSWERED.swap(0, Ordering::SeqCst);
     let unscoped = UNSCOPED.swap(0, Ordering::SeqCst);
     context.record(Produced { rows, unscoped }).await?;
-    context
-        .prompt(
-            Prompt {
-                actions: vec![PromptAction::new("0", "Continue")],
-                ..Prompt::new("captured", "Captured", "Continue the Measurement?")
-            },
-            &[],
-        )
-        .await?;
+    context.ask("Captured", &["Continue"]).await?;
     Ok(())
 }
 

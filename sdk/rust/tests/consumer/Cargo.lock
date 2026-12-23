@@ -840,7 +840,6 @@ dependencies = [
  "prost",
  "prost-reflect",
  "prost-types",
- "regex",
  "semver",
  "serde",
  "serde_json",

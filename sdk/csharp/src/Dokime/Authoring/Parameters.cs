@@ -55,6 +55,11 @@ public sealed class ParameterAttribute(string label) : Attribute
   {
     get; set;
   }
+  /// <summary>In a <see cref="Prompt"/>, a nullable field that opens blank and must be answered.</summary>
+  public bool Required
+  {
+    get; set;
+  }
   /// <summary>The media types a file may have; empty accepts any.</summary>
   public string[] MediaTypes { get; set; } = [];
 }
@@ -71,20 +76,21 @@ public abstract class Parameters
       member.Property.SetValue(this, member.Swept[0]);
   }
 
-  internal static IEnumerable<Parameter> Declare(System.Type type)
+  internal static IEnumerable<Parameter> Declare(System.Type type) => Declare((Parameters)Activator.CreateInstance(type)!);
+
+  private protected static IEnumerable<Parameter> Declare(Parameters defaults)
   {
-    var defaults = Activator.CreateInstance(type)!;
     var names = new HashSet<string>(StringComparer.Ordinal);
-    foreach (var member in ParameterMember.Of(type))
+    foreach (var member in ParameterMember.Of(defaults.GetType()))
       yield return names.Add(member.Identifier) ? member.Declare(defaults)
         : throw new ArgumentException($"Declare Parameter {member.Label}: State Another Identifier; {member.Identifier} Is Already Used");
   }
 
-  internal static Parameters Read(System.Type type, TestCase testCase, bool execution)
+  internal static Parameters Read(System.Type type, IReadOnlyDictionary<string, Value> values, bool execution)
   {
     var result = (Parameters)Activator.CreateInstance(type)!;
     foreach (var member in ParameterMember.Of(type))
-      member.Read(result, testCase.Parameters.GetValueOrDefault(member.Identifier), execution);
+      member.Read(result, values.GetValueOrDefault(member.Identifier), execution);
     return result;
   }
 
@@ -156,14 +162,19 @@ internal sealed class ParameterMember
 
   internal Parameter Declare(object defaults)
   {
+    var form = defaults is Prompt;
     var type = Types[kind.Type].Type;
+    if (form && (Swept.Count > 0 || type is ValueType.File or ValueType.Datetime))
+      throw Refuse("Ask for One Boolean, Number or Text, or a List of Them");
+    if (attribute.Required && !(form && kind.Nullable))
+      throw Refuse("Use Required Only on a Nullable Field of a Prompt");
     var result = new Parameter
     {
       Metadata = new Metadata { Identifier = Identifier, Label = Label, Description = attribute.Description },
       Type = kind.List ? ValueType.List : type,
       ElementType = kind.List ? type : ValueType.Unspecified,
       Unit = attribute.Unit,
-      Required = !kind.Nullable
+      Required = !kind.Nullable || attribute.Required
     };
     if (Bound(attribute.Min) is { } minimum)
       result.Min = minimum;
@@ -181,7 +192,7 @@ internal sealed class ParameterMember
       result.Expression.Array.Values.Add(Swept.Select(value => new ParameterExpression { Literal = Encode(value) }));
       result.Expansion = new ParameterExpansion { Cartesian = true };
     }
-    else if (Property.GetCustomAttribute<RequiredMemberAttribute>() is null)
+    else if (form || Property.GetCustomAttribute<RequiredMemberAttribute>() is null)
     {
       if (Property.GetValue(defaults) is { } stated)
         result.Expression = new ParameterExpression { Literal = Encode(stated) };

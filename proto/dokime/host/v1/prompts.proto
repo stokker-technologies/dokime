@@ -98,21 +98,23 @@ message PromptsWatchResponse {
 
 // PromptsCreateRequest for Prompts.Create.
 message PromptsCreateRequest {
-  string prompt = 1;
-  string prompt_type = 2;
-  map<string, .dokime.model.v1.Value> values = 3;
+  reserved 2, 3;
 
-  optional .dokime.model.v1.Prompt definition = 4;
+  string prompt = 1;
+  .dokime.model.v1.PromptDefinition definition = 4;
 }
 
 // PromptsCreateResponse for Prompts.Create.
 message PromptsCreateResponse {
+  reserved 2;
+
   string prompt = 1;
-  string action = 2;
   map<string, .dokime.model.v1.Value> values = 3;
   string responder = 4;
   .google.protobuf.Timestamp submitted_at = 5;
+  // False when the operator cancelled.
   bool accepted = 6;
+  string choice = 7;
 }
 
 // === Resources === //
@@ -120,11 +122,9 @@ message PromptsCreateResponse {
 // PromptInstance value owned by this resource.
 message PromptInstance {
   string prompt_id = 1;
-  .dokime.model.v1.Prompt definition = 2;
-  .dokime.host.v1.PromptKind kind = 3;
-  .dokime.model.v1.MapValue values = 4;
-  .dokime.model.v1.EvidenceScope scope = 5;
-  .google.protobuf.Timestamp created_at = 6;
+  .dokime.model.v1.PromptDefinition definition = 2;
+  .dokime.model.v1.EvidenceScope scope = 3;
+  .google.protobuf.Timestamp created_at = 4;
 }
 
 // PromptView value owned by this resource.
@@ -137,21 +137,13 @@ message PromptView {
 // PromptResponse value owned by this resource.
 message PromptResponse {
   string prompt_id = 1;
-  string action = 2;
+  // The picked choice; empty for a form.
+  string choice = 2;
   string responder = 3;
   .google.protobuf.Timestamp submitted_at = 4;
   .dokime.model.v1.MapValue values = 5;
+  // False when the operator cancelled.
   bool accepted = 6;
 }
 
 // === Enums === //
-
-// PromptKind choices.
-enum PromptKind {
-  PROMPT_KIND_UNSPECIFIED = 0;
-  PROMPT_KIND_CONFIRMATION = 1;
-  PROMPT_KIND_FORM = 2;
-  PROMPT_KIND_CHOICE = 3;
-  PROMPT_KIND_STATUS = 4;
-  PROMPT_KIND_VERIFICATION = 5;
-}

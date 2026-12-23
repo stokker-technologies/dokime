@@ -277,6 +277,9 @@ message Diagnostic {
   string location = 3;
   repeated string span_trace = 4;
   string backtrace = 5;
+  // What kind of failure it was and its code, for a program to act on; the message never names them.
+  .harmos.model.v1.Classification classification = 6;
+  string code = 7;
 }
 
 // ExecutionBinding value owned by this resource.
@@ -414,6 +417,9 @@ message ExecutionCriterion {
   optional string message = 5;
   // What the criterion judged, in its own order; none when it answered pass or fail alone.
   repeated .dokime.host.v1.JudgedCheck checks = 6;
+  // What kind of failure ended the evaluation and its code, for a program to act on.
+  .harmos.model.v1.Classification classification = 7;
+  string code = 8;
 }
 
 // JudgedCheck value owned by this resource.

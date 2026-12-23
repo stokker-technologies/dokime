@@ -23,7 +23,6 @@ mod types;
 
 pub use crate::follow::{BinaryObserver, Bytes, Line, LogHits, LogMatch, TextObserver};
 pub use crate::operation::Handler;
-pub use crate::prompt::{Prompt, Question};
 pub use crate::rows::{Named, Record, RecordType, Row, Stream};
 pub use crate::stream::{Observer, ObserverType, Producer, Rows, Schedule, Streams, WindowObserver};
 pub use crate::suite::Suite;
@@ -65,7 +64,7 @@ use crate::template::{Names, validate_names};
 use crate::testing::Selected;
 pub use crate::traceability::Traceability;
 use crate::{Declarations, Error, Lane, Metadata, Result, Value};
-use crate::{PromptDefinitions, RecordContracts, StreamContracts, Suites};
+use crate::{RecordContracts, StreamContracts, Suites};
 use crate::{Setting, SettingDeclaration};
 use crate::{authoring, client, configuration, follow};
 
@@ -402,7 +401,6 @@ impl Assembled {
             return Err(Error::Invalid(format!("Test Template: Declare Exactly One Template {template}")));
         }
         let template = selected.remove(0);
-        let prompts = template.prompts.clone();
         let names = Arc::new(self.assembly.names);
         let template = template.parts(&self.assembly.identifier, &names)?;
         let mut samplers = self.assembly.samplers;
@@ -413,7 +411,6 @@ impl Assembled {
             names,
             plugin: self.assembly.identifier,
             template,
-            prompts,
             requirements: self.assembly.requirements,
             state: self.assembly.state,
             samplers,
@@ -486,30 +483,13 @@ impl Assembled {
         for lane in lanes {
             inner = inner.lane(lane);
         }
-        let mut prompts = Vec::new();
-        for suite in &suites {
-            for template in &suite.templates {
-                prompts.extend(template.prompts.iter().cloned());
-            }
-        }
         validate_names(
             suites.iter().filter_map(|suite| suite.definition.metadata.as_ref().map(|metadata| metadata.identifier.as_str())),
             "Suite",
         )?;
         validate_names(suites.iter().flat_map(|suite| suite.templates.iter().map(|template| template.identifier())), "Template")?;
         validate_names(records.iter().map(|record| record.metadata().identifier.as_str()), "Record")?;
-        validate_names(
-            prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())),
-            "Prompt",
-        )?;
         validate_names(settings.iter().map(|setting| setting.name.as_str()), "Setting")?;
-        for prompt in &prompts {
-            validate_names(
-                prompt.fields.iter().map(|field| field.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str())),
-                "Prompt Field",
-            )?;
-            validate_names(prompt.actions.iter().map(|action| action.identifier.as_str()), "Prompt Action")?;
-        }
         validate_names(secrets.iter().map(|secret| secret.identifier), "Secret")?;
         let invalid = |secret: &&Secret| secret.default.is_some_and(|value| value.is_empty() || value.contains('\0'));
         if let Some(Secret { identifier, .. }) = secrets.iter().find(invalid) {
@@ -556,9 +536,6 @@ impl Assembled {
         if !records.is_empty() {
             let records = records.into_iter().map(|record| record.contract).collect();
             inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(RecordContracts { records }))))?;
-        }
-        if !prompts.is_empty() {
-            inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(PromptDefinitions { prompts }))))?;
         }
         if !settings.is_empty() {
             inner = inner.register(|registrar| registrar.register(SettingsDeclarations { values: settings }))?;

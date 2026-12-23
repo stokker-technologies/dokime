@@ -20,8 +20,8 @@
 // Third Party Imports
 
 // Local Imports
-use dokime_client_internal::{PromptInstance, PromptsAnswersCreateOptions, PromptsGetOptions, PromptsListOptions};
-use dokime_presentation::cycle;
+use dokime_client_internal::{PromptsAnswersCreateOptions, PromptsGetOptions, PromptsListOptions};
+use dokime_protocol::model::{MapValue, Null, Value, ValueList, value::Kind};
 
 /* === Constants === */
 
@@ -42,8 +42,14 @@ pub(crate) struct Args {
     #[arg(long, help = "Prompt Identifier; Defaults to the Execution's Pending Prompt")]
     prompt: Option<String>,
 
-    #[arg(long, help = "Label or Identifier of the Chosen Action, Such as Yes")]
-    action: String,
+    #[arg(long, help = "Label of the Chosen Answer When the Prompt Offers Choices")]
+    choice: Option<String>,
+
+    #[arg(long = "value", value_name = "NAME=VALUE", value_parser = value, help = "Answer One Field; the Others Keep the Value the Form Opened With")]
+    values: Vec<(String, Value)>,
+
+    #[arg(long, conflicts_with_all = ["choice", "values"], help = "Cancel the Prompt, Which Fails the Step Unless It Handles That")]
+    cancel: bool,
 
     #[arg(long, help = "Print the Result as JSON")]
     json: bool,
@@ -86,28 +92,51 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
         }
     }
     .ok_or("Answer Prompt: Missing Prompt Identity")?;
-    let action = action(&prompt, &args.action)?;
-    let accepted = !cycle::withdraws(&action);
+    let choices = prompt.definition.map(|definition| definition.choices).unwrap_or_default();
+    let chosen = choice(&choices, args.choice.unwrap_or_default());
     let options = PromptsAnswersCreateOptions {
         context: settings.context()?,
         request_id: Some(settings.request_id(args.request_id)?),
     };
-    let value = client.prompts.answers.create_with(prompt.prompt_id, action, Default::default(), accepted, options).await?;
+    let values = MapValue {
+        values: args.values.into_iter().collect(),
+    };
+    let value = client.prompts.answers.create_with(prompt.prompt_id, chosen, values, !args.cancel, options).await?;
     crate::output::print(&value, args.json)
 }
 
 /* === Private Functions === */
 
-/// An Exact Identifier Wins; Otherwise the Label an Operator Reads, in Any Case, Names the Action.
-fn action(prompt: &PromptInstance, chosen: &str) -> crate::Result<String> {
-    let actions = prompt.definition.as_ref().map(|definition| definition.actions.as_slice()).unwrap_or_default();
-    let found = actions
-        .iter()
-        .find(|action| action.identifier == chosen)
-        .or_else(|| actions.iter().find(|action| action.label.eq_ignore_ascii_case(chosen)));
-    found.map(|action| action.identifier.clone()).ok_or_else(|| {
-        let labels: Vec<_> = actions.iter().map(|action| action.label.as_str()).collect();
-        crate::error::Error::Invalid(format!("Choose One of {}", labels.join(", ")))
+/// The offered choice an operator named in any case; the host refuses a name that fits none or several.
+fn choice(offered: &[String], chosen: String) -> String {
+    let named: Vec<_> = offered.iter().filter(|offered| offered.to_lowercase() == chosen.to_lowercase()).collect();
+    match named[..] {
+        [only] => only.clone(),
+        _ => chosen,
+    }
+}
+
+/// Read `count=3`, `passed=true`, `loads=[1, 2]` or `note=Any Text`.
+fn value(argument: &str) -> Result<(String, Value), String> {
+    let (name, text) = argument.split_once('=').ok_or("Write the Answer as NAME=VALUE")?;
+    let read = serde_json::from_str(text).ok().and_then(scalar).unwrap_or_else(|| Kind::Text(text.into()));
+    Ok((name.into(), Value { kind: Some(read) }))
+}
+
+fn scalar(json: serde_json::Value) -> Option<Kind> {
+    Some(match json {
+        serde_json::Value::Null => Kind::Null(Null {}),
+        serde_json::Value::Bool(value) => Kind::Boolean(value),
+        serde_json::Value::Number(value) => value
+            .as_i64()
+            .map(Kind::Integer)
+            .or_else(|| value.as_u64().map(Kind::UnsignedInteger))
+            .or_else(|| value.as_f64().map(Kind::Number))?,
+        serde_json::Value::String(value) => Kind::Text(value),
+        serde_json::Value::Array(values) => Kind::List(ValueList {
+            values: values.into_iter().map(|value| Some(Value { kind: Some(scalar(value)?) })).collect::<Option<_>>()?,
+        }),
+        serde_json::Value::Object(_) => return None,
     })
 }
 
@@ -115,27 +144,13 @@ fn action(prompt: &PromptInstance, chosen: &str) -> crate::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::action;
-    use dokime::{Prompt, PromptAction};
-    use dokime_client_internal::PromptInstance;
+    use super::choice;
 
     #[test]
-    fn actions_answer_to_their_label_and_identifier() -> crate::Result<()> {
-        let choice = |identifier: &str, label: &str| PromptAction {
-            identifier: identifier.into(),
-            label: label.into(),
-            ..Default::default()
-        };
-        let prompt = PromptInstance {
-            definition: Some(Prompt {
-                actions: vec![choice("0", "Yes"), choice("1", "No"), choice("2", "0")],
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        assert_eq!(action(&prompt, "no")?, "1");
-        assert_eq!(action(&prompt, "0")?, "0");
-        assert!(action(&prompt, "Maybe").unwrap_err().to_string().ends_with("Yes, No, 0"));
-        Ok(())
+    fn a_choice_answers_in_any_case_unless_case_alone_tells_two_apart() {
+        let offered = ["Yes", "No", "a", "A"].map(str::to_owned);
+        for (chosen, sent) in [("no", "No"), ("A", "A"), ("maybe", "maybe")] {
+            assert_eq!(choice(&offered, chosen.into()), sent);
+        }
     }
 }

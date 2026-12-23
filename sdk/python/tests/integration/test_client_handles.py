@@ -294,7 +294,7 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
                     prompt={
                         "prompt_id": "question",
                         "scope": {"execution_id": "execution"},
-                        "definition": {"message": "Continue?", "actions": [{"identifier": "accept", "label": "Yes"}]},
+                        "definition": {"message": "Continue?", "choices": ["Yes"]},
                     }
                 )
                 try:
@@ -504,7 +504,7 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         await self.prompts_released.wait()
         self.assertEqual(questions, ["question"])
         replies = [request for request in self.trace if isinstance(request, answers_pb2.AnswersCreateRequest)]
-        self.assertEqual([(reply.parent, reply.action, reply.accepted) for reply in replies], [("question", "accept", True)])
+        self.assertEqual([(reply.parent, reply.choice, reply.accepted) for reply in replies], [("question", "Yes", True)])
         self.assertTrue(replies[0].request_id)
 
     async def test_seal_repeats_transient_and_freezing_answers_under_one_identity(self) -> None:

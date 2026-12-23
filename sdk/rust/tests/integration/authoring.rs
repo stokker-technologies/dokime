@@ -243,7 +243,7 @@ async fn author_serve_materialize_and_execute_a_thermal_suite() -> TestResult {
         question.call,
         PromptsCreateResponse {
             prompt: prompt.prompt,
-            action: prompt.definition.unwrap().actions[0].identifier.clone(),
+            choice: prompt.definition.unwrap().choices[0].clone(),
             accepted: true,
             ..Default::default()
         },

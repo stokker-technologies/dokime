@@ -29,12 +29,10 @@ use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::host::ExecutionOutcomeCounts;
 use dokime_protocol::host::ExecutionSummary;
 use dokime_protocol::host::PromptsCreateRequest;
-use dokime_protocol::host::evidence::CapturedRecord;
-use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::evidence::TelemetrySample;
 use dokime_protocol::model::EvidenceScope;
 use dokime_protocol::model::Null;
-use dokime_protocol::model::Prompt;
+use dokime_protocol::model::PromptDefinition;
 use dokime_protocol::model::Value as ProductValue;
 use dokime_protocol::model::value::Kind;
 use dokime_storage::Evidence;
@@ -159,22 +157,25 @@ pub(crate) fn execution_scope(scope: Option<&dokime_protocol::model::EvidenceSco
         .filter(|identifier| !identifier.is_empty())
         .ok_or_else(|| Error::Invalid("Read Requires an Execution Identifier".into()))
 }
-pub(crate) fn prompt_definition(snapshot: &ExecutionSnapshot, question: &PromptsCreateRequest) -> Result<Prompt> {
+pub(crate) fn prompt_definition(snapshot: &ExecutionSnapshot, question: &PromptsCreateRequest) -> Result<PromptDefinition> {
+    /// The Questions Templates Once Listed Up Front; Runs Recorded Then Name Theirs Instead of Carrying It.
+    #[derive(Clone, PartialEq, prost::Message)]
+    struct Listed {
+        #[prost(message, repeated, tag = "1")]
+        prompts: Vec<PromptDefinition>,
+    }
     if let Some(definition) = &question.definition {
         return Ok(definition.clone());
     }
     let catalog = h::Declarations::decode(snapshot.execution.catalog.as_slice())?;
-    for section in catalog.sections {
-        if section.r#type != "dokime.model.v1.PromptDefinitions" {
-            continue;
-        }
-        for prompt in dokime_protocol::model::PromptDefinitions::decode(section.payload.as_slice())?.prompts {
-            if prompt.metadata.as_ref().is_some_and(|metadata| metadata.identifier == question.prompt_type) {
-                return Ok(prompt);
-            }
+    for section in catalog.sections.iter().filter(|section| section.r#type == "dokime.model.v1.PromptDefinitions") {
+        let listed = Listed::decode(section.payload.as_slice())?;
+        let named = |prompt: &PromptDefinition| prompt.metadata.as_ref().is_some_and(|metadata| metadata.identifier == question.prompt);
+        if let Some(prompt) = listed.prompts.into_iter().find(named) {
+            return Ok(prompt);
         }
     }
-    Err(Error::Invalid("Read Prompt Definition: Declare the Prompt in the Frozen Catalog".into()))
+    Ok(PromptDefinition::default())
 }
 pub(crate) fn summary(snapshot: &ExecutionSnapshot, controls: ExecutionControls) -> ExecutionSummary {
     let state = match snapshot.state {
@@ -200,35 +201,6 @@ pub(crate) fn counts<'a>(outcomes: impl IntoIterator<Item = &'a ExecutionOutcome
         declared_count: counts.declared,
         result_status: counts.verdict.map(|verdict| verdict as i32),
     }
-}
-pub(crate) fn records(snapshot: &ExecutionSnapshot, kinds: &[String], step: Option<&str>) -> Result<Vec<CapturedRecord>> {
-    let mut records = Vec::new();
-    for evidence in &snapshot.evidence {
-        let Some(kind) = evidence.kind.strip_prefix("record:") else {
-            continue;
-        };
-        if !kinds.is_empty() && !kinds.iter().any(|selected| selected == kind) {
-            continue;
-        }
-        if !snapshot.step_contains(step.unwrap_or_default(), evidence.position) {
-            continue;
-        }
-        let record = RecordsAppendRequest::decode(evidence.payload.as_slice())?;
-        let mut scope = scope(snapshot);
-        scope.step_id = Some(evidence.step.clone());
-        records.push(CapturedRecord {
-            record_id: format!("{}:{}", snapshot.execution.identifier, evidence.position),
-            sequence: evidence.position,
-            timestamp: record.source_at,
-            received_at: Some(timestamp(evidence.receipt_ns)),
-            record_type: record.kind,
-            payload: record.payload,
-            schema_version: 1,
-            scope: Some(scope),
-            ..Default::default()
-        });
-    }
-    Ok(records)
 }
 /// The Snapshot's Samples, Decoded by Its Execution's Frozen Catalog.
 pub(crate) fn samples(
@@ -345,7 +317,8 @@ pub(crate) fn value(value: &Value) -> ProductValue {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Null, samples};
+    use super::{Kind, Null, prompt_definition, samples};
+    use dokime_protocol::host::PromptsCreateRequest;
     use dokime_storage::{Execution, ExecutionSnapshot, ExecutionState, FrozenCatalog, Sample};
     use harmos_protocol::model::{Declarations, StreamDeclaration};
     use prost::Message;
@@ -413,6 +386,61 @@ mod tests {
         let kinds = read.into_iter().map(|sample| sample.values.unwrap().values["drift"].kind.clone().unwrap()).collect::<Vec<_>>();
         assert_eq!(kinds, [Kind::Null(Null {}), Kind::Number(0.0)]);
     }
+
+    #[test]
+    fn a_run_recorded_with_listed_questions_still_shows_their_text() {
+        // Templates once listed their questions beside a kind and actions; a run then named the one it asked.
+        #[derive(Clone, PartialEq, Message)]
+        struct Action {
+            #[prost(string, tag = "1")]
+            identifier: String,
+        }
+        #[derive(Clone, PartialEq, Message)]
+        struct Question {
+            #[prost(message, optional, tag = "1")]
+            metadata: Option<dokime_protocol::model::Metadata>,
+            #[prost(string, tag = "2")]
+            message: String,
+            #[prost(message, repeated, tag = "4")]
+            actions: Vec<Action>,
+        }
+        #[derive(Clone, PartialEq, Message)]
+        struct Questions {
+            #[prost(message, repeated, tag = "1")]
+            prompts: Vec<Question>,
+        }
+        let questions = Questions {
+            prompts: vec![Question {
+                metadata: Some(dokime_protocol::model::Metadata {
+                    identifier: "bench.door".into(),
+                    ..Default::default()
+                }),
+                message: "Is the Door Closed?".into(),
+                actions: vec![Action { identifier: "0".into() }],
+            }],
+        };
+        let catalog = Declarations {
+            sections: vec![harmos_protocol::model::Section {
+                r#type: "dokime.model.v1.PromptDefinitions".into(),
+                payload: questions.encode_to_vec(),
+            }],
+            ..Default::default()
+        };
+        let snapshot = ExecutionSnapshot {
+            execution: Execution {
+                catalog: catalog.encode_to_vec(),
+                ..Default::default()
+            },
+            state: ExecutionState::Open,
+            evidence: Vec::new(),
+            samples: Vec::new(),
+            seal: Vec::new(),
+        };
+        let asked = |prompt: &str| PromptsCreateRequest { prompt: prompt.into(), definition: None };
+        assert_eq!(prompt_definition(&snapshot, &asked("bench.door")).unwrap().message, "Is the Door Closed?");
+        assert_eq!(prompt_definition(&snapshot, &asked("bench.lost")).unwrap(), Default::default());
+    }
+
     #[test]
     fn empty_selections_answer_empty_but_still_require_frozen_descriptors() {
         let snapshot = ExecutionSnapshot {

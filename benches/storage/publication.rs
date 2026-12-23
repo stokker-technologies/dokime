@@ -34,7 +34,6 @@ use criterion::{Criterion, SamplingMode};
 use tokio::runtime::Runtime;
 
 // Local Imports
-use dokime::PromptAction;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
@@ -109,7 +108,6 @@ pub(super) struct Fixture {
     pub root: tempfile::TempDir,
     pub cycle: Cycle,
     pub execution: String,
-    template: String,
 }
 
 /* === Enums === */
@@ -185,26 +183,16 @@ impl Fixture {
         let origin = host.materialize(&plugin, template, parameters).await.unwrap();
         let cycle = host.start_cycle(vec![origin], "").await.unwrap();
         let execution = cycle.executions[0].clone();
-        Self {
-            host,
-            root,
-            cycle,
-            execution,
-            template: template.into(),
-        }
+        Self { host, root, cycle, execution }
     }
 
     pub(super) async fn prompt(&self, name: &str) -> PromptsCreateRequest {
         let mut changed = self.host.changes();
         loop {
             changed.borrow_and_update();
-            if let Some((_, prompt)) = self
-                .host
-                .pending_prompts()
-                .unwrap()
-                .into_iter()
-                .find(|(execution, prompt)| execution == &self.execution && prompt.prompt == format!("{}.{name}", self.template))
-            {
+            if let Some((_, prompt)) = self.host.pending_prompts().unwrap().into_iter().find(|(execution, prompt)| {
+                execution == &self.execution && prompt.definition.as_ref().is_some_and(|asked| asked.message == name)
+            }) {
                 return prompt;
             }
             changed.changed().await.expect("Await Benchmark Prompt: Host Remains Open");
@@ -218,7 +206,7 @@ impl Fixture {
                 &self.execution,
                 PromptsCreateResponse {
                     prompt: prompt.prompt,
-                    action: "0".into(),
+                    choice: "Continue".into(),
                     accepted: true,
                     ..Default::default()
                 },
@@ -230,12 +218,6 @@ impl Fixture {
 /* === Public Functions === */
 
 pub fn serve() -> Result<()> {
-    let prompts = || {
-        ["ready", "captured"].map(|id| Prompt {
-            actions: vec![PromptAction::new("0", "Continue")],
-            ..Prompt::new(id, if id == "ready" { "Ready" } else { "Captured" }, "Continue the Measurement?")
-        })
-    };
     let initialize = || {
         Some(Handler::new(async |context: &Context| {
             context.set(Observed::default());
@@ -246,7 +228,6 @@ pub fn serve() -> Result<()> {
         identifier: "capture".into(),
         label: "Capture".into(),
         records: vec![Produced::record().into()],
-        prompts: prompts().into(),
         parameters: TemplateParameters::of::<Capture>(),
         initialize: initialize(),
         steps: vec![Step::new("Capture", capture)],
@@ -257,7 +238,6 @@ pub fn serve() -> Result<()> {
         identifier: "export".into(),
         label: "Export".into(),
         records: vec![Produced::record().into()],
-        prompts: prompts().into(),
         parameters: TemplateParameters::of::<Capture>(),
         initialize: initialize(),
         steps: vec![Step::new("Capture", capture)],
@@ -296,12 +276,12 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
                 let mut elapsed = Duration::ZERO;
                 for _ in 0..iterations {
                     let fixture = Fixture::new(settings(), plugin.endpoint(), "storage.benchmark.capture", 1024).await;
-                    fixture.prompt("ready").await;
+                    fixture.prompt("Ready").await;
                     let started = Instant::now();
-                    fixture.release("ready").await;
-                    fixture.prompt("captured").await;
+                    fixture.release("Ready").await;
+                    fixture.prompt("Captured").await;
                     elapsed += started.elapsed();
-                    fixture.release("captured").await;
+                    fixture.release("Captured").await;
                     let completed = fixture.cycle.wait().await.unwrap();
                     assert_eq!(completed.executions[0].samples.len(), 1024, "Prepare Runtime Publication: Retain Every Sample");
                     fixture.host.shutdown().await.unwrap();
@@ -323,10 +303,10 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
                 let mut elapsed = Duration::ZERO;
                 for _ in 0..iterations {
                     let fixture = Fixture::new(settings(), plugin.endpoint(), "storage.benchmark.capture", 65536).await;
-                    fixture.release("ready").await;
-                    fixture.prompt("captured").await;
+                    fixture.release("Ready").await;
+                    fixture.prompt("Captured").await;
                     let started = Instant::now();
-                    fixture.release("captured").await;
+                    fixture.release("Captured").await;
                     let completed = fixture.cycle.wait().await.unwrap();
                     fixture.host.shutdown().await.unwrap();
                     elapsed += started.elapsed();
@@ -349,9 +329,9 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
                 }
                 let plugin = plugin.as_ref().unwrap();
                 let fixture = Fixture::new(settings(), plugin.endpoint(), "storage.benchmark.export", 16384).await;
-                fixture.release("ready").await;
-                fixture.release("captured").await;
-                let Fixture { host, root, cycle, execution, .. } = fixture;
+                fixture.release("Ready").await;
+                fixture.release("Captured").await;
+                let Fixture { host, root, cycle, execution } = fixture;
                 let completed = cycle.wait().await.unwrap();
                 assert_eq!(completed.executions[0].samples.len(), 16384, "Prepare Runtime Archive: Retain Every Sample");
                 host.shutdown().await.unwrap();
@@ -458,30 +438,14 @@ pub(super) fn settings() -> HostSettings {
 }
 
 async fn capture(context: &Context) -> Result<()> {
-    context
-        .prompt(
-            Prompt {
-                actions: vec![PromptAction::new("0", "Continue")],
-                ..Prompt::new("ready", "Ready", "Continue the Measurement?")
-            },
-            &[],
-        )
-        .await?;
+    context.ask("Ready", &["Continue"]).await?;
     let rows = context.parameters::<Capture>()?.rows;
     let observed = context.get::<Observed>()?;
     // A Controlled Sleep Settles After Every Window Due by Its End.
     context.sleep(Duration::from_millis(rows.saturating_sub(observed.count.load(Ordering::SeqCst)))).await?;
     assert_eq!(observed.count.load(Ordering::SeqCst), rows, "Publish Runtime Samples: Retain the Requested Row Count");
     context.record(Produced { rows }).await?;
-    context
-        .prompt(
-            Prompt {
-                actions: vec![PromptAction::new("0", "Continue")],
-                ..Prompt::new("captured", "Captured", "Continue the Measurement?")
-            },
-            &[],
-        )
-        .await?;
+    context.ask("Captured", &["Continue"]).await?;
     Ok(())
 }
 

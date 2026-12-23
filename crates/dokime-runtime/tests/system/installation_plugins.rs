@@ -426,7 +426,7 @@ fn prepared_installer_layout_lists_and_runs_its_shipped_template() -> Result<(),
                 if frame.phase == "prompt" {
                     let pending = client.prompts.list(execution.clone(), true).await?;
                     let prompt = pending.prompts[0].prompt.as_ref().unwrap().prompt_id.clone();
-                    client.prompts.answers.create(prompt, "0", MapValue::default(), true).await?;
+                    client.prompts.answers.create(prompt, "Yes", MapValue::default(), true).await?;
                 }
                 sealed |= frame.sealed;
             }

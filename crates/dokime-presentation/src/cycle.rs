@@ -11,7 +11,7 @@
 use crate::{format, quantity::Quantity};
 use dokime_protocol::{
     host::{execution_outcome::Attribution, *},
-    model::{FileValue, Parameter, Termination, Value, value::Kind},
+    model::{FileValue, Parameter, PromptDefinition, Termination, Value, value::Kind},
 };
 use prost_types::Timestamp;
 use std::collections::{BTreeSet, HashMap};
@@ -129,10 +129,6 @@ pub fn rows<'a>(cases: &'a [CaseSummary], executions: &'a [ExecutionSummary]) ->
         })
     }
     rows
-}
-/// Whether a prompt action declines to answer, so the question's fields stay unchecked.
-pub fn withdraws(action: &str) -> bool {
-    matches!(action, "abort" | "cancel")
 }
 pub fn cases(count: u64) -> String {
     format!("{count} Case{}", if count == 1 { "" } else { "s" })
@@ -481,6 +477,22 @@ pub fn parameter_row(key: &str, label: &str, u: &str, v: &Value, def: Option<&Pa
 /// A parameter's name and unit symbol, as it declares them; one that declares no label shows its identifier in title case.
 pub fn declared(key: &str, label: &str, unit: &str) -> (String, String) {
     (if label.trim().is_empty() { format::title(key) } else { label.to_owned() }, format::symbol(unit))
+}
+
+/// How a prompt was answered, and each of its fields as answered with the field's unit.
+pub fn answered(prompt: &PromptDefinition, response: &PromptResponse) -> (String, Vec<(String, Quantity)>) {
+    let outcome = match response.choice.as_str() {
+        _ if !response.accepted => "Cancelled",
+        "" => "Submitted",
+        choice => choice,
+    };
+    let given = |field: &Parameter| {
+        let metadata = field.metadata.as_ref()?;
+        let value = response.values.as_ref()?.values.get(&metadata.identifier)?;
+        let (label, unit) = declared(&metadata.identifier, &metadata.label, &field.unit);
+        Some((label, Quantity::of(value, &unit)))
+    };
+    (outcome.to_owned(), prompt.fields.iter().filter_map(given).collect())
 }
 
 #[cfg(test)]

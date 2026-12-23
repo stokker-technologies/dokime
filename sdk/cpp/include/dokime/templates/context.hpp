@@ -55,6 +55,11 @@ struct Environment {
   std::uint32_t backend_pid;
   bool in_step;
 };
+/// The operator cancelled a prompt; the step fails, without another attempt, unless it catches this.
+class PromptCancelled : public harmos::OperationError {
+public:
+  explicit PromptCancelled(const std::string &label);
+};
 class Context;
 struct Template;
 struct HostRoot;
@@ -174,9 +179,18 @@ public:
   void document(const documents::Card &part, std::string section = {});
   Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream");
   Environment environment();
-  std::string prompt(std::string text, std::vector<std::string> choices = {});
-  std::string prompt(Prompt definition);
-  std::string prompt(const PromptDeclaration &declaration);
+  /// Opens a form with the values it holds and returns it as submitted; `description` replaces the form's own. Throws
+  /// `PromptCancelled` when the operator cancels it.
+  template <detail::Form P> P prompt(const P &form, std::optional<std::string> description = {}) {
+    auto declared = P::definition();
+    if (description)
+      declared.description = std::move(*description);
+    if (!declared.identifier)
+      declared.identifier = build_identifier(detail::type_name<P>());
+    return ParametersCodec<P>::read(submit(declared, ParametersCodec<P>::ask(form)), true);
+  }
+  /// Asks a question and returns the choice taken, empty without choices. Throws `PromptCancelled` when the operator cancels it.
+  std::string prompt(const std::string &question, const std::vector<std::string> &choices = {});
   /// Writes samples this step already holds to a stream its template lists and no observer feeds, as in
   /// `context.sample(waveform, {.interval = 1us})`; `stream` names one `Waveform::named(...)` returned. A long call is sent in
   /// parts; one that is cut short keeps the samples already accepted.
@@ -308,7 +322,8 @@ private:
   std::string item_;
   std::shared_ptr<detail::Resources> resources_;
   std::shared_ptr<const detail::Bindings> bindings_;
-  std::string ask(Prompt definition, std::string identity, std::string prompt_type);
+  detail::Values submit(const Prompt &form, const std::vector<dokime::detail::payloads::Parameter> &fields);
+  dokime::plugin::PromptsCreateResponse ask(dokime::detail::payloads::PromptDefinition definition);
 };
 } // namespace dokime::templates
 

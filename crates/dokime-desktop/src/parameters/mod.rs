@@ -66,12 +66,7 @@ impl Editor {
                 if let Some((_, hint)) = format::expansion(p) {
                     hints.push(hint.into())
                 }
-                match (p.min, p.max) {
-                    (Some(min), Some(max)) => hints.push(format!("{min} – {max}")),
-                    (Some(min), None) => hints.push(format!("≥ {min}")),
-                    (None, Some(max)) => hints.push(format!("≤ {max}")),
-                    (None, None) => {}
-                }
+                hints.extend(limits(p));
                 let hint = SharedString::from(hints.join(" · "));
                 let raw = input.read(cx).value().trim().to_lowercase();
                 let reset = (!raw.is_empty()).then(|| {
@@ -244,7 +239,17 @@ pub(crate) fn label(p: &Parameter) -> String {
     declared(p).0
 }
 
-fn parse(p: &Parameter, raw: &str) -> Option<Vec<Value>> {
+/// The numbers a parameter accepts.
+pub(crate) fn limits(p: &Parameter) -> Option<String> {
+    match (p.min, p.max) {
+        (Some(min), Some(max)) => Some(format!("{min} – {max}")),
+        (Some(min), None) => Some(format!("≥ {min}")),
+        (None, Some(max)) => Some(format!("≤ {max}")),
+        (None, None) => None,
+    }
+}
+
+pub(crate) fn parse(p: &Parameter, raw: &str) -> Option<Vec<Value>> {
     let list = p.r#type() == ValueType::List;
     let ty = if list { p.element_type() } else { p.r#type() };
     let numeric = matches!(ty, ValueType::Integer | ValueType::UnsignedInteger | ValueType::Number);

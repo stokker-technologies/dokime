@@ -105,14 +105,29 @@ struct Scalar {
                std::chrono::sys_time<std::chrono::nanoseconds>, File, std::vector<Scalar>>
       value;
 };
+/// One field of a form; `value` is what it opened with, `std::monostate` while it is blank.
+struct PromptField {
+  std::string name;
+  std::string label;
+  std::string unit;
+  Scalar value;
+  std::vector<Scalar> choices;
+  bool required = false;
+};
+/// A question with `choices`, or a form with `fields`.
 struct PromptQuestion {
   std::string identifier;
+  std::string label;
   std::string text;
   std::vector<std::string> choices;
+  std::vector<PromptField> fields;
   std::string execution;
 };
+/// The `choice` taken, the `values` of a form by field name, or `cancelled`. A field left out keeps its value.
 struct PromptAnswer {
-  std::string choice;
+  std::string choice{};
+  std::map<std::string, Scalar> values{};
+  bool cancelled = false;
 };
 template <class T> struct RecordRow {
   std::string identifier;

@@ -16,13 +16,19 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::HashMap;
 
 // Third Party Imports
 
 // Local Imports
-use crate::{AnswerRule, EvidenceCondition, Metadata, PromptAction, PromptArchetype, PromptField, wire::model};
+use crate::wire::host::PromptsCreateResponse;
+use crate::wire::model::{ParameterExpression, PromptDefinition, parameter_expression, value};
+use crate::{Classification, Error, Metadata, Parameters, Result};
 
 /* === Constants === */
+
+/// The Code of the Error a Cancelled Prompt Raises.
+pub const PROMPT_CANCELLED: &str = "prompt_cancelled";
 
 /* === Macros === */
 
@@ -30,95 +36,67 @@ use crate::{AnswerRule, EvidenceCondition, Metadata, PromptAction, PromptArchety
 
 /* === Structs === */
 
-/// An operator prompt; compose it with `..Prompt::new(identifier, label, message)`.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Prompt {
-    pub identifier: String,
-    pub label: String,
-    pub message: String,
-    pub archetype: PromptArchetype,
-    pub fields: Vec<PromptField>,
-    pub actions: Vec<PromptAction>,
-    pub rules: Vec<AnswerRule>,
-    pub condition: Option<EvidenceCondition>,
-}
-
-/// A prompt as asked during an execution: a declared template prompt, or an ad hoc question.
-#[derive(Clone)]
-pub struct Question {
-    pub(crate) definition: model::Prompt,
-    pub(crate) declared: bool,
-}
-
 /* === Enums === */
 
 /* === Traits === */
 
+/// A form for the operator, declared by `#[derive(dokime::Prompt)]`; `ctx.prompt(Inspection { .. }, None)` opens it with
+/// these values and returns the ones submitted.
+pub trait Prompt: Parameters {
+    #[doc(hidden)]
+    const IDENTIFIER: Option<&'static str>;
+    #[doc(hidden)]
+    const LABEL: &'static str;
+    #[doc(hidden)]
+    const DESCRIPTION: &'static str;
+}
+
 /* === Implementations === */
 
-impl Prompt {
-    pub fn of<H: Fn() -> Self>(_: H, label: impl Into<String>, message: impl Into<String>) -> Self {
-        Self::new(crate::authoring::code_name::<H>(false), label, message)
-    }
-
-    pub fn new(identifier: impl Into<String>, label: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            identifier: identifier.into(),
-            label: label.into(),
-            message: message.into(),
-            ..Self::default()
-        }
-    }
-}
-
-impl From<Prompt> for model::Prompt {
-    fn from(prompt: Prompt) -> Self {
-        Self {
-            metadata: Some(Metadata {
-                identifier: prompt.identifier,
-                label: prompt.label,
-                ..Default::default()
-            }),
-            message: prompt.message,
-            archetype: prompt.archetype as i32,
-            fields: prompt.fields,
-            actions: prompt.actions,
-            rules: prompt.rules,
-            condition: prompt.condition,
-            ..Default::default()
-        }
-    }
-}
-
-impl From<Prompt> for Question {
-    fn from(prompt: Prompt) -> Self {
-        Self {
-            definition: prompt.into(),
-            declared: true,
-        }
-    }
-}
-
-impl From<&Prompt> for Question {
-    fn from(prompt: &Prompt) -> Self {
-        prompt.clone().into()
-    }
-}
-
-impl From<&str> for Question {
-    fn from(text: &str) -> Self {
-        let prompt = Prompt {
-            archetype: PromptArchetype::Choice,
-            actions: vec![PromptAction::new("0", "OK")],
-            ..Prompt::new("question", text, text)
-        };
-        Self {
-            definition: prompt.into(),
-            declared: false,
-        }
-    }
-}
-
 /* === Public Functions === */
+
+/// The Form as the Host Shows It, Opening With the Values `prompt` Holds.
+pub(crate) fn form<P: Prompt>(prompt: P, description: Option<&str>) -> PromptDefinition {
+    let mut values = HashMap::new();
+    prompt.write(&mut values);
+    let mut fields = P::declare();
+    for field in &mut fields {
+        let stated = field.metadata.as_ref().and_then(|metadata| values.remove(&metadata.identifier));
+        let stated = stated.filter(|stated| !matches!(stated.kind, None | Some(value::Kind::Null(_))));
+        field.expression = stated.map(|stated| ParameterExpression {
+            kind: Some(parameter_expression::Kind::Literal(stated)),
+        });
+    }
+    let identifier = P::IDENTIFIER.map_or_else(|| crate::authoring::code_name::<P>(true), Into::into);
+    PromptDefinition {
+        metadata: Some(Metadata::new(identifier, P::LABEL)),
+        message: description.unwrap_or(P::DESCRIPTION).into(),
+        fields,
+        ..Default::default()
+    }
+}
+
+/// A Question and the Choices That Answer It.
+pub(crate) fn question(text: &str, choices: &[&str]) -> PromptDefinition {
+    PromptDefinition {
+        metadata: Some(Metadata::new("question", text)),
+        message: text.into(),
+        choices: choices.iter().map(|choice| (*choice).into()).collect(),
+        ..Default::default()
+    }
+}
+
+/// The Answer the Operator Gave, or the Error a Cancelled Prompt Raises.
+pub(crate) fn answered(label: &str, answer: PromptsCreateResponse) -> Result<PromptsCreateResponse> {
+    if answer.accepted {
+        return Ok(answer);
+    }
+    Err(Error::failure(
+        Classification::Permanent,
+        PROMPT_CANCELLED,
+        format!("Prompt {label}: The Operator Cancelled It"),
+        "Run the Step Again to Answer It",
+    ))
+}
 
 /* === Private Functions === */

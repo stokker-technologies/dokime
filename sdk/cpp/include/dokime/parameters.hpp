@@ -89,7 +89,8 @@ template <class V> struct ParameterOptions {
   std::optional<std::uint32_t> max_items{};
   /// The media types a file may have; empty accepts any.
   std::vector<std::string> media_types{};
-  /// Leaves the template without a default, so every case must state one.
+  /// Leaves the template without a default, so every case must state one; in a `Prompt`, a `std::optional` field that opens blank
+  /// and must be answered.
   bool required = false;
 };
 
@@ -154,6 +155,7 @@ public:
           *target.mutable_expression()->mutable_literal() = stated;
       }
     };
+    result.required_ = options.required;
     result.write_ = [](const Parameter &self, const void *parameters) -> std::optional<Value> {
       const auto &value = static_cast<const P *>(parameters)->*Member;
       if constexpr (std::is_same_v<V, File> && !Kind::list) {
@@ -259,7 +261,33 @@ private:
   std::function<void(const Parameter &, const void *, dokime::detail::payloads::Parameter &)> default_;
   std::optional<Value> (*write_)(const Parameter &, const void *) = nullptr;
   void (*read_)(const Parameter &, void *, const Value *, bool) = nullptr;
+  bool required_ = false;
 };
+
+/// A form for the operator, its fields declared like parameters; `ctx.prompt(Inspection{.note = previous})` opens it with the
+/// values given and returns the values submitted.
+///
+///     struct Inspection {
+///       std::string note;
+///       std::optional<double> supply;
+///       static Prompt definition() {
+///         return {.label = "Charger Inspection",
+///                 .fields = {Parameter::of<&Inspection::note>("Note"),
+///                            Parameter::of<&Inspection::supply>("Supply Voltage", {.unit = "V", .required = true})}};
+///       }
+///     };
+struct Prompt {
+  std::string label;
+  std::string description{};
+  std::vector<Parameter> fields{};
+  std::optional<std::string> identifier{};
+};
+namespace detail {
+template <class T>
+concept Form = requires {
+  { T::definition() } -> std::same_as<Prompt>;
+};
+} // namespace detail
 
 /// What a template without parameters takes.
 struct NoParameters {
@@ -272,7 +300,11 @@ struct NoParameters {
 template <class P> struct ParametersCodec {
   static const std::vector<Parameter> &members() {
     static const auto value = [] {
-      auto members = P::definition();
+      std::vector<Parameter> members;
+      if constexpr (detail::Form<P>)
+        members = P::definition().fields;
+      else
+        members = P::definition();
       detail::list_every_member(detail::type_name<P>(), detail::count_members<P>(), members.size());
       return members;
     }();
@@ -287,6 +319,22 @@ template <class P> struct ParametersCodec {
         throw member.refuse("State Another Identifier; " + member.identifier() + " Is Already Used");
       result.push_back(member.declaration_);
       member.default_(member, &defaults, result.back());
+    }
+    return result;
+  }
+  /// The fields of a form, each opening with the value it holds.
+  static std::vector<dokime::detail::payloads::Parameter> ask(const P &form) {
+    std::vector<dokime::detail::payloads::Parameter> result;
+    for (const auto &member : members()) {
+      auto field = member.declaration_;
+      if (field.has_expression() || field.type() == VALUE_TYPE_FILE || field.type() == VALUE_TYPE_DATETIME)
+        throw member.refuse("Ask for One Boolean, Number or Text, or a List of Them");
+      if (member.required_ && field.required())
+        throw member.refuse("Use required in a Prompt Only on a std::optional Field");
+      field.set_required(field.required() || member.required_);
+      if (const auto value = member.write_(member, &form); value && !value->has_null())
+        *field.mutable_expression()->mutable_literal() = *value;
+      result.push_back(std::move(field));
     }
     return result;
   }

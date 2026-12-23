@@ -131,7 +131,7 @@ fn assistant_runs_a_test() -> Result<(), Box<dyn Error>> {
             let summary = loop {
                 let open = assistant.call("prompts_list", json!({"execution_id": execution, "pending_only": true})).await??;
                 if let Some(prompt) = open["prompts"].get(0) {
-                    let answer = json!({"parent": prompt["prompt"]["prompt_id"], "action": "0", "accepted": true});
+                    let answer = json!({"parent": prompt["prompt"]["prompt_id"], "choice": "Yes", "accepted": true});
                     assistant.call("prompts_answers_create", answer).await??;
                 }
                 let read = assistant.call("executions_get", json!({"name": execution})).await??;

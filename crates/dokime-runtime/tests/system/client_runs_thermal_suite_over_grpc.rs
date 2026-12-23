@@ -213,7 +213,7 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
             let pending = client.prompts.list(execution_id.clone(), true).await?;
             let prompt_id = pending.prompts[0].prompt.as_ref().unwrap().prompt_id.clone();
             assert_eq!(client.prompts.get(prompt_id.clone()).await?.prompt.unwrap().prompt.unwrap().prompt_id, prompt_id);
-            client.prompts.answers.create(prompt_id, "0", MapValue::default(), true).await?;
+            client.prompts.answers.create(prompt_id, "Yes", MapValue::default(), true).await?;
             let mut terminal = None;
             while let Some(frame) = progress.next().await? {
                 terminal = Some(frame);
@@ -439,7 +439,7 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                 assert!(running.controls.unwrap().running);
                 let pending = client.prompts.list(id.clone(), true).await?;
                 let prompt = pending.prompts[0].prompt.as_ref().unwrap().prompt_id.clone();
-                client.prompts.answers.create(prompt, if closed { "0" } else { "1" }, MapValue::default(), true).await?;
+                client.prompts.answers.create(prompt, if closed { "Yes" } else { "No" }, MapValue::default(), true).await?;
                 watches.push(progress);
             }
             for mut progress in watches {

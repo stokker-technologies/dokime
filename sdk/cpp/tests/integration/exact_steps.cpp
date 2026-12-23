@@ -182,6 +182,31 @@ TEST_CASE("Steps Sharing a Method Keep Their Own Arguments and Evidence") {
                                 {"missing", "Materialize Step Measure: Pass the Arguments Its Method Takes"},
                                 {"repeated", "Materialize Step Channel 2: Give It an identifier No Other"}})
     REQUIRE_THROWS_WITH(materialize(host, choice), ContainsSubstring(refusal));
+
+  // A Form Opens With the Values Given, Returns the Ones Submitted, and Fails Its Step When Cancelled.
+  test_case = materialize(host, "inspection");
+  bool accepted = true;
+  host.child = [&](const harmos::plugin::v1::ChildRequest &child) -> string {
+    REQUIRE(child.operation() == "dokime.host.v1.Prompts/Create");
+    const auto request = harmos::plugin::decode<dokime::host::v1::PromptsCreateRequest>(child.payload());
+    const auto &form = request.definition();
+    REQUIRE(request.prompt() == "channels.sweep.channels.inspection");
+    REQUIRE(form.message() == "Look at the Indicator");
+    REQUIRE((form.fields(0).expression().literal().text() == "Steady" && !form.fields(2).expression().literal().boolean()));
+    REQUIRE((form.fields(1).required() && !form.fields(1).has_expression() && form.fields(1).unit() == "V"));
+    dokime::host::v1::PromptsCreateResponse response;
+    response.set_accepted(accepted);
+    (*response.mutable_values())["note"].set_text("Steady");
+    (*response.mutable_values())["supply"].set_number(12.5);
+    (*response.mutable_values())["passed"].set_boolean(true);
+    return response.SerializeAsString();
+  };
+  auto inspect = run<StepsExecuteRequest>(test_case);
+  inspect.set_step(test_case.steps(0).metadata().identifier());
+  host.invoke<StepsExecuteResponse>(test_case.steps(0).operation(), inspect, "run");
+  accepted = false;
+  REQUIRE_THROWS_WITH(host.invoke<StepsExecuteResponse>(test_case.steps(0).operation(), inspect, "run"),
+                      ContainsSubstring("Prompt Charger Inspection: The Operator Cancelled It"));
   host.stop();
 }
 

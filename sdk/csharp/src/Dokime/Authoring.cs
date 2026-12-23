@@ -48,40 +48,6 @@ public sealed record Check(string Label, object Value)
 /// <summary>A case as the host freezes it, with what runs each step and criterion by identifier.</summary>
 internal sealed record BoundCase(TestCase Message, IReadOnlyDictionary<string, Func<Context, object?>> Steps, IReadOnlyDictionary<string, Func<Context, object?>> Criteria);
 
-public sealed class PromptDeclaration
-{
-  public PromptDeclaration(string text, string[]? choices = null, string? identifier = null, string label = "")
-  {
-    Identifier = identifier;
-    Definition = new Prompt
-    {
-      Message = text,
-      Archetype = PromptArchetype.Choice,
-      Metadata = new Metadata { Label = label.Length == 0 ? text : label },
-    };
-    var actions = choices is { Length: > 0 } ? choices : ["OK"];
-    if (actions.Distinct(StringComparer.Ordinal).Count() != actions.Length)
-      throw new ArgumentException("Declare Prompt: Supply Distinct Choice Labels");
-    foreach (var (choice, index) in actions.Select((choice, index) => (choice, index)))
-      Definition.Actions.Add(new PromptAction { Identifier = index.ToString(CultureInfo.InvariantCulture), Label = choice });
-  }
-
-  public PromptDeclaration(Prompt definition, string? identifier = null)
-  {
-    Definition = definition.Clone();
-    Identifier = identifier ?? (definition.Metadata?.Identifier is { Length: > 0 } identity ? identity : null);
-  }
-
-  public string? Identifier
-  {
-    get;
-  }
-  internal Prompt Definition
-  {
-    get;
-  }
-}
-
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class StepAttribute(string label) : Dokime.Operations.PolicyAttribute
 {
@@ -128,12 +94,10 @@ internal static class Identifiers
 internal sealed class Template
 {
   private readonly System.Type author;
-  private readonly Dictionary<object, string> prompts = [];
 
   internal Template(System.Type type, string suite)
   {
     author = type;
-    OwnerSuite = suite;
     var instance = Create();
     Observers = instance.Observers;
     // Every Sampling Period Opens Its Own Instance, So the List Must Create Them.
@@ -164,14 +128,6 @@ internal sealed class Template
         Criteria.Add(new Member(Name(method.Name, criterion.Identifier), criterion.Label, method, criterion.Resolve(type)?.ToWire(), criterion.ReplaySafe));
       }
     }
-    foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public))
-      if (field.GetValue(instance) is PromptDeclaration prompt)
-      {
-        Prompts.Add(prompt);
-        var identity = Name(field.Name, prompt.Identifier);
-        prompts.Add(prompt, identity);
-        prompts.TryAdd(field, identity);
-      }
 
     string Name(string name, string? stated)
     {
@@ -180,10 +136,6 @@ internal sealed class Template
     }
   }
 
-  internal string OwnerSuite
-  {
-    get;
-  }
   internal TestCaseTemplate Definition
   {
     get;
@@ -214,7 +166,6 @@ internal sealed class Template
   }
   internal List<Member> Steps { get; } = [];
   internal List<Member> Criteria { get; } = [];
-  internal List<PromptDeclaration> Prompts { get; } = [];
 
   internal TestTemplate Create() => (TestTemplate)Activator.CreateInstance(author)!;
 
@@ -274,17 +225,6 @@ internal sealed class Template
 
   /// <summary>The steps a method runs, for <see cref="FrozenCase.Step"/>.</summary>
   internal string? Operation(Delegate handler) => Steps.Find(item => item.Method.MethodHandle == handler.Method.MethodHandle)?.Identifier;
-
-  /// <summary>The identifier of one of this template's own prompts.</summary>
-  internal string Resolve(PromptDeclaration declaration, object? instance = null)
-  {
-    if (prompts.TryGetValue(declaration, out var identity))
-      return identity;
-    // A Prompt Held in an Instance Field Belongs to the Instance That Asks It.
-    var field = author.GetFields(BindingFlags.Instance | BindingFlags.Public).FirstOrDefault(field => instance is not null && ReferenceEquals(field.GetValue(instance), declaration));
-    return field is not null && prompts.TryGetValue(field, out identity) ? identity
-      : throw new ArgumentException("Resolve Declaration: Supply a Member of This Template");
-  }
 
   /// <summary>Binds the arguments a case states to the parameters its method takes after the context.</summary>
   private static Func<Context, object?> Call(string action, MethodInfo method, Dictionary<string, object?> arguments)

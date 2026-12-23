@@ -24,6 +24,8 @@ use std::sync::{
 // Third Party Imports
 use async_trait::async_trait;
 use harmos_protocol::host::PluginEntry;
+use harmos_protocol::model::Failure;
+use prost::Message;
 
 // Local Imports
 use crate::host::Context;
@@ -89,10 +91,13 @@ impl Resources {
         self.store.require_run_open(execution).map_err(|error| Error::Invalid(format!("{action}: {error}")))?;
         Ok(())
     }
-    /// Record That `scope` Failed as `<scope>:failure` Evidence Carrying Its Reason.
+    /// Record That `scope` Failed as `<scope>:failure` Evidence Carrying Its Reason, and What Kind of Failure Caused It,
+    /// When Known, as `<scope>:cause`.
     ///
     /// Every failure entry names why it failed; a cause that renders empty still names what failed.
-    pub fn failure(&self, scope: &str, reason: &dyn std::fmt::Display) -> impl Future<Output = Result<u64>> + Send + '_ {
+    pub fn failure(
+        &self, scope: &str, reason: &dyn std::fmt::Display, cause: Option<&Failure>,
+    ) -> impl Future<Output = Result<()>> + Send + '_ {
         let reason = reason.to_string();
         let reason = if reason.trim().is_empty() {
             tracing::warn!(execution = %self.execution, scope, "Failed Without a Reported Cause");
@@ -103,8 +108,24 @@ impl Resources {
         } else {
             reason
         };
-        let kind = format!("{scope}:failure");
-        async move { self.evidence(&kind, reason.into_bytes(), None).await }
+        // The Reason Is for People; Its Kind and Code Are Kept Beside It, Not in It.
+        let cause = cause.map(|cause| Failure {
+            classification: cause.classification,
+            code: cause.code.clone(),
+            operation: cause.operation.clone(),
+            plugin: cause.plugin.clone(),
+            ..Default::default()
+        });
+        let (classification, code) = cause.as_ref().map_or(("", ""), |cause| (cause.classification().as_str_name(), &cause.code));
+        tracing::warn!(execution = %self.execution, step = %self.step, scope, classification, code, "Failed: {reason}");
+        let kinds = [format!("{scope}:failure"), format!("{scope}:cause")];
+        async move {
+            self.evidence(&kinds[0], reason.into_bytes(), None).await?;
+            if let Some(cause) = cause {
+                self.evidence(&kinds[1], cause.encode_to_vec(), None).await?;
+            }
+            Ok(())
+        }
     }
     pub async fn evidence(&self, kind: &str, payload: Vec<u8>, source_ns: Option<i64>) -> Result<u64> {
         self.check_scope(&self.execution)?;

@@ -119,7 +119,7 @@ class Parameter[T]:
     def __get__(self, instance: object | None, owner: type) -> Self | T:
         if instance is None:
             return self
-        values = cast(Parameters, instance)._values
+        values = cast(Fields, instance)._values
         if self.name in values:
             return cast(T, values[self.name])
         return cast(T, None) if self.default is _REQUIRED else self.default
@@ -202,23 +202,26 @@ class Parameter[T]:
         return message
 
 
-@dataclass_transform(kw_only_default=True, frozen_default=True, field_specifiers=(Parameter,))
-class Parameters:
-    """A Template's Parameters, Declared Once: One Value Is One Case, as in `SweepParameters(loads=[0.0, 1.0], nominal=12.0)`."""
+class Fields:
+    """Named Values a Class Declares With Parameter: a Template's Parameters or a Prompt's Fields."""
 
-    __dataclass_transform__: ClassVar[dict[str, object]]
     _parameters: ClassVar[Mapping[str, Parameter[Any]]] = MappingProxyType({})
+    _what: ClassVar[str] = ""
+    _taken: ClassVar[frozenset[str]] = frozenset()
 
-    def __init_subclass__(cls) -> None:
+    def __init_subclass__(cls, *, what: str = "") -> None:
         super().__init_subclass__()
-        where = f"Declare Parameters {cls.__name__}"
+        if what:
+            cls._what, cls._taken = what, frozenset(dir(cls))
+            return
+        where = f"Declare {cls._what} {cls.__name__}"
         own = {name: value for name, value in vars(cls).items() if isinstance(value, Parameter)}
         for name in inspect.get_annotations(cls):
             if name not in own:
                 raise TypeError(f'{where}: Write {name} as {name}: Parameter[...] = Parameter("Label")')
         hints = get_type_hints(cls) if own else {}
         for name, value in own.items():
-            if name.startswith("_") or hasattr(Parameters, name):
+            if name.startswith("_") or name in cls._taken:
                 raise ValueError(f"{where}: Rename the Parameter {name}; the Class Uses That Name")
             if get_origin(hints.get(name)) is not Parameter:
                 raise TypeError(f'{where}: Annotate {name} With Its Type, as in {name}: Parameter[float] = Parameter("{value.label}")')
@@ -230,10 +233,6 @@ class Parameters:
         unknown = [name for name in values if name not in self._parameters]
         if unknown:
             raise TypeError(f"{where}: Remove {', '.join(unknown)}; Its Parameters Are {', '.join(self._parameters) or 'None'}")
-        missing = [name for name, item in self._parameters.items() if name not in values and item.default is _REQUIRED]
-        if missing:
-            raise TypeError(f"{where}: Give a Value for {', '.join(missing)}")
-        # Only Stated Values Travel; the Host Fills the Rest From the Registered Template.
         checked = {name: self._parameters[name]._checked(value, where) for name, value in values.items()}
         object.__setattr__(self, "_values", checked)
 
@@ -249,13 +248,27 @@ class Parameters:
 
     @classmethod
     def _holding(cls, values: Mapping[str, Scalar]) -> Self:
-        """The Values the Host Resolved for One Case."""
+        """The Values the Host Resolved."""
         self = object.__new__(cls)
         object.__setattr__(self, "_values", dict(values))
         return self
 
     def _stated(self) -> dict[str, Value]:
         return {name: self._parameters[name]._encoded(value) for name, value in self._values.items()}
+
+
+@dataclass_transform(kw_only_default=True, frozen_default=True, field_specifiers=(Parameter,))
+class Parameters(Fields, what="Parameters"):
+    """A Template's Parameters, Declared Once: One Value Is One Case, as in `SweepParameters(loads=[0.0, 1.0], nominal=12.0)`."""
+
+    __dataclass_transform__: ClassVar[dict[str, object]]
+
+    def __init__(self, **values: Any) -> None:  # noqa: ANN401  # Type checkers read each parameter's own type.
+        # Only Stated Values Travel; the Host Fills the Rest From the Registered Template.
+        super().__init__(**values)
+        missing = [name for name, item in self._parameters.items() if name not in values and item.default is _REQUIRED]
+        if missing:
+            raise TypeError(f"Build {type(self).__name__}: Give a Value for {', '.join(missing)}")
 
 
 # === Public Functions === #

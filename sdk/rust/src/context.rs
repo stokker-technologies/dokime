@@ -41,16 +41,18 @@ use crate::operation::FutureResult;
 use crate::operations::{Secret, SettingType};
 use crate::plugin::{
     HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceNotesCreateOptions, HostEvidenceTraceabilityGetOptions,
-    HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Question, StepSelector,
+    HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, StepSelector,
 };
 use crate::resource;
 use crate::template::{Names, Procedure, SelectedStep};
-use crate::templates::{DocumentPart, Environment, PromptAnswer, RecordRow, SampleTimes, TraceabilitySetOptions};
+use crate::templates::{DocumentPart, Environment, RecordRow, SampleTimes, TraceabilitySetOptions};
 use crate::wire::host::EvidenceStatisticsRequest;
+use crate::wire::host::PromptsCreateResponse;
 use crate::wire::host::evidence::{
     CapturedRecordSelection, LogsAppendRequest, RecordsAppendRequest, RecordsListRequest, SamplesAppendRequest, SamplesCountRequest,
 };
-use crate::{AnnotationOwner, NoteWritable, OperatorNote, PromptAction};
+use crate::wire::model::PromptDefinition;
+use crate::{AnnotationOwner, NoteWritable, OperatorNote};
 use crate::{
     ArtifactMetadata,
     transfers::{self, Uploads},
@@ -61,7 +63,7 @@ use crate::{
     data_expression, payload,
     rows::{Named, Record, Stream},
 };
-use crate::{Error, Parameters, Result, requests, requests::Wire};
+use crate::{Error, Parameters, Prompt, Result, prompt, requests, requests::Wire};
 use crate::{
     EvidenceScope, ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, RecordsListResponse, Severity, TraceabilityEntry, Value,
 };
@@ -472,32 +474,6 @@ impl Context {
         T::from_setting(value).ok_or_else(|| Error::Invalid(format!("Read Setting {name}: Save the Declared Type in the Plugin Settings")))
     }
 
-    pub async fn prompt_answer(&self, prompt: impl Into<Question>, values: HashMap<String, Value>) -> Result<PromptAnswer> {
-        let prompt = prompt.into();
-        let mut definition = prompt.definition;
-        let metadata = definition.metadata.as_mut().expect("Prompt Metadata");
-        metadata.identifier = self.resolve(&metadata.identifier)?;
-        let identifier = metadata.identifier.clone();
-        let answer = self
-            .host()
-            .prompts
-            .create_with(
-                identifier.clone(),
-                if prompt.declared { identifier } else { String::new() },
-                values,
-                HostPromptsCreateOptions {
-                    definition: if prompt.declared { None } else { Some(definition) },
-                    ..Default::default()
-                },
-            )
-            .await?;
-        Ok(PromptAnswer {
-            accepted: answer.accepted,
-            action: answer.action,
-            values: answer.values,
-        })
-    }
-
     // Records Belong to the Plugin; Steps, Criteria and Prompts Belong to the Template.
     fn resolve_record<T: Record>(&self, record: &Named<T>) -> Result<String> {
         let undeclared = || Error::Invalid(format!("Find Record {}: List It in the records of a Template or Observer", record.label()));
@@ -536,39 +512,27 @@ impl Context {
         }
     }
 
-    pub async fn prompt(&self, question: impl Into<Question>, choices: &[&str]) -> Result<String> {
-        let mut prompt = question.into();
-        if choices.iter().collect::<HashSet<_>>().len() != choices.len() {
-            return Err(Error::Invalid("Create Prompt: Supply Distinct Operator Choice Labels".into()));
-        }
-        if !choices.is_empty() {
-            prompt.definition.actions.clear();
-            for (index, label) in choices.iter().enumerate() {
-                prompt.definition.actions.push(PromptAction::new(index.to_string(), *label));
-            }
-        }
-        let mut definition = prompt.definition.clone();
+    /// Open a form and return what the operator submits, as in `ctx.prompt(Inspection { note, ..Default::default() }, None)`.
+    ///
+    /// The form opens with the values given here. A `description` replaces the declared one. Cancelling it is an error
+    /// whose code is [`PROMPT_CANCELLED`](crate::templates::PROMPT_CANCELLED), which fails the step unless it is handled.
+    pub async fn prompt<P: Prompt>(&self, prompt: P, description: impl Into<Option<&str>>) -> Result<P> {
+        let answer = self.put(prompt::form(prompt, description.into())).await?;
+        P::read(&answer.values)
+    }
+
+    /// Ask a question and return the operator's choice, as in `ctx.ask("Is the Door Closed?", &["Yes", "No"])`; one
+    /// without choices is submitted and returns an empty text. Cancelling is the same error as for [`Context::prompt`].
+    pub async fn ask(&self, question: &str, choices: &[&str]) -> Result<String> {
+        Ok(self.put(prompt::question(question, choices)).await?.choice)
+    }
+
+    async fn put(&self, mut definition: PromptDefinition) -> Result<PromptsCreateResponse> {
         let metadata = definition.metadata.as_mut().expect("Prompt Metadata");
         metadata.identifier = self.resolve(&metadata.identifier)?;
-        let identity = metadata.identifier.clone();
-        let options = HostPromptsCreateOptions {
-            definition: Some(definition.clone()),
-            ..Default::default()
-        };
-        let answer = self
-            .host()
-            .prompts
-            .create_with(identity.clone(), if prompt.declared { identity } else { String::new() }, HashMap::new(), options)
-            .await?;
-        if !answer.accepted {
-            return Err(Error::Invalid("Create Prompt: Choose an Accepted Operator Answer".into()));
-        }
-        definition
-            .actions
-            .iter()
-            .find(|action| action.identifier == answer.action)
-            .map(|action| action.label.clone())
-            .ok_or_else(|| Error::Invalid("Read Prompt Answer: Choose One of the Declared Actions".into()))
+        let (identifier, label) = (metadata.identifier.clone(), metadata.label.clone());
+        let answer = self.host().prompts.create(identifier, definition).await?;
+        prompt::answered(&label, answer)
     }
 
     /// Write one record, as in `ctx.record(LoadPoint { load: 1.0, voltage: 11.98 })`.

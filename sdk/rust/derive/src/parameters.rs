@@ -49,6 +49,15 @@ struct Stated {
     min_items: Option<Expr>,
     max_items: Option<Expr>,
     media_types: Vec<Expr>,
+    required: bool,
+}
+
+/// What a Form States About Itself.
+#[derive(Default)]
+struct Form {
+    identifier: Option<String>,
+    label: Option<String>,
+    description: String,
 }
 
 /* === Enums === */
@@ -82,11 +91,12 @@ impl Stated {
             "max" => self.max = Some(meta.value()?.parse()?),
             "min_items" => self.min_items = Some(meta.value()?.parse()?),
             "max_items" => self.max_items = Some(meta.value()?.parse()?),
+            "required" => self.required = true,
             "media_types" => self.media_types = elements(meta.value()?.parse()?)?,
             _ => {
-                return Err(
-                    meta.error("Expected label, unit, default, sweep, choices, min, max, min_items, max_items, media_types or flatten")
-                );
+                return Err(meta.error(
+                    "Expected label, unit, default, sweep, choices, min, max, min_items, max_items, media_types, required or flatten",
+                ));
             }
         }
         Ok(())
@@ -97,10 +107,47 @@ impl Stated {
 
 /// Implements `Parameters`, and `Default` for a Struct Whose Every Parameter Has a Default or Is Optional.
 pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
-    let (name, sdk) = (&input.ident, sdk_path(input)?);
     if let Some(attr) = input.attrs.iter().find(|attr| attr.path().is_ident("dokime")) {
         return Err(syn::Error::new_spanned(attr, "Remove This Attribute: Only a Parameter's Own Field Takes One"));
     }
+    fields(input, false)
+}
+
+/// Implements `Prompt` Beside What a Parameters Struct Gets.
+pub fn prompt(input: &DeriveInput) -> syn::Result<TokenStream> {
+    let (name, sdk) = (&input.ident, sdk_path(input)?);
+    let mut form = Form::default();
+    for attr in input.attrs.iter().filter(|attr| attr.path().is_ident("dokime")) {
+        attr.parse_nested_meta(|meta| {
+            match meta.path.get_ident().map(ToString::to_string).unwrap_or_default().as_str() {
+                "identifier" => form.identifier = Some(text(&meta)?),
+                "label" => form.label = Some(text(&meta)?),
+                "description" => form.description = text(&meta)?,
+                _ => return Err(meta.error("Expected identifier, label or description")),
+            }
+            Ok(())
+        })?;
+    }
+    let label = form
+        .label
+        .filter(|label| !label.trim().is_empty())
+        .ok_or_else(|| syn::Error::new_spanned(name, format!("Give {name} a Label, as in #[dokime(label = \"Charger Inspection\")]")))?;
+    let identifier = form.identifier.map_or_else(|| quote!(None), |identifier| quote!(Some(#identifier)));
+    let (declared, description) = (fields(input, true)?, form.description);
+    Ok(quote! {
+        #declared
+        impl #sdk::Prompt for #name {
+            const IDENTIFIER: Option<&'static str> = #identifier;
+            const LABEL: &'static str = #label;
+            const DESCRIPTION: &'static str = #description;
+        }
+    })
+}
+
+/* === Private Functions === */
+
+fn fields(input: &DeriveInput, form: bool) -> syn::Result<TokenStream> {
+    let (name, sdk) = (&input.ident, sdk_path(input)?);
     let Data::Struct(data) = &input.data else {
         return Err(syn::Error::new_spanned(input, "Parameters Require a Struct"));
     };
@@ -112,6 +159,12 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     for field in &fields.named {
         let (ident, ty) = (field.ident.as_ref().unwrap(), &field.ty);
         let stated = Stated::parse(field)?;
+        if form && (stated.sweep.is_some() || !stated.media_types.is_empty()) {
+            return Err(syn::Error::new_spanned(field, "Ask for One Value: a Form Takes No sweep or media_types"));
+        }
+        if stated.required && (!form || inner(ty, "Option").is_none()) {
+            return Err(syn::Error::new_spanned(field, "State required on a Form's Option Field, Which Opens Blank and Must Be Answered"));
+        }
         if stated.flatten {
             declared.push(quote!(declared.extend(<#ty as #sdk::Parameters>::declare());));
             read.push(quote!(#ident: <#ty as #sdk::Parameters>::read(values)?));
@@ -161,10 +214,9 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     })
 }
 
-/* === Private Functions === */
-
 fn declaration(sdk: &TokenStream, ty: &Type, identifier: &str, label: &str, stated: &Stated) -> syn::Result<TokenStream> {
     let unit = &stated.unit;
+    let required = stated.required.then(|| quote!(required: true,));
     // An Optional Parameter's Default, Sweep and Choices Are Values of the Type It Wraps, a List's Choices of Its Elements.
     let plain = inner(ty, "Option").unwrap_or(ty);
     let element = inner(plain, "Vec").unwrap_or(plain);
@@ -196,6 +248,7 @@ fn declaration(sdk: &TokenStream, ty: &Type, identifier: &str, label: &str, stat
             media_types: vec![#(#media_types.into()),*],
             expression: #expression,
             expansion: #expansion,
+            #required
             ..#sdk::encoding::parameters::parameter::<#ty>(#identifier, #label)
         });
     })

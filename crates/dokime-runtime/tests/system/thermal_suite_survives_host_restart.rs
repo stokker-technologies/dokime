@@ -94,7 +94,7 @@ fn thermal_suite_survives_host_restart() -> Result<(), Box<dyn Error>> {
                     &execution,
                     PromptsCreateResponse {
                         prompt: prompt.prompt,
-                        action: "0".into(),
+                        choice: "Yes".into(),
                         accepted: true,
                         ..Default::default()
                     },

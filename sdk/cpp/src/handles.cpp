@@ -326,20 +326,34 @@ void Client::on_prompt(std::function<PromptAnswer(const PromptQuestion &)> handl
           }
           if (!handler || view.has_response() || answered.contains(prompt.prompt_id()))
             continue;
-          PromptQuestion question{prompt.prompt_id(), prompt.definition().message(), {}, prompt.scope().execution_id()};
-          for (const auto &action : prompt.definition().actions())
-            question.choices.push_back(action.label());
+          const auto &asked = prompt.definition();
+          PromptQuestion question{.identifier = prompt.prompt_id(),
+                                  .label = asked.metadata().label(),
+                                  .text = asked.message(),
+                                  .choices = {asked.choices().begin(), asked.choices().end()},
+                                  .fields = {},
+                                  .execution = prompt.scope().execution_id()};
+          for (const auto &item : asked.fields()) {
+            PromptField field{.name = item.metadata().identifier(),
+                              .label = item.metadata().label(),
+                              .unit = item.unit(),
+                              .value = {},
+                              .choices = {},
+                              .required = item.required()};
+            if (item.expression().has_literal())
+              field.value = detail::decode_scalar(item.expression().literal());
+            for (const auto &choice : item.choices())
+              field.choices.push_back(detail::decode_scalar(choice));
+            question.fields.push_back(move(field));
+          }
           const auto answer = handler(question);
-          vector<string> actions;
-          for (const auto &action : prompt.definition().actions())
-            if (action.label() == answer.choice)
-              actions.push_back(action.identifier());
-          if (actions.size() != 1)
-            throw invalid_argument("Answer Prompt: Choose One Supplied Choice Label");
+          MapValue values;
+          for (const auto &[name, value] : answer.values)
+            (*values.mutable_values())[name] = detail::encode_scalar(value);
           client::PromptsAnswersCreateOptions responding;
           responding.request_id = detail::mutation_identity({});
           responding.context = state->context();
-          state->transport->prompts.answers.create(prompt.prompt_id(), actions.front(), {}, true, responding);
+          state->transport->prompts.answers.create(prompt.prompt_id(), answer.choice, values, !answer.cancelled, responding);
           answered.insert(prompt.prompt_id());
         }
       }

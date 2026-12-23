@@ -177,6 +177,26 @@ finalize operations with empty payloads. Template lifecycle methods retain their
 execution context. Plugin operations and observers also write records with
 `context.RecordAsync`; outside an execution a record reaches every execution capturing then.
 
+`await context.PromptAsync("Is the Door Closed?", ["Yes", "No"])` asks a question and returns the choice. A form
+derives from `Prompt` and declares its fields like parameters:
+
+```csharp
+public sealed class Inspection : Prompt
+{
+  public override string Label => "Charger Inspection";
+  [Parameter("Note")]
+  public string Note { get; init; } = "";
+  [Parameter("Supply Voltage", Unit = "V", Required = true)]
+  public double? Supply { get; init; }
+}
+
+var inspection = await context.PromptAsync(new Inspection { Note = previous }, "Look at the Indicator");
+```
+
+It opens with the values given and returns the values submitted. A nullable field may stay blank unless it is
+`Required`. Dokime adds Submit and Cancel, and choices take the place of Submit. Cancelling throws
+`PromptCancelledException`, which fails the step without another attempt unless it is caught.
+
 ## Operations and Failures
 
 Use `await context.Operation("example.measure", new { channel = 1 })` for a JSON

@@ -63,7 +63,6 @@ struct PluginDescription : DeclarationDescription {
   std::string version;
   std::vector<SuiteDescription> suites;
   std::vector<RecordDescription> records;
-  std::vector<Prompt> prompts;
   std::vector<OperationDescription> operations;
   std::vector<LaneDeclaration> lanes;
 };
@@ -207,7 +206,6 @@ private:
   harmos::plugin::Plugin compose() const;
   harmos::plugin::Plugin native_;
   detail::payloads::Suites suites_;
-  PromptDefinitions prompts_;
   detail::payloads::RecordContracts records_;
   detail::payloads::StreamContracts streams_;
   detail::payloads::SecretsDeclarations secrets_;

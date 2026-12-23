@@ -48,16 +48,16 @@ use crate::wire::host::{
     PromptsCreateResponse, Statistics,
 };
 use crate::{
-    Classification, Context, Error, ExactNumber, ExecutionProgressValue, Origin, Parameters, PluginRun, Result, Severity, Termination,
+    Classification, Context, Error, ExactNumber, ExecutionProgressValue, Origin, Parameters, PluginRun, Prompt, Result, Severity,
+    Termination,
 };
-use crate::{Value, origin, plugin::Plugin, value};
+use crate::{Value, origin, parameter_expression, plugin::Plugin, value};
 use harmos_protocol::host::{TimeGetRequest, TimeGetResponse, TimeSleepRequest, TimeSleepResponse};
 
 /* === Constants === */
 
 const EXECUTION: &str = "testing";
 const RESPONDER: &str = "dokime.testing";
-const CANCEL: &str = "cancel";
 
 /* === Macros === */
 
@@ -68,7 +68,7 @@ const CANCEL: &str = "cancel";
 /// Run One Template In-Process Against an In-Memory Host With a Controlled Clock.
 ///
 /// Fields left at their defaults run the template's declared parameter defaults, answer every
-/// prompt with its first non-cancel action and start the clock at zero.
+/// question with its first choice, submit every form as it opened and start the clock at zero.
 pub struct Harness {
     pub plugin: Plugin,
     pub template: String,
@@ -109,8 +109,10 @@ pub struct Logged {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prompted {
     pub step: String,
-    pub prompt_type: String,
-    pub action: String,
+    pub prompt: String,
+    /// The choice taken; empty for a submitted form and a cancelled prompt.
+    pub choice: String,
+    pub cancelled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -129,23 +131,16 @@ pub(crate) struct Selected {
     pub state: Arc<dyn Any + Send + Sync>,
     pub names: Arc<Names>,
     pub template: Parts,
-    pub prompts: Vec<crate::wire::model::Prompt>,
     pub requirements: Vec<&'static str>,
     pub samplers: Vec<Sampler>,
     pub written: BTreeMap<String, StreamType>,
 }
 
-/// A scripted answer to one prompt type.
+/// A scripted answer to one prompt, named by its identifier such as `oven.oven.soak.inspection`.
+#[derive(Clone)]
 pub struct Answer {
     pub prompt: String,
-    pub action: String,
-    pub values: HashMap<String, Value>,
-}
-
-#[derive(Clone)]
-struct Reply {
-    action: String,
-    values: HashMap<String, Value>,
+    pub reply: Reply,
 }
 
 #[derive(Clone)]
@@ -170,7 +165,6 @@ struct Memory {
     me: Weak<Memory>,
     execution: Arc<Execution>,
     requirements: Vec<&'static str>,
-    prompts: Vec<crate::wire::model::Prompt>,
     answers: HashMap<String, Reply>,
     observers: Vec<(Sampler, i64)>,
     written: BTreeMap<String, StreamType>,
@@ -193,17 +187,24 @@ struct State {
 
 /* === Enums === */
 
+/// What the operator does with a prompt.
+#[derive(Clone)]
+pub enum Reply {
+    Choose(String),
+    Submit(HashMap<String, Value>),
+    Cancel,
+}
+
 /* === Traits === */
 
 /* === Implementations === */
 
-impl Answer {
-    pub fn new(prompt: impl Into<String>, action: impl Into<String>) -> Self {
-        Self {
-            prompt: prompt.into(),
-            action: action.into(),
-            values: HashMap::new(),
-        }
+impl Reply {
+    /// Submit a form with these values, as in `Reply::of(Inspection { passed: true, ..Default::default() })`.
+    pub fn of(form: impl Prompt) -> Self {
+        let mut values = HashMap::new();
+        form.write(&mut values);
+        Self::Submit(values)
     }
 }
 
@@ -233,25 +234,12 @@ impl Harness {
             state: plugin_state,
             names,
             template,
-            prompts,
             requirements,
             samplers,
             written,
         } = self.plugin.assemble().into_testing(&self.template)?;
         let CaseParameters(overrides) = self.parameters;
-        let answers = self
-            .answers
-            .into_iter()
-            .map(|answer| {
-                (
-                    answer.prompt,
-                    Reply {
-                        action: answer.action,
-                        values: answer.values,
-                    },
-                )
-            })
-            .collect();
+        let answers = self.answers.into_iter().map(|answer| (answer.prompt, answer.reply)).collect();
         let origin_ns = self.start.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(self.start.nanos));
         let Parts {
             definition,
@@ -306,7 +294,6 @@ impl Harness {
             me: me.clone(),
             execution: execution.clone(),
             requirements,
-            prompts,
             answers,
             observers,
             written,
@@ -633,37 +620,57 @@ impl Memory {
             }
             "dokime.host.v1.Prompts/Create" => {
                 let request = PromptsCreateRequest::decode(request.as_slice()).map_err(decode)?;
-                let answer = if let Some(definition) = &request.definition {
-                    let identity = definition.metadata.as_ref().map(|metadata| metadata.identifier.as_str()).unwrap_or_default();
-                    self.answers
-                        .get(identity)
-                        .cloned()
-                        .or_else(|| {
-                            definition.actions.first().map(|action| Reply {
-                                action: action.identifier.clone(),
-                                values: HashMap::new(),
-                            })
-                        })
-                        .ok_or_else(|| Error::Invalid("Answer Prompt: Declare a Choice or Supply an Answer".into()))?
-                } else {
-                    self.respond(&request.prompt_type)?
+                let definition = request.definition.unwrap_or_default();
+                let reply = self.answers.get(&request.prompt).cloned();
+                let reply = reply.unwrap_or_else(|| match definition.choices.first() {
+                    Some(choice) => Reply::Choose(choice.clone()),
+                    None => Reply::Submit(HashMap::new()),
+                });
+                let cancelled = matches!(reply, Reply::Cancel);
+                let (choice, given) = match reply {
+                    Reply::Choose(choice) => (choice, HashMap::new()),
+                    Reply::Submit(given) => (String::new(), given),
+                    Reply::Cancel => Default::default(),
                 };
+                let mut values = HashMap::new();
+                if !cancelled {
+                    if choice.is_empty() != definition.choices.is_empty() || !choice.is_empty() && !definition.choices.contains(&choice) {
+                        return Err(Error::Invalid(format!("Testing Host: Answer Prompt {} With One of Its Choices", request.prompt)));
+                    }
+                    for field in &definition.fields {
+                        let metadata = field.metadata.as_ref().expect("Prompt Field Metadata");
+                        let opened = match field.expression.as_ref().and_then(|expression| expression.kind.as_ref()) {
+                            Some(parameter_expression::Kind::Literal(value)) => Some(value),
+                            _ => None,
+                        };
+                        let value = given.get(&metadata.identifier).or(opened);
+                        let value = value.filter(|value| !matches!(value.kind, None | Some(value::Kind::Null(_))));
+                        if let Some(value) = value {
+                            values.insert(metadata.identifier.clone(), value.clone());
+                        } else if field.required {
+                            let label = &metadata.label;
+                            return Err(Error::Invalid(format!(
+                                "Testing Host: Answer {label} of Prompt {} With Harness::answers",
+                                request.prompt
+                            )));
+                        }
+                    }
+                }
                 let mut state = self.state.lock().map_err(|_| poisoned())?;
                 let step = state.step.clone();
                 state.prompts.push(Prompted {
                     step,
-                    prompt_type: request.prompt_type.clone(),
-                    action: answer.action.clone(),
+                    prompt: request.prompt.clone(),
+                    choice: choice.clone(),
+                    cancelled,
                 });
-                let mut values = request.values;
-                values.extend(answer.values);
                 Ok(PromptsCreateResponse {
                     prompt: request.prompt,
-                    action: answer.action,
+                    choice,
                     values,
                     responder: RESPONDER.into(),
                     submitted_at: Some(timestamp(state.now_ns)),
-                    accepted: true,
+                    accepted: !cancelled,
                 }
                 .encode_to_vec())
             }
@@ -713,22 +720,6 @@ impl Memory {
                 "Exercise This Operation Against a Real Host",
             )),
         }
-    }
-
-    fn respond(&self, prompt_type: &str) -> Result<Reply> {
-        if let Some(answer) = self.answers.get(prompt_type) {
-            return Ok(answer.clone());
-        }
-        self.prompts
-            .iter()
-            .filter(|prompt| prompt.metadata.as_ref().is_some_and(|metadata| metadata.identifier == prompt_type))
-            .flat_map(|prompt| prompt.actions.iter())
-            .find(|action| action.identifier != CANCEL)
-            .map(|action| Reply {
-                action: action.identifier.clone(),
-                values: HashMap::new(),
-            })
-            .ok_or_else(|| Error::Invalid(format!("Testing Host: Answer Prompt {prompt_type} With Harness::answer")))
     }
 
     // Keep a Step's Samples as One Encoded Row Each, Placed and Refused as a Host Would.

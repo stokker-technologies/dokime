@@ -42,6 +42,24 @@ public sealed class Confirmation : Record<Confirmation>
   }
 }
 
+public sealed class Inspection : Prompt
+{
+  public override string Label => "Charger Inspection";
+
+  [Parameter("Note")]
+  public string Note { get; init; } = "";
+  [Parameter("Supply Voltage", Unit = "V", Min = 0, Required = true)]
+  public double? Supply
+  {
+    get; init;
+  }
+  [Parameter("Passed")]
+  public bool Passed
+  {
+    get; init;
+  }
+}
+
 public sealed class ConfirmationTestTemplate : TestTemplate, IAsyncDisposable
 {
   private ExamplePlugin? plugin;
@@ -53,7 +71,8 @@ public sealed class ConfirmationTestTemplate : TestTemplate, IAsyncDisposable
     plugin = (ExamplePlugin)context.Plugin;
     plugin.Reads++;
     var answer = await context.PromptAsync("Continue?", ["Yes", "No"]);
-    await context.RecordAsync(new Confirmation { Accepted = answer == "Yes" });
+    var inspection = await context.PromptAsync(new Inspection { Note = "Steady" }, "Look at the Indicator");
+    await context.RecordAsync(new Confirmation { Accepted = answer == "Yes" && inspection is { Note: "Steady", Supply: 12.5, Passed: true } });
   }
 
   [Criterion("Confirmed")]

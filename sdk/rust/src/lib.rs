@@ -62,7 +62,7 @@ pub use client::{
 };
 pub use client::{PAIRING_BYTES, Pairing, RegisteredPlugin, ResultStatus};
 use context::Context;
-pub use dokime_derive::{Message, Parameters, Record, Stream};
+pub use dokime_derive::{Message, Parameters, Prompt, Record, Stream};
 pub use dokime_protocol::documents;
 pub use exports::*;
 pub use operations::{OperationPolicy, RetryPolicy, Secret, Setting, SettingKind, SettingType};
@@ -70,6 +70,7 @@ pub use parameters::{ParameterType, Parameters};
 pub use payload::Payload;
 
 pub use plugin::Plugin;
+pub use prompt::Prompt;
 pub use rows::{Named, Record, RecordType, Row, RowField, Stream};
 pub use suite::Suite;
 

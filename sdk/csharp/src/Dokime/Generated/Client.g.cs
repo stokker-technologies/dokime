@@ -27,7 +27,6 @@ internal sealed class Client : IDisposable
   public OperationsResource Operations { get; }
   public PlotsResource Plots { get; }
   public PluginsResource Plugins { get; }
-  public PromptDefinitionsResource PromptDefinitions { get; }
   public PromptsResource Prompts { get; }
   public RecordSchemasResource RecordSchemas { get; }
   public ReportsResource Reports { get; }
@@ -52,7 +51,6 @@ internal sealed class Client : IDisposable
     Operations = new OperationsResource(invoker);
     Plots = new PlotsResource(invoker);
     Plugins = new PluginsResource(invoker);
-    PromptDefinitions = new PromptDefinitionsResource(invoker);
     Prompts = new PromptsResource(invoker);
     RecordSchemas = new RecordSchemasResource(invoker);
     Reports = new ReportsResource(invoker);
@@ -2827,63 +2825,6 @@ internal sealed class PluginsSettingsResource
     return response;
   }
 }
-internal sealed class PromptDefinitionsResource
-{
-  private readonly CallInvoker invoker;
-  public PromptDefinitionsResource(CallInvoker invoker)
-  {
-    this.invoker = invoker;
-  }
-  public async Task<global::Dokime.Clients.PromptDefinitionsGetResponse> Get(string name, global::Harmos.ReadCut? at = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.PromptDefinitionsGetRequest
-    {
-      Name = name,
-    };
-    if (at is not null)
-    {
-      request.At = at;
-    }
-    var method = new Method<global::Dokime.Clients.PromptDefinitionsGetRequest, global::Dokime.Clients.PromptDefinitionsGetResponse>(MethodType.Unary, "dokime.host.v1.PromptDefinitions", "Get",
-        Marshallers.Create<global::Dokime.Clients.PromptDefinitionsGetRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PromptDefinitionsGetRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PromptDefinitionsGetResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PromptDefinitionsGetResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PromptDefinitionsGetResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call prompt_definitions.get: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
-  public async Task<global::Dokime.Clients.PromptDefinitionsListResponse> List(global::Harmos.ReadCut? at = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.PromptDefinitionsListRequest
-    {
-    };
-    if (at is not null)
-    {
-      request.At = at;
-    }
-    var method = new Method<global::Dokime.Clients.PromptDefinitionsListRequest, global::Dokime.Clients.PromptDefinitionsListResponse>(MethodType.Unary, "dokime.host.v1.PromptDefinitions", "List",
-        Marshallers.Create<global::Dokime.Clients.PromptDefinitionsListRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PromptDefinitionsListRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PromptDefinitionsListResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PromptDefinitionsListResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PromptDefinitionsListResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call prompt_definitions.list: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
-}
 internal sealed class PromptsResource
 {
   private readonly CallInvoker invoker;
@@ -3011,12 +2952,12 @@ internal sealed class PromptsAnswersResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.PromptsResources.AnswersCreateResponse> Create(string parent, string action, global::Dokime.MapValue values, bool accepted, string? requestId = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.PromptsResources.AnswersCreateResponse> Create(string parent, string choice, global::Dokime.MapValue values, bool accepted, string? requestId = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.PromptsResources.AnswersCreateRequest
     {
       Parent = parent,
-      Action = action,
+      Choice = choice,
       Values = values,
       Accepted = accepted,
       RequestId = requestId ?? Guid.NewGuid().ToString("N"),

@@ -37,15 +37,9 @@ struct Declaration {
   Declaration(std::string name, std::string label = {}, std::optional<std::string> identifier = {})
       : name(std::move(name)), label(std::move(label)), identifier(std::move(identifier)) {}
 };
-struct PromptDeclaration : Declaration {
-  Prompt value;
-  PromptDeclaration(std::string name, std::string text, std::vector<std::string> choices = {}, std::optional<std::string> identifier = {});
-  PromptDeclaration(std::string name, Prompt value, std::optional<std::string> identifier = {});
-};
 namespace detail {
 struct Bindings {
   std::unordered_map<std::shared_ptr<const int>, std::string> identifiers;
-  std::unordered_map<std::shared_ptr<const int>, Prompt> prompts;
   std::string template_id;
 };
 // Compiler Signatures Supply Code Names Until C++ Has Static Reflection.

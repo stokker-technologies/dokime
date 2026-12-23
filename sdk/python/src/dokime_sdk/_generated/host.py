@@ -123,8 +123,7 @@ from dokime_sdk._generated.proto.host.v1.secrets_pb2 import (
 from dokime_sdk._generated.proto.model.v1.documents_pb2 import Card, Section
 from dokime_sdk._generated.proto.model.v1.evidence_pb2 import ArtifactScope, EvidenceScope, Severity, Window
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue
-from dokime_sdk._generated.proto.model.v1.prompts_pb2 import Prompt
-from dokime_sdk._generated.proto.model.v1.scalar_pb2 import Value
+from dokime_sdk._generated.proto.model.v1.prompts_pb2 import PromptDefinition
 from dokime_sdk._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry
 
 if TYPE_CHECKING:
@@ -956,16 +955,8 @@ class HostPromptsResource:
     def __init__(self, context: "Context") -> None:
         self._context = context
 
-    async def create(
-        self,
-        prompt: str,
-        prompt_type: str,
-        values: dict[str, Value],
-        *,
-        definition: Prompt | None = None,
-        policy: OperationPolicy | None = None,
-    ) -> PromptsCreateResponse:
-        request = PromptsCreateRequest(prompt=prompt, prompt_type=prompt_type, values=values, definition=definition)
+    async def create(self, prompt: str, definition: PromptDefinition, *, policy: OperationPolicy | None = None) -> PromptsCreateResponse:
+        request = PromptsCreateRequest(prompt=prompt, definition=definition)
         response = await self._context._call(_PROMPTS_CREATE, request, policy=policy)
         return response
 

@@ -357,11 +357,7 @@ impl Cycle {
                     body.child(div().text_sm().text_color(cx.theme().muted_foreground).child(format!("Waiting · {}", prompts::title(def))))
             } else if let Some(form) = self.forms.get(&p.prompt_id) {
                 open = true;
-                let tone = match def.level() {
-                    dokime_sdk::Severity::Failure => cx.theme().danger,
-                    dokime_sdk::Severity::Warning => cx.theme().warning,
-                    _ => cx.theme().info,
-                };
+                let tone = cx.theme().info;
                 // An accent rule marks the paused prompt without boxing its inputs in a second frame.
                 body = body.child(
                     v_flex()
@@ -387,24 +383,11 @@ impl Cycle {
                 continue;
             }
             let Some(def) = &p.definition else { continue };
-            let action = def
-                .actions
-                .iter()
-                .find(|b| b.identifier == a.action)
-                .map_or(if a.accepted { "Submitted" } else { "Cancelled" }, |b| &b.label);
-            let prompt = SharedString::from(format!("{} · {action}", prompts::title(def)));
-            let fields: Vec<_> = def
-                .fields
-                .iter()
-                .filter_map(|field| {
-                    let m = field.metadata.as_ref()?;
-                    let value = a.values.as_ref()?.values.get(&m.identifier)?;
-                    Some((m.label.clone(), dokime_presentation::quantity::Quantity::of(value, "")))
-                })
-                .collect();
+            let (outcome, fields) = dokime_presentation::cycle::answered(def, a);
+            let prompt = SharedString::from(prompts::title(def));
             if fields.is_empty() {
                 rows.push(Row {
-                    cells: vec![Cell::Text(prompt.clone()), Cell::Text("".into()), Cell::Text("".into())],
+                    cells: vec![Cell::Text(prompt.clone()), Cell::Text("".into()), Cell::Text(outcome.into())],
                     open: None,
                 });
             }

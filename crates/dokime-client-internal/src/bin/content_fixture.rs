@@ -43,7 +43,7 @@ use dokime_protocol::host::files::{
 };
 use dokime_protocol::host::{PromptsCreateRequest, PromptsCreateResponse};
 use dokime_protocol::model::{
-    ExecutionProgressValue, Metadata, Prompt, PromptAction, Step, Suite, Suites, TestCase, TestCaseTemplate, TraceabilityEntry, Value,
+    ExecutionProgressValue, Metadata, PromptDefinition, Step, Suite, Suites, TestCase, TestCaseTemplate, TraceabilityEntry, Value,
     value::Kind,
 };
 use dokime_protocol::plugin::{StepsExecuteRequest, StepsExecuteResponse, TestCasesMaterializeRequest, TestCasesMaterializeResponse};
@@ -271,25 +271,19 @@ async fn revisioned_progress(ctx: &Context) -> Result<()> {
     }
 
     // Await the Operator Before Replacing the Value
-    let definition = Prompt {
+    let definition = PromptDefinition {
         metadata: Some(Metadata {
             identifier: "content.continue".into(),
             label: "Continue".into(),
             ..Default::default()
         }),
         message: "Continue".into(),
-        actions: vec![PromptAction {
-            identifier: "continue".into(),
-            label: "Continue".into(),
-            ..Default::default()
-        }],
+        choices: vec!["Continue".into()],
         ..Default::default()
     };
     let request = PromptsCreateRequest {
         definition: Some(definition),
         prompt: "continue".into(),
-        prompt_type: "content.continue".into(),
-        ..Default::default()
     };
     ctx.operation(Wire(request)).await?;
     let Wire(current) = ctx.operation(Wire(ProgressGetRequest::default())).await?;
@@ -414,25 +408,19 @@ async fn revisioned_traceability(ctx: &Context) -> Result<()> {
     }
 
     // Await the Operator Before Replacing the Whole Entry
-    let definition = Prompt {
+    let definition = PromptDefinition {
         metadata: Some(Metadata {
             identifier: "content.continue".into(),
             label: "Continue".into(),
             ..Default::default()
         }),
         message: "Continue".into(),
-        actions: vec![PromptAction {
-            identifier: "continue".into(),
-            label: "Continue".into(),
-            ..Default::default()
-        }],
+        choices: vec!["Continue".into()],
         ..Default::default()
     };
     let request = PromptsCreateRequest {
         definition: Some(definition),
         prompt: "continue".into(),
-        prompt_type: "content.continue".into(),
-        ..Default::default()
     };
     ctx.operation(Wire(request)).await?;
     let second = TraceabilityEntry {

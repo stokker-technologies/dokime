@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 
 // Third Party Imports
-use harmos_protocol::model::{History, Position};
+use harmos_protocol::model::{Failure, History, Position};
 use prost::Message;
 
 // Local Imports
@@ -74,17 +74,24 @@ pub async fn handle(context: &Context, request: ExecutionsStepsRequest) -> Resul
 pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStepsResponse> {
     let marked = store.evidence_of_kinds(
         &fixed.execution.identifier,
-        &["step:start", "step:end", "step:failure", "step:stopped"],
+        &["step:start", "step:end", "step:failure", "step:cause", "step:stopped"],
         fixed.frontier,
     )?;
     let origin = fixed.execution.origin.as_ref().ok_or_else(|| Error::Invalid("List Execution Steps: Restore Its Frozen Origin".into()))?;
     let case = execution_state::case(origin)?;
     // Keep the first start and the most recent invocation's end and diagnostic.
     let mut marks = HashMap::<&str, (Option<i64>, Option<i64>, Option<&Evidence>)>::new();
+    let mut causes = HashMap::<&str, &Evidence>::new();
     for entry in &marked {
         let mark = marks.entry(entry.step.as_str()).or_default();
         match entry.kind.as_str() {
-            "step:start" => *mark = (mark.0.or(Some(entry.receipt_ns)), None, None),
+            "step:start" => {
+                *mark = (mark.0.or(Some(entry.receipt_ns)), None, None);
+                causes.remove(entry.step.as_str());
+            }
+            "step:cause" => {
+                causes.insert(entry.step.as_str(), entry);
+            }
             "step:end" => mark.1 = Some(entry.receipt_ns),
             "step:failure" | "step:stopped" => mark.2 = Some(entry),
             _ => {}
@@ -112,6 +119,8 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStep
             },
             None => None,
         };
+        let cause = causes.get(metadata.identifier.as_str()).map(|entry| Failure::decode(entry.payload.as_slice())).transpose()?;
+        let cause = cause.unwrap_or_default();
         steps.push(ExecutionStep {
             step_id: metadata.identifier.clone(),
             metadata: step.metadata.clone(),
@@ -119,7 +128,12 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStep
             status: status as i32,
             started_at: started.map(crate::host::projection::timestamp),
             finished_at: finished.map(crate::host::projection::timestamp),
-            detail: message.map(|message| Diagnostic { message, ..Default::default() }),
+            detail: message.map(|message| Diagnostic {
+                message,
+                classification: cause.classification,
+                code: cause.code,
+                ..Default::default()
+            }),
         });
     }
     let criteria = criteria_at(store, fixed, &case.criteria)?;
@@ -144,13 +158,13 @@ fn criteria_at(store: &Store, fixed: &ExecutionCut, declared: &[Criterion]) -> R
     let marks = declared
         .iter()
         .map(|criterion| format!("criterion:{}", criterion.metadata.as_ref().map_or("", |metadata| &metadata.identifier)))
-        .flat_map(|mark| [format!("{mark}:failure"), mark])
+        .flat_map(|mark| [format!("{mark}:failure"), format!("{mark}:cause"), mark])
         .collect::<Vec<_>>();
     let kinds = marks.iter().map(String::as_str).collect::<Vec<_>>();
     let marked = store.evidence_of_kinds(&fixed.execution.identifier, &kinds, fixed.frontier)?;
     declared
         .iter()
-        .zip(marks.as_chunks::<2>().0)
+        .zip(marks.as_chunks::<3>().0)
         .enumerate()
         .map(|(ordinal, (criterion, marks))| {
             let mut result = ExecutionCriterion {
@@ -158,9 +172,14 @@ fn criteria_at(store: &Store, fixed: &ExecutionCut, declared: &[Criterion]) -> R
                 ordinal: ordinal as u64,
                 ..Default::default()
             };
-            let status = match marked.iter().rev().find(|entry| marks.contains(&entry.kind)) {
-                Some(entry) if entry.kind == marks[0] => {
+            let [failed, caused, judged] = marks;
+            let status = match marked.iter().rev().find(|entry| [failed, judged].contains(&&entry.kind)) {
+                Some(entry) if entry.kind == *failed => {
                     result.message = Some(String::from_utf8_lossy(&entry.payload).into_owned());
+                    if let Some(cause) = marked.iter().rev().find(|entry| entry.kind == *caused) {
+                        let cause = Failure::decode(cause.payload.as_slice())?;
+                        (result.classification, result.code) = (cause.classification, cause.code);
+                    }
                     CriterionStatus::Errored
                 }
                 Some(entry) => {
@@ -184,9 +203,10 @@ fn criteria_at(store: &Store, fixed: &ExecutionCut, declared: &[Criterion]) -> R
 mod tests {
     use std::error::Error;
 
+    use harmos_protocol::model::Classification;
     use prost::Message;
 
-    use super::{Criterion, CriterionStatus, CriterionVerdict, ExecutionState, StepStatus, Store, response_at};
+    use super::{Criterion, CriterionStatus, CriterionVerdict, ExecutionState, Failure, StepStatus, Store, response_at};
     use crate::host::executions::parameters;
     use dokime_protocol::host::ExecutionParameterSet;
     use dokime_protocol::model::{Metadata, Origin, PluginRun, Step, TestCase, Value, origin, value};
@@ -253,6 +273,22 @@ mod tests {
             .append(
                 &execution.identifier,
                 Evidence {
+                    kind: "step:cause".into(),
+                    step: "measure".into(),
+                    payload: Failure {
+                        code: "load_missing".into(),
+                        ..Default::default()
+                    }
+                    .encode_to_vec(),
+                    receipt_ns: 2_000_000_000,
+                    ..Default::default()
+                },
+            )
+            .await?;
+        store
+            .append(
+                &execution.identifier,
+                Evidence {
                     kind: "step:end".into(),
                     step: "measure".into(),
                     receipt_ns: 3_000_000_000,
@@ -274,7 +310,8 @@ mod tests {
         assert_eq!(running_response.resolved_at.as_ref().unwrap().sequence, running.frontier);
         assert_eq!(failed_response.steps[0].status, StepStatus::Failed as i32);
         assert!(failed_response.steps[0].finished_at.is_some());
-        assert_eq!(failed_response.steps[0].detail.as_ref().unwrap().message, "Measure: Connect the Load");
+        let detail = failed_response.steps[0].detail.as_ref().unwrap();
+        assert_eq!((detail.message.as_str(), detail.code.as_str()), ("Measure: Connect the Load", "load_missing"));
 
         // Recovery seals an unfinished step with the host's interruption reason.
         let mut recovered = running.clone();
@@ -336,10 +373,16 @@ mod tests {
         let pending = store.cut(&execution.identifier)?;
 
         // One Passes, One Fails and One Raises an Error Before the Run Ends
+        let cause = Failure {
+            classification: Classification::Permanent as i32,
+            code: "no_reference".into(),
+            ..Default::default()
+        };
         let results = [
             ("criterion:level", CriterionVerdict { passed: true, checks: Vec::new() }.encode_to_vec()),
             ("criterion:noise", CriterionVerdict { passed: false, checks: Vec::new() }.encode_to_vec()),
             ("criterion:drift:failure", b"Evaluate Drift: Connect the Reference".to_vec()),
+            ("criterion:drift:cause", cause.encode_to_vec()),
         ];
         for (second, (kind, payload)) in (1..).zip(results) {
             let evidence = Evidence {
@@ -367,6 +410,7 @@ mod tests {
         let criteria = response_at(&store, &evaluated)?.criteria;
         assert_eq!(criteria[1].evaluated_at.as_ref().map(|at| at.seconds), Some(2));
         assert_eq!(criteria[2].message(), "Evaluate Drift: Connect the Reference");
+        assert_eq!((criteria[2].classification(), criteria[2].code.as_str()), (Classification::Permanent, "no_reference"));
         assert!(criteria[2].evaluated_at.is_none());
         Ok(())
     }

@@ -79,11 +79,11 @@ const OFFERED: &[(&str, Effect, &str)] = {
             "Run the next step, a chosen step or the rest of an interactive execution, given as parent. command_id is a new UUID.",
         ),
         ("Prompts/List", Read, "List the questions executions ask the operator. Set pending_only for the open ones."),
-        ("Prompts/Get", Read, "Read one prompt by its id, with its fields and actions."),
+        ("Prompts/Get", Read, "Read one prompt by its id, with its fields and choices."),
         (
             "prompts.Answers/Create",
             Change,
-            "Answer the prompt given as parent. The answer is recorded as evidence, so only give one the operator told you.",
+            "Answer the prompt given as parent: choice picks one of its choices, or values fills its fields; accepted false cancels it. The answer is recorded as evidence, so only give one the operator told you.",
         ),
         (
             "evidence.Samples/List",

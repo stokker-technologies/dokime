@@ -18,7 +18,7 @@
 # Local Imports
 from harmos import plugin
 
-from .. import _authoring, _evidence, _expressions, _parameters, _rows, _values
+from .. import _authoring, _evidence, _expressions, _parameters, _prompts, _rows, _values
 
 # Type Checkers Recognize a Field Specifier by Import, Not by Assignment, and Then Report a Missing Value.
 from .._parameters import Parameter as Parameter
@@ -34,7 +34,8 @@ Window = plugin.Window
 Case = _authoring.Case
 Check = _authoring.Check
 Criterion = _authoring.Criterion
-PromptDeclaration = _authoring.PromptDeclaration
+Prompt = _prompts.Prompt
+PromptCancelled = _prompts.PromptCancelled
 Record = _rows.Record
 Step = _authoring.Step
 Stream = _rows.Stream
@@ -42,7 +43,6 @@ TestTemplate = _authoring.TestTemplate
 criterion = _authoring.criterion
 materialize = _authoring.materialize
 Observer = _authoring.Observer
-prompt = _authoring.prompt
 step = _authoring.step
 stream = _authoring.stream
 Capture = _captures.Capture

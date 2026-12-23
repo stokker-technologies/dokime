@@ -44,7 +44,6 @@ from dokime_sdk.templates import (
     TestTemplate,
     criterion,
     materialize,
-    prompt,
     step,
 )
 
@@ -212,7 +211,6 @@ class AuthoringStory(unittest.TestCase):
             observers = (StatusObserver,)
             records = (Taken,)
             identifier = "example.layout.tracking"
-            question = prompt("Continue?", identifier="example.question")
             execution_document = Document("Report", identifier="example.report")
 
             @step("Read", identifier="example.take")
@@ -249,7 +247,6 @@ class AuthoringStory(unittest.TestCase):
         self.assertEqual(plugin._suites[0].identifier, "example.layout")
         self.assertEqual(template.identifier, "example.layout.tracking")
         self.assertEqual(template.resolve(Taken), "example.reading")
-        self.assertEqual(template.resolve(TrackingTestTemplate.question), "example.question")
         self.assertEqual(template.resolve(TrackingTestTemplate.take), "example.take")
         self.assertEqual(template.resolve(Status), "example.status")
         self.assertEqual(template.definition().execution_document.metadata.identifier, "example.report")

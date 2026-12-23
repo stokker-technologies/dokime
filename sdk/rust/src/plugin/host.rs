@@ -82,11 +82,10 @@ use dokime_protocol::model::Card;
 use dokime_protocol::model::EvidenceScope;
 use dokime_protocol::model::ExecutionProgressValue;
 use dokime_protocol::model::Metadata;
-use dokime_protocol::model::Prompt;
+use dokime_protocol::model::PromptDefinition;
 use dokime_protocol::model::Section;
 use dokime_protocol::model::Severity;
 use dokime_protocol::model::TraceabilityEntry;
-use dokime_protocol::model::Value;
 use dokime_protocol::model::Window;
 use harmos_protocol::host::InvocationsCancelRequest;
 use harmos_protocol::host::InvocationsCancelResponse;
@@ -487,7 +486,6 @@ pub struct HostFilesDeleteOptions {
 }
 #[derive(Default)]
 pub struct HostPromptsCreateOptions {
-    pub definition: Option<Prompt>,
     pub policy: Option<OperationPolicy>,
 }
 #[derive(Default)]
@@ -1280,20 +1278,13 @@ impl HostPromptsResource {
     fn new(context: Context) -> Self {
         Self { context }
     }
-    pub async fn create(
-        &self, prompt: String, prompt_type: String, values: std::collections::HashMap<String, Value>,
-    ) -> Result<PromptsCreateResponse> {
-        self.create_with(prompt, prompt_type, values, HostPromptsCreateOptions::default()).await
+    pub async fn create(&self, prompt: String, definition: PromptDefinition) -> Result<PromptsCreateResponse> {
+        self.create_with(prompt, definition, HostPromptsCreateOptions::default()).await
     }
     pub async fn create_with(
-        &self, prompt: String, prompt_type: String, values: std::collections::HashMap<String, Value>, options: HostPromptsCreateOptions,
+        &self, prompt: String, definition: PromptDefinition, options: HostPromptsCreateOptions,
     ) -> Result<PromptsCreateResponse> {
-        let request = PromptsCreateRequest {
-            prompt,
-            prompt_type,
-            values,
-            definition: options.definition,
-        };
+        let request = PromptsCreateRequest { prompt, definition: Some(definition) };
         let response: PromptsCreateResponse = self.context.operation_with(request, options.policy).await?;
         Ok(response)
     }

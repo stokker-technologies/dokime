@@ -276,6 +276,27 @@ Template contexts also capture files, manage continuous capture, publish artifac
 and read the host process environment. Artifact uploads share the client's fenced
 transfer implementation.
 
+`ctx.prompt("Continue?", {"Yes", "No"})` asks a question and returns the choice. A form is a struct whose fields are
+declared like parameters:
+
+```cpp
+struct Inspection {
+  std::string note;
+  std::optional<double> supply;
+  static dokime::templates::Prompt definition() {
+    using dokime::templates::Parameter;
+    return {.label = "Charger Inspection",
+            .fields = {Parameter::of<&Inspection::note>("Note"),
+                       Parameter::of<&Inspection::supply>("Supply Voltage", {.unit = "V", .required = true})}};
+  }
+};
+const auto inspection = ctx.prompt(Inspection{.note = previous}, "Look at the Indicator");
+```
+
+It opens with the values given and returns the values submitted. An optional field may stay blank unless it is
+`required`. Dokime adds Submit and Cancel, and choices take the place of Submit. Cancelling throws
+`dokime::templates::PromptCancelled`, which fails the step without another attempt unless it is caught.
+
 `ctx.record` returns the acknowledged ordinal. `ctx.records<Confirmation>().last()`
 refuses an empty selection; `count()` reports the population. Name a step, as in
 `ctx.records<Confirmation, &ConfirmationTestTemplate::confirm>()`, to read only what it wrote.
@@ -405,7 +426,7 @@ verified and shared by the client.
 
 Cycle/execution notes and artifacts return product values. Evidence downloads
 verify retained length and SHA-256. `on_prompt` installs one optional answer
-handler; close releases its observation and the channel. Explicit close reports
+handler, which returns a choice, a form's values or `.cancelled = true`; close releases its observation and the channel. Explicit close reports
 handler failures; destructors release resources without throwing. `harmos::OperationError` retains
 the library failure in `.value`, including classification, code, action, cause,
 details, diagnostics and host retry evidence.

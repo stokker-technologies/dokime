@@ -393,14 +393,6 @@ struct PluginsDeleteOptions {
 struct PluginsRestartOptions {
   std::shared_ptr<grpc::ClientContext> context;
 };
-struct PromptDefinitionsGetOptions {
-  std::optional<::harmos::ReadCut> at;
-  std::shared_ptr<grpc::ClientContext> context;
-};
-struct PromptDefinitionsListOptions {
-  std::optional<::harmos::ReadCut> at;
-  std::shared_ptr<grpc::ClientContext> context;
-};
 struct PromptsGetOptions {
   std::optional<::harmos::ReadCut> at;
   std::shared_ptr<grpc::ClientContext> context;
@@ -1401,11 +1393,11 @@ struct PluginsSettingsResource {
 struct PromptsAnswersResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit PromptsAnswersResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::AnswersCreateResponse create(const std::string &parent, const std::string &action, const ::dokime::MapValue &values,
+  ::dokime::client::AnswersCreateResponse create(const std::string &parent, const std::string &choice, const ::dokime::MapValue &values,
                                                  const bool &accepted, client::PromptsAnswersCreateOptions options = {}) {
     detail::packages::dokime::host::prompts::AnswersCreateRequest request;
     request.set_parent(parent);
-    request.set_action(action);
+    request.set_choice(choice);
     *request.mutable_values() = values;
     request.set_accepted(accepted);
     request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
@@ -2374,37 +2366,6 @@ struct PluginsResource {
     return std::move(*response.mutable_entry());
   }
 };
-struct PromptDefinitionsResource {
-  std::shared_ptr<grpc::Channel> channel;
-  explicit PromptDefinitionsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::PromptDefinitionsGetResponse get(const std::string &name, client::PromptDefinitionsGetOptions options = {}) {
-    detail::packages::dokime::host::PromptDefinitionsGetRequest request;
-    request.set_name(name);
-    if (options.at) {
-      *request.mutable_at() = *options.at;
-    }
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::PromptDefinitionsGetResponse response;
-    const auto status = detail::packages::dokime::host::PromptDefinitions::NewStub(channel)->Get(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("prompt_definitions.get", status, *context);
-    }
-    return response;
-  }
-  ::dokime::client::PromptDefinitionsListResponse list(client::PromptDefinitionsListOptions options = {}) {
-    detail::packages::dokime::host::PromptDefinitionsListRequest request;
-    if (options.at) {
-      *request.mutable_at() = *options.at;
-    }
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::PromptDefinitionsListResponse response;
-    const auto status = detail::packages::dokime::host::PromptDefinitions::NewStub(channel)->List(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("prompt_definitions.list", status, *context);
-    }
-    return response;
-  }
-};
 struct PromptsResource {
   std::shared_ptr<grpc::Channel> channel;
   PromptsAnswersResource answers;
@@ -2813,7 +2774,6 @@ struct Transport {
   OperationsResource operations;
   PlotsResource plots;
   PluginsResource plugins;
-  PromptDefinitionsResource prompt_definitions;
   PromptsResource prompts;
   RecordSchemasResource record_schemas;
   ReportsResource reports;
@@ -2826,9 +2786,8 @@ struct Transport {
   explicit Transport(std::shared_ptr<grpc::Channel> connection)
       : access(connection), backend(connection), cases(connection), content(connection), cycles(connection), documents(connection),
         evidence(connection), executions(connection), files(connection), invocations(connection), operations(connection), plots(connection),
-        plugins(connection), prompt_definitions(connection), prompts(connection), record_schemas(connection), reports(connection),
-        secrets(connection), settings(connection), status(connection), storage(connection), stream_schemas(connection), suites(connection) {
-  }
+        plugins(connection), prompts(connection), record_schemas(connection), reports(connection), secrets(connection),
+        settings(connection), status(connection), storage(connection), stream_schemas(connection), suites(connection) {}
   static Transport connect(std::string address, const ::harmos::StorageTransferSettings &transfer = {},
                            std::optional<int> message_bytes = {}) {
     const auto maximum = ::harmos::transfer_message_bytes(transfer, message_bytes);

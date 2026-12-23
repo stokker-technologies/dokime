@@ -37,7 +37,6 @@ using dokime::templates::Criterion;
 using dokime::templates::Field;
 using dokime::templates::Observer;
 using dokime::templates::Parameter;
-using dokime::templates::PromptDeclaration;
 using dokime::templates::Record;
 using dokime::templates::Row;
 using dokime::templates::SampleWindow;
@@ -84,7 +83,6 @@ public:
 };
 class HTTPAccuracyTestTemplate : public dokime::templates::TestTemplate {
 public:
-  inline static const PromptDeclaration question{"operator_choice", "Proceed?", {"Yes", "No"}};
   void readVoltage(Context &) {}
   bool readingOK(Context &) {
     return true;
@@ -94,11 +92,8 @@ public:
         "Completely Different Label",
         {.policy = OperationPolicy{.retries = RetryPolicy{.total_attempts = 3, .initial = milliseconds(100)}}, .replay_safe = true});
     auto ok = Criterion::method<&HTTPAccuracyTestTemplate::readingOK>("Another Label");
-    return Template::from<HTTPAccuracyTestTemplate>({}, {.steps = {read},
-                                                         .criteria = {ok},
-                                                         .observers = {Observer::from<OutletObserver>()},
-                                                         .records = {AcceptedReading::record()},
-                                                         .prompts = {question}});
+    return Template::from<HTTPAccuracyTestTemplate>(
+        {}, {.steps = {read}, .criteria = {ok}, .observers = {Observer::from<OutletObserver>()}, .records = {AcceptedReading::record()}});
   }
 };
 class VoltageTestTemplate : public dokime::templates::TestTemplate {
@@ -272,31 +267,6 @@ TEST_CASE("Member Spelling Variants Produce the Same Operation Identity") {
     const Plugin plugin("names", "1.0.0", {.suites = {{"names.accuracy", {value}}}});
     REQUIRE(plugin.describe().suites.at(0).templates.at(0).steps.at(0).identifier == "names.accuracy.voltage.read_voltage");
   }
-}
-
-TEST_CASE("Structured Prompts Keep Fields Actions and Independent Template Bindings") {
-  REQUIRE_THROWS_AS(PromptDeclaration("question", "Proceed?", {"Yes", "Yes"}), invalid_argument);
-  dokime::Prompt definition;
-  auto *field = definition.add_fields();
-  field->mutable_metadata()->set_identifier("reading");
-  field->set_type(dokime::VALUE_TYPE_NUMBER);
-  field->set_required(true);
-  definition.add_actions()->set_identifier("save");
-  const PromptDeclaration question("question", definition);
-  definition.clear_fields();
-  Template local("ReadingTestTemplate");
-  local.members.prompts.push_back(question);
-  const Plugin first("one", "1.0.0", {.suites = {{"one.accuracy", {local}}}});
-  const Plugin second("two", "1.0.0", {.suites = {{"two.production", {local}}}});
-  const auto first_prompts = first.describe().prompts;
-  const auto second_prompts = second.describe().prompts;
-  const auto &bound = first_prompts.at(0);
-  REQUIRE(bound.metadata().identifier() == "one.accuracy.reading.question");
-  REQUIRE(bound.fields(0).required());
-  REQUIRE(bound.fields(0).metadata().identifier() == "reading");
-  REQUIRE(bound.actions(0).identifier() == "save");
-  REQUIRE(second_prompts.at(0).metadata().identifier() == "two.production.reading.question");
-  REQUIRE(question.value.metadata().identifier().empty());
 }
 
 TEST_CASE("Grouped Templates Bind Independently and Explicit Identifiers Win") {

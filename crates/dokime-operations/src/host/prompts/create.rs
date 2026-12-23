@@ -45,13 +45,8 @@ pub const ID: &str = "dokime.host.v1.Prompts/Create";
 
 pub async fn handle(resources: &Resources, request: PromptsCreateRequest) -> Result<PromptsCreateResponse> {
     resources.check_action_scope(&resources.execution, ID)?;
-    if request
-        .definition
-        .as_ref()
-        .is_some_and(|definition| definition.fields.iter().any(|field| field.r#type == dokime_protocol::model::ValueType::File as i32))
-    {
-        return Err(crate::Error::Invalid("Create Prompt: Use Scalar Fields for Answers".into()));
-    }
+    let definition = request.definition.as_ref().ok_or_else(|| crate::Error::Invalid("Create Prompt: State the Question".into()))?;
+    crate::host::prompts::validation::declared(definition)?;
     resources.evidence("prompt", request.encode_to_vec(), None).await?;
     let answer = resources.prompts.ask(&resources.execution, request).await?;
     resources.evidence("answer", answer.encode_to_vec(), None).await?;

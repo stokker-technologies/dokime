@@ -51,7 +51,7 @@ public sealed class AuthorRunsThePackagedStarter
             if (child.Operation == "harmos.plugin.v1.Time/Get")
               return new TimeGetResponse { Now = new Timestamp { Seconds = 120 } }.ToByteString();
             if (child.Operation == HostContracts.PromptsCreate.Contract.Id)
-              return new Dokime.Clients.PromptsCreateResponse { Accepted = true, Action = "0" }.ToByteString();
+              return new Dokime.Clients.PromptsCreateResponse { Accepted = true, Choice = "Yes" }.ToByteString();
             Assert.Equal(HostContracts.EvidenceRecordsAppend.Contract.Id, child.Operation);
             stored = RecordsAppendRequest.Parser.ParseFrom(child.Payload);
             return new RecordsAppendResponse { Ordinal = 1 }.ToByteString();

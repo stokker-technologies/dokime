@@ -58,82 +58,60 @@ namespace Dokime.Clients;
             "ZF9hdBhaIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0UgpyZXNvbHZl",
             "ZEF0EhgKB29wZW5pbmcYWyABKAhSB29wZW5pbmcSQQoPcmVzeW5jX3JlcXVp",
             "cmVkGFwgASgLMhguaGFybW9zLm1vZGVsLnYxLkZhaWx1cmVSDnJlc3luY1Jl",
-            "cXVpcmVkIrkCChRQcm9tcHRzQ3JlYXRlUmVxdWVzdBIWCgZwcm9tcHQYASAB",
-            "KAlSBnByb21wdBIfCgtwcm9tcHRfdHlwZRgCIAEoCVIKcHJvbXB0VHlwZRJI",
-            "CgZ2YWx1ZXMYAyADKAsyMC5kb2tpbWUuaG9zdC52MS5Qcm9tcHRzQ3JlYXRl",
-            "UmVxdWVzdC5WYWx1ZXNFbnRyeVIGdmFsdWVzEjwKCmRlZmluaXRpb24YBCAB",
-            "KAsyFy5kb2tpbWUubW9kZWwudjEuUHJvbXB0SABSCmRlZmluaXRpb26IAQEa",
-            "UQoLVmFsdWVzRW50cnkSEAoDa2V5GAEgASgJUgNrZXkSLAoFdmFsdWUYAiAB",
-            "KAsyFi5kb2tpbWUubW9kZWwudjEuVmFsdWVSBXZhbHVlOgI4AUINCgtfZGVm",
-            "aW5pdGlvbiLeAgoVUHJvbXB0c0NyZWF0ZVJlc3BvbnNlEhYKBnByb21wdBgB",
-            "IAEoCVIGcHJvbXB0EhYKBmFjdGlvbhgCIAEoCVIGYWN0aW9uEkkKBnZhbHVl",
-            "cxgDIAMoCzIxLmRva2ltZS5ob3N0LnYxLlByb21wdHNDcmVhdGVSZXNwb25z",
-            "ZS5WYWx1ZXNFbnRyeVIGdmFsdWVzEhwKCXJlc3BvbmRlchgEIAEoCVIJcmVz",
-            "cG9uZGVyEj0KDHN1Ym1pdHRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1",
-            "Zi5UaW1lc3RhbXBSC3N1Ym1pdHRlZEF0EhoKCGFjY2VwdGVkGAYgASgIUghh",
-            "Y2NlcHRlZBpRCgtWYWx1ZXNFbnRyeRIQCgNrZXkYASABKAlSA2tleRIsCgV2",
-            "YWx1ZRgCIAEoCzIWLmRva2ltZS5tb2RlbC52MS5WYWx1ZVIFdmFsdWU6AjgB",
-            "IroCCg5Qcm9tcHRJbnN0YW5jZRIbCglwcm9tcHRfaWQYASABKAlSCHByb21w",
-            "dElkEjcKCmRlZmluaXRpb24YAiABKAsyFy5kb2tpbWUubW9kZWwudjEuUHJv",
-            "bXB0UgpkZWZpbml0aW9uEi4KBGtpbmQYAyABKA4yGi5kb2tpbWUuaG9zdC52",
-            "MS5Qcm9tcHRLaW5kUgRraW5kEjEKBnZhbHVlcxgEIAEoCzIZLmRva2ltZS5t",
-            "b2RlbC52MS5NYXBWYWx1ZVIGdmFsdWVzEjQKBXNjb3BlGAUgASgLMh4uZG9r",
-            "aW1lLm1vZGVsLnYxLkV2aWRlbmNlU2NvcGVSBXNjb3BlEjkKCmNyZWF0ZWRf",
-            "YXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUgljcmVhdGVk",
-            "QXQiwwEKClByb21wdFZpZXcSNgoGcHJvbXB0GAEgASgLMh4uZG9raW1lLmhv",
-            "c3QudjEuUHJvbXB0SW5zdGFuY2VSBnByb21wdBI6CghyZXNwb25zZRgCIAEo",
-            "CzIeLmRva2ltZS5ob3N0LnYxLlByb21wdFJlc3BvbnNlUghyZXNwb25zZRJB",
-            "Cg9vYnNlcnZlZF9jdXJzb3IYAyABKAsyGC5oYXJtb3MubW9kZWwudjEuUmVh",
-            "ZEN1dFIOb2JzZXJ2ZWRDdXJzb3Ii8QEKDlByb21wdFJlc3BvbnNlEhsKCXBy",
-            "b21wdF9pZBgBIAEoCVIIcHJvbXB0SWQSFgoGYWN0aW9uGAIgASgJUgZhY3Rp",
-            "b24SHAoJcmVzcG9uZGVyGAMgASgJUglyZXNwb25kZXISPQoMc3VibWl0dGVk",
-            "X2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFILc3VibWl0",
-            "dGVkQXQSMQoGdmFsdWVzGAUgASgLMhkuZG9raW1lLm1vZGVsLnYxLk1hcFZh",
-            "bHVlUgZ2YWx1ZXMSGgoIYWNjZXB0ZWQYBiABKAhSCGFjY2VwdGVkKqsBCgpQ",
-            "cm9tcHRLaW5kEhsKF1BST01QVF9LSU5EX1VOU1BFQ0lGSUVEEAASHAoYUFJP",
-            "TVBUX0tJTkRfQ09ORklSTUFUSU9OEAESFAoQUFJPTVBUX0tJTkRfRk9STRAC",
-            "EhYKElBST01QVF9LSU5EX0NIT0lDRRADEhYKElBST01QVF9LSU5EX1NUQVRV",
-            "UxAEEhwKGFBST01QVF9LSU5EX1ZFUklGSUNBVElPThAFMu0CCgdQcm9tcHRz",
-            "ElIKA0dldBIhLmRva2ltZS5ob3N0LnYxLlByb21wdHNHZXRSZXF1ZXN0GiIu",
-            "ZG9raW1lLmhvc3QudjEuUHJvbXB0c0dldFJlc3BvbnNlIgTI8xgBElUKBExp",
-            "c3QSIi5kb2tpbWUuaG9zdC52MS5Qcm9tcHRzTGlzdFJlcXVlc3QaIy5kb2tp",
-            "bWUuaG9zdC52MS5Qcm9tcHRzTGlzdFJlc3BvbnNlIgTI8xgBEloKBVdhdGNo",
-            "EiMuZG9raW1lLmhvc3QudjEuUHJvbXB0c1dhdGNoUmVxdWVzdBokLmRva2lt",
-            "ZS5ob3N0LnYxLlByb21wdHNXYXRjaFJlc3BvbnNlIgTI8xgBMAESWwoGQ3Jl",
-            "YXRlEiQuZG9raW1lLmhvc3QudjEuUHJvbXB0c0NyZWF0ZVJlcXVlc3QaJS5k",
-            "b2tpbWUuaG9zdC52MS5Qcm9tcHRzQ3JlYXRlUmVzcG9uc2UiBMjzGAJCEaoC",
-            "DkRva2ltZS5DbGllbnRzYgZwcm90bzM="));
+            "cXVpcmVkIn0KFFByb21wdHNDcmVhdGVSZXF1ZXN0EhYKBnByb21wdBgBIAEo",
+            "CVIGcHJvbXB0EkEKCmRlZmluaXRpb24YBCABKAsyIS5kb2tpbWUubW9kZWwu",
+            "djEuUHJvbXB0RGVmaW5pdGlvblIKZGVmaW5pdGlvbkoECAIQA0oECAMQBCLk",
+            "AgoVUHJvbXB0c0NyZWF0ZVJlc3BvbnNlEhYKBnByb21wdBgBIAEoCVIGcHJv",
+            "bXB0EkkKBnZhbHVlcxgDIAMoCzIxLmRva2ltZS5ob3N0LnYxLlByb21wdHND",
+            "cmVhdGVSZXNwb25zZS5WYWx1ZXNFbnRyeVIGdmFsdWVzEhwKCXJlc3BvbmRl",
+            "chgEIAEoCVIJcmVzcG9uZGVyEj0KDHN1Ym1pdHRlZF9hdBgFIAEoCzIaLmdv",
+            "b2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSC3N1Ym1pdHRlZEF0EhoKCGFjY2Vw",
+            "dGVkGAYgASgIUghhY2NlcHRlZBIWCgZjaG9pY2UYByABKAlSBmNob2ljZRpR",
+            "CgtWYWx1ZXNFbnRyeRIQCgNrZXkYASABKAlSA2tleRIsCgV2YWx1ZRgCIAEo",
+            "CzIWLmRva2ltZS5tb2RlbC52MS5WYWx1ZVIFdmFsdWU6AjgBSgQIAhADIuEB",
+            "Cg5Qcm9tcHRJbnN0YW5jZRIbCglwcm9tcHRfaWQYASABKAlSCHByb21wdElk",
+            "EkEKCmRlZmluaXRpb24YAiABKAsyIS5kb2tpbWUubW9kZWwudjEuUHJvbXB0",
+            "RGVmaW5pdGlvblIKZGVmaW5pdGlvbhI0CgVzY29wZRgDIAEoCzIeLmRva2lt",
+            "ZS5tb2RlbC52MS5FdmlkZW5jZVNjb3BlUgVzY29wZRI5CgpjcmVhdGVkX2F0",
+            "GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFIJY3JlYXRlZEF0",
+            "IsMBCgpQcm9tcHRWaWV3EjYKBnByb21wdBgBIAEoCzIeLmRva2ltZS5ob3N0",
+            "LnYxLlByb21wdEluc3RhbmNlUgZwcm9tcHQSOgoIcmVzcG9uc2UYAiABKAsy",
+            "Hi5kb2tpbWUuaG9zdC52MS5Qcm9tcHRSZXNwb25zZVIIcmVzcG9uc2USQQoP",
+            "b2JzZXJ2ZWRfY3Vyc29yGAMgASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRD",
+            "dXRSDm9ic2VydmVkQ3Vyc29yIvEBCg5Qcm9tcHRSZXNwb25zZRIbCglwcm9t",
+            "cHRfaWQYASABKAlSCHByb21wdElkEhYKBmNob2ljZRgCIAEoCVIGY2hvaWNl",
+            "EhwKCXJlc3BvbmRlchgDIAEoCVIJcmVzcG9uZGVyEj0KDHN1Ym1pdHRlZF9h",
+            "dBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSC3N1Ym1pdHRl",
+            "ZEF0EjEKBnZhbHVlcxgFIAEoCzIZLmRva2ltZS5tb2RlbC52MS5NYXBWYWx1",
+            "ZVIGdmFsdWVzEhoKCGFjY2VwdGVkGAYgASgIUghhY2NlcHRlZDLtAgoHUHJv",
+            "bXB0cxJSCgNHZXQSIS5kb2tpbWUuaG9zdC52MS5Qcm9tcHRzR2V0UmVxdWVz",
+            "dBoiLmRva2ltZS5ob3N0LnYxLlByb21wdHNHZXRSZXNwb25zZSIEyPMYARJV",
+            "CgRMaXN0EiIuZG9raW1lLmhvc3QudjEuUHJvbXB0c0xpc3RSZXF1ZXN0GiMu",
+            "ZG9raW1lLmhvc3QudjEuUHJvbXB0c0xpc3RSZXNwb25zZSIEyPMYARJaCgVX",
+            "YXRjaBIjLmRva2ltZS5ob3N0LnYxLlByb21wdHNXYXRjaFJlcXVlc3QaJC5k",
+            "b2tpbWUuaG9zdC52MS5Qcm9tcHRzV2F0Y2hSZXNwb25zZSIEyPMYATABElsK",
+            "BkNyZWF0ZRIkLmRva2ltZS5ob3N0LnYxLlByb21wdHNDcmVhdGVSZXF1ZXN0",
+            "GiUuZG9raW1lLmhvc3QudjEuUHJvbXB0c0NyZWF0ZVJlc3BvbnNlIgTI8xgC",
+            "QhGqAg5Eb2tpbWUuQ2xpZW50c2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.EvidenceReflection.Descriptor, global::Dokime.PromptsReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.FailureReflection.Descriptor, global::Harmos.PageReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, },
-          new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Clients.PromptKind), }, null, new pbr::GeneratedClrTypeInfo[] {
+          new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsGetRequest), global::Dokime.Clients.PromptsGetRequest.Parser, new[]{ "Name", "At" }, new[]{ "At" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsGetResponse), global::Dokime.Clients.PromptsGetResponse.Parser, new[]{ "Prompt", "ResolvedAt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsListRequest), global::Dokime.Clients.PromptsListRequest.Parser, new[]{ "Parent", "CycleId", "ExecutionId", "PendingOnly", "At", "Page" }, new[]{ "CycleId", "ExecutionId", "At", "Page" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsListResponse), global::Dokime.Clients.PromptsListResponse.Parser, new[]{ "Prompts", "ResolvedAt", "NextPageToken" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsWatchRequest), global::Dokime.Clients.PromptsWatchRequest.Parser, new[]{ "Parent", "CycleId", "ExecutionId", "PendingOnly", "At", "Page" }, new[]{ "CycleId", "ExecutionId", "At", "Page" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsWatchResponse), global::Dokime.Clients.PromptsWatchResponse.Parser, new[]{ "Prompts", "ResolvedAt", "Opening", "ResyncRequired" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsCreateRequest), global::Dokime.Clients.PromptsCreateRequest.Parser, new[]{ "Prompt", "PromptType", "Values", "Definition" }, new[]{ "Definition" }, null, null, new pbr::GeneratedClrTypeInfo[] { null, }),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsCreateResponse), global::Dokime.Clients.PromptsCreateResponse.Parser, new[]{ "Prompt", "Action", "Values", "Responder", "SubmittedAt", "Accepted" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { null, }),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptInstance), global::Dokime.Clients.PromptInstance.Parser, new[]{ "PromptId", "Definition", "Kind", "Values", "Scope", "CreatedAt" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsCreateRequest), global::Dokime.Clients.PromptsCreateRequest.Parser, new[]{ "Prompt", "Definition" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsCreateResponse), global::Dokime.Clients.PromptsCreateResponse.Parser, new[]{ "Prompt", "Values", "Responder", "SubmittedAt", "Accepted", "Choice" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { null, }),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptInstance), global::Dokime.Clients.PromptInstance.Parser, new[]{ "PromptId", "Definition", "Scope", "CreatedAt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptView), global::Dokime.Clients.PromptView.Parser, new[]{ "Prompt", "Response", "ObservedCursor" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptResponse), global::Dokime.Clients.PromptResponse.Parser, new[]{ "PromptId", "Action", "Responder", "SubmittedAt", "Values", "Accepted" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptResponse), global::Dokime.Clients.PromptResponse.Parser, new[]{ "PromptId", "Choice", "Responder", "SubmittedAt", "Values", "Accepted" }, null, null, null, null)
           }));
     }
     #endregion
 
   }
-  #region Enums
-  internal enum PromptKind {
-    [pbr::OriginalName("PROMPT_KIND_UNSPECIFIED")] Unspecified = 0,
-    [pbr::OriginalName("PROMPT_KIND_CONFIRMATION")] Confirmation = 1,
-    [pbr::OriginalName("PROMPT_KIND_FORM")] Form = 2,
-    [pbr::OriginalName("PROMPT_KIND_CHOICE")] Choice = 3,
-    [pbr::OriginalName("PROMPT_KIND_STATUS")] Status = 4,
-    [pbr::OriginalName("PROMPT_KIND_VERIFICATION")] Verification = 5,
-  }
-
-  #endregion
-
   #region Messages
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   internal sealed partial class PromptsGetRequest : pb::IMessage<PromptsGetRequest>
@@ -2112,8 +2090,6 @@ namespace Dokime.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PromptsCreateRequest(PromptsCreateRequest other) : this() {
       prompt_ = other.prompt_;
-      promptType_ = other.promptType_;
-      values_ = other.values_.Clone();
       definition_ = other.definition_ != null ? other.definition_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
@@ -2136,35 +2112,12 @@ namespace Dokime.Clients;
       }
     }
 
-    /// <summary>Field number for the "prompt_type" field.</summary>
-    public const int PromptTypeFieldNumber = 2;
-    private string promptType_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string PromptType {
-      get { return promptType_; }
-      set {
-        promptType_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "values" field.</summary>
-    public const int ValuesFieldNumber = 3;
-    private static readonly pbc::MapField<string, global::Dokime.Value>.Codec _map_values_codec
-        = new pbc::MapField<string, global::Dokime.Value>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForMessage(18, global::Dokime.Value.Parser), 26);
-    private readonly pbc::MapField<string, global::Dokime.Value> values_ = new pbc::MapField<string, global::Dokime.Value>();
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::MapField<string, global::Dokime.Value> Values {
-      get { return values_; }
-    }
-
     /// <summary>Field number for the "definition" field.</summary>
     public const int DefinitionFieldNumber = 4;
-    private global::Dokime.Prompt definition_;
+    private global::Dokime.PromptDefinition definition_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Prompt Definition {
+    public global::Dokime.PromptDefinition Definition {
       get { return definition_; }
       set {
         definition_ = value;
@@ -2187,8 +2140,6 @@ namespace Dokime.Clients;
         return true;
       }
       if (Prompt != other.Prompt) return false;
-      if (PromptType != other.PromptType) return false;
-      if (!Values.Equals(other.Values)) return false;
       if (!object.Equals(Definition, other.Definition)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -2198,8 +2149,6 @@ namespace Dokime.Clients;
     public override int GetHashCode() {
       int hash = 1;
       if (Prompt.Length != 0) hash ^= Prompt.GetHashCode();
-      if (PromptType.Length != 0) hash ^= PromptType.GetHashCode();
-      hash ^= Values.GetHashCode();
       if (definition_ != null) hash ^= Definition.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -2223,11 +2172,6 @@ namespace Dokime.Clients;
         output.WriteRawTag(10);
         output.WriteString(Prompt);
       }
-      if (PromptType.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(PromptType);
-      }
-      values_.WriteTo(output, _map_values_codec);
       if (definition_ != null) {
         output.WriteRawTag(34);
         output.WriteMessage(Definition);
@@ -2246,11 +2190,6 @@ namespace Dokime.Clients;
         output.WriteRawTag(10);
         output.WriteString(Prompt);
       }
-      if (PromptType.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(PromptType);
-      }
-      values_.WriteTo(ref output, _map_values_codec);
       if (definition_ != null) {
         output.WriteRawTag(34);
         output.WriteMessage(Definition);
@@ -2268,10 +2207,6 @@ namespace Dokime.Clients;
       if (Prompt.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Prompt);
       }
-      if (PromptType.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(PromptType);
-      }
-      size += values_.CalculateSize(_map_values_codec);
       if (definition_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Definition);
       }
@@ -2290,13 +2225,9 @@ namespace Dokime.Clients;
       if (other.Prompt.Length != 0) {
         Prompt = other.Prompt;
       }
-      if (other.PromptType.Length != 0) {
-        PromptType = other.PromptType;
-      }
-      values_.MergeFrom(other.values_);
       if (other.definition_ != null) {
         if (definition_ == null) {
-          Definition = new global::Dokime.Prompt();
+          Definition = new global::Dokime.PromptDefinition();
         }
         Definition.MergeFrom(other.Definition);
       }
@@ -2323,17 +2254,9 @@ namespace Dokime.Clients;
             Prompt = input.ReadString();
             break;
           }
-          case 18: {
-            PromptType = input.ReadString();
-            break;
-          }
-          case 26: {
-            values_.AddEntriesFrom(input, _map_values_codec);
-            break;
-          }
           case 34: {
             if (definition_ == null) {
-              Definition = new global::Dokime.Prompt();
+              Definition = new global::Dokime.PromptDefinition();
             }
             input.ReadMessage(Definition);
             break;
@@ -2361,17 +2284,9 @@ namespace Dokime.Clients;
             Prompt = input.ReadString();
             break;
           }
-          case 18: {
-            PromptType = input.ReadString();
-            break;
-          }
-          case 26: {
-            values_.AddEntriesFrom(ref input, _map_values_codec);
-            break;
-          }
           case 34: {
             if (definition_ == null) {
-              Definition = new global::Dokime.Prompt();
+              Definition = new global::Dokime.PromptDefinition();
             }
             input.ReadMessage(Definition);
             break;
@@ -2419,11 +2334,11 @@ namespace Dokime.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PromptsCreateResponse(PromptsCreateResponse other) : this() {
       prompt_ = other.prompt_;
-      action_ = other.action_;
       values_ = other.values_.Clone();
       responder_ = other.responder_;
       submittedAt_ = other.submittedAt_ != null ? other.submittedAt_.Clone() : null;
       accepted_ = other.accepted_;
+      choice_ = other.choice_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -2442,18 +2357,6 @@ namespace Dokime.Clients;
       get { return prompt_; }
       set {
         prompt_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "action" field.</summary>
-    public const int ActionFieldNumber = 2;
-    private string action_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Action {
-      get { return action_; }
-      set {
-        action_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
       }
     }
 
@@ -2504,6 +2407,18 @@ namespace Dokime.Clients;
       }
     }
 
+    /// <summary>Field number for the "choice" field.</summary>
+    public const int ChoiceFieldNumber = 7;
+    private string choice_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Choice {
+      get { return choice_; }
+      set {
+        choice_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -2520,11 +2435,11 @@ namespace Dokime.Clients;
         return true;
       }
       if (Prompt != other.Prompt) return false;
-      if (Action != other.Action) return false;
       if (!Values.Equals(other.Values)) return false;
       if (Responder != other.Responder) return false;
       if (!object.Equals(SubmittedAt, other.SubmittedAt)) return false;
       if (Accepted != other.Accepted) return false;
+      if (Choice != other.Choice) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2533,11 +2448,11 @@ namespace Dokime.Clients;
     public override int GetHashCode() {
       int hash = 1;
       if (Prompt.Length != 0) hash ^= Prompt.GetHashCode();
-      if (Action.Length != 0) hash ^= Action.GetHashCode();
       hash ^= Values.GetHashCode();
       if (Responder.Length != 0) hash ^= Responder.GetHashCode();
       if (submittedAt_ != null) hash ^= SubmittedAt.GetHashCode();
       if (Accepted != false) hash ^= Accepted.GetHashCode();
+      if (Choice.Length != 0) hash ^= Choice.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2560,10 +2475,6 @@ namespace Dokime.Clients;
         output.WriteRawTag(10);
         output.WriteString(Prompt);
       }
-      if (Action.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(Action);
-      }
       values_.WriteTo(output, _map_values_codec);
       if (Responder.Length != 0) {
         output.WriteRawTag(34);
@@ -2576,6 +2487,10 @@ namespace Dokime.Clients;
       if (Accepted != false) {
         output.WriteRawTag(48);
         output.WriteBool(Accepted);
+      }
+      if (Choice.Length != 0) {
+        output.WriteRawTag(58);
+        output.WriteString(Choice);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
@@ -2591,10 +2506,6 @@ namespace Dokime.Clients;
         output.WriteRawTag(10);
         output.WriteString(Prompt);
       }
-      if (Action.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(Action);
-      }
       values_.WriteTo(ref output, _map_values_codec);
       if (Responder.Length != 0) {
         output.WriteRawTag(34);
@@ -2607,6 +2518,10 @@ namespace Dokime.Clients;
       if (Accepted != false) {
         output.WriteRawTag(48);
         output.WriteBool(Accepted);
+      }
+      if (Choice.Length != 0) {
+        output.WriteRawTag(58);
+        output.WriteString(Choice);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
@@ -2621,9 +2536,6 @@ namespace Dokime.Clients;
       if (Prompt.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Prompt);
       }
-      if (Action.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Action);
-      }
       size += values_.CalculateSize(_map_values_codec);
       if (Responder.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Responder);
@@ -2633,6 +2545,9 @@ namespace Dokime.Clients;
       }
       if (Accepted != false) {
         size += 1 + 1;
+      }
+      if (Choice.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Choice);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -2649,9 +2564,6 @@ namespace Dokime.Clients;
       if (other.Prompt.Length != 0) {
         Prompt = other.Prompt;
       }
-      if (other.Action.Length != 0) {
-        Action = other.Action;
-      }
       values_.MergeFrom(other.values_);
       if (other.Responder.Length != 0) {
         Responder = other.Responder;
@@ -2664,6 +2576,9 @@ namespace Dokime.Clients;
       }
       if (other.Accepted != false) {
         Accepted = other.Accepted;
+      }
+      if (other.Choice.Length != 0) {
+        Choice = other.Choice;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2688,10 +2603,6 @@ namespace Dokime.Clients;
             Prompt = input.ReadString();
             break;
           }
-          case 18: {
-            Action = input.ReadString();
-            break;
-          }
           case 26: {
             values_.AddEntriesFrom(input, _map_values_codec);
             break;
@@ -2709,6 +2620,10 @@ namespace Dokime.Clients;
           }
           case 48: {
             Accepted = input.ReadBool();
+            break;
+          }
+          case 58: {
+            Choice = input.ReadString();
             break;
           }
         }
@@ -2734,10 +2649,6 @@ namespace Dokime.Clients;
             Prompt = input.ReadString();
             break;
           }
-          case 18: {
-            Action = input.ReadString();
-            break;
-          }
           case 26: {
             values_.AddEntriesFrom(ref input, _map_values_codec);
             break;
@@ -2755,6 +2666,10 @@ namespace Dokime.Clients;
           }
           case 48: {
             Accepted = input.ReadBool();
+            break;
+          }
+          case 58: {
+            Choice = input.ReadString();
             break;
           }
         }
@@ -2801,8 +2716,6 @@ namespace Dokime.Clients;
     public PromptInstance(PromptInstance other) : this() {
       promptId_ = other.promptId_;
       definition_ = other.definition_ != null ? other.definition_.Clone() : null;
-      kind_ = other.kind_;
-      values_ = other.values_ != null ? other.values_.Clone() : null;
       scope_ = other.scope_ != null ? other.scope_.Clone() : null;
       createdAt_ = other.createdAt_ != null ? other.createdAt_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
@@ -2828,42 +2741,18 @@ namespace Dokime.Clients;
 
     /// <summary>Field number for the "definition" field.</summary>
     public const int DefinitionFieldNumber = 2;
-    private global::Dokime.Prompt definition_;
+    private global::Dokime.PromptDefinition definition_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Prompt Definition {
+    public global::Dokime.PromptDefinition Definition {
       get { return definition_; }
       set {
         definition_ = value;
       }
     }
 
-    /// <summary>Field number for the "kind" field.</summary>
-    public const int KindFieldNumber = 3;
-    private global::Dokime.Clients.PromptKind kind_ = global::Dokime.Clients.PromptKind.Unspecified;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Clients.PromptKind Kind {
-      get { return kind_; }
-      set {
-        kind_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "values" field.</summary>
-    public const int ValuesFieldNumber = 4;
-    private global::Dokime.MapValue values_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.MapValue Values {
-      get { return values_; }
-      set {
-        values_ = value;
-      }
-    }
-
     /// <summary>Field number for the "scope" field.</summary>
-    public const int ScopeFieldNumber = 5;
+    public const int ScopeFieldNumber = 3;
     private global::Dokime.EvidenceScope scope_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -2875,7 +2764,7 @@ namespace Dokime.Clients;
     }
 
     /// <summary>Field number for the "created_at" field.</summary>
-    public const int CreatedAtFieldNumber = 6;
+    public const int CreatedAtFieldNumber = 4;
     private global::Google.Protobuf.WellKnownTypes.Timestamp createdAt_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -2903,8 +2792,6 @@ namespace Dokime.Clients;
       }
       if (PromptId != other.PromptId) return false;
       if (!object.Equals(Definition, other.Definition)) return false;
-      if (Kind != other.Kind) return false;
-      if (!object.Equals(Values, other.Values)) return false;
       if (!object.Equals(Scope, other.Scope)) return false;
       if (!object.Equals(CreatedAt, other.CreatedAt)) return false;
       return Equals(_unknownFields, other._unknownFields);
@@ -2916,8 +2803,6 @@ namespace Dokime.Clients;
       int hash = 1;
       if (PromptId.Length != 0) hash ^= PromptId.GetHashCode();
       if (definition_ != null) hash ^= Definition.GetHashCode();
-      if (Kind != global::Dokime.Clients.PromptKind.Unspecified) hash ^= Kind.GetHashCode();
-      if (values_ != null) hash ^= Values.GetHashCode();
       if (scope_ != null) hash ^= Scope.GetHashCode();
       if (createdAt_ != null) hash ^= CreatedAt.GetHashCode();
       if (_unknownFields != null) {
@@ -2946,20 +2831,12 @@ namespace Dokime.Clients;
         output.WriteRawTag(18);
         output.WriteMessage(Definition);
       }
-      if (Kind != global::Dokime.Clients.PromptKind.Unspecified) {
-        output.WriteRawTag(24);
-        output.WriteEnum((int) Kind);
-      }
-      if (values_ != null) {
-        output.WriteRawTag(34);
-        output.WriteMessage(Values);
-      }
       if (scope_ != null) {
-        output.WriteRawTag(42);
+        output.WriteRawTag(26);
         output.WriteMessage(Scope);
       }
       if (createdAt_ != null) {
-        output.WriteRawTag(50);
+        output.WriteRawTag(34);
         output.WriteMessage(CreatedAt);
       }
       if (_unknownFields != null) {
@@ -2980,20 +2857,12 @@ namespace Dokime.Clients;
         output.WriteRawTag(18);
         output.WriteMessage(Definition);
       }
-      if (Kind != global::Dokime.Clients.PromptKind.Unspecified) {
-        output.WriteRawTag(24);
-        output.WriteEnum((int) Kind);
-      }
-      if (values_ != null) {
-        output.WriteRawTag(34);
-        output.WriteMessage(Values);
-      }
       if (scope_ != null) {
-        output.WriteRawTag(42);
+        output.WriteRawTag(26);
         output.WriteMessage(Scope);
       }
       if (createdAt_ != null) {
-        output.WriteRawTag(50);
+        output.WriteRawTag(34);
         output.WriteMessage(CreatedAt);
       }
       if (_unknownFields != null) {
@@ -3011,12 +2880,6 @@ namespace Dokime.Clients;
       }
       if (definition_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Definition);
-      }
-      if (Kind != global::Dokime.Clients.PromptKind.Unspecified) {
-        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Kind);
-      }
-      if (values_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Values);
       }
       if (scope_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Scope);
@@ -3041,18 +2904,9 @@ namespace Dokime.Clients;
       }
       if (other.definition_ != null) {
         if (definition_ == null) {
-          Definition = new global::Dokime.Prompt();
+          Definition = new global::Dokime.PromptDefinition();
         }
         Definition.MergeFrom(other.Definition);
-      }
-      if (other.Kind != global::Dokime.Clients.PromptKind.Unspecified) {
-        Kind = other.Kind;
-      }
-      if (other.values_ != null) {
-        if (values_ == null) {
-          Values = new global::Dokime.MapValue();
-        }
-        Values.MergeFrom(other.Values);
       }
       if (other.scope_ != null) {
         if (scope_ == null) {
@@ -3091,30 +2945,19 @@ namespace Dokime.Clients;
           }
           case 18: {
             if (definition_ == null) {
-              Definition = new global::Dokime.Prompt();
+              Definition = new global::Dokime.PromptDefinition();
             }
             input.ReadMessage(Definition);
             break;
           }
-          case 24: {
-            Kind = (global::Dokime.Clients.PromptKind) input.ReadEnum();
-            break;
-          }
-          case 34: {
-            if (values_ == null) {
-              Values = new global::Dokime.MapValue();
-            }
-            input.ReadMessage(Values);
-            break;
-          }
-          case 42: {
+          case 26: {
             if (scope_ == null) {
               Scope = new global::Dokime.EvidenceScope();
             }
             input.ReadMessage(Scope);
             break;
           }
-          case 50: {
+          case 34: {
             if (createdAt_ == null) {
               CreatedAt = new global::Google.Protobuf.WellKnownTypes.Timestamp();
             }
@@ -3146,30 +2989,19 @@ namespace Dokime.Clients;
           }
           case 18: {
             if (definition_ == null) {
-              Definition = new global::Dokime.Prompt();
+              Definition = new global::Dokime.PromptDefinition();
             }
             input.ReadMessage(Definition);
             break;
           }
-          case 24: {
-            Kind = (global::Dokime.Clients.PromptKind) input.ReadEnum();
-            break;
-          }
-          case 34: {
-            if (values_ == null) {
-              Values = new global::Dokime.MapValue();
-            }
-            input.ReadMessage(Values);
-            break;
-          }
-          case 42: {
+          case 26: {
             if (scope_ == null) {
               Scope = new global::Dokime.EvidenceScope();
             }
             input.ReadMessage(Scope);
             break;
           }
-          case 50: {
+          case 34: {
             if (createdAt_ == null) {
               CreatedAt = new global::Google.Protobuf.WellKnownTypes.Timestamp();
             }
@@ -3518,7 +3350,7 @@ namespace Dokime.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PromptResponse(PromptResponse other) : this() {
       promptId_ = other.promptId_;
-      action_ = other.action_;
+      choice_ = other.choice_;
       responder_ = other.responder_;
       submittedAt_ = other.submittedAt_ != null ? other.submittedAt_.Clone() : null;
       values_ = other.values_ != null ? other.values_.Clone() : null;
@@ -3544,15 +3376,15 @@ namespace Dokime.Clients;
       }
     }
 
-    /// <summary>Field number for the "action" field.</summary>
-    public const int ActionFieldNumber = 2;
-    private string action_ = "";
+    /// <summary>Field number for the "choice" field.</summary>
+    public const int ChoiceFieldNumber = 2;
+    private string choice_ = "";
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Action {
-      get { return action_; }
+    public string Choice {
+      get { return choice_; }
       set {
-        action_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+        choice_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
       }
     }
 
@@ -3620,7 +3452,7 @@ namespace Dokime.Clients;
         return true;
       }
       if (PromptId != other.PromptId) return false;
-      if (Action != other.Action) return false;
+      if (Choice != other.Choice) return false;
       if (Responder != other.Responder) return false;
       if (!object.Equals(SubmittedAt, other.SubmittedAt)) return false;
       if (!object.Equals(Values, other.Values)) return false;
@@ -3633,7 +3465,7 @@ namespace Dokime.Clients;
     public override int GetHashCode() {
       int hash = 1;
       if (PromptId.Length != 0) hash ^= PromptId.GetHashCode();
-      if (Action.Length != 0) hash ^= Action.GetHashCode();
+      if (Choice.Length != 0) hash ^= Choice.GetHashCode();
       if (Responder.Length != 0) hash ^= Responder.GetHashCode();
       if (submittedAt_ != null) hash ^= SubmittedAt.GetHashCode();
       if (values_ != null) hash ^= Values.GetHashCode();
@@ -3660,9 +3492,9 @@ namespace Dokime.Clients;
         output.WriteRawTag(10);
         output.WriteString(PromptId);
       }
-      if (Action.Length != 0) {
+      if (Choice.Length != 0) {
         output.WriteRawTag(18);
-        output.WriteString(Action);
+        output.WriteString(Choice);
       }
       if (Responder.Length != 0) {
         output.WriteRawTag(26);
@@ -3694,9 +3526,9 @@ namespace Dokime.Clients;
         output.WriteRawTag(10);
         output.WriteString(PromptId);
       }
-      if (Action.Length != 0) {
+      if (Choice.Length != 0) {
         output.WriteRawTag(18);
-        output.WriteString(Action);
+        output.WriteString(Choice);
       }
       if (Responder.Length != 0) {
         output.WriteRawTag(26);
@@ -3727,8 +3559,8 @@ namespace Dokime.Clients;
       if (PromptId.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(PromptId);
       }
-      if (Action.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Action);
+      if (Choice.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Choice);
       }
       if (Responder.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Responder);
@@ -3757,8 +3589,8 @@ namespace Dokime.Clients;
       if (other.PromptId.Length != 0) {
         PromptId = other.PromptId;
       }
-      if (other.Action.Length != 0) {
-        Action = other.Action;
+      if (other.Choice.Length != 0) {
+        Choice = other.Choice;
       }
       if (other.Responder.Length != 0) {
         Responder = other.Responder;
@@ -3802,7 +3634,7 @@ namespace Dokime.Clients;
             break;
           }
           case 18: {
-            Action = input.ReadString();
+            Choice = input.ReadString();
             break;
           }
           case 26: {
@@ -3851,7 +3683,7 @@ namespace Dokime.Clients;
             break;
           }
           case 18: {
-            Action = input.ReadString();
+            Choice = input.ReadString();
             break;
           }
           case 26: {

@@ -82,7 +82,7 @@ src/
 ```
 
 A template file owns its identifier, `template()`, parameters, steps, criteria,
-document and any prompts, records, streams, observers or samplers unique to it.
+document and any prompt forms, records, streams, observers or samplers unique to it.
 A suite `mod.rs` defines the Suite and lists templates; `suites/mod.rs` contains
 module declarations and shared supply, timing, context, wait and capture glue.
 Global folders contain only genuinely shared declarations or plugin-lived items.
@@ -146,7 +146,12 @@ slot takes a field with `.into()`, as in `x: Some(Output::voltage().into())`. Su
 `ctx.statistics(Output::voltage()).step(apply).read().await?`, refused while the field has no values;
 `ctx.samples(Output::stream()).count().await?` answers whether there are any.
 
-Templates, steps, criteria, prompts, suites, plugins and operations are structs
+Ask a question with `ctx.ask("Is the Door Closed?", &["Yes", "No"])`. A form is a struct with
+`#[derive(dokime::Prompt)]` whose fields are declared like parameters;
+`ctx.prompt(Inspection { note, ..Default::default() }, None)` opens it filled in and returns it as submitted.
+List neither on the template. Never add Submit or Cancel, which every prompt has; a cancelled one fails the step.
+
+Templates, steps, criteria, suites, plugins and operations are structs
 with public fields, filled with struct literals over a `new`/`of` default. A template's
 `observers` bring their own streams and records; `streams` lists only other data, including
 a stream nothing feeds, whose rows a step writes with
@@ -223,7 +228,9 @@ samples at once, such as an oscilloscope trace, writes them with
 observer feeds; never store such data as records. Summarize one field with
 `await ctx.statistics(Output.voltage, step=self.apply)`: `min`, `max`, `first`, `last` and `sum` keep the
 field's type, the rest are floats, and a field without values is refused. Use
-`await ctx.samples(Output).count()` where a stream may be empty. Keep execution
+`await ctx.samples(Output).count()` where a stream may be empty. Ask a question with
+`await ctx.prompt("Is the Door Closed?", choices=["Yes", "No"])`; a form is a `Prompt` class with `Parameter`
+fields, and `await ctx.prompt(Inspection(note=previous))` returns it as submitted. Keep execution
 resources on the template instance and close them explicitly in cleanup. Keep unique
 evidence definitions with the owning template and share only definitions used by
 several templates.
@@ -359,7 +366,8 @@ derive from `WindowObserver<T>` for fast streams. A step writes samples it read 
 `await context.SampleAsync(rows, interval: ...)`, to a stream in `Streams` that no observer feeds.
 `await context.StatisticsAsync(Output.Field(row => row.Voltage), step: Apply)` returns numbers of the field's
 type and is refused while the field has no values; `await context.Samples<Output>().CountAsync()` answers
-whether there are any.
+whether there are any. `await context.PromptAsync("Continue?", ["Yes", "No"])` asks a question; a form is a `Prompt`
+class with `[Parameter]` properties, which `await context.PromptAsync(new Inspection { Note = previous })` returns as submitted.
 Documents are records with init properties, label first:
 
 ```csharp
@@ -379,11 +387,12 @@ Include `dokime/dokime.hpp`. A stream, record or parameters value is a struct wh
 `definition()` states each field's label and unit once; list every member in it, since a
 struct that leaves one out is refused. Rows, observers, parameters and templates live in
 `dokime::templates`; document values are aggregates in `dokime::documents`. A template
-lists its `steps`, `criteria`, `observers`, `records` and `prompts`, and `streams` only
+lists its `steps`, `criteria`, `observers` and `records`, and `streams` only
 for streams none of its observers feed; a step writes one that nothing feeds with
 `ctx.sample(rows, {.interval = ...})`. `ctx.statistics(Supply::field(&Supply::voltage)).max` is a
 number of the field's type, refused while the field has no values; `ctx.samples<Supply>().count()`
-answers whether there are any. A plugin takes a `PluginContents` aggregate
+answers whether there are any. `ctx.prompt("Continue?", {"Yes", "No"})` asks a question; a form is a struct whose
+`definition()` returns a `Prompt`, and `ctx.prompt(Inspection{.note = previous})` returns it as submitted. A plugin takes a `PluginContents` aggregate
 (`suites`, `lanes`, `operations`, `settings`, `resources`, `secrets`, `failure`).
 Keep execution benches behind their device interface and explicit cleanup.
 

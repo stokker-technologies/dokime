@@ -29,6 +29,7 @@ from dokime_sdk.templates import (
     LogMatch,
     Parameter,
     Parameters,
+    Prompt,
     Record,
     Source,
     Statistics,
@@ -95,6 +96,12 @@ class Counter(Stream):
     drift: Field[float | None] = Field("Drift", default=None)
 
 
+class Inspection(Prompt):
+    label = "Inspection"
+    note: Parameter[str] = Parameter("Note", default="")
+    passed: Parameter[bool] = Parameter("Passed", default=False)
+
+
 class ConfirmationTestTemplate(TestTemplate):
     parameters: ConfirmationParameters
     records = (Confirmation,)
@@ -122,6 +129,12 @@ class ExamplePlugin(Plugin):
 
 
 # === Public Functions === #
+
+
+async def inspect(ctx: dokime_sdk.templates.Context) -> None:
+    inspection = await ctx.prompt(Inspection(note="Steady"), description="Look at the Indicator")
+    assert_type(inspection, Inspection)
+    assert_type(inspection.passed, bool)
 
 
 def fields_surface() -> None:

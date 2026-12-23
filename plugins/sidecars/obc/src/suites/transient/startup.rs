@@ -23,7 +23,7 @@ use std::sync::{Mutex, PoisonError};
 
 // Local Imports
 use crate::device::Bench;
-use crate::prompts::inspection::{CHECK, inspect};
+use crate::prompts::inspection::Inspection;
 use crate::records::charger::{self, Completed, Initialized, Started};
 use crate::settings;
 use crate::streams::measurement::{self, MeasurementObserver};
@@ -71,15 +71,12 @@ struct StartupParameters {
 pub struct Checkpoint {
     #[dokime(label = "Sample")]
     pub sample_index: u64,
-    #[dokime(label = "Prompt")]
-    pub prompt_type: String,
 }
 
 /// The Operator's Inspection, Carried From the Prompt to the Evidence Step.
 #[derive(Default)]
 struct Decision {
     accepted: bool,
-    action: String,
     note: String,
 }
 
@@ -99,7 +96,6 @@ pub fn template() -> Template {
         tags: vec!["device".into(), "startup".into()],
         parameters: TemplateParameters::of::<StartupParameters>(),
         records: charger::catalog().into_iter().chain([Checkpoint::record().into()]).collect(),
-        prompts: crate::prompts::catalog().into(),
         observers: vec![ObserverType::of::<MeasurementObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![
@@ -179,20 +175,19 @@ async fn inrush(ctx: &Context) -> Result<()> {
 
 async fn inspection(ctx: &Context) -> Result<()> {
     let produced = ctx.get::<Bench>()?.index();
-    ctx.record(Checkpoint {
-        sample_index: produced,
-        prompt_type: CHECK.into(),
-    })
-    .await?;
+    ctx.record(Checkpoint { sample_index: produced }).await?;
     // Ask for Operator Inspection
-    let answer = inspect(ctx, CHECK, "Charger Status Indicator Steady").await?;
-    ctx.log(Severity::Info, format!("Inspection Answered: {}", answer.action)).await?;
+    let opened = Inspection {
+        note: "Charger Status Indicator Steady".into(),
+        ..Default::default()
+    };
+    let inspection = ctx.prompt(opened, None).await?;
+    ctx.log(Severity::Info, if inspection.passed { "Inspection Passed" } else { "Inspection Failed" }).await?;
     let decision = ctx.get::<Mutex<Decision>>()?;
     let mut decision = decision.lock().unwrap_or_else(PoisonError::into_inner);
     *decision = Decision {
-        accepted: answer.accepted,
-        action: answer.action,
-        note: answer.note,
+        accepted: inspection.passed,
+        note: inspection.note,
     };
     Ok(())
 }
@@ -201,10 +196,10 @@ async fn settle(ctx: &Context) -> Result<()> {
     let bench = ctx.get::<Bench>()?;
     let parameters = ctx.parameters::<StartupParameters>()?;
     let total = bench.samples_for(parameters.duration_s)?;
-    let (accepted, action, note) = {
+    let (accepted, note) = {
         let decision = ctx.get::<Mutex<Decision>>()?;
         let decision = decision.lock().unwrap_or_else(PoisonError::into_inner);
-        (decision.accepted, decision.action.clone(), decision.note.clone())
+        (decision.accepted, decision.note.clone())
     };
     if accepted {
         let produced = bench.index();
@@ -217,7 +212,6 @@ async fn settle(ctx: &Context) -> Result<()> {
     let step_s = bench.step_s();
     ctx.record(Completed {
         sample_count: produced,
-        prompt_action: action.clone(),
         operator_note: note.clone(),
         accepted: accepted && unfaulted,
     })
@@ -234,7 +228,6 @@ async fn settle(ctx: &Context) -> Result<()> {
             },
             "sample_count": produced,
             "duration_s": produced as f64 * step_s,
-            "prompt_action": action,
             "operator_note": note,
             "accepted": accepted,
         });
