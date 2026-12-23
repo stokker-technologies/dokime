@@ -28,6 +28,10 @@ impl Range {
         self.max - self.min
     }
 
+    pub fn contains(self, value: f64) -> bool {
+        (self.min..=self.max).contains(&value)
+    }
+
     /// The smallest range holding every finite value, if there is one.
     pub fn of(values: impl IntoIterator<Item = f64>) -> Option<Range> {
         let mut range: Option<Range> = None;
@@ -180,9 +184,9 @@ pub struct Viewport {
     pub right: Range,
     /// The part of the x axis a fitted live view shows, in place of all of the data.
     pub live: Option<Range>,
-    /// The hidden traces with which a live view stands still. While they stay the same y does too,
-    /// and otherwise it fits only what is visible, not samples that have come since.
-    pub still: Option<Hidden>,
+    /// The part and the hidden traces with which a live view stands still. While they stay the same
+    /// y does too, and otherwise it fits only what is visible, not samples that have come since.
+    pub still: Option<(Option<Range>, Hidden)>,
     /// Whether the plot draws its own legend. A host that shows the readout beside the plot
     /// (a statistics table with swatches) turns it off.
     pub legend: bool,
@@ -283,7 +287,7 @@ impl Viewport {
             Some(wanted) => wanted,
             None => current,
         };
-        if self.holds_y() || self.still == Some(self.hidden) {
+        if self.holds_y() || self.still == Some((self.live, self.hidden)) {
             return;
         }
         let follow = matches!(self.mode, Mode::Follow { .. });

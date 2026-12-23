@@ -448,7 +448,7 @@ fn file(r: Saved, files: Files, id: &'static str, filename: Option<String>) -> A
 }
 
 fn nodes(r: Saved, s: Page, window: RwSignal<Option<f64>>, items: Vec<Node<'static>>, widths: &[u32]) -> AnyView {
-    let cursor = RwSignal::new(None);
+    let cursor = canvas::Cursor::default();
     let tracks = if widths.is_empty() { 12 } else { widths.len() as u32 };
     let grid = report::grid(widths);
     let children=items.into_iter().filter_map(|node|{

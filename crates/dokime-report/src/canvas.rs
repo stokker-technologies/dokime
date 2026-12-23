@@ -151,7 +151,14 @@ fn paint(ctx: &Context, list: &[Primitive]) {
 }
 
 type Point = [f32; 2];
-type Cursor = RwSignal<Option<(Option<f64>, f64)>>;
+/// What the charts of a group share, by the clock they are on.
+#[derive(Clone, Copy, Default)]
+pub struct Cursor {
+    /// The time under the pointer.
+    at: RwSignal<Option<(Option<f64>, f64)>>,
+    /// The time a click last locked them at, or `None` for its release.
+    lock: RwSignal<Option<(Option<f64>, Option<f64>)>>,
+}
 
 struct Drag {
     id: i32,
@@ -178,8 +185,9 @@ struct Chart {
     tap: Option<Point>,
     last_tap: Option<(f64, Point)>,
     cursor: Cursor,
-    /// A cursor a click or tap locked in place, in data coordinates; another click releases it.
-    locked: Option<[f64; 2]>,
+    /// A cursor a click or tap locked in place, in data coordinates; another click releases it. One
+    /// locked in another chart has only a time.
+    locked: Option<(f64, Option<f64>)>,
     /// What the last frame's cursor read, for the statistics table under the plot.
     readout: RwSignal<Readout>,
 }
@@ -189,34 +197,41 @@ impl Chart {
         self.hover = p;
         if let Some(clock) = self.model.clock() {
             let x = match self.locked {
-                Some([x, _]) => Some(x),
+                Some((x, _)) => Some(x),
                 None => p.and_then(|p| self.area.cursor_x(self.view.x, p)),
             };
-            self.cursor.set(x.map(|x| (clock, x)));
+            self.cursor.at.set(x.map(|x| (clock, x)));
+        }
+    }
+
+    /// Locks the cursor of every chart on this one's clock, or releases them.
+    fn lock(&mut self, locked: Option<(f64, Option<f64>)>) {
+        self.locked = locked;
+        if let Some(clock) = self.model.clock() {
+            self.cursor.lock.set(Some((clock, locked.map(|(x, _)| x))));
         }
     }
 
     /// Locks the cursor at `p`, or releases a locked one.
     fn toggle_lock(&mut self, p: Point) {
-        self.locked = match self.locked {
+        let locked = match self.locked {
             Some(_) => None,
             None if self.area.contains(p) => {
                 let fx = f64::from((p[0] - self.area.x) / self.area.w);
                 let fy = f64::from((p[1] - self.area.y) / self.area.h);
-                Some([self.view.x.at(fx), self.view.y.at(1. - fy)])
+                Some((self.view.x.at(fx), Some(self.view.y.at(1. - fy))))
             }
             None => None,
         };
+        self.lock(locked);
         self.hover(Some(p));
     }
 
     /// Where the cursor is drawn: the locked point, or the pointer.
     fn cursor_point(&self) -> Option<Point> {
-        let [x, y] = self.locked?;
-        Some([
-            self.area.x + self.view.x.fraction(x) as f32 * self.area.w,
-            self.area.y + (1. - self.view.y.fraction(y) as f32) * self.area.h,
-        ])
+        let (x, y) = self.locked?;
+        let down = |y| self.area.y + (1. - self.view.y.fraction(y) as f32) * self.area.h;
+        Some([self.area.x + self.view.x.fraction(x) as f32 * self.area.w, y.map_or(0., down)])
     }
 
     fn cancel(&mut self) {
@@ -300,7 +315,7 @@ impl Chart {
                 let now = e.time_stamp();
                 if self.last_tap.take().is_some_and(|(t, a)| now - t < 350. && (a[0] - p[0]).hypot(a[1] - p[1]) < 24.) {
                     self.view.reset();
-                    self.locked = None;
+                    self.lock(None);
                     self.hover(None);
                 } else {
                     self.last_tap = Some((now, p));
@@ -343,7 +358,7 @@ impl Chart {
         });
         let hover = self.cursor_point().or(self.hover).or_else(|| {
             let clock = self.model.clock()?;
-            let (other, x) = self.cursor.get()?;
+            let (other, x) = self.cursor.at.get()?;
             (clock == other).then(|| [self.area.x + self.view.x.fraction(x) as f32 * self.area.w, 0.])
         });
         let selection = self.drag.as_ref().filter(|d| !d.pan).and_then(|d| self.area.selection(d.start, self.hover?));
@@ -432,11 +447,22 @@ pub fn plot(
             chart.update(|c| {
                 c.view.home = window_mode(&c.model, x_key, window);
                 c.view.reset();
-                c.locked = None;
+                c.lock(None);
                 c.hover(None);
             })
         },
         false,
+    );
+    // At once too, as a chart drawn later joins those already locked.
+    Effect::watch(
+        move || cursor.lock.get(),
+        move |&lock, _, _| {
+            let Some((clock, x)) = lock else { return };
+            if chart.with_untracked(|c| c.model.clock() == Some(clock) && c.locked.map(|(own, _)| own) != x) {
+                chart.update(|c| c.locked = x.map(|x| (x, None)));
+            }
+        },
+        true,
     );
     let node = NodeRef::<html::Canvas>::new();
     node.on_load(move |el| {
@@ -505,7 +531,7 @@ pub fn plot(
           on:click=move|e|chart.update(|c|{
             if let Some((_,key))=c.legend.iter().find(|(rect,_)|rect.contains([e.offset_x() as f32,e.offset_y() as f32])){c.view.hidden.toggle(*key)}
           })
-          on:dblclick=move|_|chart.update(|c|{c.locked=None;c.view.reset()})
+          on:dblclick=move|_|chart.update(|c|{c.lock(None);c.view.reset()})
         ></canvas>
         <div class="controls">
         {(last>0).then(||{
