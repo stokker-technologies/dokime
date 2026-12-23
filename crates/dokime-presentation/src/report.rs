@@ -361,21 +361,19 @@ impl<'a> Subject<'a> {
             .filter(move |n| self.includes(n.scope.as_ref().and_then(|v| v.execution_id.as_deref())))
     }
 
-    /// The columns and rows of Steps & Criteria.
+    /// The columns and rows of Steps & Criteria. A message follows its row as a row of its own.
     pub fn steps(self, r: &Report<'a>) -> (Vec<&'static str>, Vec<Vec<Quantity>>) {
         let executions = self.executions(r);
         let rows = executions.iter().filter_map(|e| e.steps.as_ref()).flat_map(|steps| cycle::step_rows(steps, None)).collect::<Vec<_>>();
         let limited = cycle::limited(&rows);
         let judged = if limited { &["Value", "Limits"][..] } else { &[] };
-        let rows = rows.into_iter().map(|row| {
+        let rows = rows.into_iter().flat_map(|row| {
             let judged = limited.then_some([row.value, row.limits]).into_iter().flatten();
-            [row.label.into(), row.status.label().into()]
-                .into_iter()
-                .chain(judged)
-                .chain([row.duration.unwrap_or_default(), row.message.into()])
-                .collect()
+            let cells = [row.label.into(), row.status.label().into()].into_iter().chain(judged).chain([row.duration.unwrap_or_default()]);
+            let message = (!row.message.is_empty()).then(|| vec![row.message.into()]);
+            std::iter::once(cells.collect()).chain(message)
         });
-        ([&["Name", "Result"], judged, &["Duration", "Details"]].concat(), rows.collect())
+        ([&["Name", "Result"], judged, &["Duration"]].concat(), rows.collect())
     }
 
     pub fn includes(self, id: Option<&str>) -> bool {

@@ -172,27 +172,39 @@ impl Evidence {
     fn steps(rows: &[StepLine], cx: &App) -> CompactTable {
         let column = |label: &str, width| Column { label: label.to_owned().into(), width };
         let limited = rows.iter().any(|step| !step.limits.is_empty());
-        let judged = [column("Value", Width::Rems(8.)), column("Limits", Width::Rems(10.))];
+        let judged = [column("Value", Width::Part(0.2)), column("Limits", Width::Part(0.2))];
+        // A Message Takes the Row Below, Where It Has Room to Be Read in Full.
+        let message = |step: &StepLine| {
+            let text = SharedString::from(step.message.clone());
+            let line = div().py_2().whitespace_normal().text_color(cx.theme().muted_foreground).child(text.clone());
+            (!text.is_empty()).then(|| Row {
+                cells: vec![Cell::Named(line.into_any_element(), text)],
+                open: None,
+            })
+        };
         CompactTable {
             id: "steps".into(),
             selected: None,
-            columns: [column("Step", Width::Rest), column("Status", Width::Rems(8.))]
+            columns: [column("Step", Width::Rest), column("Status", Width::Rems(6.5))]
                 .into_iter()
                 .chain(judged.into_iter().filter(|_| limited))
-                .chain([column("Time", Width::Rems(6.)), column("Message", Width::Part(if limited { 0.26 } else { 0.36 }))])
+                .chain([column("Time", Width::Rems(5.))])
                 .collect(),
             rows: rows
                 .iter()
-                .map(|step| Row {
-                    cells: [
-                        Cell::Text(step.label.clone().into()),
-                        Cell::Element(components::status_pill(step.status, cx).into_any_element()),
-                    ]
-                    .into_iter()
-                    .chain([&step.value, &step.limits].into_iter().filter(|_| limited).map(|judged| Cell::Value(judged.clone())))
-                    .chain([Cell::Value(step.duration.clone()), Cell::Text(step.message.clone().into())])
-                    .collect(),
-                    open: None,
+                .flat_map(|step| {
+                    let row = Row {
+                        cells: [
+                            Cell::Text(step.label.clone().into()),
+                            Cell::Element(components::status_pill(step.status, cx).into_any_element()),
+                        ]
+                        .into_iter()
+                        .chain([&step.value, &step.limits].into_iter().filter(|_| limited).map(|judged| Cell::Value(judged.clone())))
+                        .chain([Cell::Value(step.duration.clone())])
+                        .collect(),
+                        open: None,
+                    };
+                    std::iter::once(row).chain(message(step))
                 })
                 .collect(),
         }
