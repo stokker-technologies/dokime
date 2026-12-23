@@ -52,7 +52,7 @@ resolver = "2"
 # === Workspace Package === #
 
 [workspace.package]
-version = "0.1.27"
+version = "0.1.28"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -65,13 +65,13 @@ repository = "https://github.com/stokker-technologies/dokime"
 # Local
 dokime-client-internal = { path = "crates/dokime-client-internal" }
 dokime-mcp = { path = "crates/dokime-mcp" }
-dokime-operations = { version = "0.1.27", path = "crates/dokime-operations" }
+dokime-operations = { version = "0.1.28", path = "crates/dokime-operations" }
 dokime-plots = { path = "crates/dokime-plots" }
 dokime-packaging = { path = "crates/dokime-packaging" }
 dokime-presentation = { path = "crates/dokime-presentation" }
-dokime-protocol = { version = "0.1.27", path = "crates/dokime-protocol" }
+dokime-protocol = { version = "0.1.28", path = "crates/dokime-protocol" }
 dokime-runtime = { path = "crates/dokime-runtime" }
-dokime-storage = { version = "0.1.27", path = "crates/dokime-storage" }
+dokime-storage = { version = "0.1.28", path = "crates/dokime-storage" }
 dokime-test-support = { path = "crates/dokime-test-support" }
 
 # Library
