@@ -713,21 +713,13 @@ internal sealed class HostPluginsStateResource(Context context)
 }
 internal sealed class HostPromptsResource(Context context)
 {
-  public async Task<global::Dokime.Clients.PromptsCreateResponse> Create(string prompt, string prompt_type, IReadOnlyDictionary<string, global::Dokime.Value> values, global::Dokime.Prompt? definition = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  public async Task<global::Dokime.Clients.PromptsCreateResponse> Create(string prompt, global::Dokime.PromptDefinition definition, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
   {
     var request = new global::Dokime.Clients.PromptsCreateRequest
     {
       Prompt = prompt,
-      PromptType = prompt_type,
+      Definition = definition,
     };
-    foreach (var entry in values)
-    {
-      request.Values.Add(entry.Key, entry.Value);
-    }
-    if (definition is not null)
-    {
-      request.Definition = definition;
-    }
     var response = await context.Operation(HostContracts.PromptsCreate, request, policy, cancellationToken);
     return response;
   }

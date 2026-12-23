@@ -32,8 +32,20 @@ public sealed class AuthorRunsAMeasurement
         if (child.Operation == HostContracts.PromptsCreate.Contract.Id)
         {
           var request = Dokime.Clients.PromptsCreateRequest.Parser.ParseFrom(child.Payload);
-          Assert.Equal("example.capture.confirmation.question", request.Prompt);
-          return new Dokime.Clients.PromptsCreateResponse { Accepted = true, Action = "0" }.ToByteString();
+          if (request.Definition.Fields.Count == 0)
+          {
+            Assert.Equal("example.capture.confirmation.question", request.Prompt);
+            return new Dokime.Clients.PromptsCreateResponse { Accepted = true, Choice = request.Definition.Choices[0] }.ToByteString();
+          }
+          Assert.Equal("example.capture.confirmation.inspection", request.Prompt);
+          Assert.Equal("Look at the Indicator", request.Definition.Message);
+          Assert.Equal([(true, "Steady"), (true, null), (true, "false")],
+            request.Definition.Fields.Select(field => (field.Required, field.Expression?.Literal is { } value ? value.HasText ? value.Text : "false" : null)));
+          var submitted = new Dokime.Clients.PromptsCreateResponse { Accepted = true };
+          submitted.Values.Add("note", request.Definition.Fields[0].Expression.Literal);
+          submitted.Values.Add("supply", new Dokime.Value { Number = 12.5 });
+          submitted.Values.Add("passed", new Dokime.Value { Boolean = true });
+          return submitted.ToByteString();
         }
         Assert.Equal(HostContracts.EvidenceRecordsAppend.Contract.Id, child.Operation);
         stored = RecordsAppendRequest.Parser.ParseFrom(child.Payload);
@@ -51,7 +63,12 @@ public sealed class AuthorRunsAMeasurement
     Assert.True(outcome.Passed);
     await server.Wire.InvokeAsync<ExecutionsCleanupResponse>(description, template.Cleanup,
       new ExecutionsCleanupRequest { Execution = "capture-run", TestCase = testCase, Origin = origin, Termination = Termination.Completed }, "capture-run");
-    Assert.Equal(1, plugin.Reads);
+    var cancelled = await Assert.ThrowsAsync<Harmos.OperationException>(() => server.Wire.InvokeAsync<StepsExecuteResponse>(description, testCase.Steps[0].Operation,
+      new StepsExecuteRequest { Execution = "cancelled-run", Step = testCase.Steps[0].Metadata.Identifier, TestCase = testCase, Origin = origin }, "cancelled-run",
+      _ => new Dokime.Clients.PromptsCreateResponse().ToByteString()));
+    Assert.Contains("Prompt Continue?: The Operator Cancelled It", cancelled.Message);
+    Assert.Equal("prompt_cancelled", cancelled.Code);
+    Assert.Equal(2, plugin.Reads);
     Assert.Equal(1, plugin.Cleanups);
     Assert.Equal(1, plugin.Disposals);
   }

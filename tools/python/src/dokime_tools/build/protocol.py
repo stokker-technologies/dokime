@@ -59,7 +59,7 @@ SELECTORS = {
 }
 CPP_STYLE = "{BasedOnStyle: LLVM, ColumnLimit: 140, AllowShortFunctionsOnASingleLine: Empty, AllowShortLambdasOnASingleLine: None}"
 # The Model Files Whose Messages Each SDK's Own Declarations Replace for Its Authors.
-AUTHORED = ("documents", "expressions", "parameters", "plots", "record_contracts", "secrets", "suites")
+AUTHORED = ("documents", "expressions", "parameters", "plots", "prompts", "record_contracts", "secrets", "suites")
 WIRE = ("proto/**/*_pb2.py", "proto/**/*_pb2.pyi", "proto/**/*_pb2_grpc.py")
 NUGET = "https://api.nuget.org/v3-flatcontainer"
 

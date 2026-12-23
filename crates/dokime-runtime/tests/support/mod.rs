@@ -283,9 +283,9 @@ pub fn answer(host: &Host, execution: &str, prompt: PromptsCreateRequest) -> dok
     host.answer(
         execution,
         PromptsCreateResponse {
+            choice: prompt.definition.and_then(|definition| definition.choices.into_iter().next()).unwrap_or_default(),
             prompt: prompt.prompt,
             accepted: true,
-            action: "0".into(),
             ..Default::default()
         },
     )

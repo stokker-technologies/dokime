@@ -202,7 +202,7 @@ async fn initialize(ctx: &Context) -> Result<()> {
         return Err(Error::Invalid("Initialize Execution: Resolve the Fixture's Requested Initialization Failure".into()));
     }
     if parameters.initialize_question == Some(true) {
-        ctx.prompt("Continue Initialization?", &["Continue"]).await?;
+        ctx.ask("Continue Initialization?", &["Continue"]).await?;
     }
     // Resolve Host Facts Through the Active Invocation.
     let environment = ctx.environment().await?;
@@ -221,7 +221,7 @@ async fn settle(ctx: &Context, position: &'static str) -> Result<()> {
 
 async fn measure(ctx: &Context) -> Result<()> {
     if ctx.attempt() == 1 {
-        ctx.prompt("Continue the Measurement?", &["Continue"]).await?;
+        ctx.ask("Continue the Measurement?", &["Continue"]).await?;
     }
     let bench = ctx.get::<Bench>()?;
     ctx.record(Attempt {

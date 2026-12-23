@@ -272,28 +272,6 @@ string build_label(string name) {
   }
   return result;
 }
-PromptDeclaration::PromptDeclaration(string name, string text, vector<string> choices, optional<string> identifier)
-    : Declaration(move(name), text, move(identifier)) {
-  value.set_message(text);
-  value.set_archetype(PROMPT_ARCHETYPE_CHOICE);
-  value.mutable_metadata()->set_label(text);
-  if (choices.empty())
-    choices.push_back("OK");
-  set<string> labels;
-  size_t index = 0;
-  for (const auto &choice : choices) {
-    if (!labels.insert(choice).second)
-      throw invalid_argument("Declare Prompt: Supply Distinct Action Labels");
-    auto *action = value.add_actions();
-    action->set_identifier(to_string(index++));
-    action->set_label(choice);
-  }
-}
-PromptDeclaration::PromptDeclaration(string name, Prompt value, optional<string> identifier)
-    : Declaration(move(name), value.metadata().label(), identifier), value(move(value)) {
-  if (!identifier && !this->value.metadata().identifier().empty())
-    this->identifier = this->value.metadata().identifier();
-}
 } // namespace dokime::templates
 
 namespace dokime {
@@ -587,8 +565,6 @@ void Plugin::suite(Suite suite) {
       if (!criterion.evaluate)
         throw invalid_argument("Declare Criterion: Supply a Handler");
     }
-    for (const auto &prompt : value.members.prompts)
-      bind(prompt, id);
     if (value.type != typeid(void))
       bindings_[value.type].emplace_back(suite_id, id);
     bound.push_back(move(bindings));
@@ -603,14 +579,6 @@ void Plugin::suite(Suite suite) {
     payloads::TestCaseTemplate definition;
     *definition.mutable_metadata() = metadata(id, value.label.empty() ? templates::build_label(value.name) : value.label);
     definition.mutable_parameters()->Assign(value.parameters.begin(), value.parameters.end());
-    for (auto &prompt : value.members.prompts) {
-      const auto identity = bindings->identifiers.at(prompt.key);
-      prompt.value.mutable_metadata()->set_identifier(identity);
-      prompt.value.set_owner_suite(suite_id);
-      prompt.value.set_template_(id);
-      bindings->prompts.emplace(prompt.key, prompt.value);
-      *prompts_.add_prompts() = move(prompt.value);
-    }
     const auto state = executions_;
     const auto plugin = plugin_;
     vector<templates::StreamSource> captured;
@@ -832,8 +800,6 @@ harmos::plugin::Plugin Plugin::compose() const {
     detail::register_inputs(registrar, identifier(), suites);
     registrar.add(Contribution{suites});
   }
-  if (prompts_.prompts_size())
-    registrar.add(Contribution{prompts_});
   if (records_.records_size())
     registrar.add(Contribution{records_});
   if (streams_.streams_size())
@@ -866,7 +832,6 @@ PluginDescription Plugin::describe() const {
   }
   for (const auto &record : records_.records())
     description.records.push_back({{record.metadata().identifier(), record.metadata().label()}, record.message()});
-  description.prompts.assign(prompts_.prompts().begin(), prompts_.prompts().end());
   const auto catalog = declarations();
   description.lanes.assign(catalog.lanes().begin(), catalog.lanes().end());
   for (const auto &operation : catalog.operations())
@@ -876,9 +841,9 @@ PluginDescription Plugin::describe() const {
 }
 Plugin::Plugin(Plugin &&other) noexcept
     : metadata_(move(other.metadata_)), version_(move(other.version_)), plugin_(move(other.plugin_)), bindings_(move(other.bindings_)),
-      native_(move(other.native_)), suites_(move(other.suites_)), prompts_(move(other.prompts_)), records_(move(other.records_)),
-      streams_(move(other.streams_)), secrets_(move(other.secrets_)), fed_(move(other.fed_)), stored_(move(other.stored_)),
-      traceability_(move(other.traceability_)), executions_(move(other.executions_)) {
+      native_(move(other.native_)), suites_(move(other.suites_)), records_(move(other.records_)), streams_(move(other.streams_)),
+      secrets_(move(other.secrets_)), fed_(move(other.fed_)), stored_(move(other.stored_)), traceability_(move(other.traceability_)),
+      executions_(move(other.executions_)) {
   plugin_->plugin = this;
 }
 } // namespace dokime

@@ -30,7 +30,7 @@ using ::dokime::Output;
 using ::dokime::SecretWritable;
 using ::dokime::Severity;
 using ::dokime::TraceabilityEntry;
-using ::dokime::Value;
+using ::dokime::detail::payloads::PromptDefinition;
 using ::dokime::host::v1::BackendEnvironmentRequest;
 using ::dokime::host::v1::BackendEnvironmentResponse;
 using ::dokime::host::v1::DocumentsAppendPartsRequest;
@@ -178,18 +178,11 @@ Receipt HostSecretsResource::delete_(const vector<string> &names, const string &
   }
   return std::move(*response.mutable_receipt());
 }
-::dokime::plugin::PromptsCreateResponse HostPromptsResource::create(const string &prompt, const string &prompt_type,
-                                                                    const std::map<string, Value> &values,
+::dokime::plugin::PromptsCreateResponse HostPromptsResource::create(const string &prompt, const PromptDefinition &definition,
                                                                     HostPromptsCreateOptions options) {
   PromptsCreateRequest request;
   request.set_prompt(prompt);
-  request.set_prompt_type(prompt_type);
-  for (const auto &[key, item] : values) {
-    (*request.mutable_values())[key] = item;
-  }
-  if (options.definition) {
-    *request.mutable_definition() = *options.definition;
-  }
+  *request.mutable_definition() = definition;
   auto operation = Operation<PromptsCreateRequest, PromptsCreateResponse>("dokime.host.v1.Prompts/Create", VISIBILITY_PUBLIC);
   auto response = context.operation(operation, request, options.policy).get();
   return response;

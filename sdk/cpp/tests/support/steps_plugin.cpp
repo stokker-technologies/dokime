@@ -28,6 +28,7 @@ using dokime::templates::Context;
 using dokime::templates::Criterion;
 using dokime::templates::Field;
 using dokime::templates::Parameter;
+using dokime::templates::Prompt;
 using dokime::templates::Record;
 using dokime::templates::Row;
 using dokime::templates::Step;
@@ -62,6 +63,17 @@ struct Meter : Stream<Meter> {
     return {.fields = {Field::of<&Meter::energy>("Energy")}};
   }
 };
+struct Inspection {
+  string note;
+  std::optional<double> supply{};
+  bool passed = false;
+  static Prompt definition() {
+    return {.label = "Charger Inspection",
+            .fields = {Parameter::of<&Inspection::note>("Note"),
+                       Parameter::of<&Inspection::supply>("Supply Voltage", {.unit = "V", .required = true}),
+                       Parameter::of<&Inspection::passed>("Passed")}};
+  }
+};
 struct ChannelsParameters {
   string choice = "channels";
   static vector<Parameter> definition() {
@@ -80,6 +92,8 @@ public:
       return {.steps = {{Step::method<&ChannelsTestTemplate::other>("Other")}}};
     if (parameters.choice == "missing")
       return {.steps = {{Step::method<&ChannelsTestTemplate::measure>("Measure")}}};
+    if (parameters.choice == "inspection")
+      return {.steps = {{Step::method<&ChannelsTestTemplate::inspect>("Inspect")}}};
     if (parameters.choice == "repeated")
       return {.steps = {{channel(2), channel(2)}}};
     return {.steps = {{channel(2), channel(4)}}};
@@ -94,6 +108,11 @@ public:
         waveform[index].clipped = false;
     }
     context.sample(waveform, {.interval = std::chrono::microseconds(1)});
+  }
+  void inspect(Context &context) {
+    const auto inspection = context.prompt(Inspection{.note = "Steady"}, "Look at the Indicator");
+    if (inspection.note != "Steady" || inspection.supply != 12.5 || !inspection.passed)
+      throw std::runtime_error("Read Inspection: Expected the Submitted Values");
   }
   void other(Context &) {}
   vector<Check> read_back(Context &context) {
@@ -127,10 +146,11 @@ public:
             {.label = "Last Channel", .value = std::to_string(context.records<Reading>("channel_4").last().channel), .equals = "4"}};
   }
   static Template definition() {
-    return Template::from<ChannelsTestTemplate>({}, {.steps = {Step::method<&ChannelsTestTemplate::measure>("Measure")},
-                                                     .criteria = {Criterion::method<&ChannelsTestTemplate::read_back>("Read Back")},
-                                                     .records = {Reading::record()},
-                                                     .streams = {Waveform::stream(), Meter::stream()}});
+    return Template::from<ChannelsTestTemplate>(
+        {}, {.steps = {Step::method<&ChannelsTestTemplate::measure>("Measure"), Step::method<&ChannelsTestTemplate::inspect>("Inspect")},
+             .criteria = {Criterion::method<&ChannelsTestTemplate::read_back>("Read Back")},
+             .records = {Reading::record()},
+             .streams = {Waveform::stream(), Meter::stream()}});
   }
 
 private:

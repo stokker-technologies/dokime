@@ -49,7 +49,20 @@ from dokime_sdk._generated.proto.host.v1.executions.schemas_pb2 import SchemasGe
 from dokime_sdk._generated.proto.host.v1.executions_pb2 import ExecutionDetail, FrozenSchemas
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts, StreamContracts
 from dokime_sdk.operations import OperationError, Visibility, operation
-from dokime_sdk.templates import Context, Field, Observer, Record, Stream, TestTemplate, Window, criterion, prompt, step
+from dokime_sdk.templates import (
+    Context,
+    Field,
+    Observer,
+    Parameter,
+    Prompt,
+    PromptCancelled,
+    Record,
+    Stream,
+    TestTemplate,
+    Window,
+    criterion,
+    step,
+)
 
 # Type Checking Imports
 
@@ -377,8 +390,12 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
             integer: Field[int] = Field("Integer")
             number: Field[float] = Field("Number")
 
+        class Reading(Prompt):
+            label = "Reading"
+            voltage: Parameter[float] = Parameter("Voltage", unit="V", min=0)
+            remark: Parameter[str] = Parameter("Remark", default="")
+
         class CaptureTestTemplate(TestTemplate):
-            question = prompt("Choose a Reading", choices=["Yes", "No"])
             records = (Answers,)
 
             @step("Save")
@@ -387,13 +404,16 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
                 story.assertIs(ctx.plugin, plugin)
                 with story.assertRaises(ValueError):
                     Answers(flag=True, text="", integer=True, number=0.0)
-                text = await ctx.prompt(self.question)
-                await ctx.record(Answers(flag=answer == "Yes", text=text, integer=2**60 + 3, number=2.125))
+                with story.assertRaisesRegex(PromptCancelled, "Prompt Reading: The Operator Cancelled It"):
+                    await ctx.prompt(Reading(), description="Cancel This One")
+                reading = await ctx.prompt(Reading(remark="Before"))
+                story.assertEqual(reading, Reading(voltage=4.0, remark="Before"))
+                await ctx.record(Answers(flag=answer == "Yes", text=reading.remark, integer=2**60 + 3, number=2.125))
 
             @criterion("Matches")
             async def matches(self, ctx: Context) -> bool:
                 saved = await ctx.records(Answers, step=self.save).last()
-                return saved == Answers(flag=False, text="No", integer=2**60 + 3, number=2.125)
+                return saved == Answers(flag=False, text="Before", integer=2**60 + 3, number=2.125)
 
         class CaptureSuite(Suite):
             templates = [CaptureTestTemplate]
@@ -462,11 +482,18 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
                         response = TimeGetResponse(now=Timestamp())
                     elif kind == "dokime.host.v1.Prompts/Create":
                         asked = child
-                        if asked.prompt_type:
-                            self.assertEqual(asked.prompt_type, "records.capture.capture.question")
-                        action = next(action for action in asked.definition.actions if action.label == "No")
-                        response.action = action.identifier
-                        response.accepted = True
+                        definition = asked.definition
+                        self.assertEqual(definition.metadata.identifier, asked.prompt)
+                        response.accepted = definition.message != "Cancel This One"
+                        if definition.fields:
+                            self.assertEqual(asked.prompt, "records.capture.capture.reading")
+                            voltage, remark = definition.fields
+                            self.assertEqual((voltage.unit, voltage.required, voltage.HasField("expression")), ("V", True, False))
+                            response.values["voltage"].number = 4.0
+                            response.values["remark"].CopyFrom(remark.expression.literal)
+                        else:
+                            self.assertEqual(asked.prompt, "records.capture.capture.question")
+                            response.choice = "No"
                     elif kind == "dokime.host.v1.evidence.Records/Append":
                         records[child.kind] = child.payload
                     elif kind == "dokime.host.v1.evidence.Records/List":

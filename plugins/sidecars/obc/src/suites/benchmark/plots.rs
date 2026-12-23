@@ -31,11 +31,11 @@ use dokime::documents::{
     Trajectory, Xy,
 };
 use dokime::operations;
-use dokime::plugin::{Criterion, Handler, Observer, ObserverType, Prompt, Schedule, Step, Template, TemplateParameters};
+use dokime::plugin::{Criterion, Handler, Observer, ObserverType, Schedule, Step, Template, TemplateParameters};
 use dokime::templates::Context;
 use dokime::{
-    AxisScale, BarArrangement, ColorScale, ContourRender, DataExpression, GridAxisEntry, PlotStyle, PromptAction, PromptArchetype, Record,
-    Reduction, ReferenceBand, ReferenceLine, Result, TraceAxis, XyInterval, data_expression,
+    AxisScale, BarArrangement, ColorScale, ContourRender, DataExpression, GridAxisEntry, PlotStyle, Record, Reduction, ReferenceBand,
+    ReferenceLine, Result, TraceAxis, XyInterval, data_expression,
 };
 
 /* === Constants === */
@@ -127,13 +127,6 @@ impl Observer for SurveyObserver {
 
 /* === Public Functions === */
 
-pub fn prompt() -> Prompt {
-    Prompt {
-        archetype: PromptArchetype::Confirmation,
-        actions: vec![PromptAction::new("yes", "Yes"), PromptAction::new("no", "No")],
-        ..Prompt::new("confirm", "Confirm Plot Inputs", "Do the Signal Maps and Traces Look Plausible?")
-    }
-}
 pub fn template() -> Template {
     Template {
         identifier: "plots".into(),
@@ -142,7 +135,6 @@ pub fn template() -> Template {
         tags: vec!["bench".into(), "plots".into()],
         parameters: TemplateParameters::of::<PlotsParameters>(),
         records: charger::catalog().into_iter().chain([PlotConfirmation::record().into()]).collect(),
-        prompts: vec![prompt()],
         observers: vec![ObserverType::of::<MeasurementObserver>(), ObserverType::of::<SurveyObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![
@@ -178,12 +170,11 @@ async fn capture(ctx: &Context) -> Result<()> {
     suites::wait(ctx, &bench, samples).await
 }
 async fn confirmation(ctx: &Context) -> Result<()> {
-    let answer = ctx.prompt(prompt(), &[]).await?;
+    let answer = ctx.ask("Do the Signal Maps and Traces Look Plausible?", &["Yes", "No"]).await?;
     let accepted = answer == "Yes";
     let bench = ctx.get::<Bench>()?;
     ctx.record(Completed {
         sample_count: bench.index(),
-        prompt_action: answer.clone(),
         operator_note: String::new(),
         accepted: accepted && bench.fault().is_none(),
     })

@@ -297,7 +297,7 @@ async fn ramp(ctx: &Context) -> Result<()> {
 }
 
 async fn hold(ctx: &Context) -> Result<()> {
-    let answer = ctx.prompt("Is the Door Closed?", &["Yes", "No"]).await?;
+    let answer = ctx.ask("Is the Door Closed?", &["Yes", "No"]).await?;
     ctx.record(Door { closed: answer == "Yes" }).await?;
     ctx.sleep(Duration::from_millis(2500)).await?;
     ctx.progress(2, 2, "Hold").await

@@ -25,6 +25,7 @@ Note = _values.Note
 Outcome = _values.Outcome
 Progress = _values.Progress
 PromptAnswer = _values.PromptAnswer
+PromptField = _values.PromptField
 PromptQuestion = _values.PromptQuestion
 ResultStatus = _values.ResultStatus
 Scalar = _values.Scalar

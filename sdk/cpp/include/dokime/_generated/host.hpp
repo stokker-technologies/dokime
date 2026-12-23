@@ -190,7 +190,6 @@ struct HostFilesDeleteOptions {
   std::optional<::harmos::OperationPolicy> policy;
 };
 struct HostPromptsCreateOptions {
-  std::optional<::dokime::Prompt> definition;
   std::optional<::harmos::OperationPolicy> policy;
 };
 struct HostSecretsGetOptions {
@@ -251,8 +250,7 @@ struct HostSecretsResource {
 struct HostPromptsResource {
   Context context;
   HostPromptsResource(Context context_value) : context(context_value) {}
-  ::dokime::plugin::PromptsCreateResponse create(const std::string &prompt, const std::string &prompt_type,
-                                                 const std::map<std::string, ::dokime::Value> &values,
+  ::dokime::plugin::PromptsCreateResponse create(const std::string &prompt, const ::dokime::detail::payloads::PromptDefinition &definition,
                                                  HostPromptsCreateOptions options = {});
 };
 struct HostPluginsStateResource {

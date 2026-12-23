@@ -25,9 +25,9 @@ use crate::records::charger;
 use crate::{settings, suites};
 use dokime::documents::{Document, Records, Section, Summary, Tile};
 use dokime::operations;
-use dokime::plugin::{Criterion, Handler, ObserverType, Prompt, Schedule, Step, Template, TemplateParameters, Window, WindowObserver};
+use dokime::plugin::{Criterion, Handler, ObserverType, Schedule, Step, Template, TemplateParameters, Window, WindowObserver};
 use dokime::templates::Context;
-use dokime::{Aggregate, Error, PromptAction, PromptArchetype, Record, Result};
+use dokime::{Aggregate, Error, Record, Result};
 
 /* === Constants === */
 
@@ -91,13 +91,6 @@ impl WindowObserver for MeterObserver {
 
 /* === Public Functions === */
 
-pub fn prompt() -> Prompt {
-    Prompt {
-        archetype: PromptArchetype::Confirmation,
-        actions: vec![PromptAction::new("yes", "Yes"), PromptAction::new("no", "No")],
-        ..Prompt::new("confirm", "Confirm Meter Readings", "Does the Meter Register Look Plausible?")
-    }
-}
 pub fn template() -> Template {
     Template {
         identifier: "exact_values".into(),
@@ -106,7 +99,6 @@ pub fn template() -> Template {
         tags: vec!["bench".into(), "statistics".into()],
         parameters: TemplateParameters::of::<ExactValuesParameters>(),
         records: charger::catalog().into_iter().chain([Confirmation::record().into()]).collect(),
-        prompts: vec![prompt()],
         observers: vec![ObserverType::window::<MeterObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![
@@ -180,7 +172,7 @@ async fn capture(ctx: &Context) -> Result<()> {
     suites::wait(ctx, &bench, samples).await
 }
 async fn confirmation(ctx: &Context) -> Result<()> {
-    let answer = ctx.prompt(prompt(), &[]).await?;
+    let answer = ctx.ask("Does the Meter Register Look Plausible?", &["Yes", "No"]).await?;
     ctx.record(Confirmation { accepted: answer == "Yes" }).await?;
     Ok(())
 }

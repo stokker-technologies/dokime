@@ -179,12 +179,12 @@ public sealed class Client : IAsyncDisposable
         var handler = promptHandler;
         if (handler is null || view.Response is not null || answered.Contains(prompt.PromptId))
           continue;
-        var question = new PromptQuestion(prompt.PromptId, prompt.Definition.Message, prompt.Definition.Actions.Select(action => action.Label).ToArray(), prompt.Scope.ExecutionId);
-        var answer = await handler(question);
-        var actions = prompt.Definition.Actions.Where(action => action.Label == answer.Choice).ToArray();
-        if (actions.Length != 1)
-          throw new ArgumentException("Answer Prompt: Choose One Supplied Choice Label");
-        await Transport.Prompts.Answers.Create(prompt.PromptId, actions[0].Identifier, new MapValue(), true, Identity(null), Options(cancellationToken));
+        var asked = prompt.Definition;
+        var answer = await handler(new PromptQuestion(prompt.PromptId, asked.Metadata.Label, asked.Message, [.. asked.Choices], [.. asked.Fields.Select(PromptField.FromWire)], prompt.Scope.ExecutionId));
+        var values = new MapValue();
+        foreach (var (name, value) in answer.Values ?? new Dictionary<string, object?>())
+          values.Values.Add(name, Scalars.Encode(value));
+        await Transport.Prompts.Answers.Create(prompt.PromptId, answer.Choice, values, !answer.Cancelled, Identity(null), Options(cancellationToken));
         answered.Add(prompt.PromptId);
       }
     }
@@ -326,8 +326,16 @@ public sealed record Outcome(ResultStatus Status, string Attribution, string Rea
   };
 }
 public sealed record Note(string Identifier, string Text, string? Author, DateTimeOffset CreatedAt, string Cycle, string? Execution);
-public sealed record PromptQuestion(string Identifier, string Text, IReadOnlyList<string> Choices, string Execution);
-public sealed record PromptAnswer(string Choice);
+/// <summary>One field of a form; the value is what it opened with, null while it is blank.</summary>
+public sealed record PromptField(string Name, string Label, string Unit, object? Value, IReadOnlyList<object?> Choices, bool Required)
+{
+  internal static PromptField FromWire(Parameter field) => new(field.Metadata.Identifier, field.Metadata.Label, field.Unit,
+    field.Expression?.Literal is { } value ? Scalars.Decode(value) : null, [.. field.Choices.Select(Scalars.Decode)], field.Required);
+}
+/// <summary>A question with choices, or a form with fields.</summary>
+public sealed record PromptQuestion(string Identifier, string Label, string Text, IReadOnlyList<string> Choices, IReadOnlyList<PromptField> Fields, string Execution);
+/// <summary>The choice taken, a form's values by field name, or a cancellation. A field left out keeps its value.</summary>
+public sealed record PromptAnswer(string Choice = "", IReadOnlyDictionary<string, object?>? Values = null, bool Cancelled = false);
 public sealed record Artifact(string Identifier, string Name, string Mime, ulong SizeBytes, byte[] Sha256, string? Cycle, string? Execution)
 {
   internal static Artifact FromWire(ArtifactMetadata value) => new(value.ArtifactId, value.Filename, value.ContentType, value.SizeBytes,

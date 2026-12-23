@@ -449,30 +449,19 @@ pub fn matches_record(r: &CapturedRecord, query: &str) -> bool {
 pub fn prompt(p: &PromptView) -> Option<Vec<String>> {
     let instance = p.prompt.as_ref()?;
     let d = instance.definition.as_ref()?;
-    let mut answers = vec![];
-    if let Some(r) = &p.response {
-        let action = d.actions.iter().find(|a| a.identifier == r.action).or_else(|| d.actions.get(r.action.parse::<usize>().ok()?));
-        answers.push(action.map_or_else(|| if r.accepted { "Accepted".into() } else { "Declined".into() }, |a| a.label.clone()));
-        if let Some(values) = &r.values {
-            for (name, v) in &values.values {
-                let label = d
-                    .fields
-                    .iter()
-                    .filter_map(|f| f.metadata.as_ref())
-                    .find(|m| &m.identifier == name)
-                    .map_or_else(|| format::title(name), |m| m.label.clone());
-                answers.push(format!("{label}: {}", format::value(v, None)))
-            }
-            answers[1..].sort();
-        }
-    } else {
-        answers.push("Unanswered".into())
-    }
+    let answer = p.response.as_ref().map_or_else(
+        || "Unanswered".into(),
+        |response| {
+            let (outcome, fields) = cycle::answered(d, response);
+            let fields = fields.into_iter().map(|(label, value)| format!("{label}: {value}"));
+            std::iter::once(outcome).chain(fields).collect::<Vec<_>>().join(" · ")
+        },
+    );
     Some(vec![
         date(instance.created_at),
         label(&d.metadata).into(),
         d.message.clone(),
-        answers.join(" · "),
+        answer,
         p.response.as_ref().map_or_else(String::new, |r| r.responder.clone()),
     ])
 }
@@ -635,7 +624,7 @@ pub fn table(rows: &[std::collections::BTreeMap<&str, Quantity>]) -> (Vec<String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dokime_protocol::model::{CriterionCheck, EvidenceScope, Prompt, PromptAction, Value};
+    use dokime_protocol::model::{CriterionCheck, EvidenceScope, PromptDefinition, Value};
     fn fixture() -> ReportCapture {
         let mut capture = ReportCapture::default();
         capture.report.get_or_insert_default().test_execution_id = Some("run".into());
@@ -946,19 +935,16 @@ mod tests {
     fn answers_and_criteria_show_display_labels_in_declared_order() {
         let p = PromptView {
             prompt: Some(PromptInstance {
-                definition: Some(Prompt {
+                definition: Some(PromptDefinition {
                     message: "Connect the Load".into(),
-                    actions: vec![PromptAction {
-                        identifier: "ok".into(),
-                        label: "Continue".into(),
-                        ..Default::default()
-                    }],
+                    choices: vec!["Continue".into()],
                     ..Default::default()
                 }),
                 ..Default::default()
             }),
             response: Some(PromptResponse {
-                action: "ok".into(),
+                choice: "Continue".into(),
+                accepted: true,
                 ..Default::default()
             }),
             ..Default::default()

@@ -58,7 +58,7 @@ async fn run(client: &Client) -> Result<String, Box<dyn Error>> {
             continue;
         }
         for prompt in client.prompts.list(execution.clone(), true).await?.prompts {
-            client.prompts.answers.create(prompt.prompt.unwrap().prompt_id, "0", MapValue::default(), true).await?;
+            client.prompts.answers.create(prompt.prompt.unwrap().prompt_id, "Yes", MapValue::default(), true).await?;
         }
     }
     Ok(execution)

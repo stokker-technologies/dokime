@@ -19,6 +19,7 @@ using std::make_shared;
 using std::move;
 using std::optional;
 using std::runtime_error;
+using std::set;
 using std::shared_ptr;
 using std::string;
 using std::unordered_map;
@@ -235,32 +236,41 @@ string Context::frozen_step(const string &step, const string &operation) const {
     throw invalid_argument("Select Step " + step + ": Call From a Template Operation");
   return dokime::detail::frozen_step(test_case_, bindings_->template_id, step, operation);
 }
-string Context::ask(Prompt definition, string identity, string prompt_type) {
-  HostPromptsCreateOptions options;
-  options.definition = definition;
-  const auto response = host().prompts.create(identity, prompt_type, {}, move(options));
-  if (!response.accepted())
-    throw invalid_argument("Create Prompt: Choose an Accepted Operator Answer");
-  for (const auto &action : definition.actions())
-    if (action.identifier() == response.action())
-      return action.label();
-  throw invalid_argument("Read Prompt Answer: Choose One of the Declared Actions");
-}
-string Context::prompt(string text, vector<string> choices) {
-  PromptDeclaration declaration("question", move(text), move(choices));
-  return prompt(move(declaration.value));
-}
-string Context::prompt(Prompt definition) {
+dokime::plugin::PromptsCreateResponse Context::ask(dokime::detail::payloads::PromptDefinition definition) {
   if (!bindings_)
     throw invalid_argument("Create Prompt: Call From a Template Operation");
-  const auto identity = build_identifier("question", {}, bindings_->template_id);
+  const auto identity = build_identifier("", definition.metadata().identifier(), bindings_->template_id);
   definition.mutable_metadata()->set_identifier(identity);
-  return ask(move(definition), identity, {});
+  auto response = host().prompts.create(identity, definition);
+  if (!response.accepted())
+    throw PromptCancelled(definition.metadata().label());
+  return response;
 }
-string Context::prompt(const PromptDeclaration &declaration) {
-  const auto identity = resolve(declaration);
-  return ask(bindings_->prompts.at(declaration.key), identity, identity);
+detail::Values Context::submit(const Prompt &form, const vector<dokime::detail::payloads::Parameter> &fields) {
+  dokime::detail::payloads::PromptDefinition definition;
+  *definition.mutable_metadata() = metadata(*form.identifier, form.label);
+  definition.set_message(form.description);
+  definition.mutable_fields()->Assign(fields.begin(), fields.end());
+  return ask(move(definition)).values();
 }
+string Context::prompt(const string &question, const vector<string> &choices) {
+  if (set<string>(choices.begin(), choices.end()).size() != choices.size())
+    throw invalid_argument("Ask " + question + ": Give Each Choice a Label of Its Own");
+  dokime::detail::payloads::PromptDefinition definition;
+  *definition.mutable_metadata() = metadata("question", question);
+  definition.set_message(question);
+  definition.mutable_choices()->Assign(choices.begin(), choices.end());
+  return ask(move(definition)).choice();
+}
+PromptCancelled::PromptCancelled(const string &label)
+    : OperationError([&label] {
+        harmos::model::Failure failure;
+        failure.set_classification(harmos::CLASSIFICATION_PERMANENT);
+        failure.set_code("prompt_cancelled");
+        failure.set_message("Prompt " + label + ": The Operator Cancelled It");
+        failure.set_action("Run the Step Again to Answer It");
+        return failure;
+      }()) {}
 } // namespace dokime::templates
 
 /* === Private Functions === */

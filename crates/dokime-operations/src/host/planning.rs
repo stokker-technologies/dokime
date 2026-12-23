@@ -262,9 +262,7 @@ fn expand(template: &TestCaseTemplate, selection: &RegisteredSelection, cap: usi
             return Err(Error::Invalid(format!("Plan Selection: Supply Bounded Nonempty Values for {name}")));
         }
         for value in &mut values {
-            let received = value.clone();
-            coerce(parameter, value)?;
-            validate_parameter(parameter, value).map_err(|_| parameter_error(parameter, &received))?;
+            settle(parameter, value).map_err(|expected| Error::Invalid(format!("Plan Selection: {expected}")))?;
         }
         let expansion = parameter.expansion.as_ref().and_then(|expansion| expansion.kind.as_ref());
         if matches!(expansion, Some(parameter_expansion::Kind::Single(true))) && values.len() != 1 {
@@ -303,7 +301,13 @@ fn expand(template: &TestCaseTemplate, selection: &RegisteredSelection, cap: usi
     Ok(combinations)
 }
 
-fn coerce(parameter: &Parameter, value: &mut Value) -> Result<()> {
+/// Turn `value` Into the Type `parameter` Declares Within Its Limits, or Say What to Enter Instead.
+pub(crate) fn settle(parameter: &Parameter, value: &mut Value) -> std::result::Result<(), String> {
+    let received = value.clone();
+    coerce(parameter, value).and_then(|()| validate_parameter(parameter, value)).map_err(|()| expected(parameter, &received))
+}
+
+fn coerce(parameter: &Parameter, value: &mut Value) -> std::result::Result<(), ()> {
     value.kind = Some(match (ValueType::try_from(parameter.r#type), value.kind.take()) {
         (Ok(ValueType::Number), Some(value::Kind::Integer(value))) if value as f64 as i128 == i128::from(value) => {
             value::Kind::Number(value as f64)
@@ -326,29 +330,27 @@ fn coerce(parameter: &Parameter, value: &mut Value) -> Result<()> {
             value::Kind::UnsignedInteger(value as u64)
         }
         (_, Some(value)) => value,
-        (_, None) => return Err(parameter_error(parameter, value)),
+        (_, None) => return Err(()),
     });
     Ok(())
 }
 
-fn validate_parameter(parameter: &Parameter, value: &Value) -> Result<()> {
+fn validate_parameter(parameter: &Parameter, value: &Value) -> std::result::Result<(), ()> {
     if parameter.r#type == ValueType::File as i32 {
-        return matches!(value.kind, Some(value::Kind::File(_))).then_some(()).ok_or_else(|| parameter_error(parameter, value));
+        return matches!(value.kind, Some(value::Kind::File(_))).then_some(()).ok_or(());
     }
     if matches!(value.kind, Some(value::Kind::Null(_))) && !parameter.required {
         return Ok(());
     }
-    if !crate::host::prompts::validation::type_matches(parameter.r#type, value)
-        || (!parameter.choices.is_empty() && !parameter.choices.contains(value))
-    {
-        return Err(parameter_error(parameter, value));
+    if !type_matches(parameter.r#type, value) || (!parameter.choices.is_empty() && !parameter.choices.contains(value)) {
+        return Err(());
     }
     if let Some(value::Kind::List(list)) = &value.kind
         && (parameter.min_items.is_some_and(|min| list.values.len() < min as usize)
             || parameter.max_items.is_some_and(|max| list.values.len() > max as usize)
-            || list.values.iter().any(|value| !crate::host::prompts::validation::type_matches(parameter.element_type, value)))
+            || list.values.iter().any(|value| !type_matches(parameter.element_type, value)))
     {
-        return Err(parameter_error(parameter, value));
+        return Err(());
     }
     let integer = match value.kind {
         Some(value::Kind::Integer(value)) => Some(i128::from(value)),
@@ -361,12 +363,12 @@ fn validate_parameter(parameter: &Parameter, value: &Value) -> Result<()> {
         numeric(value).is_some_and(|number| parameter.min.is_some_and(|min| number < min) || parameter.max.is_some_and(|max| number > max))
     };
     if outside_range {
-        return Err(parameter_error(parameter, value));
+        return Err(());
     }
     Ok(())
 }
 
-fn parameter_error(parameter: &Parameter, value: &Value) -> Error {
+fn expected(parameter: &Parameter, value: &Value) -> String {
     let metadata = parameter.metadata.as_ref().unwrap();
     let label = if metadata.label.is_empty() { &metadata.identifier } else { &metadata.label };
     let kind = match ValueType::try_from(parameter.r#type) {
@@ -398,7 +400,21 @@ fn parameter_error(parameter: &Parameter, value: &Value) -> Error {
         _ => "",
     };
     let value = readable(std::slice::from_ref(value));
-    Error::Invalid(format!("Plan Selection: Enter {kind} for {label}{range}{choices}; received {received}{value}"))
+    format!("Enter {kind} for {label}{range}{choices}; received {received}{value}")
+}
+
+fn type_matches(kind: i32, value: &Value) -> bool {
+    matches!(
+        (ValueType::try_from(kind), &value.kind),
+        (Ok(ValueType::Boolean), Some(value::Kind::Boolean(_)))
+            | (Ok(ValueType::Integer), Some(value::Kind::Integer(_)))
+            | (Ok(ValueType::UnsignedInteger), Some(value::Kind::UnsignedInteger(_)))
+            | (Ok(ValueType::Number), Some(value::Kind::Number(_)))
+            | (Ok(ValueType::Text), Some(value::Kind::Text(_)))
+            | (Ok(ValueType::Bytes), Some(value::Kind::Data(_)))
+            | (Ok(ValueType::List), Some(value::Kind::List(_)))
+            | (Ok(ValueType::Datetime), Some(value::Kind::Datetime(_)))
+    ) && !matches!(value.kind, Some(value::Kind::Number(number)) if !number.is_finite())
 }
 
 /// Values as a Person Writes Them, Separated by Commas.
@@ -615,9 +631,9 @@ mod tests {
                 ..Default::default()
             };
             let mut value = Value { kind: Some(received) };
-            coerce(&parameter, &mut value)?;
+            coerce(&parameter, &mut value).unwrap();
             if let Some(expected) = expected {
-                validate_parameter(&parameter, &value)?;
+                validate_parameter(&parameter, &value).unwrap();
                 assert_eq!(value.kind, Some(expected));
             } else {
                 assert!(validate_parameter(&parameter, &value).is_err(), "{declared:?}: {value:?}");
@@ -720,19 +736,19 @@ mod tests {
             choices: vec![text("fast"), text("slow")],
             ..Default::default()
         };
-        let message = validate_parameter(&parameter, &text("f")).unwrap_err().to_string();
-        assert_eq!(message, r#"Plan Selection: Enter text for Mode, one of "fast", "slow"; received text "f""#);
+        let message = settle(&parameter, &mut text("f")).unwrap_err();
+        assert_eq!(message, r#"Enter text for Mode, one of "fast", "slow"; received text "f""#);
         let parameter = Parameter {
             metadata,
             r#type: ValueType::Number as i32,
             min: Some(1.5),
             ..Default::default()
         };
-        let list = Value {
+        let mut list = Value {
             kind: Some(value::Kind::List(ValueList { values: vec![text("a"), text("b")] })),
         };
-        let message = validate_parameter(&parameter, &list).unwrap_err().to_string();
-        assert_eq!(message, r#"Plan Selection: Enter number for Mode of at least 1.5; received list ["a", "b"]"#);
+        let message = settle(&parameter, &mut list).unwrap_err();
+        assert_eq!(message, r#"Enter number for Mode of at least 1.5; received list ["a", "b"]"#);
     }
 
     #[test]

@@ -170,7 +170,7 @@ fn unanswered_python_starter_prompt_survives_operation_deadlines() -> Result<(),
             drop(progress);
 
             // Answer and Let the Original Client Seal and Save Its Evidence.
-            client.prompts.answers.create(prompt_id, "0", Default::default(), true).await?;
+            client.prompts.answers.create(prompt_id, "Yes", Default::default(), true).await?;
             while output.next_line().await?.is_some() {}
             assert!(child.wait().await?.success());
             let outcome = client.executions.get(execution_id).await?.execution.ok_or("Read Confirmation: Retain Its Execution")?;

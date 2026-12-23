@@ -57,7 +57,7 @@ impl ConfirmationTestTemplate {
         }
     }
     async fn confirm(ctx: &Context) -> Result<()> {
-        let answer = ctx.prompt("Continue?", &["Yes", "No"]).await?;
+        let answer = ctx.ask("Continue?", &["Yes", "No"]).await?;
         ctx.record(Confirmation { accepted: answer == "Yes" }).await?;
         Ok(())
     }
@@ -346,9 +346,30 @@ let echo = Operation::new("example.echo", Visibility::Public,
 let plugin = Plugin { operations: vec![echo], ..Plugin::of::<ExamplePlugin>("0.1.0") };
 ```
 
-Declare structured questions with `dokime::templates::Prompt` on the template and
-pass the declaration to `ctx.prompt(&question, &[])`. The short text call uses `<template>.question`. The call returns the chosen
-label and refuses rejected or unknown actions. `ctx.records(Trip::record()).last()`
+`ctx.ask("Is the Door Closed?", &["Yes", "No"])` asks a question and returns the chosen label. A form is a
+struct whose fields are declared like parameters. `ctx.prompt` opens it with the values given and returns the
+values submitted:
+
+```rust
+#[derive(Default, dokime::Prompt)]
+#[dokime(label = "Charger Inspection", description = "Look at the Charger")]
+struct Inspection {
+    #[dokime(label = "Note", default = "")]
+    note: String,
+    #[dokime(label = "Supply Voltage", unit = "V", required)]
+    supply: Option<f64>,
+    #[dokime(label = "Passed", default = false)]
+    passed: bool,
+}
+
+let inspection = ctx.prompt(Inspection { note: previous, ..Default::default() }, "Look at the Indicator").await?;
+```
+
+An `Option` field may stay blank unless it is `required`; the form shows which fields still need an answer.
+Dokime adds Submit and Cancel, and a question's choices take the place of Submit. Cancelling returns a failure
+with the code `dokime::templates::PROMPT_CANCELLED`, which fails the step and is never retried.
+
+`ctx.records(Trip::record()).last()`
 returns a typed value and refuses an empty result; `last_or_none()` accepts one. `.step(measure)`
 reads one step's evidence when a single step runs that handler, and `.step("channel_2")` names
 one by its identifier. A handler several steps run is refused, and the message lists them.

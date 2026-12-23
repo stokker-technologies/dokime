@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::num::NonZeroUsize;
 
 // Third Party Imports
 use prost::Message;
@@ -49,9 +48,7 @@ pub const ID: &str = "dokime.host.v1.prompts.Answers/Create";
 
 pub async fn handle(context: &Context, request: AnswersCreateRequest) -> Result<AnswersCreateResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
-        let mut normalized = request.clone();
-        normalized.action = normalized.action.trim().into();
-        let fingerprint = crate::host::paging::bytes(&normalized);
+        let fingerprint = crate::host::paging::bytes(&request);
         let execution = request
             .parent
             .split_once('/')
@@ -62,7 +59,7 @@ pub async fn handle(context: &Context, request: AnswersCreateRequest) -> Result<
             return Ok(AnswersCreateResponse {
                 answer: Some(PromptResponse {
                     prompt_id: request.parent,
-                    action: answer.action,
+                    choice: answer.choice,
                     responder: answer.responder,
                     submitted_at: answer.submitted_at,
                     accepted: answer.accepted,
@@ -76,26 +73,14 @@ pub async fn handle(context: &Context, request: AnswersCreateRequest) -> Result<
             return Err(Error::Precondition("Answer Prompt: Inspect the Already Recorded Answer with GetPrompt".into()));
         }
         let (execution, question) = crate::host::projection::pending(context, &request.parent)?;
-        let definition = crate::host::projection::prompt_definition(&crate::host::execution_state::read(context, &execution)?, &question)?;
-        // Only the Records the Condition Names Are Read, Never the Execution's Whole Evidence.
-        let kinds = definition.condition.as_ref().map(crate::host::prompts::validation::record_kinds).unwrap_or_default();
-        let kinds = kinds.iter().map(String::as_str).collect::<Vec<_>>();
-        let mut snapshot = crate::host::execution_state::evidence_of(context, &execution, &kinds)?;
-        let cut = context.host.store().cut(&execution)?;
-        for stream in dokime_storage::frozen_schemas(&snapshot.execution.catalog)?.streams {
-            let position = context.host.store().sample_frontier(&execution, &stream.stream, 0, cut.frontier)?;
-            if position > 0 {
-                snapshot.samples.extend(context.host.store().sample_page(
-                    &execution,
-                    &stream.stream,
-                    position - 1,
-                    position,
-                    NonZeroUsize::new(1).unwrap(),
-                )?);
-            }
-        }
-        let values = request.values.unwrap_or_default().values;
-        crate::host::prompts::validation::validate(&definition, request.action.trim(), request.accepted, &values, &snapshot)?;
+        // A Cancelled Prompt Keeps No Values.
+        let (choice, values) = if request.accepted {
+            let definition = question.definition.clone().unwrap_or_default();
+            let given = request.values.unwrap_or_default().values;
+            (request.choice.clone(), crate::host::prompts::validation::submitted(&definition, &request.choice, given)?)
+        } else {
+            Default::default()
+        };
         let receipt = context
             .host
             .record_answer(
@@ -104,7 +89,7 @@ pub async fn handle(context: &Context, request: AnswersCreateRequest) -> Result<
                 &fingerprint,
                 PromptsCreateResponse {
                     prompt: question.prompt,
-                    action: request.action.trim().into(),
+                    choice,
                     accepted: request.accepted,
                     values,
                     responder: "local".into(),

@@ -29,7 +29,6 @@
 #include "dokime/host/v1/plugins/pages.grpc.pb.h"
 #include "dokime/host/v1/plugins/secrets.grpc.pb.h"
 #include "dokime/host/v1/plugins/settings.grpc.pb.h"
-#include "dokime/host/v1/prompt_definitions.grpc.pb.h"
 #include "dokime/host/v1/prompts.grpc.pb.h"
 #include "dokime/host/v1/prompts/answers.grpc.pb.h"
 #include "dokime/host/v1/record_schemas.grpc.pb.h"
@@ -871,24 +870,6 @@ using ::harmos::host::v1::PluginsRestartResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Plugins;
-}
-namespace dokime::host {
-using ::dokime::host::v1::PromptDefinitionsGetRequest;
-}
-namespace dokime::host {
-using ::dokime::host::v1::PromptDefinitionsGetResponse;
-}
-namespace dokime::host {
-using ::dokime::host::v1::PromptDefinitions;
-}
-namespace dokime::host {
-using ::dokime::host::v1::PromptDefinitionsListRequest;
-}
-namespace dokime::host {
-using ::dokime::host::v1::PromptDefinitionsListResponse;
-}
-namespace dokime::host {
-using ::dokime::host::v1::PromptDefinitions;
 }
 namespace dokime::host {
 using ::dokime::host::v1::PromptsGetRequest;

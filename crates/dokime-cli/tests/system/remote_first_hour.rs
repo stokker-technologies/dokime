@@ -134,7 +134,7 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
 
                     // Await the Prompt Event and Answer It From the Command Line
                     super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", execution, "--json"]).await?;
-                    super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", execution, "--action", "0"]).await?;
+                    super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", execution, "--choice", "Yes"]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "wait", execution]).await?;
                     let detail: Value =
                         serde_json::from_str(&super::run(&["--endpoint", &endpoint, "execution", "show", execution, "--json"]).await?)?;
@@ -248,7 +248,7 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                     // Start the Appended Execution and Complete Its Prompt
                     super::run(&["--endpoint", &endpoint, "execution", "start", appended, "--operator", "Grace"]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", appended, "--json"]).await?;
-                    super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", appended, "--action", "0"]).await?;
+                    super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", appended, "--choice", "Yes"]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "wait", appended]).await?;
                     let completed: Value =
                         serde_json::from_str(&super::run(&["--endpoint", &endpoint, "execution", "show", appended, "--json"]).await?)?;
@@ -294,7 +294,7 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                         assert_eq!(summary.operator, "Dorothy");
                         let id = summary.execution_id;
                         super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", &id, "--json"]).await?;
-                        super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", &id, "--action", "0"]).await?;
+                        super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", &id, "--choice", "Yes"]).await?;
                         super::run(&["--endpoint", &endpoint, "execution", "wait", &id]).await?;
                         let detail: Value =
                             serde_json::from_str(&super::run(&["--endpoint", &endpoint, "execution", "show", &id, "--json"]).await?)?;

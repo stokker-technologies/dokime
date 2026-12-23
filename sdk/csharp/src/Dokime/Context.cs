@@ -70,27 +70,29 @@ public sealed partial class Context : Dokime.Operations.Context
   private string Frozen(string step) => FrozenCase.Step(Case.Message, template.Definition.Metadata.Identifier, step);
   private string Frozen(Delegate step) => FrozenCase.Step(Case.Message, template.Definition.Metadata.Identifier, step.Method.Name, template.Operation(step) ?? "");
 
-  public Task<string> PromptAsync(string text, string[]? choices = null, CancellationToken cancellationToken = default) => AskAsync(new PromptDeclaration(text, choices), false, cancellationToken);
+  /// <summary>Opens a form with the values it holds and returns it as submitted, as in
+  /// <c>context.PromptAsync(new Inspection { Note = previous })</c>. A description replaces the form's own.</summary>
+  /// <exception cref="PromptCancelledException">The operator cancelled the form.</exception>
+  public async Task<T> PromptAsync<T>(T form, string? description = null, CancellationToken cancellationToken = default) where T : Prompt =>
+    (T)Parameters.Read(form.GetType(), (await AskAsync(form.Ask(description), cancellationToken)).Values, execution: true);
 
-  public Task<string> PromptAsync(PromptDeclaration declaration, CancellationToken cancellationToken = default) => AskAsync(declaration, true, cancellationToken);
-  public Task<string> PromptAsync(Prompt definition, CancellationToken cancellationToken = default) => AskAsync(new PromptDeclaration(definition), false, cancellationToken);
-
-  private async Task<string> AskAsync(PromptDeclaration declaration, bool declared, CancellationToken cancellationToken)
+  /// <summary>Asks a question and returns the choice taken, as in <c>context.PromptAsync("Is the Door Closed?", ["Yes", "No"])</c>;
+  /// one without choices returns an empty text.</summary>
+  /// <exception cref="PromptCancelledException">The operator cancelled the question.</exception>
+  public async Task<string> PromptAsync(string question, string[]? choices = null, CancellationToken cancellationToken = default)
   {
-    var identity = declared ? template.Resolve(declaration, Instance) : Identifiers.Build("question", prefix: template.Definition.Metadata.Identifier);
-    var definition = declaration.Definition.Clone();
-    definition.Metadata ??= new Metadata();
-    definition.Metadata.Identifier = identity;
-    if (declared)
-    {
-      definition.OwnerSuite = template.OwnerSuite;
-      definition.Template = template.Definition.Metadata.Identifier;
-    }
-    var response = await Host.Prompts.Create(identity, declared ? identity : "", new Dictionary<string, Value>(), definition, cancellationToken: cancellationToken);
-    if (!response.Accepted)
-      throw new ArgumentException("Create Prompt: Choose an Accepted Operator Answer");
-    return definition.Actions.FirstOrDefault(action => action.Identifier == response.Action)?.Label
-        ?? throw new ArgumentException("Read Prompt Answer: Choose One of the Declared Actions");
+    if (choices is not null && choices.Distinct(StringComparer.Ordinal).Count() != choices.Length)
+      throw new ArgumentException($"Ask {question}: Give Each Choice a Label of Its Own");
+    var definition = new PromptDefinition { Metadata = new Metadata { Identifier = "question", Label = question }, Message = question };
+    definition.Choices.Add(choices ?? []);
+    return (await AskAsync(definition, cancellationToken)).Choice;
+  }
+
+  private async Task<Dokime.Clients.PromptsCreateResponse> AskAsync(PromptDefinition definition, CancellationToken cancellationToken)
+  {
+    definition.Metadata.Identifier = Identifiers.Build("", definition.Metadata.Identifier, template.Definition.Metadata.Identifier);
+    var response = await Host.Prompts.Create(definition.Metadata.Identifier, definition, cancellationToken: cancellationToken);
+    return response.Accepted ? response : throw new PromptCancelledException(definition.Metadata.Label);
   }
 
   public async Task LogAsync(string message, Severity severity = Severity.Info,

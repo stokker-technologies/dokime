@@ -29,7 +29,7 @@ namespace Dokime.Clients.PromptsResources;
             "dG8aHGRva2ltZS9tb2RlbC92MS9zY2FsYXIucHJvdG8aHWhhcm1vcy9tb2Rl",
             "bC92MS9jYWxsZXJzLnByb3RvGh1oYXJtb3MvbW9kZWwvdjEvcmVjZWlwdC5w",
             "cm90byK0AQoUQW5zd2Vyc0NyZWF0ZVJlcXVlc3QSFgoGcGFyZW50GAEgASgJ",
-            "UgZwYXJlbnQSFgoGYWN0aW9uGAIgASgJUgZhY3Rpb24SMQoGdmFsdWVzGAMg",
+            "UgZwYXJlbnQSFgoGY2hvaWNlGAIgASgJUgZjaG9pY2USMQoGdmFsdWVzGAMg",
             "ASgLMhkuZG9raW1lLm1vZGVsLnYxLk1hcFZhbHVlUgZ2YWx1ZXMSGgoIYWNj",
             "ZXB0ZWQYBCABKAhSCGFjY2VwdGVkEh0KCnJlcXVlc3RfaWQYBSABKAlSCXJl",
             "cXVlc3RJZCKDAQoVQW5zd2Vyc0NyZWF0ZVJlc3BvbnNlEjYKBmFuc3dlchgB",
@@ -42,7 +42,7 @@ namespace Dokime.Clients.PromptsResources;
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.Clients.PromptsReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.ReceiptReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsResources.AnswersCreateRequest), global::Dokime.Clients.PromptsResources.AnswersCreateRequest.Parser, new[]{ "Parent", "Action", "Values", "Accepted", "RequestId" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsResources.AnswersCreateRequest), global::Dokime.Clients.PromptsResources.AnswersCreateRequest.Parser, new[]{ "Parent", "Choice", "Values", "Accepted", "RequestId" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptsResources.AnswersCreateResponse), global::Dokime.Clients.PromptsResources.AnswersCreateResponse.Parser, new[]{ "Answer", "Receipt" }, null, null, null, null)
           }));
     }
@@ -86,7 +86,7 @@ namespace Dokime.Clients.PromptsResources;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public AnswersCreateRequest(AnswersCreateRequest other) : this() {
       parent_ = other.parent_;
-      action_ = other.action_;
+      choice_ = other.choice_;
       values_ = other.values_ != null ? other.values_.Clone() : null;
       accepted_ = other.accepted_;
       requestId_ = other.requestId_;
@@ -111,15 +111,15 @@ namespace Dokime.Clients.PromptsResources;
       }
     }
 
-    /// <summary>Field number for the "action" field.</summary>
-    public const int ActionFieldNumber = 2;
-    private string action_ = "";
+    /// <summary>Field number for the "choice" field.</summary>
+    public const int ChoiceFieldNumber = 2;
+    private string choice_ = "";
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Action {
-      get { return action_; }
+    public string Choice {
+      get { return choice_; }
       set {
-        action_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+        choice_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
       }
     }
 
@@ -175,7 +175,7 @@ namespace Dokime.Clients.PromptsResources;
         return true;
       }
       if (Parent != other.Parent) return false;
-      if (Action != other.Action) return false;
+      if (Choice != other.Choice) return false;
       if (!object.Equals(Values, other.Values)) return false;
       if (Accepted != other.Accepted) return false;
       if (RequestId != other.RequestId) return false;
@@ -187,7 +187,7 @@ namespace Dokime.Clients.PromptsResources;
     public override int GetHashCode() {
       int hash = 1;
       if (Parent.Length != 0) hash ^= Parent.GetHashCode();
-      if (Action.Length != 0) hash ^= Action.GetHashCode();
+      if (Choice.Length != 0) hash ^= Choice.GetHashCode();
       if (values_ != null) hash ^= Values.GetHashCode();
       if (Accepted != false) hash ^= Accepted.GetHashCode();
       if (RequestId.Length != 0) hash ^= RequestId.GetHashCode();
@@ -213,9 +213,9 @@ namespace Dokime.Clients.PromptsResources;
         output.WriteRawTag(10);
         output.WriteString(Parent);
       }
-      if (Action.Length != 0) {
+      if (Choice.Length != 0) {
         output.WriteRawTag(18);
-        output.WriteString(Action);
+        output.WriteString(Choice);
       }
       if (values_ != null) {
         output.WriteRawTag(26);
@@ -243,9 +243,9 @@ namespace Dokime.Clients.PromptsResources;
         output.WriteRawTag(10);
         output.WriteString(Parent);
       }
-      if (Action.Length != 0) {
+      if (Choice.Length != 0) {
         output.WriteRawTag(18);
-        output.WriteString(Action);
+        output.WriteString(Choice);
       }
       if (values_ != null) {
         output.WriteRawTag(26);
@@ -272,8 +272,8 @@ namespace Dokime.Clients.PromptsResources;
       if (Parent.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Parent);
       }
-      if (Action.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Action);
+      if (Choice.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Choice);
       }
       if (values_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Values);
@@ -299,8 +299,8 @@ namespace Dokime.Clients.PromptsResources;
       if (other.Parent.Length != 0) {
         Parent = other.Parent;
       }
-      if (other.Action.Length != 0) {
-        Action = other.Action;
+      if (other.Choice.Length != 0) {
+        Choice = other.Choice;
       }
       if (other.values_ != null) {
         if (values_ == null) {
@@ -338,7 +338,7 @@ namespace Dokime.Clients.PromptsResources;
             break;
           }
           case 18: {
-            Action = input.ReadString();
+            Choice = input.ReadString();
             break;
           }
           case 26: {
@@ -380,7 +380,7 @@ namespace Dokime.Clients.PromptsResources;
             break;
           }
           case 18: {
-            Action = input.ReadString();
+            Choice = input.ReadString();
             break;
           }
           case 26: {

@@ -39,7 +39,6 @@ use crate::{
     message::Wire,
     operation::{self, Action, Handler},
     parameters,
-    plugin::Prompt,
     rows::{Named, RecordType, Stream, StreamType},
     stream::{ObserverType, Producer, Registration},
 };
@@ -115,7 +114,6 @@ pub struct Template {
     /// write with `ctx.sample`.
     pub streams: Vec<TemplateStream>,
     pub records: Vec<RecordType>,
-    pub prompts: Vec<Prompt>,
     pub initialize: Option<Action<()>>,
     pub cleanup: Option<Action<()>>,
     pub materialize: Option<Materializer>,
@@ -149,7 +147,6 @@ pub(crate) struct Composed {
     errors: Vec<String>,
     // Records the Template Lists; the Plugin Stores Each Once.
     pub(crate) records: Vec<RecordType>,
-    pub(crate) prompts: Vec<crate::Prompt>,
     // Observers the Template Lists; the Plugin Registers Each Once.
     pub(crate) observers: Vec<ObserverType>,
 }
@@ -555,7 +552,6 @@ impl Template {
             observers: Vec::new(),
             streams: Vec::new(),
             records: Vec::new(),
-            prompts: Vec::new(),
             initialize: None,
             cleanup: None,
             materialize: None,
@@ -592,7 +588,6 @@ impl Template {
             materialize: self.materialize,
             errors: Vec::new(),
             records: self.records,
-            prompts: self.prompts.into_iter().map(Into::into).collect(),
             observers: self.observers,
         };
         for observer in &composed.observers {
@@ -634,7 +629,6 @@ impl Composed {
                 .iter()
                 .map(|step| step.identifier.as_str())
                 .chain(self.criteria.iter().map(|criterion| criterion.identifier.as_str()))
-                .chain(self.prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.streams.iter().map(String::as_str)),
             "Template Member",
         ) {
@@ -652,11 +646,6 @@ impl Composed {
         }
         for criterion in &mut self.criteria {
             criterion.identifier = build_identifier(&identifier, &criterion.identifier, false);
-        }
-        for prompt in &mut self.prompts {
-            let metadata = prompt.metadata.as_mut().expect("Prompt Metadata");
-            metadata.identifier = build_identifier(&identifier, &metadata.identifier, false);
-            prompt.template = identifier.clone();
         }
         self
     }
@@ -688,7 +677,6 @@ impl Composed {
                 .iter()
                 .map(|step| step.identifier.as_str())
                 .chain(self.criteria.iter().map(|criterion| criterion.identifier.as_str()))
-                .chain(self.prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.streams.iter().map(String::as_str)),
             "Template Member",
         )?;

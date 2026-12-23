@@ -36,8 +36,10 @@ service Answers {
 // AnswersCreateRequest for Answers.Create.
 message AnswersCreateRequest {
   string parent = 1;
-  string action = 2;
+  // The picked choice; empty for a form.
+  string choice = 2;
   .dokime.model.v1.MapValue values = 3;
+  // False cancels the prompt.
   bool accepted = 4;
   string request_id = 5;
 }

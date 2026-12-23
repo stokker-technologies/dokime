@@ -71,6 +71,7 @@ from ._generated.proto.host.v1.executions_pb2 import (
 from ._generated.proto.host.v1.reports_pb2 import ReportSubject
 from ._generated.proto.model.v1.evidence_pb2 import ArtifactScope
 from ._generated.proto.model.v1.metadata_pb2 import Metadata
+from ._generated.proto.model.v1.parameters_pb2 import Parameter as ParameterMessage
 from ._generated.proto.model.v1.scalar_pb2 import MapValue, Value
 from ._parameters import Parameters, declared
 from ._rows import Record, Stream
@@ -84,6 +85,7 @@ from ._values import (
     Outcome,
     Progress,
     PromptAnswer,
+    PromptField,
     PromptQuestion,
     RecordRow,
     ResultStatus,
@@ -261,19 +263,22 @@ class Client:
                         continue
                     question = PromptQuestion(
                         prompt.prompt_id,
+                        prompt.definition.metadata.label,
                         prompt.definition.message,
-                        tuple(action.label for action in prompt.definition.actions),
+                        tuple(prompt.definition.choices),
+                        tuple(_prompt_field(item) for item in prompt.definition.fields),
                         prompt.scope.execution_id,
                     )
                     answer = await handler(question)
-                    actions = [action for action in prompt.definition.actions if action.label == answer.choice]
-                    if len(actions) != 1:
-                        raise ValueError("Answer Prompt: Choose One Supplied Choice Label")
                     identity = _identity(None)
                     await call(
                         "prompts.answers.create",
                         self._transport.prompts.answers.create(
-                            prompt.prompt_id, actions[0].identifier, MapValue(), True, request_id=identity
+                            prompt.prompt_id,
+                            answer.choice,
+                            MapValue(values={name: encode(value) for name, value in answer.values.items()}),
+                            not answer.cancelled,
+                            request_id=identity,
                         ),
                         identity,
                     )
@@ -1229,6 +1234,17 @@ async def create_note(
 
 
 # === Private Functions === #
+
+
+def _prompt_field(item: ParameterMessage) -> PromptField:
+    return PromptField(
+        item.metadata.identifier,
+        item.metadata.label,
+        item.unit,
+        decode(item.expression.literal) if item.HasField("expression") else None,
+        tuple(decode(choice) for choice in item.choices),
+        item.required,
+    )
 
 
 def _complete(descriptor: Descriptor, value: object) -> None:

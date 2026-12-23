@@ -89,5 +89,5 @@ public abstract class TestTemplate<TParameters> : TestTemplate where TParameters
   public TParameters Parameters => parameters
     ?? throw new InvalidOperationException("Read Parameters: Open Them in Materialize, a Step, a Criterion or a Lifecycle Method");
   internal override System.Type ParametersType => typeof(TParameters);
-  internal override void Load(TestCase testCase, bool execution) => parameters = (TParameters)Templates.Parameters.Read(typeof(TParameters), testCase, execution);
+  internal override void Load(TestCase testCase, bool execution) => parameters = (TParameters)Templates.Parameters.Read(typeof(TParameters), testCase.Parameters, execution);
 }

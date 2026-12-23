@@ -15,15 +15,15 @@ from collections import ChainMap
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, overload
 
 # Third Party Imports
 from google.protobuf.timestamp_pb2 import Timestamp
 from harmos import plugin
 
 # Local Imports
-from .. import _inputs, operations
-from .._authoring import PromptDeclaration, TraceabilityEntry, _Template, frozen_step, prompt
+from .. import _inputs, _prompts, operations
+from .._authoring import TraceabilityEntry, _Template, frozen_step
 from .._client import create_note
 from .._evidence import RecordsQuery, SamplesSelection
 from .._expressions import Expression, FieldExpression, reference
@@ -31,6 +31,8 @@ from .._generated.proto.host.v1.documents_pb2 import DocumentsAppendPartsRequest
 from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
 from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue, TestCase
 from .._generated.proto.model.v1.scalar_pb2 import Value
+from .._names import build_identifier
+from .._prompts import Prompt
 from .._rows import Record, Stream
 from .._transfers import publish_artifact
 from .._transport import empty
@@ -80,25 +82,33 @@ class Context(operations.Context):
     def execution(self) -> str:
         return self._execution
 
-    async def prompt(self, text: str | PromptDeclaration, *, choices: Sequence[str] = ()) -> str:
-        if len(choices) != len(set(choices)):
-            raise ValueError("Create Prompt: Supply Unique Action Labels")
-        identity = f"{self._template.identifier}.question"
-        if isinstance(text, PromptDeclaration):
-            identity = self._resolve(text)
-            definition = self._template._prompts[id(text)]
+    @overload
+    async def prompt[P: Prompt](self, question: P, *, description: str | None = None) -> P: ...
+
+    @overload
+    async def prompt(self, question: str, *, choices: Sequence[str] = ()) -> str: ...
+
+    async def prompt(self, question: Prompt | str, *, description: str | None = None, choices: Sequence[str] = ()) -> Prompt | str:
+        """Open a Form and Return It as Submitted, or Ask a Question and Return the Choice, Empty Without Choices.
+
+        `description` replaces the one the form declares. When the operator cancels, `PromptCancelled` is raised.
+        """
+        if isinstance(question, Prompt):
+            if choices:
+                raise ValueError(f"Ask {question.label}: Declare Its Choices on a Field")
+            definition = question._definition(self._member(question.identifier), description)
+        elif description is not None:
+            raise ValueError(f"Ask {question}: Write a Prompt Class to Add a Description")
         else:
-            definition = prompt(text, choices=choices).value
-            definition.metadata.identifier = identity
-        response = await self._host.prompts.create(
-            identity, identity if isinstance(text, PromptDeclaration) else "", {}, definition=definition
-        )
-        if not response.accepted:
-            raise ValueError("Create Prompt: Choose an Accepted Operator Answer")
-        actions = {action.identifier: action.label for action in definition.actions}
-        if response.action not in actions:
-            raise ValueError("Read Prompt Answer: Choose One of the Declared Actions")
-        return actions[response.action]
+            definition = _prompts.question(self._member("question"), question, choices)
+        response = await self._host.prompts.create(definition.metadata.identifier, definition)
+        answer = _prompts.answered(definition, response)
+        if isinstance(question, Prompt):
+            return question._holding({name: decode(value) for name, value in answer.values.items()})
+        return answer.choice
+
+    def _member(self, identifier: str) -> str:
+        return build_identifier(identifier, prefix=self._template.identifier)
 
     async def record(self, row: Record) -> int:
         """Write One Record Now; Its Class Says Which."""

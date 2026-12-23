@@ -58,7 +58,7 @@ impl ConfirmationTestTemplate {
         }
     }
     async fn confirm(ctx: &Context) -> Result<()> {
-        let answer = ctx.prompt("Continue?", &["Yes", "No"]).await?;
+        let answer = ctx.ask("Continue?", &["Yes", "No"]).await?;
         ctx.record(Confirmation { accepted: answer == "Yes" }).await?;
         Ok(())
     }
@@ -92,7 +92,7 @@ mod tests {
     use dokime::encoding::Message;
     use dokime::prelude::*;
     use dokime::templates::{Case, Context, Materializer};
-    use dokime::testing::{Answer, Harness};
+    use dokime::testing::{Answer, Harness, Reply};
 
     #[test]
     fn marker_types_describe_the_grouped_capture_contract() -> Result<()> {
@@ -352,7 +352,7 @@ mod tests {
     #[tokio::test]
     async fn unknown_answers_and_empty_record_selections_fail() -> Result<()> {
         let report = Harness {
-            answers: vec![Answer::new("example.capture.confirmation.question", "unknown")],
+            answers: vec![Answer { prompt: "example.capture.confirmation.question".into(), reply: Reply::Choose("unknown".into()) }],
             ..Harness::new(plugin(), "example.capture.confirmation")
         }
         .run()

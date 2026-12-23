@@ -79,7 +79,7 @@ fn python_plugin_matches_rust_thermal_evidence() -> Result<(), Box<dyn Error>> {
                     &execution,
                     PromptsCreateResponse {
                         prompt: prompt.prompt,
-                        action: "0".into(),
+                        choice: "Yes".into(),
                         accepted: true,
                         ..Default::default()
                     },

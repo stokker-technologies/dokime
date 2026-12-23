@@ -5,7 +5,7 @@ pub struct AnswersCreateRequest {
     #[prost(string, tag = "1")]
     pub parent: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
-    pub action: ::prost::alloc::string::String,
+    pub choice: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "3")]
     pub values: ::core::option::Option<super::super::super::model::v1::MapValue>,
     #[prost(bool, tag = "4")]

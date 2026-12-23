@@ -311,6 +311,28 @@ lists the class in its `records`. The plugin gathers every listed record; it has
 A template's `await ctx.note(text)` writes on its own execution, authored by the plugin's identifier.
 An observer write reaches every execution capturing that call and no other execution.
 
+`await ctx.prompt("Is the Door Closed?", choices=["Yes", "No"])` asks a question and returns the choice. A form is a
+class whose fields are declared like parameters:
+
+```python
+from dokime_sdk.templates import Parameter, Prompt
+
+
+class Inspection(Prompt):
+    label = "Charger Inspection"
+    note: Parameter[str] = Parameter("Note", default="")
+    supply: Parameter[float] = Parameter("Supply Voltage", unit="V", min=0)
+    passed: Parameter[bool] = Parameter("Passed", default=False)
+```
+
+`inspection = await ctx.prompt(Inspection(note=previous), description="Look at the Indicator")` opens it with the values
+given and returns an `Inspection` holding the values submitted. A field without a default opens blank and must be
+answered unless its type allows `None`. Dokime adds Submit and Cancel, and choices take the place of Submit. Cancelling
+raises `PromptCancelled`, which fails the step without another attempt unless it is caught.
+
+A client answers with `client.on_prompt(handler)`: the handler takes a `PromptQuestion` and returns
+`PromptAnswer("Yes")`, `PromptAnswer(values={"supply": 12.5, "passed": True})` or `PromptAnswer(cancelled=True)`.
+
 Setting bounds are inclusive and use the default's value type. The library
 validates defaults at host admission and every saved write:
 
@@ -645,7 +667,7 @@ registers the plugin, creates a cycle, materializes its template classes and run
 each execution. It prints progress and sealed outcomes, seals the cycle and
 writes its evidence archive under `_output/`. Operator questions remain pending
 until answered or the execution is stopped. Answer them in the desktop or with
-`dokime execution prompt answer EXECUTION --action Yes`.
+`dokime execution prompt answer EXECUTION --choice Yes`.
 `dokime execution list --json` lists all cycles; each execution ID is at
 `executions[i].summary.execution_id`. Add `--cycle CYCLE` to narrow the list.
 `mise run test` checks the declared suites, template, steps, criterion

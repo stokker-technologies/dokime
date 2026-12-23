@@ -76,7 +76,7 @@ impl ConfirmationTestTemplate {
         }
     }
     async fn confirm(ctx: &Context) -> Result<()> {
-        let answer = ctx.prompt("Continue?", &["Yes", "No"]).await?;
+        let answer = ctx.ask("Continue?", &["Yes", "No"]).await?;
         ctx.record(Confirmation { accepted: answer == "Yes" }).await?;
         Ok(())
     }

@@ -31,7 +31,6 @@ pub mod plugins {
     pub mod secrets;
 }
 pub mod projection;
-pub mod prompt_definitions;
 pub mod prompts;
 pub mod record_schemas;
 pub mod reports;

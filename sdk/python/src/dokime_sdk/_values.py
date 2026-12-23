@@ -12,7 +12,7 @@
 
 # Standard Library Imports
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import IntEnum
 from fractions import Fraction
@@ -143,16 +143,36 @@ class CatalogTemplate:
 
 
 @dataclass(frozen=True)
+class PromptField:
+    """One Field of a Form: `value` Is What It Opened With, None While It Is Blank."""
+
+    name: str
+    label: str
+    unit: str
+    value: "Scalar"
+    choices: "tuple[Scalar, ...]"
+    required: bool
+
+
+@dataclass(frozen=True)
 class PromptQuestion:
+    """A Question With `choices`, or a Form With `fields`."""
+
     identifier: str
+    label: str
     text: str
     choices: tuple[str, ...]
+    fields: tuple[PromptField, ...]
     execution: str
 
 
 @dataclass(frozen=True)
 class PromptAnswer:
-    choice: str
+    """The `choice` Taken, the `values` of a Form by Field Name, or `cancelled`. A Field Left Out Keeps Its Value."""
+
+    choice: str = ""
+    values: Mapping[str, "Scalar"] = field(default_factory=dict)
+    cancelled: bool = False
 
 
 @dataclass(frozen=True)

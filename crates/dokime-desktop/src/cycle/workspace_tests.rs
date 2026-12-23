@@ -381,7 +381,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
         }
         w.press("enter", cx);
     });
-    wait(handle, cx, |w, _| w.try_find("Pause").is_some() && w.try_find("yes").is_some());
+    wait(handle, cx, |w, _| w.try_find("Pause").is_some() && w.try_find("choice-0").is_some());
     act(handle, cx, |w, cx| {
         assert_eq!(w.find(("cycle-row", folder + 2)).selected(), Some(true));
         w.press("left", cx);
@@ -392,7 +392,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
         w.press("right", cx);
         w.press("enter", cx);
     });
-    wait(handle, cx, |w, _| w.try_find("yes").is_some());
+    wait(handle, cx, |w, _| w.try_find("choice-0").is_some());
     let id = shell.read_with(cx, |s, cx| s.page.clone().downcast::<crate::cycle::Cycle>().unwrap().read(cx).selected.clone().unwrap());
     let plan = || {
         runtime
@@ -475,7 +475,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     assert!(saved.iter().any(|n| n.message == "First line\nSecond line"));
     cx.simulate_window_resize(handle.into(), size(px(1200.), px(900.)));
     act(handle, cx, |w, cx| scroll(w, cx, &id, px(100000.)));
-    act(handle, cx, |w, cx| w.click("yes", cx));
+    act(handle, cx, |w, cx| w.click("choice-0", cx));
     wait(handle, cx, |w, _| w.try_find("new").is_some());
     assert_eq!(plan().result.unwrap().passed, 1);
     let scope = dokime_client_internal::DocumentScope {

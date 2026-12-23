@@ -16,16 +16,16 @@ DESCRIPTOR: _descriptor.FileDescriptor
 class AnswersCreateRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     PARENT_FIELD_NUMBER: _ClassVar[int]
-    ACTION_FIELD_NUMBER: _ClassVar[int]
+    CHOICE_FIELD_NUMBER: _ClassVar[int]
     VALUES_FIELD_NUMBER: _ClassVar[int]
     ACCEPTED_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     parent: str
-    action: str
+    choice: str
     values: _scalar_pb2.MapValue
     accepted: bool
     request_id: str
-    def __init__(self, parent: _Optional[str] = ..., action: _Optional[str] = ..., values: _Optional[_Union[_scalar_pb2.MapValue, _Mapping]] = ..., accepted: _Optional[bool] = ..., request_id: _Optional[str] = ...) -> None: ...
+    def __init__(self, parent: _Optional[str] = ..., choice: _Optional[str] = ..., values: _Optional[_Union[_scalar_pb2.MapValue, _Mapping]] = ..., accepted: _Optional[bool] = ..., request_id: _Optional[str] = ...) -> None: ...
 
 @final
 class AnswersCreateResponse(_message.Message, metaclass=GeneratedProtocolMessageType):

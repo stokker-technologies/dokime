@@ -31,7 +31,6 @@ from dokime_sdk._generated.proto.model.v1.suites_pb2 import TestCaseTemplate
 
 # Local Imports
 from ._generated.proto.model.v1.execution_pb2 import CriterionCheck, CriterionChecks
-from ._generated.proto.model.v1.prompts_pb2 import PROMPT_ARCHETYPE_CHOICE, Prompt
 from ._generated.proto.model.v1.scalar_pb2 import Value
 from ._generated.proto.model.v1.suites_pb2 import Suite as SuiteMessage
 from ._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry as TraceabilityEntryMessage
@@ -215,12 +214,6 @@ class TraceabilityEntry:
         )
 
 
-@dataclass(frozen=True)
-class PromptDeclaration:
-    value: Prompt
-    identifier: str | None = None
-
-
 @dataclass
 class _Template:
     instance: type
@@ -233,7 +226,6 @@ class _Template:
     streams: Sequence[type[Stream]] = ()
     records: Sequence[type[Record]] = ()
     documents: Mapping[str, "Document"] = field(default_factory=dict)
-    prompts: Sequence[PromptDeclaration] = field(init=False)
     _methods: dict[str, Any] = field(init=False, repr=False)
     _identifiers: dict[int, str] = field(default_factory=dict, init=False, repr=False)
     _streams: dict[type[Stream], str] = field(default_factory=dict, init=False, repr=False)
@@ -241,7 +233,6 @@ class _Template:
     _stream_names: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     _record_names: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     _lifecycle: dict[str, str] = field(default_factory=dict, init=False, repr=False)
-    _prompts: dict[int, Prompt] = field(default_factory=dict, init=False, repr=False)
     _documents: dict[str, DocumentMessage] = field(default_factory=dict, init=False, repr=False)
     _root: str = field(default="", init=False, repr=False)
 
@@ -268,7 +259,6 @@ class _Template:
                     raise TypeError(f"Build Template {self.instance.__name__}: List {kind.__name__} Classes in {name}")
         if sum(bool(getattr(method, "__dokime_materialize__", False)) for method in self._methods.values()) > 1:
             raise ValueError("Build Template: Declare Exactly One Custom Materializer")
-        self.prompts = tuple(member for member in self._methods.values() if isinstance(member, PromptDeclaration))
 
     def declared(self) -> tuple[tuple[type[Stream], ...], tuple[type[Record], ...]]:
         """Every Stream and Record This Template Uses: Its Own and Those Its Observers Write."""
@@ -282,7 +272,6 @@ class _Template:
         bound.identifier = build_identifier(self.instance.__name__, self.identifier, prefix=prefix, root=root, class_name=True)
         bound._identifiers = {}
         bound._lifecycle = {name: build_identifier(name, prefix=bound.identifier) for name in ("materialize", "initialize", "cleanup")}
-        bound._prompts = {}
         own, written = self.declared()
         bound._streams = {stream: streams.get(stream, stream.identifier) for stream in own}
         bound._records = {record: records[record] for record in written}
@@ -295,9 +284,6 @@ class _Template:
         members: tuple[_DeclaredStep | _DeclaredCriterion, ...] = (*self.steps, *self.criteria)
         for item in members:
             declarations.append((item.handler, getattr(item.handler, "__name__", ""), item.identifier))
-        for name, member in self._methods.items():
-            if isinstance(member, PromptDeclaration):
-                declarations.append((member, name, member.identifier))
         for member, name, explicit in declarations:
             qualified = build_identifier(name, explicit, prefix=bound.identifier, root=root)
             names.append(qualified)
@@ -318,13 +304,6 @@ class _Template:
             return document
 
         bound._documents = {name: bind_document(document) for name, document in self.documents.items()}
-        for prompt in self.prompts:
-            value = Prompt()
-            value.CopyFrom(prompt.value)
-            value.metadata.identifier = bound.resolve(prompt)
-            value.owner_suite = prefix
-            value.template = bound.identifier
-            bound._prompts[id(prompt)] = value
         return bound
 
     def qualify(self, document: Message) -> None:
@@ -502,13 +481,6 @@ class BoundCase:
 
 
 # === Public Functions === #
-
-
-def prompt(text: str, *, choices: Sequence[str] = (), label: str = "", identifier: str | None = None) -> PromptDeclaration:
-    value = Prompt(archetype=PROMPT_ARCHETYPE_CHOICE, message=text, metadata={"label": label or text})
-    for index, choice in enumerate(choices or ("OK",)):
-        value.actions.add(identifier=str(index), label=choice)
-    return PromptDeclaration(value, identifier)
 
 
 def step[**P, R](

@@ -87,7 +87,7 @@ TEST_CASE("Capture Prompts, Records and Reads Declared Rows Over the Carrier") {
   check(test_case.criteria(0).metadata().identifier() == "starter_project.capture.confirmation.confirmed", "Criterion Identifier Changed");
 
   // Answer Host Calls Deterministically and Preserve Record Bytes.
-  string answer = "0";
+  string answer = "Yes";
   string saved;
   bool has_record = false;
   bool accepted = true;
@@ -96,13 +96,13 @@ TEST_CASE("Capture Prompts, Records and Reads Declared Rows Over the Carrier") {
     const auto &bytes = child.payload();
     if (operation == "dokime.host.v1.Prompts/Create") {
       const auto request = harmos::plugin::decode<dokime::host::v1::PromptsCreateRequest>(bytes);
-      check(request.definition().actions_size() == 2, "Prompt Lost Its Actions");
+      check(request.definition().choices_size() == 2, "Prompt Lost Its Choices");
       check(request.prompt() == "starter_project.capture.confirmation.question" &&
                 request.definition().metadata().identifier() == "starter_project.capture.confirmation.question",
             "Short Prompt Was Not Qualified by Its Template");
       dokime::host::v1::PromptsCreateResponse response;
       response.set_accepted(accepted);
-      response.set_action(answer);
+      response.set_choice(answer);
       return response.SerializeAsString();
     }
     if (operation == "harmos.plugin.v1.Time/Get") {
@@ -148,14 +148,14 @@ TEST_CASE("Capture Prompts, Records and Reads Declared Rows Over the Carrier") {
   *criterion.mutable_test_case() = test_case;
   *criterion.mutable_origin() = origin;
   for (const bool yes : {true, false}) {
-    answer = yes ? "0" : "1";
+    answer = yes ? "Yes" : "No";
     host.invoke<StepsExecuteResponse>(test_case.steps(0).operation(), step, "execution");
     check(harmos::plugin::decode<BoolValue>(saved).value() == yes, "Record Did Not Keep Its Field");
     const auto verdict = host.invoke<CriteriaEvaluateResponse>(test_case.criteria(0).operation(), criterion, "execution");
     check(verdict.passed() == yes, "Criterion Did Not Read the Record");
   }
 
-  // Refuse Empty Queries, Invalid Answers and a Widened Execution Scope.
+  // Refuse Empty Queries, Cancelled Prompts and a Widened Execution Scope.
   has_record = false;
   try {
     host.invoke<CriteriaEvaluateResponse>(test_case.criteria(0).operation(), criterion, "execution");
@@ -168,8 +168,6 @@ TEST_CASE("Capture Prompts, Records and Reads Declared Rows Over the Carrier") {
   accepted = false;
   REQUIRE_THROWS_AS(host.invoke<StepsExecuteResponse>(test_case.steps(0).operation(), step, "execution"), OperationError);
   accepted = true;
-  answer = "unknown";
-  REQUIRE_THROWS_AS(host.invoke<StepsExecuteResponse>(test_case.steps(0).operation(), step, "execution"), OperationError);
   REQUIRE_THROWS_AS(host.invoke<StepsExecuteResponse>(test_case.steps(0).operation(), step, "other"), OperationError);
 
   // Clean Up and Stop the Selected Placement.

@@ -83,10 +83,6 @@ use dokime_protocol::host::FilesWatchRequest;
 use dokime_protocol::host::FilesWatchResponse;
 use dokime_protocol::host::Output;
 use dokime_protocol::host::PluginsCreateRequest;
-use dokime_protocol::host::PromptDefinitionsGetRequest;
-use dokime_protocol::host::PromptDefinitionsGetResponse;
-use dokime_protocol::host::PromptDefinitionsListRequest;
-use dokime_protocol::host::PromptDefinitionsListResponse;
 use dokime_protocol::host::PromptsGetRequest;
 use dokime_protocol::host::PromptsGetResponse;
 use dokime_protocol::host::PromptsListRequest;
@@ -1851,38 +1847,6 @@ impl Clone for PluginsRestartOptions {
     }
 }
 #[derive(Default)]
-pub struct PromptDefinitionsGetOptions {
-    pub at: Option<ReadCut>,
-    pub context: CallOptions,
-}
-impl Clone for PromptDefinitionsGetOptions {
-    fn clone(&self) -> Self {
-        Self {
-            at: self.at.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct PromptDefinitionsListOptions {
-    pub at: Option<ReadCut>,
-    pub context: CallOptions,
-}
-impl Clone for PromptDefinitionsListOptions {
-    fn clone(&self) -> Self {
-        Self {
-            at: self.at.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
 pub struct PromptsGetOptions {
     pub at: Option<ReadCut>,
     pub context: CallOptions,
@@ -2357,7 +2321,6 @@ pub struct Root {
     pub operations: Operations,
     pub plots: Plots,
     pub plugins: Plugins,
-    pub prompt_definitions: PromptDefinitions,
     pub prompts: Prompts,
     pub record_schemas: RecordSchemas,
     pub reports: Reports,
@@ -2384,7 +2347,6 @@ impl Root {
             operations: Operations::new(client.clone()),
             plots: Plots::new(client.clone()),
             plugins: Plugins::new(client.clone()),
-            prompt_definitions: PromptDefinitions::new(client.clone()),
             prompts: Prompts::new(client.clone()),
             record_schemas: RecordSchemas::new(client.clone()),
             reports: Reports::new(client.clone()),
@@ -4892,53 +4854,6 @@ impl PluginsSettings {
     }
 }
 #[derive(Clone)]
-pub struct PromptDefinitions {
-    client: ClientTransport,
-}
-impl PromptDefinitions {
-    pub fn new(client: ClientTransport) -> Self {
-        Self { client }
-    }
-    pub async fn get(&self, name: impl Into<String>) -> Result<PromptDefinitionsGetResponse, tonic::Status> {
-        self.get_with(name, PromptDefinitionsGetOptions::default()).await
-    }
-    pub async fn get_with(
-        &self, name: impl Into<String>, options: PromptDefinitionsGetOptions,
-    ) -> Result<PromptDefinitionsGetResponse, tonic::Status> {
-        let value = PromptDefinitionsGetRequest { name: name.into(), at: options.at };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<PromptDefinitionsGetRequest, PromptDefinitionsGetResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.PromptDefinitions/Get"),
-                request,
-                PromptDefinitionsGetResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("prompt_definitions.get", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
-    pub async fn list(&self) -> Result<PromptDefinitionsListResponse, tonic::Status> {
-        self.list_with(PromptDefinitionsListOptions::default()).await
-    }
-    pub async fn list_with(&self, options: PromptDefinitionsListOptions) -> Result<PromptDefinitionsListResponse, tonic::Status> {
-        let value = PromptDefinitionsListRequest { at: options.at };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<PromptDefinitionsListRequest, PromptDefinitionsListResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.PromptDefinitions/List"),
-                request,
-                PromptDefinitionsListResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("prompt_definitions.list", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
-}
-#[derive(Clone)]
 pub struct Prompts {
     client: ClientTransport,
     pub answers: PromptsAnswers,
@@ -5032,16 +4947,16 @@ impl PromptsAnswers {
         Self { client }
     }
     pub async fn create(
-        &self, parent: impl Into<String>, action: impl Into<String>, values: MapValue, accepted: bool,
+        &self, parent: impl Into<String>, choice: impl Into<String>, values: MapValue, accepted: bool,
     ) -> Result<AnswersCreateResponse, tonic::Status> {
-        self.create_with(parent, action, values, accepted, PromptsAnswersCreateOptions::default()).await
+        self.create_with(parent, choice, values, accepted, PromptsAnswersCreateOptions::default()).await
     }
     pub async fn create_with(
-        &self, parent: impl Into<String>, action: impl Into<String>, values: MapValue, accepted: bool, options: PromptsAnswersCreateOptions,
+        &self, parent: impl Into<String>, choice: impl Into<String>, values: MapValue, accepted: bool, options: PromptsAnswersCreateOptions,
     ) -> Result<AnswersCreateResponse, tonic::Status> {
         let value = AnswersCreateRequest {
             parent: parent.into(),
-            action: action.into(),
+            choice: choice.into(),
             values: Some(values),
             accepted,
             request_id: match options.request_id {

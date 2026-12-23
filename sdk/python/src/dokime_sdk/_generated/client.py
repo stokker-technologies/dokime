@@ -262,12 +262,6 @@ from dokime_sdk._generated.proto.host.v1.plots.snapshots_pb2 import (
 )
 from dokime_sdk._generated.proto.host.v1.plugins.pages_pb2 import PagesActRequest, PagesActResponse, PagesGetRequest, PagesGetResponse
 from dokime_sdk._generated.proto.host.v1.plugins_pb2 import PluginsCreateRequest
-from dokime_sdk._generated.proto.host.v1.prompt_definitions_pb2 import (
-    PromptDefinitionsGetRequest,
-    PromptDefinitionsGetResponse,
-    PromptDefinitionsListRequest,
-    PromptDefinitionsListResponse,
-)
 from dokime_sdk._generated.proto.host.v1.prompts.answers_pb2 import AnswersCreateRequest, AnswersCreateResponse
 from dokime_sdk._generated.proto.host.v1.prompts_pb2 import (
     PromptsGetRequest,
@@ -1559,7 +1553,7 @@ class PromptsAnswersResource:
     async def create(
         self,
         parent: str,
-        action: str,
+        choice: str,
         values: MapValue,
         accepted: bool,
         *,
@@ -1570,7 +1564,7 @@ class PromptsAnswersResource:
     ) -> AnswersCreateResponse:
         request = AnswersCreateRequest(
             parent=parent,
-            action=action,
+            choice=choice,
             values=values,
             accepted=accepted,
             request_id=request_id if request_id is not None else str(uuid4()),
@@ -3039,54 +3033,6 @@ class PluginsResource:
         return response.entry
 
 
-class PromptDefinitionsResource:
-    def __init__(self, channel: Channel) -> None:
-        self._channel = channel
-
-    async def get(
-        self,
-        name: str,
-        *,
-        at: ReadCut | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> PromptDefinitionsGetResponse:
-        request = PromptDefinitionsGetRequest(name=name, at=at)
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.PromptDefinitions/Get",
-            request,
-            PromptDefinitionsGetResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="prompt_definitions.get",
-        )
-        return response
-
-    async def list(
-        self,
-        *,
-        at: ReadCut | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> PromptDefinitionsListResponse:
-        request = PromptDefinitionsListRequest(at=at)
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.PromptDefinitions/List",
-            request,
-            PromptDefinitionsListResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="prompt_definitions.list",
-        )
-        return response
-
-
 class PromptsResource:
     def __init__(self, channel: Channel) -> None:
         self._channel = channel
@@ -3697,7 +3643,6 @@ class Client(_connection.Connection):
         self._resource_operations = OperationsResource(channel)
         self._resource_plots = PlotsResource(channel)
         self._resource_plugins = PluginsResource(channel)
-        self._resource_prompt_definitions = PromptDefinitionsResource(channel)
         self._resource_prompts = PromptsResource(channel)
         self._resource_record_schemas = RecordSchemasResource(channel)
         self._resource_reports = ReportsResource(channel)
@@ -3759,10 +3704,6 @@ class Client(_connection.Connection):
     @property
     def plugins(self) -> PluginsResource:
         return self._resource_plugins
-
-    @property
-    def prompt_definitions(self) -> PromptDefinitionsResource:
-        return self._resource_prompt_definitions
 
     @property
     def prompts(self) -> PromptsResource:

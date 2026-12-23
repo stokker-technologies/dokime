@@ -92,11 +92,11 @@ async fn run(
     let mut progress = client.executions.progress.watch(execution.clone()).await?;
     while let Some(frame) = progress.next().await? {
         if frame.phase == "prompt"
-            && let Some((action, values)) = answer.take()
+            && let Some((choice, values)) = answer.take()
         {
             let pending = client.prompts.list(execution.clone(), true).await?;
             let prompt = pending.prompts[0].prompt.as_ref().ok_or("Answer the Prompt: Missing Question")?.prompt_id.clone();
-            client.prompts.answers.create(prompt, action, values, true).await?;
+            client.prompts.answers.create(prompt, choice, values, true).await?;
         }
     }
     assert!(answer.is_none(), "{template}: The Prompt Was Never Asked");
@@ -116,9 +116,9 @@ async fn run(
 fn inspection() -> MapValue {
     MapValue {
         values: HashMap::from([
-            ("inspection_passed".into(), Value { kind: Some(value::Kind::Boolean(true)) }),
+            ("passed".into(), Value { kind: Some(value::Kind::Boolean(true)) }),
             (
-                "operator_note".into(),
+                "note".into(),
                 Value {
                     kind: Some(value::Kind::Text("Indicator Steady".into())),
                 },
@@ -229,7 +229,7 @@ fn client_runs_packaged_obc_plugin() -> Result<(), Box<dyn Error>> {
             assert!(["obc.steady_state", "obc.transient", "obc.benchmark"].iter().all(|suite| suites.contains(*suite)));
 
             // Run the Start-Up Sequence and Accept the Operator Inspection
-            let answer = Some(("submit", inspection()));
+            let answer = Some(("", inspection()));
             let (startup, _) = run(&client, "obc.transient", "obc.transient.startup", HashMap::new(), answer).await?;
             let messages = [
                 ("obc.initialized", "obc.Initialized"),
@@ -265,7 +265,7 @@ fn client_runs_packaged_obc_plugin() -> Result<(), Box<dyn Error>> {
             assert!(matches!(inrush.first.and_then(|value| value.kind), Some(value::Kind::Number(first)) if (first - 3.45).abs() < 1e-9));
 
             // Run the Exact Values Workload and Read Its Register Statistics
-            let answer = Some(("yes", MapValue::default()));
+            let answer = Some(("Yes", MapValue::default()));
             let (bench, cycle) = run(&client, "obc.benchmark", "obc.benchmark.exact_values", HashMap::new(), answer).await?;
             let captured = records(&client, &bench, &[("obc.confirmation", "obc.Confirmation")]).await?;
             let confirmation = &captured["obc.confirmation"];
@@ -334,7 +334,7 @@ fn client_runs_packaged_obc_plugin() -> Result<(), Box<dyn Error>> {
                 ("ac_voltage_v".into(), vec![Value { kind: Some(value::Kind::Number(253.0)) }]),
                 ("load_ohm".into(), vec![Value { kind: Some(value::Kind::Number(80.0)) }]),
             ]);
-            let answer = Some(("submit", inspection()));
+            let answer = Some(("", inspection()));
             let (steady, _) = run(&client, "obc.steady_state", "obc.steady_state.single_phase", parameters, answer).await?;
             let messages = [
                 ("obc.initialized", "obc.Initialized"),
@@ -381,10 +381,10 @@ fn client_runs_packaged_obc_plugin() -> Result<(), Box<dyn Error>> {
             assert_eq!(captured["obc.faulted"][0].get_field_by_name("fault").unwrap().as_str(), Some("overvoltage"));
             assert_eq!(captured["obc.stopped"][0].get_field_by_name("tripped_at_step").unwrap().as_ref(), &prost_reflect::Value::U64(3));
             // Exercise Each Independent Benchmark and the Balanced Three-Phase Template
-            run(&client, "obc.steady_state", "obc.steady_state.three_phase", HashMap::new(), Some(("submit", inspection()))).await?;
+            run(&client, "obc.steady_state", "obc.steady_state.three_phase", HashMap::new(), Some(("", inspection()))).await?;
             run(&client, "obc.benchmark", "obc.benchmark.streams", HashMap::new(), None).await?;
             run(&client, "obc.benchmark", "obc.benchmark.observers", HashMap::new(), None).await?;
-            run(&client, "obc.benchmark", "obc.benchmark.plots", HashMap::new(), Some(("yes", MapValue::default()))).await?;
+            run(&client, "obc.benchmark", "obc.benchmark.plots", HashMap::new(), Some(("Yes", MapValue::default()))).await?;
             process.close().await?;
             Ok::<(), Box<dyn Error>>(())
         })
@@ -410,17 +410,17 @@ fn real_clock_executions_end_passed() -> Result<(), Box<dyn Error>> {
 
             // Every Run Seals Passed; Counts and Durations Belong to the Controlled-Clock Stories
             let limit = HashMap::from([("limit".into(), vec![Value { kind: Some(value::Kind::Number(85.0)) }])]);
-            run(&client, "thermal.thermal", "thermal.thermal.cycle", limit, Some(("0", MapValue::default()))).await?;
-            run(&client, "obc.transient", "obc.transient.startup", HashMap::new(), Some(("submit", inspection()))).await?;
-            run(&client, "obc.benchmark", "obc.benchmark.exact_values", HashMap::new(), Some(("yes", MapValue::default()))).await?;
+            run(&client, "thermal.thermal", "thermal.thermal.cycle", limit, Some(("Yes", MapValue::default()))).await?;
+            run(&client, "obc.transient", "obc.transient.startup", HashMap::new(), Some(("", inspection()))).await?;
+            run(&client, "obc.benchmark", "obc.benchmark.exact_values", HashMap::new(), Some(("Yes", MapValue::default()))).await?;
             let parameters = HashMap::from([
                 ("ac_voltage_v".into(), vec![Value { kind: Some(value::Kind::Number(253.0)) }]),
                 ("load_ohm".into(), vec![Value { kind: Some(value::Kind::Number(80.0)) }]),
             ]);
-            run(&client, "obc.steady_state", "obc.steady_state.single_phase", parameters, Some(("submit", inspection()))).await?;
+            run(&client, "obc.steady_state", "obc.steady_state.single_phase", parameters, Some(("", inspection()))).await?;
             run(&client, "obc.transient", "obc.transient.overcurrent", HashMap::new(), None).await?;
             run(&client, "obc.transient", "obc.transient.overvoltage", HashMap::new(), None).await?;
-            run(&client, "obc.steady_state", "obc.steady_state.three_phase", HashMap::new(), Some(("submit", inspection()))).await?;
+            run(&client, "obc.steady_state", "obc.steady_state.three_phase", HashMap::new(), Some(("", inspection()))).await?;
             process.close().await?;
             thermal.close().await?;
             Ok::<(), Box<dyn Error>>(())

@@ -175,7 +175,6 @@ struct TemplateOptions {
   std::vector<AnyRecord> records{};
   /// Streams it captures that no observer listed here feeds; its steps write one of its own rows that no observer feeds at all.
   std::vector<StreamSource> streams{};
-  std::vector<PromptDeclaration> prompts{};
 };
 struct Template : Declaration {
   std::type_index type{typeid(void)};

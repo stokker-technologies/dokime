@@ -35,7 +35,6 @@ from harmos.plugin import Catalog, Lane, Publisher, Window, observer, operation,
 
 # Local Imports
 import dokime_sdk.operations
-from dokime_sdk._generated.proto.model.v1.prompts_pb2 import PromptDefinitions
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContract, RecordContracts, StreamContract, StreamContracts
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import Suites
 
@@ -232,9 +231,6 @@ class Plugin:
             contributions.append(
                 StreamContracts(streams=[self._stream_contract(declaration, identity) for declaration, identity in self._streams.items()])
             )
-        prompts = [value for template in templates for value in template._prompts.values()]
-        if prompts:
-            contributions.append(PromptDefinitions(prompts=prompts))
         if self._secrets:
             contributions.append(SecretsDeclarations(secrets=[item._definition() for item in self._secrets]))
         if type(self).traceability is not Plugin.traceability:

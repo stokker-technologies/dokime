@@ -3,13 +3,11 @@ from typing import final
 
 import datetime
 
-from dokime_sdk._generated.proto.model.v1 import scalar_pb2 as _scalar_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
-from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
-from collections.abc import Iterable as _Iterable, Mapping as _Mapping
+from collections.abc import Mapping as _Mapping
 from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
@@ -22,17 +20,6 @@ class Severity(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SEVERITY_WARNING: _ClassVar[Severity]
     SEVERITY_FAILURE: _ClassVar[Severity]
 
-class StreamMatchOperator(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    STREAM_MATCH_OPERATOR_UNSPECIFIED: _ClassVar[StreamMatchOperator]
-    STREAM_MATCH_OPERATOR_EXISTS: _ClassVar[StreamMatchOperator]
-    STREAM_MATCH_OPERATOR_EQ: _ClassVar[StreamMatchOperator]
-    STREAM_MATCH_OPERATOR_GT: _ClassVar[StreamMatchOperator]
-    STREAM_MATCH_OPERATOR_GE: _ClassVar[StreamMatchOperator]
-    STREAM_MATCH_OPERATOR_LT: _ClassVar[StreamMatchOperator]
-    STREAM_MATCH_OPERATOR_LE: _ClassVar[StreamMatchOperator]
-    STREAM_MATCH_OPERATOR_WITHIN: _ClassVar[StreamMatchOperator]
-
 class ArtifactState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     ARTIFACT_STATE_UNSPECIFIED: _ClassVar[ArtifactState]
@@ -43,69 +30,9 @@ SEVERITY_DEBUG: Severity
 SEVERITY_INFO: Severity
 SEVERITY_WARNING: Severity
 SEVERITY_FAILURE: Severity
-STREAM_MATCH_OPERATOR_UNSPECIFIED: StreamMatchOperator
-STREAM_MATCH_OPERATOR_EXISTS: StreamMatchOperator
-STREAM_MATCH_OPERATOR_EQ: StreamMatchOperator
-STREAM_MATCH_OPERATOR_GT: StreamMatchOperator
-STREAM_MATCH_OPERATOR_GE: StreamMatchOperator
-STREAM_MATCH_OPERATOR_LT: StreamMatchOperator
-STREAM_MATCH_OPERATOR_LE: StreamMatchOperator
-STREAM_MATCH_OPERATOR_WITHIN: StreamMatchOperator
 ARTIFACT_STATE_UNSPECIFIED: ArtifactState
 ARTIFACT_STATE_COMPLETE: ArtifactState
 ARTIFACT_STATE_GROWING: ArtifactState
-
-@final
-class EvidenceCondition(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    RECORD_FIELD_NUMBER: _ClassVar[int]
-    STREAM_FIELD_NUMBER: _ClassVar[int]
-    ALL_FIELD_NUMBER: _ClassVar[int]
-    ANY_FIELD_NUMBER: _ClassVar[int]
-    record: RecordMatch
-    stream: StreamMatch
-    all: EvidenceConditions
-    any: EvidenceConditions
-    def __init__(self, record: _Optional[_Union[RecordMatch, _Mapping]] = ..., stream: _Optional[_Union[StreamMatch, _Mapping]] = ..., all: _Optional[_Union[EvidenceConditions, _Mapping]] = ..., any: _Optional[_Union[EvidenceConditions, _Mapping]] = ...) -> None: ...
-
-@final
-class EvidenceConditions(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    CONDITIONS_FIELD_NUMBER: _ClassVar[int]
-    conditions: _containers.RepeatedCompositeFieldContainer[EvidenceCondition]
-    def __init__(self, conditions: _Optional[_Iterable[_Union[EvidenceCondition, _Mapping]]] = ...) -> None: ...
-
-@final
-class RecordMatch(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    @final
-    class FieldsEntry(_message.Message, metaclass=GeneratedProtocolMessageType):
-        __slots__: tuple[str, ...]
-        KEY_FIELD_NUMBER: _ClassVar[int]
-        VALUE_FIELD_NUMBER: _ClassVar[int]
-        key: str
-        value: _scalar_pb2.Value
-        def __init__(self, key: _Optional[str] = ..., value: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ...) -> None: ...
-    KIND_FIELD_NUMBER: _ClassVar[int]
-    FIELDS_FIELD_NUMBER: _ClassVar[int]
-    kind: str
-    fields: _containers.MessageMap[str, _scalar_pb2.Value]
-    def __init__(self, kind: _Optional[str] = ..., fields: _Optional[_Mapping[str, _scalar_pb2.Value]] = ...) -> None: ...
-
-@final
-class StreamMatch(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    STREAM_FIELD_NUMBER: _ClassVar[int]
-    FIELD_FIELD_NUMBER: _ClassVar[int]
-    OPERATOR_FIELD_NUMBER: _ClassVar[int]
-    TARGET_FIELD_NUMBER: _ClassVar[int]
-    TOLERANCE_FIELD_NUMBER: _ClassVar[int]
-    stream: str
-    field: str
-    operator: StreamMatchOperator
-    target: _scalar_pb2.Value
-    tolerance: float
-    def __init__(self, stream: _Optional[str] = ..., field: _Optional[str] = ..., operator: _Optional[_Union[StreamMatchOperator, str]] = ..., target: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., tolerance: _Optional[float] = ...) -> None: ...
 
 @final
 class ArtifactMetadata(_message.Message, metaclass=GeneratedProtocolMessageType):

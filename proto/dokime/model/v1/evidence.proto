@@ -8,7 +8,6 @@ package dokime.model.v1;
 
 // === Imports === //
 
-import "dokime/model/v1/scalar.proto";
 import "google/protobuf/timestamp.proto";
 
 // === Options === //
@@ -20,36 +19,6 @@ option csharp_namespace = "Dokime";
 // === Requests and Responses === //
 
 // === Resources === //
-
-// EvidenceCondition value owned by this resource.
-message EvidenceCondition {
-  oneof kind {
-    .dokime.model.v1.RecordMatch record = 1;
-    .dokime.model.v1.StreamMatch stream = 2;
-    .dokime.model.v1.EvidenceConditions all = 3;
-    .dokime.model.v1.EvidenceConditions any = 4;
-  }
-}
-
-// EvidenceConditions value owned by this resource.
-message EvidenceConditions {
-  repeated .dokime.model.v1.EvidenceCondition conditions = 1;
-}
-
-// RecordMatch value owned by this resource.
-message RecordMatch {
-  string kind = 1;
-  map<string, .dokime.model.v1.Value> fields = 2;
-}
-
-// StreamMatch value owned by this resource.
-message StreamMatch {
-  string stream = 1;
-  string field = 2;
-  .dokime.model.v1.StreamMatchOperator operator = 3;
-  .dokime.model.v1.Value target = 4;
-  optional double tolerance = 5;
-}
 
 // ArtifactMetadata value owned by this resource.
 message ArtifactMetadata {
@@ -114,18 +83,6 @@ enum Severity {
   SEVERITY_INFO = 2;
   SEVERITY_WARNING = 3;
   SEVERITY_FAILURE = 4;
-}
-
-// StreamMatchOperator choices.
-enum StreamMatchOperator {
-  STREAM_MATCH_OPERATOR_UNSPECIFIED = 0;
-  STREAM_MATCH_OPERATOR_EXISTS = 1;
-  STREAM_MATCH_OPERATOR_EQ = 2;
-  STREAM_MATCH_OPERATOR_GT = 3;
-  STREAM_MATCH_OPERATOR_GE = 4;
-  STREAM_MATCH_OPERATOR_LT = 5;
-  STREAM_MATCH_OPERATOR_LE = 6;
-  STREAM_MATCH_OPERATOR_WITHIN = 7;
 }
 
 // ArtifactState choices; a growing artifact only ever gains bytes until its final complete record.

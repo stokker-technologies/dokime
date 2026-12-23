@@ -17,10 +17,10 @@ pub use crate::client::Client;
 pub use crate::operations::Operation;
 pub use crate::plugin::{
     BinaryObserver, Criterion, Handler, Lifecycle, LogHits, LogMatch, Named, Observer, ObserverType, Plugin, PluginResource, Producer,
-    Prompt, Publisher, RecordType, Schedule, State, Step, Suite, Template, TemplateParameters, TemplateStream, TextObserver, Window,
+    Publisher, RecordType, Schedule, State, Step, Suite, Template, TemplateParameters, TemplateStream, TextObserver, Window,
     WindowObserver,
 };
-pub use crate::{Error, Lane, Message, OperationPolicy, Parameters, Record, Result, Row, Stream, Visibility};
+pub use crate::{Error, Lane, Message, OperationPolicy, Parameters, Prompt, Record, Result, Row, Stream, Visibility};
 
 /* === Imports === */
 

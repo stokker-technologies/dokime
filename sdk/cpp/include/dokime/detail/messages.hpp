@@ -32,7 +32,6 @@
 #include "dokime/host/v1/plugins/pages.pb.h"
 #include "dokime/host/v1/plugins/secrets.pb.h"
 #include "dokime/host/v1/plugins/settings.pb.h"
-#include "dokime/host/v1/prompt_definitions.pb.h"
 #include "dokime/host/v1/prompts.pb.h"
 #include "dokime/host/v1/prompts/answers.pb.h"
 #include "dokime/host/v1/record_schemas.pb.h"
@@ -65,6 +64,24 @@
 namespace dokime::detail {
 inline constexpr char stream_fingerprint_prefix[] = "harmos.protobuf.stream.v1\0";
 namespace payloads {
+using ::dokime::model::v1::ArtifactMetadata;
+using ::dokime::model::v1::ArtifactScope;
+using ::dokime::model::v1::EvidenceOrigin;
+using ::dokime::model::v1::EvidenceOriginKind;
+using ::dokime::model::v1::EvidenceScope;
+namespace model {
+using ::dokime::model::v1::Window;
+}
+using ::dokime::model::v1::ArtifactState;
+using ::dokime::model::v1::Severity;
+inline constexpr auto SEVERITY_UNSPECIFIED = static_cast<::dokime::model::v1::Severity>(0);
+inline constexpr auto SEVERITY_DEBUG = static_cast<::dokime::model::v1::Severity>(1);
+inline constexpr auto SEVERITY_INFO = static_cast<::dokime::model::v1::Severity>(2);
+inline constexpr auto SEVERITY_WARNING = static_cast<::dokime::model::v1::Severity>(3);
+inline constexpr auto SEVERITY_FAILURE = static_cast<::dokime::model::v1::Severity>(4);
+inline constexpr auto ARTIFACT_STATE_UNSPECIFIED = static_cast<::dokime::model::v1::ArtifactState>(0);
+inline constexpr auto ARTIFACT_STATE_COMPLETE = static_cast<::dokime::model::v1::ArtifactState>(1);
+inline constexpr auto ARTIFACT_STATE_GROWING = static_cast<::dokime::model::v1::ArtifactState>(2);
 using ::dokime::model::v1::ExactNumber;
 using ::dokime::model::v1::FileSource;
 using ::dokime::model::v1::FileValue;
@@ -86,37 +103,6 @@ inline constexpr auto VALUE_TYPE_FILE = static_cast<::dokime::model::v1::ValueTy
 inline constexpr auto FILE_SOURCE_UNSPECIFIED = static_cast<::dokime::model::v1::FileSource>(0);
 inline constexpr auto FILE_SOURCE_DEFAULT = static_cast<::dokime::model::v1::FileSource>(1);
 inline constexpr auto FILE_SOURCE_UPLOADED = static_cast<::dokime::model::v1::FileSource>(2);
-using ::dokime::model::v1::ArtifactMetadata;
-using ::dokime::model::v1::ArtifactScope;
-using ::dokime::model::v1::EvidenceCondition;
-using ::dokime::model::v1::EvidenceConditions;
-using ::dokime::model::v1::EvidenceOrigin;
-using ::dokime::model::v1::EvidenceOriginKind;
-using ::dokime::model::v1::EvidenceScope;
-using ::dokime::model::v1::RecordMatch;
-using ::dokime::model::v1::StreamMatch;
-namespace model {
-using ::dokime::model::v1::Window;
-}
-using ::dokime::model::v1::ArtifactState;
-using ::dokime::model::v1::Severity;
-using ::dokime::model::v1::StreamMatchOperator;
-inline constexpr auto SEVERITY_UNSPECIFIED = static_cast<::dokime::model::v1::Severity>(0);
-inline constexpr auto SEVERITY_DEBUG = static_cast<::dokime::model::v1::Severity>(1);
-inline constexpr auto SEVERITY_INFO = static_cast<::dokime::model::v1::Severity>(2);
-inline constexpr auto SEVERITY_WARNING = static_cast<::dokime::model::v1::Severity>(3);
-inline constexpr auto SEVERITY_FAILURE = static_cast<::dokime::model::v1::Severity>(4);
-inline constexpr auto STREAM_MATCH_OPERATOR_UNSPECIFIED = static_cast<::dokime::model::v1::StreamMatchOperator>(0);
-inline constexpr auto STREAM_MATCH_OPERATOR_EXISTS = static_cast<::dokime::model::v1::StreamMatchOperator>(1);
-inline constexpr auto STREAM_MATCH_OPERATOR_EQ = static_cast<::dokime::model::v1::StreamMatchOperator>(2);
-inline constexpr auto STREAM_MATCH_OPERATOR_GT = static_cast<::dokime::model::v1::StreamMatchOperator>(3);
-inline constexpr auto STREAM_MATCH_OPERATOR_GE = static_cast<::dokime::model::v1::StreamMatchOperator>(4);
-inline constexpr auto STREAM_MATCH_OPERATOR_LT = static_cast<::dokime::model::v1::StreamMatchOperator>(5);
-inline constexpr auto STREAM_MATCH_OPERATOR_LE = static_cast<::dokime::model::v1::StreamMatchOperator>(6);
-inline constexpr auto STREAM_MATCH_OPERATOR_WITHIN = static_cast<::dokime::model::v1::StreamMatchOperator>(7);
-inline constexpr auto ARTIFACT_STATE_UNSPECIFIED = static_cast<::dokime::model::v1::ArtifactState>(0);
-inline constexpr auto ARTIFACT_STATE_COMPLETE = static_cast<::dokime::model::v1::ArtifactState>(1);
-inline constexpr auto ARTIFACT_STATE_GROWING = static_cast<::dokime::model::v1::ArtifactState>(2);
 using ::dokime::model::v1::Criterion;
 using ::dokime::model::v1::CriterionCheck;
 using ::dokime::model::v1::CriterionChecks;
@@ -339,55 +325,6 @@ using ::dokime::host::v1::FileBatch;
 using ::dokime::host::v1::FileCompletion;
 using ::dokime::host::v1::FilesDeleteResponse;
 using ::dokime::host::v1::FilesWatchResponse;
-using ::dokime::model::v1::AnswerBinaryPredicate;
-using ::dokime::model::v1::AnswerOperator;
-using ::dokime::model::v1::AnswerPredicate;
-using ::dokime::model::v1::AnswerRule;
-using ::dokime::model::v1::PluginAction;
-using ::dokime::model::v1::PluginActionReply;
-using ::dokime::model::v1::PluginActionRequest;
-using ::dokime::model::v1::PluginPage;
-using ::dokime::model::v1::PluginPageSection;
-using ::dokime::model::v1::PluginStatus;
-using ::dokime::model::v1::PluginStatusRequest;
-using ::dokime::model::v1::Prompt;
-using ::dokime::model::v1::PromptAction;
-using ::dokime::model::v1::PromptActionEmphasis;
-using ::dokime::model::v1::PromptArchetype;
-using ::dokime::model::v1::PromptDefinitions;
-using ::dokime::model::v1::PromptField;
-using ::dokime::model::v1::PromptFieldKind;
-using ::dokime::model::v1::PromptFieldValidation;
-using ::dokime::model::v1::PromptValues;
-using ::dokime::model::v1::SecretDeclaration;
-using ::dokime::model::v1::SecretsDeclarations;
-inline constexpr auto PROMPT_ARCHETYPE_UNSPECIFIED = static_cast<::dokime::model::v1::PromptArchetype>(0);
-inline constexpr auto PROMPT_ARCHETYPE_CONFIRMATION = static_cast<::dokime::model::v1::PromptArchetype>(1);
-inline constexpr auto PROMPT_ARCHETYPE_FORM = static_cast<::dokime::model::v1::PromptArchetype>(2);
-inline constexpr auto PROMPT_ARCHETYPE_CHOICE = static_cast<::dokime::model::v1::PromptArchetype>(3);
-inline constexpr auto PROMPT_ARCHETYPE_STATUS = static_cast<::dokime::model::v1::PromptArchetype>(4);
-inline constexpr auto PROMPT_FIELD_KIND_UNSPECIFIED = static_cast<::dokime::model::v1::PromptFieldKind>(0);
-inline constexpr auto PROMPT_FIELD_KIND_TEXT = static_cast<::dokime::model::v1::PromptFieldKind>(1);
-inline constexpr auto PROMPT_FIELD_KIND_FLOAT = static_cast<::dokime::model::v1::PromptFieldKind>(2);
-inline constexpr auto PROMPT_FIELD_KIND_INTEGER = static_cast<::dokime::model::v1::PromptFieldKind>(3);
-inline constexpr auto PROMPT_FIELD_KIND_CHOICE = static_cast<::dokime::model::v1::PromptFieldKind>(4);
-inline constexpr auto PROMPT_FIELD_KIND_BOOLEAN = static_cast<::dokime::model::v1::PromptFieldKind>(5);
-inline constexpr auto PROMPT_ACTION_EMPHASIS_UNSPECIFIED = static_cast<::dokime::model::v1::PromptActionEmphasis>(0);
-inline constexpr auto PROMPT_ACTION_EMPHASIS_PRIMARY = static_cast<::dokime::model::v1::PromptActionEmphasis>(1);
-inline constexpr auto PROMPT_ACTION_EMPHASIS_SECONDARY = static_cast<::dokime::model::v1::PromptActionEmphasis>(2);
-inline constexpr auto PROMPT_ACTION_EMPHASIS_DANGER = static_cast<::dokime::model::v1::PromptActionEmphasis>(3);
-inline constexpr auto ANSWER_OPERATOR_UNSPECIFIED = static_cast<::dokime::model::v1::AnswerOperator>(0);
-inline constexpr auto ANSWER_OPERATOR_AND = static_cast<::dokime::model::v1::AnswerOperator>(1);
-inline constexpr auto ANSWER_OPERATOR_OR = static_cast<::dokime::model::v1::AnswerOperator>(2);
-inline constexpr auto ANSWER_OPERATOR_EQ = static_cast<::dokime::model::v1::AnswerOperator>(3);
-inline constexpr auto ANSWER_OPERATOR_NE = static_cast<::dokime::model::v1::AnswerOperator>(4);
-inline constexpr auto ANSWER_OPERATOR_GT = static_cast<::dokime::model::v1::AnswerOperator>(5);
-inline constexpr auto ANSWER_OPERATOR_GE = static_cast<::dokime::model::v1::AnswerOperator>(6);
-inline constexpr auto ANSWER_OPERATOR_LT = static_cast<::dokime::model::v1::AnswerOperator>(7);
-inline constexpr auto ANSWER_OPERATOR_LE = static_cast<::dokime::model::v1::AnswerOperator>(8);
-inline constexpr auto ANSWER_OPERATOR_CONTAINS = static_cast<::dokime::model::v1::AnswerOperator>(9);
-inline constexpr auto ANSWER_OPERATOR_STARTS_WITH = static_cast<::dokime::model::v1::AnswerOperator>(10);
-inline constexpr auto ANSWER_OPERATOR_ENDS_WITH = static_cast<::dokime::model::v1::AnswerOperator>(11);
 using ::dokime::model::v1::DynamicDefault;
 using ::dokime::model::v1::DynamicDefaultKey;
 using ::dokime::model::v1::IntegerRange;
@@ -401,6 +338,15 @@ using ::dokime::model::v1::ParameterExpression;
 using ::dokime::model::v1::ParameterExpressions;
 using ::dokime::model::v1::ParameterUnary;
 using ::dokime::model::v1::ParameterUnaryOperator;
+using ::dokime::model::v1::PluginAction;
+using ::dokime::model::v1::PluginActionReply;
+using ::dokime::model::v1::PluginActionRequest;
+using ::dokime::model::v1::PluginPage;
+using ::dokime::model::v1::PluginPageSection;
+using ::dokime::model::v1::PluginStatus;
+using ::dokime::model::v1::PluginStatusRequest;
+using ::dokime::model::v1::SecretDeclaration;
+using ::dokime::model::v1::SecretsDeclarations;
 inline constexpr auto DYNAMIC_DEFAULT_KEY_UNSPECIFIED = static_cast<::dokime::model::v1::DynamicDefaultKey>(0);
 inline constexpr auto DYNAMIC_DEFAULT_KEY_OPERATOR_NAME = static_cast<::dokime::model::v1::DynamicDefaultKey>(1);
 inline constexpr auto DYNAMIC_DEFAULT_KEY_OPERATOR_EMAIL = static_cast<::dokime::model::v1::DynamicDefaultKey>(2);
@@ -417,6 +363,7 @@ using ::dokime::host::v1::SecretsSetResponse;
 using ::dokime::host::v1::SecretWritable;
 using ::dokime::model::v1::FieldContract;
 using ::dokime::model::v1::Listeners;
+using ::dokime::model::v1::PromptDefinition;
 using ::dokime::model::v1::RecordContract;
 using ::dokime::model::v1::RecordContracts;
 using ::dokime::model::v1::RecordListener;
@@ -825,22 +772,12 @@ using ::dokime::host::v1::plugins::PagesGetResponse;
 namespace host::plugins {
 using ::dokime::host::v1::plugins::SecretsListResponse;
 }
-using ::dokime::host::v1::PromptDefinitionsGetResponse;
-using ::dokime::host::v1::PromptDefinitionsListResponse;
 using ::dokime::host::v1::PromptInstance;
-using ::dokime::host::v1::PromptKind;
 using ::dokime::host::v1::PromptResponse;
 using ::dokime::host::v1::PromptsGetResponse;
 using ::dokime::host::v1::PromptsListResponse;
 using ::dokime::host::v1::PromptsWatchResponse;
 using ::dokime::host::v1::PromptView;
-using ::dokime::host::v1::plugins::SecretRequirement;
-inline constexpr auto PROMPT_KIND_UNSPECIFIED = static_cast<::dokime::host::v1::PromptKind>(0);
-inline constexpr auto PROMPT_KIND_CONFIRMATION = static_cast<::dokime::host::v1::PromptKind>(1);
-inline constexpr auto PROMPT_KIND_FORM = static_cast<::dokime::host::v1::PromptKind>(2);
-inline constexpr auto PROMPT_KIND_CHOICE = static_cast<::dokime::host::v1::PromptKind>(3);
-inline constexpr auto PROMPT_KIND_STATUS = static_cast<::dokime::host::v1::PromptKind>(4);
-inline constexpr auto PROMPT_KIND_VERIFICATION = static_cast<::dokime::host::v1::PromptKind>(5);
 using ::dokime::host::v1::ReportCapture;
 using ::dokime::host::v1::ReportCase;
 using ::dokime::host::v1::ReportExecution;
@@ -851,6 +788,7 @@ using ::dokime::host::v1::ReportsCreateResponse;
 using ::dokime::host::v1::ReportSubject;
 using ::dokime::host::v1::SuitesGetResponse;
 using ::dokime::host::v1::SuitesListResponse;
+using ::dokime::host::v1::plugins::SecretRequirement;
 using ::dokime::host::v1::prompts::AnswersCreateResponse;
 inline constexpr auto REPORT_ORIGIN_UNSPECIFIED = static_cast<::dokime::host::v1::ReportOrigin>(0);
 inline constexpr auto REPORT_ORIGIN_SEALED = static_cast<::dokime::host::v1::ReportOrigin>(1);

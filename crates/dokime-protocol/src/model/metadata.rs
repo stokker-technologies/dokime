@@ -21,7 +21,7 @@
 use prost::Message;
 
 // Local Imports
-use crate::model::{Metadata, PromptAction};
+use crate::model::Metadata;
 
 /* === Constants === */
 
@@ -38,16 +38,6 @@ use crate::model::{Metadata, PromptAction};
 /* === Implementations === */
 
 impl Metadata {
-    pub fn new(identifier: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            identifier: identifier.into(),
-            label: label.into(),
-            ..Default::default()
-        }
-    }
-}
-
-impl PromptAction {
     pub fn new(identifier: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             identifier: identifier.into(),
