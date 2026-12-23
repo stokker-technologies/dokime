@@ -18,10 +18,13 @@ from contextlib import closing
 from datetime import datetime
 from hashlib import sha256
 from importlib.util import find_spec
+from io import BytesIO
 from pathlib import Path, PurePosixPath
-from tempfile import TemporaryDirectory
+from shutil import rmtree
+from tempfile import mkdtemp
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast, overload
+from weakref import finalize
 from zipfile import BadZipFile, ZipFile
 
 # Third Party Imports
@@ -73,10 +76,18 @@ _CHUNK_BYTES = 1 << 20
 # === Classes === #
 
 
+class _Extracted:
+    """An Archive's Temporary Folder, Deleted Once Nothing Read From It Is Held, or When the Process Ends."""
+
+    def __init__(self) -> None:
+        self.path = Path(mkdtemp(prefix="dokime-evidence-"))
+        finalize(self, rmtree, self.path, ignore_errors=True)
+
+
 class Evidence:
     """A Saved Cycle or Execution Archive, or the Folder It Was Extracted To; Opening Checks Its Catalog, verify() Hashes Its Files."""
 
-    def __init__(self, root: Path, folder: TemporaryDirectory[str] | None, executions: tuple["OfflineExecution", ...]) -> None:
+    def __init__(self, root: Path, folder: "_Extracted | None", executions: tuple["OfflineExecution", ...]) -> None:
         self._root = root
         self._folder = folder
         self.executions = executions
@@ -84,20 +95,22 @@ class Evidence:
     @classmethod
     def open(cls, path: str | Path) -> "Evidence":
         root = Path(path).absolute()
-        if not root.is_dir():
-            # A Zip Is Extracted Once; Its Folder Lives as Long as the Evidence Read From It.
-            try:
-                with ZipFile(root) as archive:
-                    folder = TemporaryDirectory(prefix="dokime-evidence-", ignore_cleanup_errors=True)
-                    archive.extractall(folder.name)
-            except (BadZipFile, OSError) as error:
-                raise ValueError("Open Evidence: Select a Saved evidence.zip or the Folder It Was Extracted To") from error
-            # Every Execution Holds the Folder, So It Outlives Whichever of Them Is Still Read.
-            return cls._open(Path(folder.name), folder)
-        return cls._open(root, None)
+        return cls._open(root, None) if root.is_dir() else cls._extract(root)
 
     @classmethod
-    def _open(cls, root: Path, folder: TemporaryDirectory[str] | None) -> "Evidence":
+    def _extract(cls, source: Path | BytesIO) -> "Evidence":
+        # A Zip Is Extracted Once; Its Folder Lives as Long as the Evidence Read From It.
+        try:
+            with ZipFile(source) as archive:
+                folder = _Extracted()
+                archive.extractall(folder.path)
+        except (BadZipFile, OSError) as error:
+            raise ValueError("Open Evidence: Select a Saved evidence.zip or the Folder It Was Extracted To") from error
+        # Every Execution Holds the Folder, So It Outlives Whichever of Them Is Still Read.
+        return cls._open(folder.path, folder)
+
+    @classmethod
+    def _open(cls, root: Path, folder: "_Extracted | None") -> "Evidence":
         catalog = root / _CATALOG
         if not catalog.is_file():
             raise ValueError(f"Open Evidence: Select an Archive or Folder Holding {_CATALOG}")
@@ -130,7 +143,7 @@ class OfflineExecution:
     def __init__(
         self,
         root: Path,
-        folder: TemporaryDirectory[str] | None,
+        folder: "_Extracted | None",
         connection: sqlite3.Connection,
         identifier: str,
         source: str,

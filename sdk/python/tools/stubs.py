@@ -31,6 +31,7 @@ MODULES = [
     "dokime_sdk",
     "dokime_sdk.operations",
     "dokime_sdk.templates",
+    "dokime_sdk.testing",
     "dokime_sdk._archive",
     "dokime_sdk._authoring",
     "dokime_sdk._client",

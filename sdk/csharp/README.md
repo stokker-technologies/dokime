@@ -205,6 +205,32 @@ It opens with the values given and returns the values submitted. A nullable fiel
 `Required`. Dokime adds Submit and Cancel, and choices take the place of Submit. Cancelling throws
 `PromptCancelledException`, which fails the step without another attempt unless it is caught.
 
+## Run and Test a Template in One Call
+
+```csharp
+using Dokime.Testing;
+
+await using var host = await TestHost.StartAsync();
+await host.Client.Plugins.RegisterAsync(new PsuPlugin());
+var answers = new Answers
+{
+  ["Is the Door Closed?"] = "Yes",
+  ["Look at the Indicator"] = new PromptAnswer(Values: new Dictionary<string, object?> { ["passed"] = true })
+};
+var run = await host.Client.RunAsync<LoadSweepTestTemplate>(new SweepParameters { Nominal = 12.0 }, answers);
+var outcome = await run.OutcomeAsync();
+var points = await run.Records<LoadPoint>().ReadAsync();
+```
+
+`TestHost` starts the installed `dokime` command as an empty host with a temporary folder and credentials of its own, and
+deletes both when it is disposed. `RunAsync` creates one case, runs it in a cycle of its own, seals both and returns the
+sealed execution; read it before the host is disposed. A template whose sweeps make several cases needs `RunAllAsync`,
+which returns one execution per case.
+
+`Answers` replies to prompts by their text or label. A field left out keeps what the step prefilled.
+`new Answers(question => ...)` takes a function for every prompt it does not name. A prompt without an answer stops the
+run and throws, and so does a name no prompt asked.
+
 ## Operations and Failures
 
 Use `await context.Operation("example.measure", new { channel = 1 })` for a JSON

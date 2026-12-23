@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -138,6 +139,12 @@ struct PromptAnswer {
   std::string choice{};
   std::map<std::string, Scalar> values{};
   bool cancelled = false;
+};
+/// The replies to the prompts of one run: `named` by a prompt's text or label, as in `{.named = {{"Continue?", {.choice = "Yes"}}}}`,
+/// and `otherwise` for every other prompt. A name no prompt asked for is an error once the run ends.
+struct Answers {
+  std::map<std::string, PromptAnswer> named{};
+  std::function<PromptAnswer(const PromptQuestion &)> otherwise{};
 };
 template <class T> struct RecordRow {
   std::string identifier;

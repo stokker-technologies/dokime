@@ -14,7 +14,7 @@ public sealed class ClientRunsBoundExecutions
   [Fact]
   public async Task RunObservesAutomaticSealAndSealReturnsStableOutcome()
   {
-    var backend = new FakeBackend();
+    var backend = new FakeBackend { LimitWatch = true };
     var client = Connect(backend);
     var cycle = await client.CycleAsync("Capture");
     var testCase = await client.Cases.GetAsync("case");
@@ -25,11 +25,11 @@ public sealed class ClientRunsBoundExecutions
     Assert.Equal("Ada", backend.Requests.OfType<Dokime.Clients.CyclesCreateRequest>().Single().Operator);
     Assert.Equal("Ada", backend.Requests.OfType<Dokime.Clients.ExecutionsCreateRequest>().Single().Operator);
     Assert.Equal("Ada", backend.Requests.OfType<Dokime.Clients.ExecutionsStartRequest>().Single().Operator);
-    Assert.Equal(2, progress.Count);
-    Assert.False(progress[0].Sealed);
-    Assert.True(progress[1].Sealed);
+    // The Watch the Host Ended at Its Time Limit Opened Again and Replayed Its State.
+    Assert.Equal([false, false, true], progress.Select(frame => frame.Sealed));
     Assert.Equal(ResultStatus.Passed, (await execution.SealAsync()).Status);
-    Assert.Equal(["/dokime.host.v1.Executions/Start", "/dokime.host.v1.executions.Progress/Watch", "/dokime.host.v1.Executions/Seal"], backend.Calls.TakeLast(3));
+    var watch = "/dokime.host.v1.executions.Progress/Watch";
+    Assert.Equal(["/dokime.host.v1.Executions/Start", watch, watch, "/dokime.host.v1.Executions/Seal"], backend.Calls.TakeLast(4));
     await cycle.ExecutionAsync(testCase, requestId: "retained");
     Assert.Equal(backend.Bindings[0], backend.Bindings[1]);
     await client.CloseAsync();

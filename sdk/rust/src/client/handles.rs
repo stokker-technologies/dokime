@@ -1054,6 +1054,12 @@ impl Execution {
             .await?;
         self.observe(reply.execution)
     }
+
+    /// The Result So Far; an Execution That Has Not Ended Has None Yet and Is Refused.
+    pub async fn outcome(&self) -> Result<Outcome> {
+        let outcome = self.detail().await?.summary.and_then(|summary| summary.outcome);
+        Outcome::decode(outcome.ok_or_else(|| invalid("Read Outcome", "Seal the Execution First"))?)
+    }
     pub async fn seal(&self) -> Result<Outcome> {
         self.seal_with(ExecutionSealOptions::default()).await
     }
@@ -1260,7 +1266,7 @@ fn termination(value: i32) -> Result<Termination> {
     }
 }
 
-fn invalid(action: &str, correction: &str) -> Error {
+pub(super) fn invalid(action: &str, correction: &str) -> Error {
     Error::Invalid(format!("{action}: {correction}"))
 }
 

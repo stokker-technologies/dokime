@@ -44,5 +44,5 @@ run = "uv run python -m starter_project"
 # === Test === #
 
 [tasks.test]
-description = "Check the Plugin Description Without a Host"
+description = "Check the Plugin Description and Run Its Suite in a Throwaway Dokime"
 run = "uv run python -m unittest"

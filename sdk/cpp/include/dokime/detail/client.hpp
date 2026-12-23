@@ -56,7 +56,8 @@ struct ClientState {
   std::map<std::string, std::shared_ptr<RegistrationState>> registrations;
   std::mutex prompt_mutex;
   std::function<PromptAnswer(const PromptQuestion &)> prompt_handler;
-  std::shared_ptr<grpc::ClientContext> prompt_context;
+  // The Executions Whose Prompts a Run Answers Itself.
+  std::set<std::string> running;
   std::jthread prompt_worker;
   std::exception_ptr prompt_failure;
   std::shared_ptr<grpc::ClientContext> context() const;

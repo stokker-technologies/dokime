@@ -110,7 +110,7 @@ def main() -> None:
         ]
         commands.append(["uv", "pip", "install", "--python", str(python), "--no-deps", str(example)])
         if not options.generated_only:
-            commands.append([str(python), "-m", "unittest", "discover", "-s", "tests", "-v"])
+            commands.append([str(python), "-m", "unittest", "tests.test_plugin", "-v"])
         if options.stubs:
             commands.append([str(python), "-I", str(root / "sdk/python/tools/generated.py")])
             commands.append([str(python), "-I", str(root / "sdk/python/tools/stubs.py")])

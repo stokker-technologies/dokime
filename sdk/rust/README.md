@@ -516,6 +516,27 @@ a file is sent in parts, so its size does not matter. Cycles and executions take
 Their `note()` and `note_with()` write on the calling execution, authored by the plugin's identifier.
 Contexts take no request identity: the SDK gives each of their calls its own.
 
+## Run a Template in One Call
+
+`client.run::<LoadSweepTestTemplate>(SweepParameters { .. })` creates one case, runs it in a cycle of its own, seals both
+and returns the sealed execution. A selection that makes several cases is refused: `run_all` runs each and returns them
+in case order. `run_with` and `run_all_with` prepare the answers to operator prompts by their text or label:
+
+```rust
+use dokime::client::{Answers, PromptAnswer, RunOptions};
+
+let seen = PromptAnswer::Fields([("passed".into(), true.into())].into());
+let answers = Answers::Named([
+    ("Is the Door Closed?".into(), PromptAnswer::Choice("Yes".into())),
+    ("Look at the Indicator".into(), seen),
+].into());
+let run = client.run_with::<LoadSweepTestTemplate>((), RunOptions { answers }).await?;
+let points = run.records(LoadPoint::record()).read().await?;
+```
+
+A field left out keeps what the step prefilled. `Answers::From` takes a function instead. A prompt without an answer
+stops the run with an error, and so does a name no prompt asked. For tests without a host, use the in-memory `Harness`.
+
 ## Starter
 
 The [Starter](https://github.com/stokker-technologies/dokime/tree/dev/sdk/rust/examples/starter/) is one Cargo package with a plugin binary and a

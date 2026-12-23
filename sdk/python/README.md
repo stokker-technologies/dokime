@@ -348,6 +348,7 @@ raises `PromptCancelled`, which fails the step without another attempt unless it
 
 A client answers with `client.on_prompt(handler)`: the handler takes a `PromptQuestion` and returns
 `PromptAnswer("Yes")`, `PromptAnswer(values={"supply": 12.5, "passed": True})` or `PromptAnswer(cancelled=True)`.
+`client.run(..., answers=...)` prepares the answers of one run, see [One Call](#one-call).
 
 Setting bounds are inclusive and use the default's value type. The library
 validates defaults at host admission and every saved write:
@@ -635,6 +636,31 @@ Registration waits for Ready and refuses unavailable or offline entries while re
 Execution sealing and sealed progress require the corresponding host contract;
 the SDK reports unsupported contracts explicitly.
 
+### One Call
+
+`client.run` creates one case, runs it in a cycle of its own, seals both and returns the saved result, read as
+[Saved Evidence](#saved-evidence) describes. Together with `dokime_sdk.testing.host`, it makes a test:
+
+```python
+from dokime_sdk.testing import host
+
+
+async def test_load_sweep():
+    async with host() as client:
+        await client.plugins.register(PsuPlugin())
+        run = await client.run(LoadSweepTestTemplate, SweepParameters(loads=[0.0, 1.0]))
+    assert run.outcome.status is ResultStatus.PASSED
+```
+
+`host()` starts the installed `dokime` command as an empty host with a temporary folder and credentials of its own,
+and deletes both when the block ends, also after a failure. A template whose sweeps make several cases is refused by
+`run`: `client.run_all` runs every case in one cycle and returns a list.
+
+`answers={"Continue?": "Yes", "Look at the Indicator": Inspection(passed=True)}` answers prompts by their text or
+label. Only the fields given to the form are sent, so the others keep what the step prefilled. `answers` also takes an
+async function like the one `on_prompt` takes. A prompt without an answer stops the run and raises `ValueError`, and so
+does a name in `answers` that no prompt asked.
+
 ## Saved Evidence
 
 `Evidence.open(path)` reads a saved cycle or execution `evidence.zip`, or the folder
@@ -704,7 +730,7 @@ until answered or the execution is stopped. Answer them in the desktop or with
 `dokime execution list --json` lists all cycles; each execution ID is at
 `executions[i].summary.execution_id`. Add `--cycle CYCLE` to narrow the list.
 `mise run test` checks the declared suites, template, steps, criterion
-and operations without starting a product host.
+and operations, then runs the suite in a throwaway host.
 
 Set `DOKIME_REMOTE` to an HTTP origin or `.pair` file in the process environment
 or working-directory `.env`. Explicit connection arguments take precedence, then

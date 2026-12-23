@@ -18,10 +18,11 @@ import signal
 import threading
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
 from importlib.metadata import version
+from io import BytesIO
 from os import PathLike, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -44,6 +45,8 @@ from harmos.plugin import Endpoint
 # Local Imports
 import dokime_sdk._generated.client
 
+from ._answers import Answering, Answers
+from ._archive import Evidence, OfflineExecution
 from ._authoring import _Template
 from ._evidence import RecordsQuery, SamplesQuery, step_name
 from ._expressions import Expression, FieldExpression
@@ -164,6 +167,7 @@ class Client:
     _schemas: FrozenSchemaCache
     _prompt_handler: Callable[[PromptQuestion], Awaitable[PromptAnswer]] | None
     _prompt_task: asyncio.Task[None] | None
+    _answering: set[str]
     _reactions: set["_Reactions"]
     _close_task: asyncio.Task[None] | None
     _closed: bool
@@ -185,6 +189,7 @@ class Client:
         self._schemas = FrozenSchemaCache()
         self._prompt_handler = None
         self._prompt_task = None
+        self._answering = set()
         self._reactions = set()
         self._closed = False
         self._close_task = None
@@ -255,18 +260,22 @@ class Client:
             raise ValueError("Observe Prompts: Connect a New Client After Close")
         self._prompt_handler = handler
         if self._prompt_task is None and handler is not None:
-            self._prompt_task = asyncio.create_task(self._answer_prompts())
+            self._prompt_task = asyncio.create_task(
+                self._answer_prompts(lambda execution: None if execution in self._answering else self._prompt_handler)
+            )
 
-    async def _answer_prompts(self) -> None:
+    async def _answer_prompts(
+        self, select: Callable[[str], Callable[[PromptQuestion], Awaitable[PromptAnswer]] | None], execution: str | None = None
+    ) -> None:
         answered: set[str] = set()
-        watch = reopen("prompts.watch", lambda: self._transport.prompts.watch("", True), self._reconnect_timeout)
+        watch = reopen("prompts.watch", lambda: self._transport.prompts.watch("", True, execution_id=execution), self._reconnect_timeout)
         try:
             async for frame in watch:
                 if frame.HasField("resync_required"):
                     raise OperationError(frame.resync_required)
                 for view in frame.prompts:
                     prompt = view.prompt
-                    handler = self._prompt_handler
+                    handler = select(prompt.scope.execution_id)
                     if handler is None or prompt.prompt_id in answered or view.HasField("response"):
                         continue
                     question = PromptQuestion(
@@ -293,6 +302,69 @@ class Client:
                     answered.add(prompt.prompt_id)
         finally:
             await watch.aclose()
+
+    async def run(
+        self, template: "type[TestTemplate]", parameters: Parameters | None = None, *, answers: Answering | None = None
+    ) -> OfflineExecution:
+        """Run One Case to Its Seal in a Cycle of Its Own and Return Its Saved Result.
+
+        `answers` replies to prompts by their text or label, as in `{"Look at the Indicator": Inspection(passed=True)}`, or
+        is an async function as `on_prompt` takes. A prompt without an answer stops the run and raises ValueError.
+        """
+        cases = await self.cases.create(template, None if parameters is None else [parameters])
+        if len(cases) != 1:
+            raise ValueError(f"Run {cases[0].label}: This Selection Makes {len(cases)} Cases; Use run_all, Which Returns a List")
+        (result,) = await self._run(cases, answers)
+        return result
+
+    async def run_all(
+        self, template: "type[TestTemplate]", parameters: Iterable[Parameters] | None = None, *, answers: Answering | None = None
+    ) -> list[OfflineExecution]:
+        """Run Every Case One After Another in One Cycle, as run() Does One, and Return Their Saved Results in Case Order."""
+        return await self._run(await self.cases.create(template, parameters), answers)
+
+    async def _run(self, cases: Sequence["Case"], answers: Answering | None) -> list[OfflineExecution]:
+        # Without Answers, a Handler Given to on_prompt Keeps Replying; Without One Either, a Prompt Stops the Run.
+        prepared = None if answers is None and self._prompt_handler is not None else Answers(answers or {})
+        cycle = await self.cycle(label=cases[0].label)
+        identifiers = []
+        for case in cases:
+            execution = await cycle.execution(case)
+            identifiers.append(execution.identifier)
+            await self._complete(execution, prepared)
+        await cycle.seal()
+        saved = await asyncio.to_thread(Evidence._extract, BytesIO(await cycle.evidence()))
+        if prepared is not None:
+            prepared.settle()
+        results = {execution.identifier: execution for execution in saved.executions}
+        return [results[identifier] for identifier in identifiers]
+
+    async def _complete(self, execution: "Execution", answers: Answers | None) -> None:
+        async def finish() -> None:
+            async for _ in execution.run():
+                pass
+            await execution.seal()
+
+        if answers is None:
+            return await finish()
+        self._answering.add(execution.identifier)
+        asking = asyncio.create_task(self._answer_prompts(lambda _: answers, execution.identifier))
+        running = asyncio.create_task(finish())
+        try:
+            await asyncio.wait((asking, running), return_when=asyncio.FIRST_COMPLETED)
+            if not running.done():
+                # Nobody Can Answer Any More: End the Run Before Saying Why.
+                with suppress(OperationError):
+                    await execution.stop()
+                await asyncio.gather(running, return_exceptions=True)
+                await asking
+                raise invalid("prompts.watch", "Run Again; the Host Ended the Watch of Its Prompts")
+            await running
+        finally:
+            for task in (asking, running):
+                task.cancel()
+            await asyncio.gather(asking, running, return_exceptions=True)
+            self._answering.discard(execution.identifier)
 
     async def close(self) -> None:
         if self._close_task is None:

@@ -34,6 +34,7 @@ mod client_reads_interrupted_execution;
 mod client_reads_runtime;
 mod client_reuses_frozen_schemas;
 mod client_runs_packaged_obc_plugin;
+mod client_runs_template_in_one_call;
 mod client_runs_thermal_suite_over_grpc;
 mod client_selects_project_files;
 mod client_transfers_execution_content;

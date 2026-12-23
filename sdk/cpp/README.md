@@ -445,6 +445,17 @@ Record and sample queries provide `read`, `count`, `last` and on-demand `pages`;
 selections. `read()` without a limit loads every selected row into memory. Frozen schema bindings are
 verified and shared by the client.
 
+`client.run<T>(parameters, answers)` does all of the above for one case and returns the sealed execution:
+
+```cpp
+const dokime::Answers answers{.named = {{"Is the Door Closed?", {.choice = "Yes"}}, {"Look at the Indicator", {.values = {{"passed", true}}}}}};
+auto run = client.run<LoadSweepTestTemplate>({.loads = {0.0, 1.0}}, answers);
+const auto passed = run.outcome().status == dokime::ResultStatus::Passed;
+```
+
+A field left out keeps what the step prefilled, and `.otherwise` takes a function for every prompt not named. A prompt
+without an answer stops the run and throws, and so does a name no prompt asked. `run_all` runs every case in one cycle.
+
 Cycle/execution notes and artifacts return product values. Evidence downloads
 verify retained length and SHA-256. `on_prompt` installs one optional answer
 handler, which returns a choice, a form's values or `.cancelled = true`; close releases its observation and the channel. Explicit close reports

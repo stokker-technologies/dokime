@@ -256,7 +256,7 @@ public sealed class Execution
   }
   public async IAsyncEnumerable<Progress> WatchAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
   {
-    await foreach (var frame in client.Transport.Executions.Progress.Watch(Identifier, context: client.Options(cancellationToken), cancellationToken: cancellationToken))
+    await foreach (var frame in Client.ReopenAsync(() => client.Transport.Executions.Progress.Watch(Identifier, context: client.Options(cancellationToken), cancellationToken: cancellationToken), cancellationToken))
     {
       yield return new Progress(frame.Phase, frame.Value?.Completed ?? 0, frame.Value?.Total ?? 0, frame.Value?.Label ?? "", frame.Sealed);
       if (frame.Sealed)
@@ -274,6 +274,12 @@ public sealed class Execution
   {
     var reply = await client.Transport.Executions.Stop(Identifier, Client.Identity(requestId), client.Options(cancellationToken));
     Observe(reply.Execution);
+  }
+  /// <summary>The result so far; an execution that has not ended has none yet and is refused.</summary>
+  public async Task<Outcome> OutcomeAsync(CancellationToken cancellationToken = default)
+  {
+    await RefreshAsync(cancellationToken);
+    return Outcome.FromWire(detail.Summary.Outcome ?? throw new InvalidOperationException("Read Outcome: Seal the Execution First"));
   }
   public async Task<Outcome> SealAsync(string? requestId = null, CancellationToken cancellationToken = default)
   {

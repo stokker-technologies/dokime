@@ -74,6 +74,7 @@ PUBLIC_HOMES = {
             "operation",
         ]
     ),
+    "testing": frozenset(["host"]),
     "templates": frozenset(
         [
             "Aggregate",

@@ -23,6 +23,7 @@ mod operator_pairs_with_host;
 mod operator_starts_host_from_environment_file;
 mod remote_first_hour;
 mod scaffold;
+mod tester_serves_throwaway_host;
 
 /* === Re-Exports === */
 

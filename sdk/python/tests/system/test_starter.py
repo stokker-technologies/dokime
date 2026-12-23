@@ -113,6 +113,8 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
         environment = dict(os.environ)
         environment.pop("UV_PROJECT_ENVIRONMENT", None)
         environment.pop("VIRTUAL_ENV", None)
+        # The Starter's Own Tests Find the Command as a User's Would.
+        environment["PATH"] = os.pathsep.join((str(binary.parent), environment["PATH"]))
         flags = 0x08000000 if os.name == "nt" else 0
         process = await asyncio.create_subprocess_exec(
             str(binary),
@@ -139,6 +141,7 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
             ("run", "ruff", "check"),
             ("run", "ruff", "format", "--check"),
             ("run", "ty", "check"),
+            ("run", "python", "-m", "unittest"),
         ]:
             process = await asyncio.create_subprocess_exec(
                 "uv",

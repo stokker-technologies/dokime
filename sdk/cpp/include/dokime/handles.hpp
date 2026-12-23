@@ -174,6 +174,8 @@ public:
   ProgressStream watch();
   ProgressStream run(std::optional<std::string> request_id = {});
   void stop(std::optional<std::string> request_id = {});
+  /// The result so far; an execution that has not ended has none yet and is refused.
+  Outcome outcome();
   Outcome seal(std::optional<std::string> request_id = {});
   std::vector<std::uint8_t> evidence();
   Note note(const std::string &text, std::optional<std::string> request_id = {});
@@ -279,9 +281,27 @@ public:
         });
   }
   void on_prompt(std::function<PromptAnswer(const PromptQuestion &)> handler);
+  /// Runs one case to its seal in a cycle of its own, as in `run<LoadSweepTestTemplate>({.loads = {0.0, 1.0}})`, and returns the sealed
+  /// execution. A prompt without a prepared answer stops the run and throws; a template with several cases needs `run_all`.
+  template <class T> Execution run(const typename templates::detail::ParametersOf<T>::Type &parameters, Answers answers = {}) {
+    return run_one(cases().create<T>(std::vector{parameters}), std::move(answers));
+  }
+  template <class T> Execution run(Answers answers = {}) {
+    return run_one(cases().create<T>(), std::move(answers));
+  }
+  /// Runs every case one after another in one cycle and returns their sealed executions in case order.
+  template <class T>
+  std::vector<Execution> run_all(const std::vector<typename templates::detail::ParametersOf<T>::Type> &cases, Answers answers = {}) {
+    return run_cases(this->cases().create<T>(cases), std::move(answers));
+  }
+  template <class T> std::vector<Execution> run_all(Answers answers = {}) {
+    return run_cases(cases().create<T>(), std::move(answers));
+  }
   void close();
 
 private:
+  Execution run_one(const std::vector<Case> &cases, Answers answers);
+  std::vector<Execution> run_cases(const std::vector<Case> &cases, Answers answers);
   friend Client connect(ConnectionSettings);
   explicit Client(std::shared_ptr<detail::ClientState> state);
   std::shared_ptr<detail::ClientState> state_;
