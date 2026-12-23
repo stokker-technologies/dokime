@@ -138,7 +138,7 @@ async fn controlled_receipts_survive_reopen_until_their_execution_clock_expires_
 
         // Advance Beyond Expiry and Verify Recovery Physically Prunes the Receipt.
         controller.advance_by(Duration::from_nanos(2)).await;
-        let (backends, _expired_lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), clock)?;
+        let (backends, _expired_lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), clock)?;
         backends.primary.create_session().await?;
         assert!(backends.primary.list_mutation_receipts(limits).await?.is_empty());
         let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
@@ -258,7 +258,7 @@ async fn receipt_recovery_stops_at_memory_bounds_and_prunes_with_retention() -> 
     let store = Store::open(root.path())?;
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
     let (clock, _controller) = Execution::virtual_at(now);
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), clock.clone())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), clock.clone())?;
     let primary = &backends.primary;
     primary.create_session().await?;
     let newest = MutationReceipt {
@@ -328,7 +328,7 @@ async fn receipt_recovery_stops_at_memory_bounds_and_prunes_with_retention() -> 
     // Reopen Without Decoding an Older Receipt Outside the Requested Row Bound.
     connection.execute("UPDATE storage_mutations SET data=X'00' WHERE id=?1", [serde_json::to_string(&oldest.mutation)?])?;
     primary.delete_session().await?;
-    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), clock)?;
+    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), clock)?;
     let primary = &reopened.primary;
     primary.create_session().await?;
     let one_row = ReadLimits { rows: NonZeroUsize::MIN, ..full };
@@ -348,7 +348,7 @@ async fn receipt_recovery_stops_at_memory_bounds_and_prunes_with_retention() -> 
     primary.append_mutation_receipts(StorageBatch::new(vec![expired.clone()])).await?;
     assert!(primary.get_mutation_receipt(&expired.mutation).await?.is_none());
     let through = primary.get_saved_position().await?;
-    assert!(primary.delete_expired_object_revisions(&through, NonZeroUsize::MIN, &ObjectCatalog::new()).await?);
+    assert!(primary.delete_expired_object_revisions(&through, NonZeroUsize::MIN, &ObjectCatalog::default()).await?);
     let count: i64 =
         connection.query_row("SELECT count(*) FROM storage_mutations WHERE id=?1", [serde_json::to_string(&expired.mutation)?], |row| {
             row.get(0)

@@ -20,7 +20,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 // Third Party Imports
-use harmos_runtime::operations::{ExecutionContext, HostContext, Lane, OperationFactory, ProtobufOperation, Registration, ServingError};
+use harmos_runtime::operations::{Catalog, ExecutionContext, HostContext, OperationFactory, ProtobufOperation, ServingError};
 use harmos_runtime::plugin::grpc::CallingPlugin;
 use harmos_runtime::streams::CapturingExecutions;
 
@@ -284,7 +284,7 @@ pub fn factory<O: ProtobufOperation>(timeout: Duration) -> Result<OperationFacto
     Ok(factory.with_contract(contract))
 }
 
-pub fn registration(settings: &ClientSettings) -> Result<Registration> {
+pub fn catalog(settings: &ClientSettings) -> Result<Catalog> {
     let factories: &[(Factory, Duration)] = &[
         (factory::<crate::plugin_policy::Get>, settings.read_timeout),
         (factory::<crate::plugin_policy::List>, settings.read_timeout),
@@ -423,11 +423,10 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<host::files::follows::open::Operation>, settings.mutation_timeout),
         (factory::<host::files::follows::read::Operation>, settings.read_timeout),
     ];
-    let mut registration = Registration::new(Lane::default());
-    for (factory, timeout) in factories {
-        registration = registration.entry(factory(*timeout)?);
-    }
-    Ok(registration)
+    Ok(Catalog {
+        operations: factories.iter().map(|(factory, timeout)| factory(*timeout)).collect::<Result<_>>()?,
+        ..Default::default()
+    })
 }
 
 /* === Private Functions === */

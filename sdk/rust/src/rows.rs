@@ -160,7 +160,10 @@ impl<T: Stream> Named<T> {
         if self.label.trim().is_empty() {
             return Err(Error::Invalid(format!("Declare Stream {identifier}: Give It a Label")));
         }
-        Ok(plugin::Stream::new(identifier).description(self.label.as_str()))
+        Ok(plugin::Stream {
+            description: self.label.clone(),
+            ..plugin::Stream::new(identifier)
+        })
     }
 }
 

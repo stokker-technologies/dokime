@@ -298,7 +298,7 @@ impl Plugins {
         let plugin = plugin.assemble();
         let identifier = plugin.registration_identifier().to_owned();
         let bindings = plugin.template_bindings();
-        let plugin = plugin.into_harmos()?.remote();
+        let plugin = harmos::plugin::Plugin { remote: true, ..plugin.into_harmos()? };
         let mut listener = plugin.start(address).await?;
         let placement = PluginPlacement {
             kind: Some(plugin_placement::Kind::Remote(PluginRemote {

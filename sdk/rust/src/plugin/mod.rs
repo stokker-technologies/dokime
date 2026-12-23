@@ -471,18 +471,6 @@ impl Assembled {
         if !errors.is_empty() {
             return Err(Error::Invalid(errors.join("; ")));
         }
-        let mut inner = native::Plugin::new(&identifier, version).register(|registrar| {
-            for dependency in dependencies {
-                dependency(registrar)?;
-            }
-            Ok(())
-        })?;
-        if let Some(mapper) = failure {
-            inner = inner.failure_mapper(move |error| mapper(error));
-        }
-        for lane in lanes {
-            inner = inner.lane(lane);
-        }
         validate_names(
             suites.iter().filter_map(|suite| suite.definition.metadata.as_ref().map(|metadata| metadata.identifier.as_str())),
             "Suite",
@@ -496,57 +484,64 @@ impl Assembled {
             return Err(Error::Invalid(format!("Declare Secret {identifier}: Supply a Nonempty Default Without NUL, or None")));
         }
         let secret_names = secrets.iter().map(|secret| secret.identifier.to_owned()).collect::<HashSet<_>>();
-        inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(metadata))))?;
-        if !secrets.is_empty() {
-            let secrets = secrets.into_iter().map(Into::into).collect();
-            inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(SecretsDeclarations { secrets }))))?;
-        }
-        let mut executions = Executions::new(state, secret_names);
-        executions.resources = Arc::new(resources);
-        executions.names = Arc::new(names);
-        let mut definitions = Vec::new();
-        let mut streams = BTreeMap::new();
-        for mut suite in suites {
-            for template in suite.templates {
-                let (definition, registered) = template.register(&identifier, inner, executions.clone(), &mut streams)?;
-                inner = registered;
-                suite.definition.templates.push(definition);
-            }
-            definitions.push(suite.definition);
-        }
-        if !definitions.is_empty() {
-            inner = crate::inputs::register(inner, &identifier, &mut definitions)?;
-            inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(Suites { suites: definitions }))))?;
-        }
-        for stream in fed {
-            let member = authoring::plugin_member(&identifier, &stream.identifier);
-            if streams.insert(member.clone(), stream).is_some() {
-                return Err(Error::Invalid(format!("Declare Stream {member}: Feed It From One Place")));
-            }
-        }
-        let mut contracts = streams.into_values().map(|stream| stream.contract(&identifier)).collect::<Vec<_>>();
-        for stream in written.into_values() {
-            inner = inner.register(stream.register)?;
-            contracts.push(stream.written(&identifier)?);
-        }
-        if !contracts.is_empty() {
-            let streams = contracts;
-            inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(StreamContracts { streams }))))?;
-        }
-        if !records.is_empty() {
-            let records = records.into_iter().map(|record| record.contract).collect();
-            inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(RecordContracts { records }))))?;
-        }
-        if !settings.is_empty() {
-            inner = inner.register(|registrar| registrar.register(SettingsDeclarations { values: settings }))?;
-        }
-        for register in registrations {
-            inner = register(inner, executions.clone(), &identifier)?;
-        }
-        inner = initialize(inner, executions.clone(), &identifier)?;
-        inner = finalize(inner, executions, &identifier)?;
-        inner.declarations()?;
-        Ok(inner)
+        let plugin = native::Plugin {
+            lanes,
+            failure_mapper: failure,
+            ..native::Plugin::new(&identifier, version, |registrar| {
+                for dependency in dependencies {
+                    dependency(registrar)?;
+                }
+                registrar.register(native::Contribution(Wire(metadata)))?;
+                if !secrets.is_empty() {
+                    let secrets = secrets.into_iter().map(Into::into).collect();
+                    registrar.register(native::Contribution(Wire(SecretsDeclarations { secrets })))?;
+                }
+                let mut executions = Executions::new(state, secret_names);
+                executions.resources = Arc::new(resources);
+                executions.names = Arc::new(names);
+                let mut definitions = Vec::new();
+                let mut streams = BTreeMap::new();
+                for mut suite in suites {
+                    for template in suite.templates {
+                        suite.definition.templates.push(template.register(&identifier, registrar, executions.clone(), &mut streams)?);
+                    }
+                    definitions.push(suite.definition);
+                }
+                if !definitions.is_empty() {
+                    crate::inputs::register(registrar, &identifier, &mut definitions)?;
+                    registrar.register(native::Contribution(Wire(Suites { suites: definitions })))?;
+                }
+                for stream in fed {
+                    let member = authoring::plugin_member(&identifier, &stream.identifier);
+                    if streams.insert(member.clone(), stream).is_some() {
+                        return Err(Error::Invalid(format!("Declare Stream {member}: Feed It From One Place")));
+                    }
+                }
+                let mut contracts = streams.into_values().map(|stream| stream.contract(&identifier)).collect::<Vec<_>>();
+                for stream in written.into_values() {
+                    (stream.register)(registrar)?;
+                    contracts.push(stream.written(&identifier)?);
+                }
+                if !contracts.is_empty() {
+                    let streams = contracts;
+                    registrar.register(native::Contribution(Wire(StreamContracts { streams })))?;
+                }
+                if !records.is_empty() {
+                    let records = records.into_iter().map(|record| record.contract).collect();
+                    registrar.register(native::Contribution(Wire(RecordContracts { records })))?;
+                }
+                if !settings.is_empty() {
+                    registrar.register(SettingsDeclarations { values: settings })?;
+                }
+                for register in registrations {
+                    register(registrar, executions.clone(), &identifier)?;
+                }
+                initialize(registrar, executions.clone(), &identifier)?;
+                finalize(registrar, executions, &identifier)
+            })?
+        };
+        plugin.declarations()?;
+        Ok(plugin)
     }
 }
 
@@ -650,7 +645,11 @@ impl Plugin {
         let runtime = Builder::new_current_thread().enable_all().build()?;
         if !configured {
             return runtime.block_on(async move {
-                let mut listener = self.assemble().into_harmos()?.remote().start(address).await?;
+                let plugin = native::Plugin {
+                    remote: true,
+                    ..self.assemble().into_harmos()?
+                };
+                let mut listener = plugin.start(address).await?;
                 signal::ctrl_c().await?;
                 listener.close().await?;
                 Ok(())
@@ -717,7 +716,7 @@ fn lifecycle<H>(name: &'static str, handler: H) -> stream::Registration
 where
     H: for<'a> AsyncFn(&'a operations::Context) -> Result<()> + Send + Sync + 'static,
 {
-    Box::new(move |plugin, executions, identifier| {
+    Box::new(move |registrar, executions, identifier| {
         let operation =
             operation::wire(format!("{identifier}.{name}"), Visibility::Protected, async move |transport: &native::Context, (): ()| {
                 let _cleanup = (name == "finalize").then(|| Finalize(executions.clone()));
@@ -731,7 +730,7 @@ where
                 }
                 result
             });
-        plugin.register(|registrar| registrar.register(operation))
+        registrar.register(operation)
     })
 }
 

@@ -53,7 +53,7 @@ impl Traceability {
     where
         H: for<'a> AsyncFn(&'a operations::Context) -> Result<Vec<TraceabilityEntry>> + Send + Sync + 'static,
     {
-        Self(Box::new(move |inner, executions, identifier| {
+        Self(Box::new(move |registrar, executions, identifier| {
             let contribution = TraceabilityContribution {
                 read: format!("{identifier}.traceability.read"),
             };
@@ -65,16 +65,15 @@ impl Traceability {
                     Ok(Wire(TraceabilityReadResponse { entries }))
                 },
             );
-            inner
-                .register(|registrar| registrar.register(operation))?
-                .register(|registrar| registrar.register(plugin::Contribution(Wire(contribution))))
+            registrar.register(operation)?;
+            registrar.register(plugin::Contribution(Wire(contribution)))
         }))
     }
 
     pub(crate) fn register(
-        self, inner: plugin::Plugin, executions: crate::context::Executions, identifier: &str,
-    ) -> Result<plugin::Plugin> {
-        (self.0)(inner, executions, identifier)
+        self, registrar: &mut plugin::Registrar<'_>, executions: crate::context::Executions, identifier: &str,
+    ) -> Result<()> {
+        (self.0)(registrar, executions, identifier)
     }
 }
 

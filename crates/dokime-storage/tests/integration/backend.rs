@@ -135,7 +135,8 @@ async fn snapshot_reads_stay_live_while_the_writer_waits_on_the_database() -> St
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
     let definition = ObjectDefinition::of::<Reading>();
-    let catalog = ObjectCatalog::new().entry(definition).extend(persisted::catalog());
+    let mut catalog = persisted::catalog();
+    catalog.entries.push(definition);
     let (backends, _lease) = Backend::open_with_execution(&store, catalog, Execution::default())?;
     let backend = backends.primary.clone();
     backend.create_session().await?;
@@ -177,7 +178,8 @@ async fn catalog_objects_can_be_scanned_before_their_first_write_and_after_reope
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
     let definition = ObjectDefinition::of::<Reading>();
-    let catalog = ObjectCatalog::new().entry(definition).extend(persisted::catalog());
+    let mut catalog = persisted::catalog();
+    catalog.entries.push(definition);
     let (backends, lease) = Backend::open_with_execution(&store, catalog.clone(), Execution::default())?;
     let backend = backends.primary.clone();
     backend.create_session().await?;
@@ -590,7 +592,8 @@ fn library_bucket_continuation_coarsens_a_stored_envelope() -> StoryResult {
 async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<Reading>()).extend(persisted::catalog());
+    let mut catalog = persisted::catalog();
+    catalog.entries.push(ObjectDefinition::of::<Reading>());
     let (backends, _lease) = Backend::open_with_execution(&store, catalog.clone(), Execution::default())?;
     let capacity = NonZeroUsize::new(64).unwrap();
     let storage = StorageManager::with_catalog(
@@ -1134,14 +1137,14 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
 async fn superseded_backend_roots_are_refused_without_changing_their_values() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     backends.primary.create_session().await?;
     backends.primary.delete_session().await?;
     let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let prior = vec![1u8, 2, 3, 4];
     connection.execute("UPDATE storage_meta SET value=?1 WHERE name='format'", ["dokime.scoped-objects.v1"])?;
     connection.execute("INSERT INTO storage_meta VALUES('preserved',?1)", [&prior])?;
-    assert!(Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default()).is_err());
+    assert!(Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default()).is_err());
     drop(store);
     let database = fs::read(root.path().join("evidence/storage.sqlite3"))?;
     assert!(matches!(Store::open(root.path()), Err(dokime_storage::Error::Incompatible(_))));
@@ -1155,7 +1158,7 @@ async fn superseded_backend_roots_are_refused_without_changing_their_values() ->
 async fn object_identities_stay_unique_when_their_scope_changes() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     backend.create_session().await?;
     let schema = schema(backend.get_history())?;
@@ -1226,7 +1229,7 @@ async fn object_identities_stay_unique_when_their_scope_changes() -> StoryResult
 async fn pinned_native_arrow_pages_keep_their_saved_cut() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     let history = backend.get_history().clone();
     assert_eq!(&history, backends.state.get_history());
@@ -1286,7 +1289,7 @@ async fn pinned_native_arrow_pages_keep_their_saved_cut() -> StoryResult {
     assert!(backend.list_column_rows(&snapshot, &scan, &cancel).await.is_err());
     backend.delete_session().await?;
     drop(backends);
-    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     assert_eq!(reopened.primary.get_history(), &history);
     reopened.primary.create_session().await?;
     let snapshot = reopened.primary.create_snapshot(&saved).await?;
@@ -1301,7 +1304,7 @@ async fn sample_page_progress() -> StoryResult {
     // Store a Small Row and a Larger Row in the Same Native Arrow Batch.
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     backend.create_session().await?;
     let schema = schema(backend.get_history())?;
@@ -1359,7 +1362,7 @@ async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResu
     // Two Appends to One Stream Scope Share One Arrow File and Grow One Chunk; the Database Holds Only Its Index.
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     backend.create_session().await?;
     let schema = schema(backend.get_history())?;
@@ -1394,7 +1397,7 @@ async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResu
     drop(backends);
     drop(lease);
     fs::OpenOptions::new().append(true).open(&files[0])?.write_all(b"torn tail")?;
-    let (reopened, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (reopened, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &reopened.primary;
     backend.create_session().await?;
     let tail = rows(&schema, 10, 3, "execution")?;
@@ -1420,7 +1423,7 @@ async fn a_growing_chunk_closes_before_a_heavy_message_outgrows_it() -> StoryRes
     // Three Messages of 3 MiB That Do Not Compress: Two Fit One Chunk, and the Third Starts the Next.
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     backend.create_session().await?;
     let schema = schema(backend.get_history())?;
@@ -1456,7 +1459,7 @@ async fn interleaved_scopes_page_every_sample_once() -> StoryResult {
     // Two Scopes Append in Turns, So Each Scope's Growing Chunk Spans the Other's Positions.
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     backend.create_session().await?;
     let schema = schema(backend.get_history())?;
@@ -1498,7 +1501,7 @@ async fn record_page_progress() -> StoryResult {
     // Store One Large Record Followed by Many Small Records.
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     backend.create_session().await?;
     let schema = schema(backend.get_history())?;
@@ -1551,7 +1554,7 @@ async fn record_page_progress() -> StoryResult {
 
     // Reopen the Same Large Entry Without Changing the Scan Budget.
     drop(lease);
-    let (reopened, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (reopened, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     reopened.primary.create_session().await?;
     let snapshot = reopened.primary.create_snapshot(&at).await?;
     let page = ScanPage {
@@ -1570,7 +1573,7 @@ async fn record_page_progress() -> StoryResult {
 async fn recovery_snapshot_and_entries_survive_reopening_the_root() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     backends.primary.create_session().await?;
     let saved = backends.primary.get_saved_position().await?;
     backends.state.create_recovery_session().await?;
@@ -1597,7 +1600,7 @@ async fn recovery_snapshot_and_entries_survive_reopening_the_root() -> StoryResu
     backends.state.delete_recovery_session().await?;
     backends.primary.delete_session().await?;
     drop(backends);
-    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     assert_eq!(reopened.state.create_recovery_session().await?, through);
     let snapshot = reopened.state.get_recovery_snapshot(NonZeroUsize::new(2).unwrap()).await?.unwrap();
     let mut bytes = Vec::new();
@@ -1615,7 +1618,7 @@ async fn recovery_compaction_bounds_snapshots_and_entries_and_restores_the_same_
     // Open the Native Recovery Backend Without a Published Snapshot.
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     backends.primary.create_session().await?;
     let saved = backends.primary.get_saved_position().await?;
     backends.state.create_recovery_session().await?;
@@ -1679,7 +1682,7 @@ async fn recovery_compaction_bounds_snapshots_and_entries_and_restores_the_same_
     backends.primary.delete_session().await?;
     lease.close()?;
     drop(backends);
-    let (reopened, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (reopened, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let through = reopened.state.create_recovery_session().await?;
     let snapshot = reopened.state.get_recovery_snapshot(NonZeroUsize::new(2).unwrap()).await?.unwrap();
     let mut payload = Vec::new();
@@ -1699,7 +1702,7 @@ async fn recovery_compaction_bounds_snapshots_and_entries_and_restores_the_same_
 async fn deleting_a_file_keeps_existing_readers_and_refuses_new_readers() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     backend.create_session().await?;
     let metadata = FileMetadata {
@@ -1732,7 +1735,7 @@ async fn deleting_a_file_keeps_existing_readers_and_refuses_new_readers() -> Sto
 async fn native_writes_wait_for_an_evidence_commit_in_the_shared_database() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     backends.primary.create_session().await?;
     let schema = schema(backends.primary.get_history())?;
     backends.primary.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
@@ -1764,7 +1767,7 @@ async fn native_writes_wait_for_an_evidence_commit_in_the_shared_database() -> S
 async fn failed_native_catalog_commit_does_not_publish_arrow_rows() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     backends.primary.create_session().await?;
     let schema = schema(backends.primary.get_history())?;
     backends.primary.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
@@ -1781,7 +1784,7 @@ async fn failed_native_catalog_commit_does_not_publish_arrow_rows() -> StoryResu
     backends.primary.delete_session().await?;
     drop(backends);
     drop(catalog);
-    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     reopened.primary.create_session().await?;
     let snapshot = reopened.primary.create_snapshot(&saved).await?;
     let page = ScanPage {
@@ -1805,7 +1808,7 @@ async fn failed_native_catalog_commit_does_not_publish_arrow_rows() -> StoryResu
 async fn conditional_objects_replay_the_original_applied_and_conflict_outcomes() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     backend.create_session().await?;
     let schema = schema(backend.get_history())?;
@@ -1847,7 +1850,7 @@ async fn conditional_objects_replay_the_original_applied_and_conflict_outcomes()
     assert_eq!(backend.set_object(&conflicting).await?, refused);
     backend.delete_session().await?;
     drop(backends);
-    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     reopened.primary.create_session().await?;
     assert_eq!(reopened.primary.set_object(&initial).await?, applied);
     assert_eq!(reopened.primary.set_object(&conflicting).await?, refused);
@@ -1862,7 +1865,7 @@ async fn conditional_objects_replay_the_original_applied_and_conflict_outcomes()
 async fn native_indexes_and_shared_projections_retain_published_results_after_restart() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     backend.create_session().await?;
     let schema = schema(backend.get_history())?;
@@ -1916,7 +1919,7 @@ async fn native_indexes_and_shared_projections_retain_published_results_after_re
     backend.delete_snapshot(&snapshot).await?;
     backend.delete_session().await?;
     drop(backends);
-    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     reopened.primary.create_session().await?;
     assert_eq!(reopened.primary.get_index_definition(&index.name).await?.0, index);
     let snapshot = reopened.primary.create_snapshot(&at).await?;
@@ -1933,7 +1936,7 @@ async fn native_indexes_and_shared_projections_retain_published_results_after_re
 async fn recovery_reopens_at_its_saved_frontier_and_replaces_only_the_unflushed_tail() -> StoryResult {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     backends.primary.create_session().await?;
     backends.state.create_recovery_session().await?;
     let data = backends.primary.get_saved_position().await?;
@@ -1954,7 +1957,7 @@ async fn recovery_reopens_at_its_saved_frontier_and_replaces_only_the_unflushed_
     backends.state.delete_recovery_session().await?;
     backends.primary.delete_session().await?;
     drop(backends);
-    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     reopened.primary.create_session().await?;
     assert_eq!(reopened.state.create_recovery_session().await?, saved);
     entry.payload = vec![3];

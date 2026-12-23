@@ -244,7 +244,7 @@ namespace detail {
 // One Declared Row and the Protobuf Messages That Carry It.
 class RowShape {
 public:
-  RowShape(std::string name, Row declaration, std::size_t members, void (*declare)(harmos::plugin::Plugin &));
+  RowShape(std::string name, Row declaration, std::size_t members, void (*declare)(harmos::plugin::Registrar &));
   RowShape(const RowShape &) = delete;
 
   std::string name;
@@ -259,7 +259,7 @@ public:
     throw std::invalid_argument("Read a Field of " + name + ": List the Member in Its definition()");
   }
   void contracts(google::protobuf::RepeatedPtrField<dokime::detail::payloads::FieldContract> &target) const;
-  void declare(harmos::plugin::Plugin &plugin) const;
+  void declare(harmos::plugin::Registrar &registrar) const;
   std::unique_ptr<google::protobuf::Message> message(const void *row) const;
   // One Message for a Whole Window: Every Field Repeats Its Value of Each Row.
   std::unique_ptr<google::protobuf::Message> columns() const;
@@ -268,7 +268,7 @@ public:
 
 private:
   std::vector<Field> fields_;
-  void (*declare_)(harmos::plugin::Plugin &);
+  void (*declare_)(harmos::plugin::Registrar &);
   const google::protobuf::Message *row_ = nullptr;
   const google::protobuf::Message *columns_ = nullptr;
 };
@@ -284,10 +284,8 @@ template <class T> struct RowMessage {
 template <class T> const RowShape &shape() {
   using Base = std::conditional_t<std::derived_from<T, Stream<T>>, Stream<T>, Record<T>>;
   static const RowShape &value =
-      *new RowShape(type_name<T>(), T::definition(), count_members<T, Base>(), [](harmos::plugin::Plugin &plugin) {
-        plugin.add([](harmos::plugin::Registrar &registrar) {
-          registrar.add(harmos::plugin::Descriptor<RowMessage<T>>{});
-        });
+      *new RowShape(type_name<T>(), T::definition(), count_members<T, Base>(), [](harmos::plugin::Registrar &registrar) {
+        registrar.add(harmos::plugin::Descriptor<RowMessage<T>>{});
       });
   return value;
 }

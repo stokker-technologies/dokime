@@ -66,6 +66,7 @@ use harmos_runtime::operations::OperationManager;
 use harmos_runtime::operations::StreamSettings;
 use harmos_runtime::services::status::Registration;
 use harmos_runtime::services::status::Status;
+use harmos_runtime::storage::sources::Trust;
 use harmos_runtime::{Refusal, Runtime};
 use prost_types::Timestamp;
 use tokio::sync::Mutex;
@@ -397,7 +398,7 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
     let (runtime, backend_lease, plugins) = Box::pin(composition::launch(host, root, settings, binding.clone())).await?;
     let status = runtime.services().configure_status(status::settings(settings, backend_id.clone()))?;
     // Sources Resolve Secrets Through the Host Context, Reached Once It Is Bound.
-    let sources = Arc::new(runtime.sources(Arc::new(PluginSecrets(binding.clone())))?);
+    let sources = Arc::new(runtime.sources(Arc::new(PluginSecrets(binding.clone())), Trust::default())?);
     let administration = Arc::new(Mutex::new(()));
     let catalogs = Arc::new(RwLock::new(Vec::new()));
     let state = state::State {

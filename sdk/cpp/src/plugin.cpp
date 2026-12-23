@@ -285,12 +285,8 @@ string build_label(string name) {
 namespace dokime {
 namespace {
 // Apply an Author's Declared Policy and Replay Safety; the Host Validates Both When the Plugin Registers.
-template <class Q, class R>
-void declare(Operation<Q, R> &operation, const optional<operations::OperationPolicy> &policy, bool replay_safe) {
-  if (replay_safe)
-    operation.replay_safe();
-  if (policy)
-    operation.policy(operations::detail::encode_policy(*policy));
+harmos::plugin::OperationOptions declared_options(const optional<operations::OperationPolicy> &policy, bool replay_safe) {
+  return {.policy = policy ? optional(operations::detail::encode_policy(*policy)) : std::nullopt, .replay_safe = replay_safe};
 }
 // A Case as the Host Freezes It, With the Declaration Behind Each Member by Identifier.
 struct BoundCase {
@@ -422,9 +418,9 @@ templates::Context Plugin::execution_context(harmos::plugin::Context &transport,
   return templates::Context(transport, request.test_case(), move(item), move(resources), move(bindings), move(plugin));
 }
 Plugin::Plugin(string identifier, string version, PluginContents contents)
-    : metadata_(metadata(identifier, contents.label ? move(*contents.label) : templates::build_label(identifier))), version_(version),
-      plugin_(make_shared<dokime::detail::PluginState>()), native_(move(identifier), move(version)),
-      traceability_(move(contents.traceability)), executions_(make_shared<templates::detail::Executions>()) {
+    : metadata_(metadata(identifier, contents.label ? move(*contents.label) : templates::build_label(identifier))), version_(move(version)),
+      plugin_(make_shared<dokime::detail::PluginState>()), traceability_(move(contents.traceability)),
+      executions_(make_shared<templates::detail::Executions>()) {
   if (metadata_.label().find_first_not_of(" \t\r\n\f\v") == string::npos)
     throw invalid_argument("Declare Plugin " + metadata_.identifier() + ": Give It a Label");
   metadata_.set_description(move(contents.description));
@@ -434,10 +430,8 @@ Plugin::Plugin(string identifier, string version, PluginContents contents)
     (*metadata_.mutable_attributes())[name] = detail::encode_scalar(value);
   plugin_->plugin = this;
   context_operations();
-  for (const auto &lane : contents.lanes)
-    native_.lane(lane);
-  if (contents.failure)
-    native_.failure_mapper(move(contents.failure));
+  options_.lanes = move(contents.lanes);
+  options_.failure_mapper = move(contents.failure);
   for (const auto &resource : contents.resources)
     resource.apply(*this);
   for (const auto &settings : contents.settings)
@@ -462,9 +456,11 @@ Plugin::Plugin(string identifier, string version, PluginContents contents)
     this->suite(move(suite));
   for (const auto &operation : contents.operations)
     operation.apply(*this);
+  // Refuse a Mistaken Declaration Here, Not When the Plugin First Serves.
+  static_cast<void>(compose());
 }
 void Plugin::capture(const templates::TemplateOptions &members) {
-  Registrar registrar(native_);
+  Registrar registrar(catalogs_);
   for (const auto &observer : members.observers) {
     const auto fed = [&](const templates::AnyStream &stream) {
       const auto known = plugin_->names.streams.find(stream.identifier);
@@ -518,7 +514,9 @@ void Plugin::write(const templates::AnyStream &stream) {
   contract->set_label(stream.label);
   contract->set_row(string(row.full_name()));
   stream.shape->contracts(*contract->mutable_fields());
-  stream.shape->declare(native_);
+  catalogs_.push_back([shape = stream.shape](harmos::plugin::Registrar &registrar) {
+    shape->declare(registrar);
+  });
 }
 
 void Plugin::store(const templates::AnyRecord &record) {
@@ -534,7 +532,9 @@ void Plugin::store(const templates::AnyRecord &record) {
   *contract->mutable_metadata() = metadata(identity, record.label);
   contract->set_message(record.shape->row->full_name());
   record.shape->contracts(*contract->mutable_fields());
-  record.shape->declare(native_);
+  catalogs_.push_back([shape = record.shape](harmos::plugin::Registrar &registrar) {
+    shape->declare(registrar);
+  });
 }
 
 // An Identifier Already Under the Plugin Stays as Written.
@@ -583,7 +583,7 @@ void Plugin::suite(Suite suite) {
       bindings_[value.type].emplace_back(suite_id, id);
     bound.push_back(move(bindings));
   }
-  Registrar registrar(native_);
+  Registrar registrar(catalogs_);
   payloads::Suite declaration;
   *declaration.mutable_metadata() = metadata(suite_id, suite.label.empty() ? templates::build_label(suite.name) : suite.label);
   size_t index = 0;
@@ -619,8 +619,8 @@ void Plugin::suite(Suite suite) {
             auto ctx = execution_context(transport, request, id, state, procedure->bindings, "Execute Step", request.step(), plugin);
             procedure->rebind(request.test_case()).steps.at(request.step()).run(ctx);
             return StepsExecuteResponse{};
-          });
-      declare(operation, step.policy, step.replay_safe);
+          },
+          declared_options(step.policy, step.replay_safe));
       registrar.add(operation);
     }
     for (const auto &criterion : procedure->criteria) {
@@ -655,8 +655,8 @@ void Plugin::suite(Suite suite) {
               judged->set_unit(check.unit);
             }
             return response;
-          });
-      declare(evaluation, criterion.policy, criterion.replay_safe);
+          },
+          declared_options(criterion.policy, criterion.replay_safe));
       registrar.add(evaluation);
     }
     const auto bind_document = [&](const optional<documents::Document> &document,
@@ -726,8 +726,8 @@ void Plugin::suite(Suite suite) {
   }
   *suites_.add_suites() = move(declaration);
 }
-Plugin &Plugin::context_operations() {
-  Registrar registrar(native_);
+void Plugin::context_operations() {
+  Registrar registrar(catalogs_);
   registrar.add(HostOperation::BackendEnvironment);
   registrar.add(HostOperation::ContentArtifactsCreate);
   registrar.add(HostOperation::FilesUploadsCreate);
@@ -759,69 +759,70 @@ Plugin &Plugin::context_operations() {
   registrar.add(HostOperation::DocumentsAppendParts);
   registrar.add(HostOperation::TimeGet);
   registrar.add(HostOperation::TimeSleep);
-  return *this;
 }
 harmos::plugin::Plugin Plugin::compose() const {
-  auto result = native_;
-  Registrar registrar(result);
-  registrar.add(Operation<Empty, Empty>(identifier() + ".initialize", VISIBILITY_PROTECTED,
-                                        [plugin = plugin_](harmos::plugin::Context &transport, const Empty &) {
-                                          operations::Context context(transport, plugin);
-                                          try {
-                                            plugin->activate(context);
-                                            context.plugin().initialize(context);
-                                          } catch (...) {
-                                            plugin->close();
-                                            throw;
-                                          }
-                                          return Empty{};
-                                        }));
-  registrar.add(Operation<Empty, Empty>(identifier() + ".finalize", VISIBILITY_PROTECTED,
-                                        [plugin = plugin_, executions = executions_](harmos::plugin::Context &transport, const Empty &) {
-                                          operations::Context context(transport, plugin);
-                                          try {
-                                            context.plugin().finalize(context);
-                                          } catch (...) {
+  const auto catalog = [this](harmos::plugin::Registrar &registrar) {
+    for (const auto &declare : catalogs_)
+      declare(registrar);
+    registrar.add(Operation<Empty, Empty>(identifier() + ".initialize", VISIBILITY_PROTECTED,
+                                          [plugin = plugin_](harmos::plugin::Context &transport, const Empty &) {
+                                            operations::Context context(transport, plugin);
+                                            try {
+                                              plugin->activate(context);
+                                              context.plugin().initialize(context);
+                                            } catch (...) {
+                                              plugin->close();
+                                              throw;
+                                            }
+                                            return Empty{};
+                                          }));
+    registrar.add(Operation<Empty, Empty>(identifier() + ".finalize", VISIBILITY_PROTECTED,
+                                          [plugin = plugin_, executions = executions_](harmos::plugin::Context &transport, const Empty &) {
+                                            operations::Context context(transport, plugin);
+                                            try {
+                                              context.plugin().finalize(context);
+                                            } catch (...) {
+                                              executions->clear();
+                                              plugin->close();
+                                              throw;
+                                            }
                                             executions->clear();
                                             plugin->close();
-                                            throw;
-                                          }
-                                          executions->clear();
-                                          plugin->close();
-                                          return Empty{};
-                                        }));
-  registrar.add(Contribution{metadata_});
-  if (traceability_) {
-    TraceabilityContribution contribution;
-    contribution.set_read(identifier() + ".traceability.read");
-    registrar.add(Operation<TraceabilityReadRequest, TraceabilityReadResponse>(
-        contribution.read(), VISIBILITY_PROTECTED,
-        [plugin = plugin_, read = traceability_](harmos::plugin::Context &transport, const TraceabilityReadRequest &) {
-          operations::Context context(transport, plugin);
-          TraceabilityReadResponse response;
-          for (auto &entry : read(context)) {
-            auto *value = response.add_entries();
-            *value->mutable_metadata() = metadata(move(entry.identifier), move(entry.label));
-            *value->mutable_value() = move(entry.value);
-            value->set_unit(move(entry.unit));
-            value->set_section(move(entry.section));
-          }
-          return response;
-        }));
-    registrar.add(Contribution{contribution});
-  }
-  if (suites_.suites_size()) {
-    auto suites = suites_;
-    detail::register_inputs(registrar, identifier(), suites);
-    registrar.add(Contribution{suites});
-  }
-  if (records_.records_size())
-    registrar.add(Contribution{records_});
-  if (streams_.streams_size())
-    registrar.add(Contribution{streams_});
-  if (secrets_.secrets_size())
-    registrar.add(Contribution{secrets_});
-  return result;
+                                            return Empty{};
+                                          }));
+    registrar.add(Contribution{metadata_});
+    if (traceability_) {
+      TraceabilityContribution contribution;
+      contribution.set_read(identifier() + ".traceability.read");
+      registrar.add(Operation<TraceabilityReadRequest, TraceabilityReadResponse>(
+          contribution.read(), VISIBILITY_PROTECTED,
+          [plugin = plugin_, read = traceability_](harmos::plugin::Context &transport, const TraceabilityReadRequest &) {
+            operations::Context context(transport, plugin);
+            TraceabilityReadResponse response;
+            for (auto &entry : read(context)) {
+              auto *value = response.add_entries();
+              *value->mutable_metadata() = metadata(move(entry.identifier), move(entry.label));
+              *value->mutable_value() = move(entry.value);
+              value->set_unit(move(entry.unit));
+              value->set_section(move(entry.section));
+            }
+            return response;
+          }));
+      registrar.add(Contribution{contribution});
+    }
+    if (suites_.suites_size()) {
+      auto suites = suites_;
+      detail::register_inputs(registrar, identifier(), suites);
+      registrar.add(Contribution{suites});
+    }
+    if (records_.records_size())
+      registrar.add(Contribution{records_});
+    if (streams_.streams_size())
+      registrar.add(Contribution{streams_});
+    if (secrets_.secrets_size())
+      registrar.add(Contribution{secrets_});
+  };
+  return {identifier(), version_, catalog, options_};
 }
 Declarations Plugin::declarations() const {
   return compose().declarations();
@@ -856,9 +857,9 @@ PluginDescription Plugin::describe() const {
 }
 Plugin::Plugin(Plugin &&other) noexcept
     : metadata_(move(other.metadata_)), version_(move(other.version_)), plugin_(move(other.plugin_)), bindings_(move(other.bindings_)),
-      native_(move(other.native_)), suites_(move(other.suites_)), records_(move(other.records_)), streams_(move(other.streams_)),
-      secrets_(move(other.secrets_)), fed_(move(other.fed_)), stored_(move(other.stored_)), traceability_(move(other.traceability_)),
-      executions_(move(other.executions_)) {
+      catalogs_(move(other.catalogs_)), options_(move(other.options_)), suites_(move(other.suites_)), records_(move(other.records_)),
+      streams_(move(other.streams_)), secrets_(move(other.secrets_)), fed_(move(other.fed_)), stored_(move(other.stored_)),
+      traceability_(move(other.traceability_)), executions_(move(other.executions_)) {
   plugin_->plugin = this;
 }
 } // namespace dokime

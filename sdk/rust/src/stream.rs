@@ -68,8 +68,11 @@ macro_rules! streams {
             where
                 Handler: for<'a> AsyncFn(&'a plugin::Context) -> Result<Self> + Send + Sync + 'static,
             {
-                let collection = collect::<Self, Handler>(streams.clone(), sample);
-                Sampling::Collection(collection$(.stream(streams.$position))+)
+                let declared = vec![$(streams.$position.clone().into()),+];
+                Sampling::Collection(plugin::Collection {
+                    streams: declared,
+                    ..collect::<Self, Handler>(streams, sample)
+                })
             }
         }
     };
@@ -77,11 +80,11 @@ macro_rules! streams {
 
 /* === Type Aliases === */
 
-pub(crate) type Registration = Box<dyn FnOnce(plugin::Plugin, Executions, &str) -> Result<plugin::Plugin> + Send>;
+pub(crate) type Registration = Box<dyn FnOnce(&mut plugin::Registrar<'_>, Executions, &str) -> Result<()> + Send>;
 
 type Declare = Box<dyn FnOnce(&follow::Retired) -> Result<(Sampler, Registration)> + Send>;
 
-type Register = Box<dyn FnOnce(plugin::Plugin) -> ::harmos::Result<plugin::Plugin>>;
+type Register = Box<dyn FnOnce(&mut plugin::Registrar<'_>) -> Result<()>>;
 
 /* === Structs === */
 
@@ -281,12 +284,15 @@ impl<R: Rows> Streams for R {
         H: for<'a> AsyncFn(&'a plugin::Context) -> Result<Self> + Send + Sync + 'static,
     {
         if !R::ONE {
-            return Sampling::Collection(collect::<Self, H>(stream.clone(), sample).stream(stream));
+            return Sampling::Collection(plugin::Collection {
+                streams: vec![stream.clone().into()],
+                ..collect::<Self, H>(stream, sample)
+            });
         }
         let observer = plugin::Observer::new(&stream, async move |transport: &plugin::Context| {
             Ok(sample(transport).await?.rows().next().expect("One Row per Sample"))
         });
-        Sampling::Stream(Box::new(move |plugin| plugin.register(|registrar| registrar.register(stream))), observer)
+        Sampling::Stream(Box::new(move |registrar| registrar.register(stream)), observer)
     }
 }
 
@@ -310,12 +316,15 @@ impl Producer {
     {
         Self {
             stream: StreamType::from(&stream),
-            register: Box::new(move |plugin, executions, prefix| {
-                let stream = stream.native(prefix)?.publish_on(async move |transport: &plugin::Context, publisher| {
+            register: Box::new(move |registrar, executions, prefix| {
+                let producer = plugin::Producer::new(async move |transport: &plugin::Context, publisher| {
                     let context = Context::publication(transport, &executions)?;
                     handler(&context, publisher).await
                 });
-                plugin.register(|registrar| registrar.register(stream))
+                registrar.register(plugin::Stream {
+                    producer: Some(producer),
+                    ..stream.native(prefix)?
+                })
             }),
         }
     }
@@ -371,20 +380,27 @@ impl ObserverType {
 impl Sampling {
     /// Sample on `T`'s Schedule and Close Its Instance When Sampling Stops.
     fn register<T: Schedule>(
-        self, plugin: plugin::Plugin, interval: prost_types::Duration, instance: Arc<Instance<T>>,
-    ) -> Result<plugin::Plugin> {
-        let stop = async move |_: &plugin::Context| instance.stop().await;
+        self, registrar: &mut plugin::Registrar<'_>, interval: prost_types::Duration, instance: Arc<Instance<T>>,
+    ) -> Result<()> {
+        let on_stop = Some(plugin::Hook::new(async move |_: &plugin::Context| instance.stop().await));
         match self {
             Self::Stream(register, observer) => {
-                let observer = if T::STRICT { observer.strict() } else { observer };
-                let observer = observer.every(interval).interval_setting(T::INTERVAL_SETTING).on_stop(stop);
-                register(plugin)?.register(|registrar| registrar.register(observer))
+                register(registrar)?;
+                registrar.register(plugin::Observer {
+                    interval: Some(interval),
+                    interval_setting: T::INTERVAL_SETTING.into(),
+                    on_stop,
+                    strict: T::STRICT,
+                    ..observer
+                })
             }
-            Self::Collection(collection) => {
-                let collection = if T::STRICT { collection.strict() } else { collection };
-                let collection = collection.every(interval).interval_setting(T::INTERVAL_SETTING).on_stop(stop);
-                plugin.register(|registrar| registrar.register(collection))
-            }
+            Self::Collection(collection) => registrar.register(plugin::Collection {
+                interval: Some(interval),
+                interval_setting: T::INTERVAL_SETTING.into(),
+                on_stop,
+                strict: T::STRICT,
+                ..collection
+            }),
         }
     }
 }
@@ -462,13 +478,13 @@ pub(crate) fn observer<T: Observer>(
         interval: T::INTERVAL,
         sample: Arc::new(Samples(instance.clone())),
     };
-    let registration: Registration = Box::new(move |plugin, executions, prefix| {
+    let registration: Registration = Box::new(move |registrar, executions, prefix| {
         let sampled = instance.clone();
         let sampling = T::Streams::observe(T::Streams::native(&names, prefix)?, async move |transport: &plugin::Context| {
             let context = operations::Context::invocation(transport, &executions)?;
             sampled.current().await.sample(&context).await
         });
-        sampling.register(plugin, interval, instance)
+        sampling.register(registrar, interval, instance)
     });
     Ok((sampler, registration))
 }
@@ -487,17 +503,19 @@ fn window_observer<T: WindowObserver>(
         interval: T::INTERVAL,
         sample: Arc::new(Windows(instance.clone())),
     };
-    let registration: Registration = Box::new(move |plugin, executions, prefix| {
+    let registration: Registration = Box::new(move |registrar, executions, prefix| {
         let stream = stream.native(prefix)?;
         let sampled = instance.clone();
-        let observer = plugin::Observer::window(&stream, async move |transport: &plugin::Context, window: &plugin::Window| {
-            let context = operations::Context::invocation(transport, &executions)?;
-            let rows = sampled.current().await.sample(&context, window).await?;
-            Columns::of(&rows, window.count)
-        })
-        .window_setting(T::WINDOW_SETTING);
-        let register: Register = Box::new(move |plugin| plugin.register(|registrar| registrar.register(stream)));
-        Sampling::Stream(register, observer).register(plugin, interval, instance)
+        let observer = plugin::Observer {
+            window_setting: T::WINDOW_SETTING.into(),
+            ..plugin::Observer::window(&stream, async move |transport: &plugin::Context, window: &plugin::Window| {
+                let context = operations::Context::invocation(transport, &executions)?;
+                let rows = sampled.current().await.sample(&context, window).await?;
+                Columns::of(&rows, window.count)
+            })
+        };
+        let register: Register = Box::new(move |registrar| registrar.register(stream));
+        Sampling::Stream(register, observer).register(registrar, interval, instance)
     });
     Ok((sampler, registration))
 }
@@ -507,7 +525,7 @@ fn collect<T: Streams, H>(streams: T::Native, sample: H) -> plugin::Collection
 where
     H: for<'a> AsyncFn(&'a plugin::Context) -> Result<T> + Send + Sync + 'static,
 {
-    plugin::Collection::operation(async move |transport: &plugin::Context, output: CollectionOutput| {
+    plugin::Collection::new(async move |transport: &plugin::Context, output: CollectionOutput| {
         sample(transport).await?.publish(&streams, &output);
         Ok(())
     })

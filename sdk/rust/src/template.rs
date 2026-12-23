@@ -720,8 +720,8 @@ impl Composed {
 
     // Templates Declaring the Same Plugin Stream Share Its First Registration.
     pub(crate) fn register(
-        self, root: &str, mut plugin: plugin::Plugin, executions: Executions, streams: &mut BTreeMap<String, StreamType>,
-    ) -> Result<(TestCaseTemplate, plugin::Plugin)> {
+        self, root: &str, registrar: &mut plugin::Registrar<'_>, executions: Executions, streams: &mut BTreeMap<String, StreamType>,
+    ) -> Result<TestCaseTemplate> {
         let Parts {
             definition,
             procedure,
@@ -747,8 +747,11 @@ impl Composed {
                     Ok(Wire(StepsExecuteResponse {}))
                 },
             );
-            let handler = operation::declared(handler, declared.policy.clone(), declared.replay_safe);
-            plugin = plugin.register(|registrar| registrar.register(handler))?;
+            registrar.register(plugin::Operation {
+                policy: declared.policy.clone().map(Into::into),
+                replay_safe: declared.replay_safe,
+                ..handler
+            })?;
         }
         for declared in &procedure.criteria {
             let (store, procedure, operation) = (executions.clone(), procedure.clone(), declared.identifier.clone());
@@ -767,62 +770,58 @@ impl Composed {
                     Ok(Wire(CriteriaEvaluateResponse { answer }))
                 },
             );
-            let handler = operation::declared(handler, declared.policy.clone(), declared.replay_safe);
-            plugin = plugin.register(|registrar| registrar.register(handler))?;
+            registrar.register(plugin::Operation {
+                policy: declared.policy.clone().map(Into::into),
+                replay_safe: declared.replay_safe,
+                ..handler
+            })?;
         }
         let materialized = procedure.clone();
-        plugin = plugin.register(|registrar| {
-            registrar.register(operation::wire(
-                definition.materialize.clone(),
-                Visibility::Protected,
-                async move |transport: &plugin::Context, Wire(request): Wire<TestCasesMaterializeRequest>| {
-                    if transport.scope().is_ok() {
-                        return Err(Error::Invalid("Materialization Requires an Empty Execution Scope".into()));
-                    }
-                    if request.template != materialized.template {
-                        return Err(Error::Invalid("Materialization Names a Different Template".into()));
-                    }
-                    let case = materialized.bind(&request.parameters)?.message;
-                    Ok(Wire(TestCasesMaterializeResponse { test_case: Some(case) }))
-                },
-            ))
-        })?;
+        registrar.register(operation::wire(
+            definition.materialize.clone(),
+            Visibility::Protected,
+            async move |transport: &plugin::Context, Wire(request): Wire<TestCasesMaterializeRequest>| {
+                if transport.scope().is_ok() {
+                    return Err(Error::Invalid("Materialization Requires an Empty Execution Scope".into()));
+                }
+                if request.template != materialized.template {
+                    return Err(Error::Invalid("Materialization Names a Different Template".into()));
+                }
+                let case = materialized.bind(&request.parameters)?.message;
+                Ok(Wire(TestCasesMaterializeResponse { test_case: Some(case) }))
+            },
+        ))?;
         if let Some(initialize) = initialize {
             let operation = build_identifier(&identifier, "initialize", false);
             let (store, procedure) = (executions.clone(), procedure.clone());
-            plugin = plugin.register(|registrar| {
-                registrar.register(operation::wire(
-                    operation,
-                    Visibility::Protected,
-                    async move |transport: &plugin::Context, Wire(request): Wire<ExecutionsInitializeRequest>| {
-                        let context =
-                            Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &procedure)?;
-                        procedure.rebind(context.test_case()?)?;
-                        crate::inputs::prepare(&context).await?;
-                        initialize.execute(&context).await?;
-                        Ok(Wire(ExecutionsInitializeResponse {}))
-                    },
-                ))
-            })?;
+            registrar.register(operation::wire(
+                operation,
+                Visibility::Protected,
+                async move |transport: &plugin::Context, Wire(request): Wire<ExecutionsInitializeRequest>| {
+                    let context = Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &procedure)?;
+                    procedure.rebind(context.test_case()?)?;
+                    crate::inputs::prepare(&context).await?;
+                    initialize.execute(&context).await?;
+                    Ok(Wire(ExecutionsInitializeResponse {}))
+                },
+            ))?;
         }
         // Always Expose Cleanup So Even a Template Without a User Hook Releases Its Store.
         let store = executions.clone();
-        plugin = plugin.register(|registrar| {
-            registrar.register(operation::wire(
-                definition.cleanup.clone().expect("SDK Cleanup Operation"),
-                Visibility::Protected,
-                async move |transport: &plugin::Context, Wire(request): Wire<ExecutionsCleanupRequest>| {
-                    let context = Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &procedure)?;
-                    let _end = context.end(store.clone());
-                    let context = context.with_termination(request.termination)?;
-                    if let Some(cleanup) = &cleanup {
-                        crate::inputs::prepare(&context).await?;
-                        cleanup.execute(&context).await?;
-                    }
-                    Ok(Wire(ExecutionsCleanupResponse {}))
-                },
-            ))
-        })?;
+        registrar.register(operation::wire(
+            definition.cleanup.clone().expect("SDK Cleanup Operation"),
+            Visibility::Protected,
+            async move |transport: &plugin::Context, Wire(request): Wire<ExecutionsCleanupRequest>| {
+                let context = Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &procedure)?;
+                let _end = context.end(store.clone());
+                let context = context.with_termination(request.termination)?;
+                if let Some(cleanup) = &cleanup {
+                    crate::inputs::prepare(&context).await?;
+                    cleanup.execute(&context).await?;
+                }
+                Ok(Wire(ExecutionsCleanupResponse {}))
+            },
+        ))?;
         for (stream, register) in producers {
             match streams.get(&stream.identifier) {
                 Some(shared) if shared.message != stream.message => {
@@ -830,12 +829,12 @@ impl Composed {
                 }
                 Some(_) => {}
                 None => {
-                    plugin = register(plugin, executions.clone(), root)?;
+                    register(registrar, executions.clone(), root)?;
                     streams.insert(stream.identifier.clone(), stream);
                 }
             }
         }
-        Ok((definition, plugin))
+        Ok(definition)
     }
 }
 
