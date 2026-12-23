@@ -14,7 +14,6 @@
 #include <chrono>
 #include <cstdint>
 #include <exception>
-#include <format>
 #include <iostream>
 #include <string>
 #include <utility>
@@ -50,9 +49,9 @@ using google::protobuf::BytesValue;
 using grpc_event_engine::experimental::ShutdownDefaultEventEngine;
 using std::cerr;
 using std::exception;
-using std::format;
 using std::move;
 using std::string;
+using std::to_string;
 using std::uint64_t;
 using std::vector;
 using std::chrono::duration;
@@ -174,9 +173,11 @@ public:
   }
   static Template definition() {
     vector<Observer> observers;
-    for (int index = 0; index < 128; ++index)
+    for (int index = 0; index < 128; ++index) {
+      const auto number = to_string(1000 + index).substr(1);
       observers.push_back(Observer::from<CounterObserver>(
-          {.stream = Counter::named(format("Channel {:03}", index), format("channel_{:03}", index)), .interval = milliseconds(1)}));
+          {.stream = Counter::named("Channel " + number, "channel_" + number), .interval = milliseconds(1)}));
+    }
     observers.push_back(Observer::from<CounterObserver>(
         {.stream = Counter::named("Single-Stream Ceiling", "burst"), .interval = milliseconds(1), .interval_setting = "load_interval"}));
     return Template::from<LoadTestTemplate>("Thermal Load",
