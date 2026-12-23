@@ -24,6 +24,7 @@ from zipfile import ZipFile
 
 # Third Party Imports
 from grpc.aio import insecure_channel, server
+from harmos._generated.proto.host.v1.plugins_pb2 import PLUGIN_STATE_READY, PluginPlacement, PluginRemote, PluginValue
 from harmos._generated.proto.plugin.v1.instance_pb2 import InstanceGetRequest, InstanceGetResponse
 from harmos._generated.proto.plugin.v1.launches_pb2 import (
     LaunchesAnnounceRequest,
@@ -41,7 +42,6 @@ from dokime_tools.process import spawn_flags
 from dokime_tools.test import policy
 
 from dokime_sdk import PromptAnswer, PromptQuestion, ResultStatus
-from dokime_sdk._generated.proto.host.v1.plugins_pb2 import PLUGIN_STATE_READY, PluginPlacement, PluginRemote, PluginValue
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import Suites
 
@@ -87,10 +87,7 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
         )
         dotnet = output.decode().strip()
         commands = {
-            "python": [
-                sys.executable,
-                str(root / "sdk/tests/fixtures/python/capture/plugin.py"),
-            ],
+            "python": [sys.executable, "-m", "starter_project.plugin"],
             "rust": [str(factory.fixture("rust", home="fixtures/cli"))],
             "csharp": [
                 dotnet,
@@ -173,10 +170,10 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                     PluginValue(enabled=True),
                 )
                 try:
-                    watching = client._transport.plugins.watch(name=created.entry.name)
+                    watching = client._transport.plugins.watch(name=created.name)
                     try:
                         async for frame in watching:
-                            observed = await client._transport.plugins.get(created.entry.name)
+                            observed = await client._transport.plugins.get(created.name)
                             self.assertFalse(
                                 observed.entry.HasField("failure"),
                                 str(observed.entry.failure),
@@ -231,8 +228,8 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                             temporary.cleanup()
                     print(f"Capture Host Story: {language}: Passed", flush=True)
                 finally:
-                    current = await client._transport.plugins.get(created.entry.name)
-                    await client._transport.plugins.delete(created.entry.name, current.entry.revision)
+                    current = await client._transport.plugins.get(created.name)
+                    await client._transport.plugins.delete(created.name, current.entry.revision)
             finally:
                 if process.returncode is None:
                     process.terminate()

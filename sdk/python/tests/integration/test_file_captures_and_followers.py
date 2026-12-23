@@ -57,10 +57,10 @@ from dokime_sdk.operations import Context as ObserverContext
 from dokime_sdk.templates import (
     BinaryObserver,
     Capture,
+    CapturedArtifact,
     CaptureGap,
     CaptureGapReason,
     CaptureResult,
-    CapturedArtifact,
     Context,
     Field,
     LogMatch,

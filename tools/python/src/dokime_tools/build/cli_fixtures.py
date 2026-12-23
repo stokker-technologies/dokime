@@ -105,7 +105,8 @@ def build(profile: str, language: str = "rust") -> None:
         scratch_directory = tempfile.TemporaryDirectory(prefix="dokime-cli-")
         scratch = scratch_directory.name
         try:
-            project = Path(scratch) / language
+            # The C++ Plugin Journey Expects the Starter's Own Identifier, Which the Project Name Sets.
+            project = Path(scratch) / ("starter-project" if language == "cpp" else language)
             example = project
             arguments = [str(cli), "plugin", "new", str(project), "--lang", language, "--from", str(root)]
             if language == "cpp":
