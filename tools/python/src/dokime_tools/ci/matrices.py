@@ -253,15 +253,16 @@ TESTS: tuple[dict[str, Any], ...] = (
         "archives": '["target/ci/build-product-python-{profile}-any.tar.zst","target/ci/build-cli-{profile}-{platform}.tar.zst","target/ci/build-tests-{profile}-{platform}.tar.zst"]',
         "language": "rust",
     },
-    # The C# and C++ Comparisons Run by Hand: Building Their Plugins Would Cost Every Test Build About a Minute or More.
+    # The Host Tests of the C# and C++ Plugins Need Plugins This Run Does Not Hold: the C# One Would Cost Every Test Build About a
+    # Minute, and the C++ One Comes From the C++ SDK Check, Which Only Nightly Waits For.
     {
         "platform": "unix",
         "runner": "ubuntu-latest",
         "minutes": 120,
         "work": "Host / System / Execution",
         "nightly": False,
-        "command": 'test -- --artifact tests --package dokime-runtime --target system --filterset "not '
-        '(test(csharp_plugin_matches_rust_thermal_evidence) or test(cpp_plugin_matches_rust_thermal_evidence))"',
+        "command": "test -- --artifact tests --package dokime-runtime --target system "
+        '--filterset "not (test(csharp_plugin) or test(cpp_plugin))"',
         "bootstrap": '["mise run ci:prerequisites -- --gui-runtime"]',
         "archives": '["target/ci/build-tests-{profile}-{platform}.tar.zst","target/ci/build-product-python-{profile}-any.tar.zst"]',
         "language": "rust",
@@ -272,8 +273,8 @@ TESTS: tuple[dict[str, Any], ...] = (
         "minutes": 120,
         "work": "Host / System / Execution",
         "nightly": False,
-        "command": 'test -- --artifact tests --package dokime-runtime --target system --filterset "not '
-        '(test(csharp_plugin_matches_rust_thermal_evidence) or test(cpp_plugin_matches_rust_thermal_evidence))"',
+        "command": "test -- --artifact tests --package dokime-runtime --target system "
+        '--filterset "not (test(csharp_plugin) or test(cpp_plugin))"',
         "bootstrap": "[]",
         "archives": '["target/ci/build-tests-{profile}-{platform}.tar.zst","target/ci/build-product-python-{profile}-any.tar.zst"]',
         "language": "rust",

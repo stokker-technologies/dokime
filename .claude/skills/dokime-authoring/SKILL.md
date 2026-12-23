@@ -190,7 +190,9 @@ Create cases with one value each: `client.cases().create::<T>([LoadParameters { 
 for the template's defaults. Test with `Harness { parameters: CaseParameters::of(LoadParameters { .. }),
 answers, start, ..Harness::new(plugin, "obc.load.load") }.run()`. File captures take their interval
 as an argument: `ctx.stream(source, "logs", Duration::from_secs(1))` or
-`Interval::Setting("capture_interval".into())`.
+`Interval::Setting("capture_interval".into())`. Every SDK has `copy`, `stream` and `mirror`, notes, and text and binary
+observers, which follow files a device writes; prefer them to reading and splitting files in a step. Write a named group
+as `(?P<code>...)`, in C# as `(?<code>...)`.
 
 Documents are plain structs in `dokime::documents`, composed with struct literals:
 
@@ -386,6 +388,8 @@ Use `ulong` for exact counters. A plugin lists everything it declares in overrid
 (`Suites`, `Operations`, `Lanes`, `Settings`, `Resources`, `Secrets`); an operation joins a lane with
 `[Operation("id", Lane = "name")]`. Execution resources belong to template initialization and cleanup;
 plugin operations own only plugin-lived resources.
+Capture files with `await context.StreamAsync(Source.Plugin(path, include: ["*.log"]), "logs")` and stop it with
+`await capture.StopAsync(context)`; follow a log with a `TextObserver<T>` class that states its `Source` and `Patterns`.
 
 ## C++
 
@@ -430,3 +434,7 @@ const Section supply{.label = "Supply", .cards = {rails, Records{}}};
 ```
 
 Use `std::uint64_t` for exact counters; avoid namespace/type renaming aliases.
+Capture files with `ctx.stream(Source::plugin(path, {.include = {"*.log"}}), "logs")` and stop it with `capture.stop(ctx)`;
+follow a log with a `TextObserver<T>` struct whose static `source()` and `patterns()` say what to search.
+Test against a throwaway host with `dokime::testing::TestHost host;` from `dokime/testing.hpp`, linked as `Dokime::Testing`,
+then `host.client().run<LoadTestTemplate>(parameters, answers)`.

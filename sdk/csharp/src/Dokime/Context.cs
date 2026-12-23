@@ -169,11 +169,16 @@ public sealed class RecordsQuery<T> where T : Record<T>
     this.step = step;
   }
 
+  public async Task<ulong> CountAsync(CancellationToken cancellationToken = default) => (await ReadAsync(cancellationToken)).Count;
+
   public async Task<T> LastAsync(CancellationToken cancellationToken = default)
   {
-    var response = await context.Host.Evidence.Records.List(identifier, [], new Dokime.Window(), EvidenceSelection.Of(step), false, cancellationToken: cancellationToken);
+    var response = await ReadAsync(cancellationToken);
     if (response.Last is null)
       throw new InvalidOperationException("Read Last Record: Capture a Record Before Reading It");
     return Payload<T>.Unpack(response.Last.Payload);
   }
+
+  private Task<RecordsListResponse> ReadAsync(CancellationToken cancellationToken) =>
+    context.Host.Evidence.Records.List(identifier, [], new Dokime.Window(), EvidenceSelection.Of(step), false, cancellationToken: cancellationToken);
 }

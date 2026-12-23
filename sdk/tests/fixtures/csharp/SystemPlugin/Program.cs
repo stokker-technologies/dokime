@@ -8,7 +8,7 @@ await new ThermalPlugin().RunAsync();
 public sealed class ThermalPlugin : Dokime.Plugin
 {
   public override string Version => "1.0.0";
-  public override IReadOnlyList<Type> Suites => [typeof(ThermalSuite)];
+  public override IReadOnlyList<Type> Suites => [typeof(ThermalSuite), typeof(CaptureSuite)];
   public override IReadOnlyList<Delegate> Operations => [(Func<Dokime.Operations.Context, byte[], Task<byte[]>>)Echo];
   public override IReadOnlyList<Type> Settings => [typeof(ThermalSettings)];
 
@@ -19,7 +19,10 @@ public sealed class ThermalPlugin : Dokime.Plugin
 public sealed class ThermalSettings : Dokime.Operations.Settings
 {
   public override IReadOnlyList<Dokime.Operations.Setting> Declarations =>
-    [new Dokime.Operations.DurationSetting("Load Interval", "load_interval", TimeSpan.FromMilliseconds(1))];
+  [
+    new Dokime.Operations.DurationSetting("Load Interval", "load_interval", TimeSpan.FromMilliseconds(1)),
+    new Dokime.Operations.DurationSetting("Capture Interval", "capture_interval", TimeSpan.FromMilliseconds(50)),
+  ];
 }
 
 public sealed class ThermalSuite : Suite

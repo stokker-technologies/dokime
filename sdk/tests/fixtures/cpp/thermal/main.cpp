@@ -25,6 +25,7 @@
 #include <grpc/event_engine/event_engine.h>
 
 // Local Imports
+#include "capture.hpp"
 #include "dokime/dokime.hpp"
 
 using dokime::Plugin;
@@ -113,6 +114,7 @@ class ThermalSettings : public Settings {
 public:
   using Settings::Settings;
   const duration<double> load_interval = setting("Load Interval", "load_interval", duration<double>(0.001));
+  const duration<double> capture_interval = setting("Capture Interval", "capture_interval", duration<double>(0.05));
 };
 // Approaches the Chamber Target on Each Granted Sample.
 class TemperatureObserver {
@@ -221,10 +223,11 @@ int main() {
                                                       .handler = [](dokime::operations::Context &, BytesValue request) {
                                                         return request;
                                                       }};
-    Plugin plugin("thermal", "1.0.0",
-                  {.suites = {{"thermal.thermal", {CycleTestTemplate::definition(), LoadTestTemplate::definition()}, "Thermal"}},
-                   .operations = {echo},
-                   .settings = {PluginSettings::of<ThermalSettings>()}});
+    Plugin plugin(
+        "thermal", "1.0.0",
+        {.suites = {{"thermal.thermal", {CycleTestTemplate::definition(), LoadTestTemplate::definition()}, "Thermal"}, capture_suite()},
+         .operations = {echo},
+         .settings = {PluginSettings::of<ThermalSettings>()}});
     plugin.serve();
   } catch (const exception &error) {
     cerr << error.what() << '\n';

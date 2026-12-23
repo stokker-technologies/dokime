@@ -91,16 +91,16 @@ pub struct PythonPlugin {
 
 impl PythonPlugin {
     pub async fn start() -> Result<Self, Box<dyn Error>> {
-        Self::fixture("thermal", None).await
+        Self::fixture("thermal", &[]).await
     }
-    pub async fn fixture(name: &str, cache: Option<PathBuf>) -> Result<Self, Box<dyn Error>> {
+    pub async fn fixture(name: &str, environment: &[(String, String)]) -> Result<Self, Box<dyn Error>> {
         let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk/tests/fixtures/python").join(name).join("plugin.py");
         let launches = Launches::new();
         let mut launch = launches.reserve("python plugin fixture").await?;
         let child = Command::from(process::command(python()))
             .arg(script)
             .envs(launch.environment())
-            .envs(cache.map(|path| (if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_CACHE_HOME" }, path)))
+            .envs(environment.iter().cloned())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
