@@ -46,25 +46,23 @@ class ScreenshotSet(unittest.TestCase):
             folder.mkdir(parents=True)
             entries = []
             for scene in run.SCENES:
-                width, height = (1920, 1200) if scene == "touch" else (1600, 1000)
                 for theme in run.THEMES:
                     image = f"{scene}-{theme}.png"
-                    data = png(width, height)
+                    data = png(320, 200)
                     (folder / image).write_bytes(data)
                     entries.append(
                         {
                             "image": image,
                             "scene": scene,
                             "theme": theme,
-                            "viewport": {"width": width, "height": height},
-                            "density": "touch" if scene == "touch" else "comfortable",
+                            "size": {"width": 320, "height": 200},
                             "revision": "1234567890abcdef" * 2 + "12345678",
                             "captured_at": "2026-01-01T00:00:00+00:00",
                         }
                     )
             manifest = folder / "manifest.json"
             manifest.write_text(json.dumps(entries), encoding="utf-8")
-            target = folder / "cycle-light.png"
+            target = folder / "hero-light.png"
             original = target.read_bytes()
 
             # Validate Offline And Refuse Broken Image Contents.
@@ -73,7 +71,7 @@ class ScreenshotSet(unittest.TestCase):
                 target.unlink()
                 with self.assertRaises(policy.ToolError):
                     run.check(root)
-                for invalid in (original[:-7], b"not a PNG", png(800, 600), original[:40] + b"broken" + original[46:]):
+                for invalid in (original[:-7], b"not a PNG", png(160, 100), original[:40] + b"broken" + original[46:]):
                     target.write_bytes(invalid)
                     with self.assertRaises(policy.ToolError):
                         run.check(root)
@@ -84,7 +82,7 @@ class ScreenshotSet(unittest.TestCase):
                     entries[:-1],
                     entries + [entries[0]],
                     [{**entries[0], "theme": "sepia"}, *entries[1:]],
-                    [{**entries[0], "density": "touch"}, *entries[1:]],
+                    [{**entries[0], "size": {"width": 1, "height": 1}}, *entries[1:]],
                 ):
                     manifest.write_text(json.dumps(invalid), encoding="utf-8")
                     with self.assertRaises(policy.ToolError):

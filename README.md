@@ -1,202 +1,254 @@
-# Dokime
-
-[![Release](https://img.shields.io/github/v/release/stokker-technologies/dokime)](https://github.com/stokker-technologies/dokime/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/stokker-technologies/dokime/ci.yml?branch=dev&label=CI)](https://github.com/stokker-technologies/dokime/actions/workflows/ci.yml)
-[![Nightly](https://img.shields.io/github/actions/workflow/status/stokker-technologies/dokime/nightly.yml?branch=dev&label=Nightly)](https://github.com/stokker-technologies/dokime/actions/workflows/nightly.yml)
-[![crates.io](https://img.shields.io/crates/v/dokime)](https://crates.io/crates/dokime)
-[![PyPI](https://img.shields.io/pypi/v/dokime-sdk)](https://pypi.org/project/dokime-sdk/)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-
-<!-- OpenSSF Scorecard badge: pending verified URL from the supply-chain owner. -->
-<!-- OpenSSF Best Practices badge: pending enrolled project ID and verified status from the supply-chain owner. -->
-
-<p align="center">
+<h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/organization/logos/transparent-on-dark.svg">
-    <img src="assets/organization/logos/transparent-on-light.svg" alt="Dokime logo" height="256">
+    <img src="assets/organization/logos/transparent-on-light.svg" width="140" alt="">
   </picture>
-</p>
-
-[Website](https://stokkertechnologies.ch/en/open-source/dokime) · [Install](#install) · [Quick Start](#quick-start) · [SDKs](#sdks) · [Releases](https://github.com/stokker-technologies/dokime/releases)
-
-**Run repeatable engineering tests. Keep the evidence.**
-
-Dokime runs test procedures defined by plugins, captures typed measurements and
-records, and keeps the evidence behind every result. The host owns sequencing,
-operator questions, retries, cancellation, cleanup and reports, so a plugin only
-describes the procedure and talks to the hardware.
-
-## Features
-
-- **Suites and templates**: Parameters, ordered steps, observers and pass/fail criteria.
-- **Plugins in any language**: Rust, Python, C# and C++ SDKs, run by the host or served remotely over gRPC.
-- **Evidence you can keep**: Scoped records, typed stream captures, frozen schemas and sealed cycles.
-- **Operators in the loop**: Prompts, live execution controls and explicit cleanup.
-- **Self-contained reports**: HTML reports with plots, tables and media that open without a backend.
-- **Remote access**: Pair operators and automation with a host through authenticated `.pair` files.
+  <br>
+  Dokime
+</h1>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/cycle-dark.png">
-    <img src="assets/screenshots/cycle-light.png" alt="A test cycle in the Dokime desktop" width="800">
-  </picture>
+  <b>Prove it works.</b><br>
+  Write a hardware test in Python. Watch it live. Hand over one HTML file with the evidence.
 </p>
 
-## Install
+<p align="center">
+  <a href="https://github.com/stokker-technologies/dokime/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/stokker-technologies/dokime"></a>
+  <a href="https://github.com/stokker-technologies/dokime/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/stokker-technologies/dokime/ci.yml?branch=dev&label=CI"></a>
+  <a href="https://pypi.org/project/dokime-sdk/"><img alt="PyPI" src="https://img.shields.io/pypi/v/dokime-sdk"></a>
+  <a href="https://crates.io/crates/dokime"><img alt="crates.io" src="https://img.shields.io/crates/v/dokime"></a>
+  <a href="LICENSE"><img alt="Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+</p>
 
-Dokime ships for Windows x64 and Linux x64. Every
-[release](https://github.com/stokker-technologies/dokime/releases) attaches the
-desktop installers, the command-line tool and the SDK packages.
+<p align="center">
+  <a href="https://github.com/stokker-technologies/dokime/releases/latest"><b>Download</b></a> ·
+  <a href="#test">Test</a> ·
+  <a href="#automate">Automate</a> ·
+  <a href="#any-language">SDKs</a> ·
+  <a href="#install">Install</a> ·
+  <a href="https://stokkertechnologies.ch/en/open-source/dokime">Website</a>
+</p>
 
-### Command-Line Tool
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hero-dark.png">
+  <img src="assets/screenshots/hero-light.png" alt="A cycle of three thermal soaks running live: two passed, the third crossing its temperature limit">
+</picture>
 
-Install the `dokime` command with [mise](https://mise.jdx.dev):
+## Test
 
-```sh
-mise use -g "github:stokker-technologies/dokime[matching=dokime-cli]"
-dokime --version
+Streams, steps, prompts, limits. This file is the test in the picture above.
+
+```python
+from dokime_sdk import Plugin, Suite
+from dokime_sdk.templates import Document, Observer, Parameter, Parameters, ReferenceLine
+from dokime_sdk.templates import Section, TestTemplate, TimeSeries, criterion, step
+
+from chamber import chamber  # your instrument driver
+
+LIMIT = 95.0
+
+
+class Temperature(Observer[float]):
+    row = float
+    interval_ms = 100
+
+    def sample(self, ctx):
+        return chamber.read()
+
+
+class Soak(Parameters):
+    target = Parameter.sweep("Target", [60.0, 85.0, 105.0], unit="°C")
+
+
+part = Temperature.field("value").label("Part")
+limit = ReferenceLine(LIMIT, label="Limit")
+plot = TimeSeries("Part Temperature", y=[part], unit="°C", reference_lines=[limit])
+report = Document("Thermal Soak", sections=[Section("Chamber", cards=[plot])])
+
+
+class ThermalSoak(TestTemplate):
+    parameters = Soak
+    streams = (Temperature,)
+    execution_document = cycle_document = report
+
+    @step("Soak")
+    async def soak(self, ctx):
+        chamber.target = ctx.parameters(Soak).target
+        await ctx.sleep(25)
+
+    @step("Inspect")
+    async def inspect(self, ctx):
+        self.answer = await ctx.prompt("Is the enclosure intact?", choices=["Yes", "No"])
+
+    @criterion("Stays Below Limit")
+    async def below_limit(self, ctx):
+        return (await ctx.statistics(Temperature, step=self.soak)).max < LIMIT
+
+    @criterion("Enclosure Intact")
+    async def intact(self, ctx):
+        return self.answer == "Yes"
+
+    async def cleanup(self, ctx):
+        await chamber.cool()
+
+
+class Climate(Suite):
+    templates = [ThermalSoak]
+
+
+class Bench(Plugin):
+    version = "1.0.0"
+    suites = [Climate]
 ```
 
-To pin it for one project instead, add it to the project's `mise.toml`:
+`Parameter.sweep` turned one template into three cases.
 
-```toml
-[tools]
-"github:stokker-technologies/dokime" = { version = "latest", matching = "dokime-cli" }
+## Plot
+
+Eleven plot kinds, live during the run and unchanged in the report.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/plots-dark.png">
+  <img src="assets/screenshots/plots-light.png" alt="Four plots from one run: a charge curve on two axes, a cell temperature heat strip, a motor efficiency map and a vibration spectrum">
+</picture>
+
+```python
+HeatStrip(
+    "Cell Temperature",
+    y=[Cells.field("temperature")],
+    cells=Cells.field("cell"),
+    facet=Cells.field("module"),
+    unit="°C",
+)
 ```
 
-Use `version = "nightly"` to follow the latest build from `dev`.
+## Ask
 
-### Desktop
+Some checks need eyes. The run waits, and the answer becomes evidence.
 
-Download and run the installer for your platform from the
-[latest release](https://github.com/stokker-technologies/dokime/releases/latest):
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/prompt-dark.png">
+  <img src="assets/screenshots/prompt-light.png" alt="A paused run asking the operator to inspect a charger, with a note field and Yes and No buttons">
+</picture>
 
-| Platform | Asset |
-| --- | --- |
-| Windows | `dokime-<version>-x86_64-pc-windows-msvc-setup.exe` |
-| Debian, Ubuntu | `dokime-<version>-x86_64-unknown-linux-gnu.deb` |
-| Fedora, RHEL | `dokime-<version>-x86_64-unknown-linux-gnu.rpm` |
+## Report
 
-The Windows installer installs for the current user without administrator rights.
-The desktop installers also put `dokime` on your PATH and include the default plugins.
+One HTML file. Plots stay interactive. No server, no viewer, no account.
 
-## Quick Start
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/report-dark.png">
+  <img src="assets/screenshots/report-light.png" alt="The HTML report of the finished cycle: every case, operator answer and plot, with the overall result Failed">
+</picture>
 
-Create a Python plugin project and run it against a disposable host:
+## Automate
 
-```sh
-dokime plugin new my-project --lang python
-cd my-project
-mise trust
-dokime plugin dev .
-```
-
-`dokime plugin new` writes a project with a plugin, a client and tests. `dokime plugin dev`
-builds the plugin, starts a temporary host with it attached, prints the host's
-endpoint and opens the desktop when it is installed. Pass `--no-desktop` to run
-only the host. The host's data is removed when you stop it.
-`dokime plugin check` builds the plugin and checks its declarations without a
-host: identifiers, the operations templates call, the streams, records and
-fields their documents read, and labels. Each starter's `mise run check` runs it,
-and `dokime plugin bundle` refuses a plugin it finds errors in.
-
-When the plugin is ready, bundle it and install it on a long-running host:
-
-```sh
-dokime plugin bundle . --out ../my-project.dokime
-dokime server --endpoint 127.0.0.1:7000 --storage ./data
-dokime --endpoint http://127.0.0.1:7000 plugin install ../my-project.dokime
-```
-
-Give an operator or a script access to that host with a pairing file:
-
-```sh
-dokime --endpoint http://127.0.0.1:7000 access pairing export --label Operator --out operator.pair
-dokime --remote operator.pair status
-```
-
-Run `dokime --help` or `dokime <command> --help` for every command and option.
-
-## SDKs
-
-Each SDK authors plugins and drives a running host as a client.
-`dokime plugin new <path> --lang <language>` creates a starter project for each of them.
-
-| Language | Package | Install | Guide |
-| --- | --- | --- | --- |
-| Python 3.13+ | [`dokime-sdk`](https://pypi.org/project/dokime-sdk/) | `uv add dokime-sdk` | [Python SDK](sdk/python/README.md) |
-| Rust | [`dokime`](https://crates.io/crates/dokime) | `cargo add dokime` | [Rust SDK](sdk/rust/README.md) |
-| C# (.NET 10) | [`Dokime`](https://www.nuget.org/packages/Dokime) | `dotnet add package Dokime` | [C# SDK](sdk/csharp/README.md) |
-| C++20 | `Dokime::Plugin`, `Dokime::Client` | [Release archive](https://github.com/stokker-technologies/dokime/releases) via `dokime plugin new <path> --lang cpp` | [C++ SDK](sdk/cpp/README.md) |
-
-A Python plugin looks like this:
+Run the same test from a script or CI. The desktop app follows along.
 
 ```python
 import asyncio
 
-from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Context, Document, Record, Records, Section, TestTemplate, criterion, step
+from dokime_sdk import connect
 
-CONFIRMATION = Record(bool, identifier="confirmation", label="Confirmation")
-records = Records()
-section = Section("Confirmation", cards=[records])
-report = Document("Confirmation Report", sections=[section])
+from thermal import Bench, ThermalSoak
 
 
-class ConfirmationTestTemplate(TestTemplate):
-    records = (CONFIRMATION,)
-    execution_document = report
-    cycle_document = report
-
-    @step("Confirm")
-    async def confirm(self, ctx: Context) -> None:
-        answer = await ctx.prompt("Continue?", choices=["Yes", "No"])
-        await ctx.record(CONFIRMATION, answer == "Yes")
-
-    @criterion("Confirmed")
-    async def confirmed(self, ctx: Context) -> bool:
-        return await ctx.records(CONFIRMATION, step=self.confirm).last()
-
-
-class CaptureSuite(Suite):
-    templates = [ConfirmationTestTemplate]
+async def main():
+    client = await connect()  # DOKIME_REMOTE: a host address or .pair file
+    await client.plugins.register(Bench())
+    cycle = await client.cycle(label="Enclosure Rev C")
+    cases = await client.cases.materialize(ThermalSoak)
+    for execution in [await cycle.execution(case) for case in cases]:
+        async for progress in execution.run():
+            print(progress.phase)
+        await execution.seal()
+    await cycle.seal()
+    await cycle.save("results")  # report.html and evidence.zip
+    await client.close()
 
 
-class ExamplePlugin(Plugin):
-    version = "0.1.0"
-    suites = [CaptureSuite]
-    records = (CONFIRMATION,)
-
-
-if __name__ == "__main__":
-    asyncio.run(ExamplePlugin().serve())
+asyncio.run(main())
 ```
 
-## Contributing
+Then read the evidence offline, as [Polars](https://pola.rs) frames:
 
-Dokime is built with the tools pinned in [`mise.toml`](mise.toml):
+```python
+from dokime_sdk import Evidence
+
+evidence = Evidence.open("results/evidence.zip")
+for execution in evidence.executions:
+    print(execution.samples("bench.temperature").to_polars())
+```
+
+Inside the ZIP: SQLite, Arrow and your files. Nothing proprietary.
+
+## Any Language
+
+Python is one of four. Every SDK writes tests and drives hosts.
+
+| | | |
+| --- | --- | --- |
+| [**Python**](sdk/python/README.md) 3.13+ | `uv add "dokime-sdk[polars]"` | [PyPI](https://pypi.org/project/dokime-sdk/) |
+| [**Rust**](sdk/rust/README.md) | `cargo add dokime` | [crates.io](https://crates.io/crates/dokime) |
+| [**C#**](sdk/csharp/README.md) .NET 10 | `dotnet add package Dokime` | [NuGet](https://www.nuget.org/packages/Dokime) |
+| [**C++**](sdk/cpp/README.md) 20 | `dokime plugin new my-project --lang cpp` | [Releases](https://github.com/stokker-technologies/dokime/releases) |
+
+## Plugins
+
+Package a test once, install it on any bench.
 
 ```sh
-git clone https://github.com/stokker-technologies/dokime.git
-cd dokime
-mise trust
-mise install
-mise tasks
+dokime plugin new my-project     # a working starter
+cd my-project && mise trust
+dokime plugin dev .              # try it on a throwaway host
+dokime plugin bundle . --out ../my-project.dokime
+```
+
+## Remote
+
+Leave the host at the bench. Turn on **Settings > Sharing > Remote Listener**, create an access file, and use it anywhere on your network:
+
+```sh
+dokime --remote lab.pair execution start <execution>
+```
+
+The connection is encrypted and pinned to that host. Python takes the same file: `connect("lab.pair")`.
+
+No screen at the bench? `dokime server --endpoint 127.0.0.1:7000 --storage ./data` runs the host alone.
+
+## And
+
+- **Files and logs** followed over FTP or from disk, with patterns that turn log lines into records.
+- **Traceability** of versions and operator, stored with every run.
+- **Sealed evidence**: a finished run is read-only.
+- **Microsoft Fabric** sync, as a bundled plugin.
+- **Command palette**, touch layout, light and dark.
+
+## Install
+
+**Desktop**, from the [latest release](https://github.com/stokker-technologies/dokime/releases/latest):
+
+| | |
+| --- | --- |
+| **Windows** x64 | `-setup.exe`, no administrator rights needed |
+| **Debian, Ubuntu** x64 | `.deb` |
+| **Fedora, RHEL** x64 | `.rpm` |
+
+It includes the `dokime` command. For the command alone, use [mise](https://mise.jdx.dev):
+
+```sh
+mise use -g "github:stokker-technologies/dokime[matching=dokime-cli]"
+```
+
+Dokime is pre-1.0: a release can change APIs and the storage format. Export what you need before you upgrade.
+
+## Build
+
+```sh
+git clone https://github.com/stokker-technologies/dokime.git && cd dokime
+mise trust && mise install
 mise run build
 ```
 
-`mise run build -- --package dokime-cli` builds only the command-line tool, and
-`mise run docs:serve` previews the documentation site. The SDKs have their own
-tasks under `sdk/<language>`; run `mise -C sdk/python tasks` to list them.
-`dokime plugin new <path> --lang <language> --from .` creates a starter that uses this
-checkout's SDK.
+`mise tasks` lists the rest. [Security](.github/SECURITY.md) · [Notice](NOTICE)
 
-Dokime is pre-1.0. APIs and storage formats can change between releases, and a
-host refuses storage written by an incompatible version instead of migrating it,
-so back up your data root and start a fresh one when you upgrade.
-
-## About
-
-Dokime is developed by [Stokker Technologies](https://stokkertechnologies.ch)
-for engineering test workflows that need traceable measurements and evidence.
-It is available under the [Apache-2.0](LICENSE) license.
+<sub>From Greek δοκιμή, a test that proves. Built by [Stokker Technologies](https://stokkertechnologies.ch), [Apache-2.0](LICENSE).</sub>
