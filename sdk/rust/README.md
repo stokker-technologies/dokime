@@ -236,6 +236,7 @@ Rows are `interval` apart and `start` is the first one's time. Without it the la
 the first follows the stream's last sample if that is later; a `start` before that sample is refused.
 A long call is sent in parts, so one that is cut short keeps the samples already accepted, and a
 retried step adds its samples after those of the failed attempt.
+A run that ends without a row in such a stream logs a warning that names it.
 
 Each sampling period starts a fresh instance from `Default` and calls `close` when sampling stops.
 `INTERVAL_SETTING` names a plugin duration setting that gives the interval. A failed sample stays a

@@ -123,7 +123,8 @@ tiles and tables read them. A label on the plot itself wins.
   `start` is the first row's time. Without it the last row lands now, or the first follows the stream's
   last sample if that is later; a `start` before that sample is refused. A long call is sent in parts, so
   one that is cut short keeps the samples already accepted, and a retried step adds its samples after
-  those of the failed attempt. `TimeSpan` and `DateTimeOffset` count in steps of 100 ns.
+  those of the failed attempt. A run that ends without a row in such a stream logs a warning that names
+  it. `TimeSpan` and `DateTimeOffset` count in steps of 100 ns.
 - **Parameters**: a property's initializer is its default. A `required` property has none, and
   a nullable one may be left out. `Sweep = new[] { 12.0, 24.0 }` expands into one case per value.
   A file shipped with the plugin is `File.Shipped("assets/project.xml")`.

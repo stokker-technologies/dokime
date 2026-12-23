@@ -68,6 +68,17 @@ impl Writers {
             drop(writer.lock().await);
         }
     }
+    /// The Streams No Step Wrote a Row To, by Name.
+    pub async fn unwritten(&self) -> Vec<&str> {
+        let mut unwritten = Vec::new();
+        for (stream, writer) in &self.0 {
+            if writer.lock().await.rows == 0 {
+                unwritten.push(stream.as_str());
+            }
+        }
+        unwritten.sort_unstable();
+        unwritten
+    }
 }
 
 /* === Public Functions === */

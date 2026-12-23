@@ -23,6 +23,8 @@ from typing import Any, Protocol, cast
 # Local Imports
 from dokime_sdk import Client, Plugin, Suite, operations
 from dokime_sdk._generated.proto.host.v1.documents_pb2 import DocumentScope
+from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import CapturedRecordSelection
+from dokime_sdk._generated.proto.model.v1.evidence_pb2 import SEVERITY_WARNING, EvidenceScope, Window
 from dokime_sdk.operations import OperationError, OperationPolicy, RetryPolicy
 from dokime_sdk.templates import Context, Document, Field, Observer, Section, Stream, TestTemplate, TimeSeries, criterion, step
 
@@ -50,6 +52,12 @@ class Rail(Stream):
     voltage: Field[float] = Field("Rail Voltage", unit="V")
 
 
+class Spare(Stream):
+    """Listed Without an Observer, and No Step Writes It."""
+
+    voltage: Field[float] = Field("Spare Voltage", unit="V")
+
+
 class RailObserver(Observer):
     streams = (Rail,)
     interval = 0.05
@@ -61,7 +69,7 @@ class RailObserver(Observer):
 class Scope(TestTemplate):
     """Its Only Stream Is Written by Its Steps, So No Plugin Is Ever Asked to Sample."""
 
-    streams = (Waveform,)
+    streams = (Waveform, Spare)
     execution_document = Document("Evidence", sections=[Section("Scope", cards=[TimeSeries(y=Waveform.voltage)])])
 
     @step("Acquire")
@@ -192,6 +200,13 @@ class StepSamplesStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([at - times[0] for at in times[:3]], [0, 1_000_000, 2_000_000])
         self.assertEqual(times[0], int(START.timestamp()) * 1_000_000_000)
         self.assertEqual({later - earlier for earlier, later in zip(times[3:], times[4:])}, {1_000_000_000})
+
+        # The One Stream Nobody Wrote Leaves a Warning, and the Verdict Stands.
+        selection = CapturedRecordSelection(scope=EvidenceScope(execution_id=execution.identifier))
+        logged = await self.client._transport.evidence.records.list("dokime.log", [], Window(), selection, False)
+        (warning,) = logged.records
+        self.assertEqual(warning.severity, SEVERITY_WARNING)
+        self.assertIn(".spare Has No Samples: No Step Wrote to It and No Observer Feeds It", warning.message)
 
         # The Document's Plot Reads the Same Rows.
         scope = DocumentScope(cycle_id=cycle.identifier, execution_id=execution.identifier)

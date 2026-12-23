@@ -48,12 +48,12 @@ use dokime_operations::host::evidence::notes;
 use dokime_operations::host::evidence::samples::append::Writers;
 use dokime_operations::host::executions::streams::Streams;
 use dokime_operations::host::reports;
-use dokime_protocol::host::evidence::{NoteWritable, NotesCreateRequest};
+use dokime_protocol::host::evidence::{LogsAppendRequest, NoteWritable, NotesCreateRequest};
 use dokime_protocol::host::execution_outcome::Attribution;
 use dokime_protocol::host::executions::ExecutionCommandPhase;
 use dokime_protocol::host::{EvaluatedOutcome, ExecutionMode, ExecutionOutcome, ResultStatus, UnevaluatedOutcome};
 use dokime_protocol::model::origin;
-use dokime_protocol::model::{Origin, Suites, Termination};
+use dokime_protocol::model::{Origin, Severity, Suites, Termination};
 use dokime_protocol::plugin::{
     CriteriaEvaluateRequest, CriteriaEvaluateResponse, ExecutionsCleanupRequest, ExecutionsCleanupResponse, ExecutionsInitializeRequest,
     ExecutionsInitializeResponse, StepsExecuteRequest, StepsExecuteResponse,
@@ -865,6 +865,20 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         termination = Termination::Interrupted;
         resources.failure("streams", &source).await?;
         reason.get_or_insert(source);
+    }
+    // A Forgotten Observer Looks Like a Stream the Steps Write; a Run Cut Short May Not Have Reached the Step That Does.
+    if termination == Termination::Completed {
+        for stream in resources.written.unwritten().await {
+            let warning = LogsAppendRequest {
+                execution: execution.clone(),
+                severity: Severity::Warning as i32,
+                message: format!(
+                    "Stream {stream} Has No Samples: No Step Wrote to It and No Observer Feeds It; Write It With ctx.sample, List Its Observer, or Remove It From streams"
+                ),
+                ..Default::default()
+            };
+            resources.evidence("log", warning.encode_to_vec(), None).await?;
+        }
     }
     let finality = resources.context.administration.lock().await;
     host.inner.store.close_streams(&execution)?;

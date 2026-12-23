@@ -244,6 +244,7 @@ Pass a list of rows, or a dict with one list or array per field. Samples are `in
 first follows the stream's last one if that is later. A `start` before the stream's last sample is
 refused. A long call is sent in parts, so one that is cut short keeps the samples already accepted, and
 a retried step adds its samples after those of the failed attempt.
+A run that ends without a row in such a stream logs a warning that names it.
 
 Plugin publishers use `@stream(Rail)` on an async generator method of the plugin.
 Typed subscriptions use `await ctx.subscribe(Rail, max_item_bytes=...)`. Records, samples and

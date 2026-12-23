@@ -212,6 +212,7 @@ void capture(Context &ctx) {
 `.start` is the first row's time. Without it the last row lands now, or the first follows the stream's last sample if that
 is later; a `.start` before that sample is refused. A long call is sent in parts, so one that is cut short keeps the
 samples already accepted, and a retried step adds its samples after those of the failed attempt.
+A run that ends without a row in such a stream logs a warning that names it.
 
 Documents and queries name fields through the struct, so a mistyped one does not compile:
 
