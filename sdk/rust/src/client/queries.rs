@@ -32,6 +32,7 @@ use harmos_protocol::schema;
 use prost::Message;
 use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor};
 use prost_types::{FileDescriptorSet, Timestamp};
+use tokio::sync::OnceCell;
 use tonic::Status;
 
 // Local Imports
@@ -40,7 +41,9 @@ use super::{
     EvidenceRecordsListOptions, EvidenceRecordsWatchOptions, EvidenceSamplesListOptions, EvidenceSamplesWatchOptions, Execution,
     ExecutionDetail, ExecutionState, FrozenSchemaCache, TelemetrySample, Watching,
 };
+use crate::template::SelectedStep;
 use crate::wire::host::evidence::{CapturedRecord, RecordsListResponse};
+use crate::wire::model::origin;
 use crate::{CapturedRecordSelection, Error, EvidenceScope, Named, PageRequest, ReadCut, Record, Result, Row, Stream, payload};
 
 /* === Constants === */
@@ -75,7 +78,9 @@ pub struct SampleRow<T> {
 pub struct Records<T: Record> {
     execution: Execution,
     selector: String,
-    step: String,
+    step: Option<String>,
+    // The Frozen Step `step` Names, Read Once.
+    selected: OnceCell<String>,
     marker: PhantomData<fn() -> T>,
 }
 
@@ -144,7 +149,8 @@ impl Execution {
         Records {
             execution: self.clone(),
             selector: record.selector(),
-            step: String::new(),
+            step: None,
+            selected: OnceCell::new(),
             marker: PhantomData,
         }
     }
@@ -194,8 +200,9 @@ impl Paging {
 }
 
 impl<T: Record> Records<T> {
+    /// Keep what one step wrote, by its identifier within the case, as in `"channel_2"`.
     pub fn step(mut self, step: impl Into<String>) -> Self {
-        self.step = step.into();
+        self.step = Some(step.into());
         self
     }
 
@@ -245,6 +252,7 @@ impl<T: Record> Records<T> {
             execution: self.execution.clone(),
             selector: self.selector.clone(),
             step: self.step.clone(),
+            selected: self.selected.clone(),
             marker: PhantomData,
         };
         Follow::new(&self.execution, "evidence.records.watch", RecordSource { records, decoder: None })
@@ -260,7 +268,7 @@ impl<T: Record> Records<T> {
             .list_with(
                 name,
                 EvidenceRecordsListOptions {
-                    selection: Some(self.selection()),
+                    selection: Some(self.selection().await?),
                     at,
                     page: Some(page),
                     context: client.context.clone(),
@@ -270,15 +278,27 @@ impl<T: Record> Records<T> {
             .await?)
     }
 
-    fn selection(&self) -> CapturedRecordSelection {
-        CapturedRecordSelection {
+    async fn selection(&self) -> Result<CapturedRecordSelection> {
+        let step_id = match &self.step {
+            Some(step) => Some(self.selected.get_or_try_init(|| self.frozen_step(step)).await?.clone()),
+            None => None,
+        };
+        Ok(CapturedRecordSelection {
             scope: Some(EvidenceScope {
                 execution_id: Some(self.execution.identifier().into()),
-                step_id: (!self.step.is_empty()).then(|| self.step.clone()),
+                step_id,
                 ..Default::default()
             }),
             ..Default::default()
-        }
+        })
+    }
+
+    async fn frozen_step(&self, step: &str) -> Result<String> {
+        let detail = self.execution.detail().await?;
+        let Some(origin::Kind::PluginRun(run)) = detail.origin.and_then(|origin| origin.kind) else {
+            return Err(Error::Invalid(format!("Select Step {step}: Read an Execution a Plugin Ran")));
+        };
+        SelectedStep::Identifier(step.into()).resolve(&run.test_case.unwrap_or_default(), &run.template, None)
     }
 }
 
@@ -428,7 +448,7 @@ impl<T: Record> Source<RecordRow<T>> for RecordSource<T> {
                 .watch_with(
                     &decoder.name,
                     EvidenceRecordsWatchOptions {
-                        selection: Some(self.records.selection()),
+                        selection: Some(self.records.selection().await?),
                         context: client.context.clone(),
                         ..Default::default()
                     },

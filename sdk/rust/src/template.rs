@@ -34,10 +34,10 @@ use crate::plugin::{
 use crate::wire::model;
 use crate::{
     Context, Error, OperationPolicy, Parameters, Result,
-    authoring::{build_identifier, code_name, plugin_member},
+    authoring::{build_identifier, code_name, function, plugin_member},
     context::Executions,
     message::Wire,
-    operation::{self, Action},
+    operation::{self, Action, Handler},
     parameters,
     plugin::Prompt,
     rows::{Named, RecordType, Stream, StreamType},
@@ -54,10 +54,23 @@ use dokime_protocol::plugin::{
 
 /* === Type Aliases === */
 
-/// Rewrites the frozen case for the chosen parameter values.
-pub type Materializer = Arc<dyn Fn(TestCase, &HashMap<String, Value>) -> Result<TestCase> + Send + Sync>;
+type Materialize = dyn Fn(&HashMap<String, Value>) -> Result<Case> + Send + Sync;
 
 /* === Structs === */
+
+/// Builds a case from its parameter values, as in `Materializer::new(|parameters: SweepParameters| Ok(Case { .. }))`.
+///
+/// It runs when a case is created and again when the case runs, so it depends on nothing but the parameters.
+#[derive(Clone)]
+pub struct Materializer(Arc<Materialize>);
+
+/// What one case runs, composed with `..Case::default()`; a part left out stays as the template declares it.
+#[derive(Default)]
+pub struct Case {
+    pub steps: Option<Vec<Step>>,
+    pub criteria: Option<Vec<Criterion>>,
+    pub streams: Option<Vec<TemplateStream>>,
+}
 
 /// One procedure step; compose it with `..Step::new(label, handler)`.
 #[derive(Clone)]
@@ -82,7 +95,7 @@ pub struct Criterion {
     pub replay_safe: bool,
 }
 
-/// An inert template; compose it with `..Template::of::<T>()`. Its materializer never creates execution resources.
+/// An inert template; compose it with `..Template::of::<T>()`.
 pub struct Template {
     pub kind: TemplateKind,
     pub identifier: String,
@@ -149,13 +162,40 @@ pub(crate) struct Names {
 // A Validated Template: Its Frozen Case Skeleton and the Handlers Behind Each Operation.
 pub(crate) struct Parts {
     pub definition: TestCaseTemplate,
-    pub case: TestCase,
+    pub procedure: Arc<Procedure>,
     pub initialize: Option<Action<()>>,
     pub cleanup: Option<Action<()>>,
-    pub steps: Vec<(String, Step)>,
-    pub criteria: Vec<(String, Criterion)>,
-    pub materialize: Option<Materializer>,
     pub producers: Vec<(StreamType, Registration)>,
+}
+
+/// The Members a Template Declares, Each Under the Operation It Registers, and What Picks a Case's From Them.
+#[derive(Default)]
+pub(crate) struct Procedure {
+    plugin: String,
+    pub template: String,
+    pub steps: Vec<Step>,
+    pub criteria: Vec<Criterion>,
+    streams: Vec<String>,
+    materialize: Option<Materializer>,
+}
+
+/// A Case as the Host Freezes It, With the Handler and Arguments Behind Each Member.
+pub(crate) struct BoundCase {
+    pub message: TestCase,
+    pub steps: Vec<Member<()>>,
+    pub criteria: Vec<Member<bool>>,
+}
+
+pub(crate) struct Member<T> {
+    pub identifier: String,
+    pub operation: String,
+    pub handler: Action<T>,
+}
+
+/// The Step an Evidence Query Reads: Every Step One Function Runs, or the One an Identifier Names.
+pub enum SelectedStep {
+    Identifier(String),
+    Handler(String, Option<TypeId>),
 }
 
 /* === Enums === */
@@ -168,7 +208,208 @@ enum Captured {
 
 /* === Traits === */
 
+/// What `.step(..)` takes: a step's handler, or its identifier within the case when several steps share that handler.
+pub trait StepSelector<Kind> {
+    #[doc(hidden)]
+    fn select(self) -> SelectedStep;
+}
+
+/// What Choosing a Case's Steps and Its Criteria Have in Common.
+trait Choice: Clone {
+    const KIND: &'static str;
+    fn identifier(&mut self) -> &mut String;
+    fn label(&self) -> &str;
+    fn function(&self) -> Option<TypeId>;
+}
+
 /* === Implementations === */
+
+impl Choice for Step {
+    const KIND: &'static str = "Step";
+    fn identifier(&mut self) -> &mut String {
+        &mut self.identifier
+    }
+    fn label(&self) -> &str {
+        &self.label
+    }
+    fn function(&self) -> Option<TypeId> {
+        self.handler.function
+    }
+}
+
+impl Choice for Criterion {
+    const KIND: &'static str = "Criterion";
+    fn identifier(&mut self) -> &mut String {
+        &mut self.identifier
+    }
+    fn label(&self) -> &str {
+        &self.label
+    }
+    fn function(&self) -> Option<TypeId> {
+        self.handler.function
+    }
+}
+
+impl StepSelector<()> for &str {
+    fn select(self) -> SelectedStep {
+        SelectedStep::Identifier(self.into())
+    }
+}
+
+impl<H> StepSelector<(Context,)> for H
+where
+    H: for<'a> AsyncFn(&'a Context) -> Result<()> + 'static,
+{
+    fn select(self) -> SelectedStep {
+        SelectedStep::Handler(code_name::<H>(false), function::<H>())
+    }
+}
+
+impl<H, A> StepSelector<(Context, A)> for H
+where
+    H: for<'a> AsyncFn(&'a Context, A) -> Result<()> + 'static,
+{
+    fn select(self) -> SelectedStep {
+        SelectedStep::Handler(code_name::<H>(false), function::<H>())
+    }
+}
+
+impl SelectedStep {
+    /// The Frozen Step It Names, or What to Name Instead.
+    pub(crate) fn resolve(&self, case: &TestCase, template: &str, procedure: Option<&Procedure>) -> Result<String> {
+        let prefix = format!("{template}.");
+        let identities = case.steps.iter().filter_map(|step| Some((step.metadata.as_ref()?.identifier.as_str(), &step.operation)));
+        let identities = identities.collect::<Vec<_>>();
+        let local = |identity: &str| identity.strip_prefix(&prefix).unwrap_or(identity).to_owned();
+        let declared = procedure.map_or(&[][..], |procedure| &procedure.steps);
+        let found = identities.iter().filter(|(identity, operation)| match self {
+            Self::Identifier(name) => identity == name || local(identity) == *name,
+            Self::Handler(_, function) => {
+                function.is_some() && declared.iter().any(|step| step.identifier == **operation && step.handler.function == *function)
+            }
+        });
+        let found = found.map(|(identity, _)| *identity).collect::<Vec<_>>();
+        if let [identity] = found[..] {
+            return Ok(identity.into());
+        }
+        let list = |identities: &[&str]| match identities {
+            [] => "None".into(),
+            _ => identities.iter().map(|identity| local(identity)).collect::<Vec<_>>().join(", "),
+        };
+        let (Self::Identifier(name) | Self::Handler(name, _)) = self;
+        let all = identities.iter().map(|(identity, _)| *identity).collect::<Vec<_>>();
+        Err(Error::Invalid(if found.is_empty() {
+            format!("Select Step {name}: Name a Step This Case Runs: {}", list(&all))
+        } else {
+            format!("Select Step {name}: Several Steps Run It, So Name One by Its Identifier: {}", list(&found))
+        }))
+    }
+}
+
+impl Materializer {
+    pub fn new<P: Parameters>(build: impl Fn(P) -> Result<Case> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(move |parameters| build(P::read(parameters)?)))
+    }
+}
+
+impl Procedure {
+    /// Build the Case of These Parameter Values.
+    pub(crate) fn bind(&self, parameters: &HashMap<String, Value>) -> Result<BoundCase> {
+        let case = self.materialize.as_ref().map_or_else(|| Ok(Case::default()), |materialize| (materialize.0)(parameters))?;
+        let mut message = TestCase {
+            parameters: parameters.clone(),
+            streams: self.streams(case.streams)?,
+            ..Default::default()
+        };
+        let mut steps = Vec::new();
+        for (declared, step) in self.select(case.steps, &self.steps)? {
+            if step.policy.is_some() && step.policy != declared.policy
+                || step.replay_safe && !declared.replay_safe
+                || step.repeatable && !declared.repeatable
+            {
+                return Err(misplaced(&step));
+            }
+            message.steps.push(model::Step {
+                metadata: Some(step.metadata()),
+                operation: declared.identifier.clone(),
+                repeatable: declared.repeatable,
+            });
+            steps.push(Member {
+                identifier: step.identifier,
+                operation: declared.identifier.clone(),
+                handler: step.handler,
+            });
+        }
+        let mut criteria = Vec::new();
+        for (declared, criterion) in self.select(case.criteria, &self.criteria)? {
+            if criterion.policy.is_some() && criterion.policy != declared.policy || criterion.replay_safe && !declared.replay_safe {
+                return Err(misplaced(&criterion));
+            }
+            message.criteria.push(model::Criterion {
+                metadata: Some(criterion.metadata()),
+                operation: declared.identifier.clone(),
+            });
+            criteria.push(Member {
+                identifier: criterion.identifier,
+                operation: declared.identifier.clone(),
+                handler: criterion.handler,
+            });
+        }
+        Ok(BoundCase { message, steps, criteria })
+    }
+
+    /// Build a Frozen Case Again to Run It, Refusing One Its Materializer No Longer Builds.
+    pub(crate) fn rebind(&self, frozen: &TestCase) -> Result<BoundCase> {
+        let bound = self.bind(&frozen.parameters)?;
+        if bound.message != *frozen {
+            return Err(Error::Invalid(format!(
+                "Run {}: Create the Case Again; Its Materializer No Longer Builds the Same Case From These Parameters",
+                self.template
+            )));
+        }
+        Ok(bound)
+    }
+
+    /// A Case's Members Under Their Qualified Identifiers, Each With the Declared One Whose Operation Runs It.
+    fn select<'a, M: Choice>(&self, chosen: Option<Vec<M>>, declared: &'a [M]) -> Result<Vec<(&'a M, M)>> {
+        let Some(chosen) = chosen else { return Ok(declared.iter().map(|item| (item, item.clone())).collect()) };
+        let mut seen = HashSet::new();
+        let mut selected = Vec::new();
+        for mut item in chosen {
+            let (kind, function) = (M::KIND, item.function());
+            let action = format!("Materialize {kind} {}", item.label());
+            let Some(source) = declared.iter().find(|entry| function.is_some() && entry.function() == function) else {
+                return Err(Error::Invalid(format!("{action}: Pass a Function the Template Declares as a {kind}")));
+            };
+            let identifier = item.identifier();
+            if identifier.is_empty() || !seen.insert(identifier.clone()) {
+                return Err(Error::Invalid(format!("{action}: Give It an identifier No Other {kind} of the Case Has, Not {identifier:?}")));
+            }
+            *identifier = build_identifier(&self.template, identifier, false);
+            selected.push((source, item));
+        }
+        Ok(selected)
+    }
+
+    fn streams(&self, chosen: Option<Vec<TemplateStream>>) -> Result<Vec<String>> {
+        let Some(chosen) = chosen else { return Ok(self.streams.clone()) };
+        let mut streams = Vec::new();
+        for TemplateStream(stream) in chosen {
+            let stream = match stream {
+                Captured::Fed(producer) => plugin_member(&self.plugin, &producer.stream.identifier),
+                Captured::Plugin(identifier) => plugin_member(&self.plugin, &identifier),
+                Captured::External(identifier) => identifier,
+            };
+            if !self.streams.contains(&stream) {
+                return Err(Error::Invalid(format!("Materialize Stream {stream}: List It on the Template First")));
+            }
+            if !streams.contains(&stream) {
+                streams.push(stream);
+            }
+        }
+        Ok(streams)
+    }
+}
 
 impl Names {
     /// Give Every Stream and Record a Document Reads by Its Local Name the Name It Is Stored Under.
@@ -180,21 +421,6 @@ impl Names {
     }
 }
 
-impl<H> From<H> for Step
-where
-    H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
-{
-    fn from(handler: H) -> Self {
-        Self::new("", handler)
-    }
-}
-
-impl From<&Step> for Step {
-    fn from(step: &Step) -> Self {
-        step.clone()
-    }
-}
-
 impl Step {
     pub fn new<H>(label: impl Into<String>, handler: H) -> Self
     where
@@ -202,9 +428,28 @@ impl Step {
     {
         Self {
             identifier: code_name::<H>(false),
-            label: label.into(),
+            ..Self::of(label.into(), Handler::new(handler))
+        }
+    }
+
+    /// A step whose handler takes `arguments` after the context, so several steps share one handler.
+    pub fn with_arguments<H, A>(label: impl Into<String>, handler: H, arguments: A) -> Self
+    where
+        H: for<'a> AsyncFn(&'a Context, A) -> Result<()> + Send + Sync + 'static,
+        A: Clone + Send + Sync + 'static,
+    {
+        Self {
+            identifier: code_name::<H>(false),
+            ..Self::of(label.into(), Handler::with_arguments(handler, arguments))
+        }
+    }
+
+    fn of(label: String, handler: Action<()>) -> Self {
+        Self {
+            identifier: String::new(),
+            label,
             description: String::new(),
-            handler: operation::action(handler),
+            handler,
             policy: None,
             repeatable: false,
             replay_safe: false,
@@ -228,9 +473,28 @@ impl Criterion {
     {
         Self {
             identifier: code_name::<H>(false),
-            label: label.into(),
+            ..Self::of(label.into(), Handler::new(handler))
+        }
+    }
+
+    /// A criterion whose handler takes `arguments` after the context, so several criteria share one handler.
+    pub fn with_arguments<H, A>(label: impl Into<String>, handler: H, arguments: A) -> Self
+    where
+        H: for<'a> AsyncFn(&'a Context, A) -> Result<bool> + Send + Sync + 'static,
+        A: Clone + Send + Sync + 'static,
+    {
+        Self {
+            identifier: code_name::<H>(false),
+            ..Self::of(label.into(), Handler::with_arguments(handler, arguments))
+        }
+    }
+
+    fn of(label: String, handler: Action<bool>) -> Self {
+        Self {
+            identifier: String::new(),
+            label,
             description: String::new(),
-            handler: operation::action(handler),
+            handler,
             policy: None,
             replay_safe: false,
         }
@@ -391,35 +655,6 @@ impl Composed {
             metadata.identifier = build_identifier(&identifier, &metadata.identifier, false);
             prompt.template = identifier.clone();
         }
-        if let Some(materialize) = self.materialize.take() {
-            let identifier = identifier.clone();
-            self.materialize = Some(Arc::new(move |mut case: TestCase, parameters: &HashMap<String, Value>| {
-                for step in &mut case.steps {
-                    if let Some(metadata) = &mut step.metadata {
-                        metadata.identifier =
-                            metadata.identifier.strip_prefix(&format!("{identifier}.")).unwrap_or(&metadata.identifier).into();
-                    }
-                }
-                for criterion in &mut case.criteria {
-                    if let Some(metadata) = &mut criterion.metadata {
-                        metadata.identifier =
-                            metadata.identifier.strip_prefix(&format!("{identifier}.")).unwrap_or(&metadata.identifier).into();
-                    }
-                }
-                case = materialize(case, parameters)?;
-                for step in &mut case.steps {
-                    if let Some(metadata) = &mut step.metadata {
-                        metadata.identifier = build_identifier(&identifier, &metadata.identifier, false);
-                    }
-                }
-                for criterion in &mut case.criteria {
-                    if let Some(metadata) = &mut criterion.metadata {
-                        metadata.identifier = build_identifier(&identifier, &metadata.identifier, false);
-                    }
-                }
-                Ok(case)
-            }));
-        }
         self
     }
 
@@ -465,32 +700,19 @@ impl Composed {
         )?;
         validate_names(self.definition.parameter_groups.iter().map(|group| group.identifier.as_str()), "Parameter Group")?;
         validate_names(self.streams.iter().map(String::as_str), "Execution Stream")?;
-        let mut case = TestCase {
+        let mut procedure = Procedure {
+            plugin: plugin.into(),
+            template: identifier.clone(),
+            steps: self.steps,
+            criteria: self.criteria,
             streams: self.streams,
-            ..Default::default()
+            materialize: None,
         };
-        let mut steps = Vec::new();
-        for step in self.steps {
-            let operation = step.identifier.clone();
-            case.steps.push(model::Step {
-                metadata: Some(step.metadata()),
-                operation: operation.clone(),
-                repeatable: step.repeatable,
-            });
-            steps.push((operation, step));
-        }
-        let mut criteria = Vec::new();
-        for criterion in self.criteria {
-            let operation = criterion.identifier.clone();
-            case.criteria.push(model::Criterion {
-                metadata: Some(criterion.metadata()),
-                operation: operation.clone(),
-            });
-            criteria.push((operation, criterion));
-        }
+        let declared = procedure.bind(&HashMap::new())?.message;
+        procedure.materialize = self.materialize;
         // Declare the Procedure on the Template So Catalogs Show It Before Materialization.
-        self.definition.steps = case.steps.clone();
-        if self.initialize.is_none() && !case.streams.is_empty() {
+        self.definition.steps = declared.steps;
+        if self.initialize.is_none() && !declared.streams.is_empty() {
             self.initialize = Some(operation::action(async |_: &Context| Ok(())));
         }
         if self.initialize.is_some() {
@@ -498,12 +720,9 @@ impl Composed {
         }
         Ok(Parts {
             definition: self.definition,
-            case,
+            procedure: Arc::new(procedure),
             initialize: self.initialize,
             cleanup: self.cleanup,
-            steps,
-            criteria,
-            materialize: self.materialize,
             producers,
         })
     }
@@ -514,70 +733,53 @@ impl Composed {
     ) -> Result<(TestCaseTemplate, plugin::Plugin)> {
         let Parts {
             definition,
-            case,
+            procedure,
             initialize,
             cleanup,
-            steps,
-            criteria,
-            materialize,
             producers,
         } = self.parts(root, &executions.names)?;
         let identifier = definition.metadata.as_ref().expect("Template Metadata").identifier.clone();
-        for (operation, step) in steps {
-            let store = executions.clone();
-            let template = identifier.clone();
+        for declared in &procedure.steps {
+            let (store, procedure, operation) = (executions.clone(), procedure.clone(), declared.identifier.clone());
             let handler = operation::wire(
                 operation.clone(),
                 Visibility::Protected,
                 async move |transport: &plugin::Context, Wire(request): Wire<StepsExecuteRequest>| {
-                    let context = Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &template)?;
-                    let present = context.test_case()?.steps.iter().any(|step| {
-                        step.metadata.as_ref().is_some_and(|metadata| metadata.identifier == request.step) && step.operation == operation
-                    });
-                    if !present {
-                        return Err(Error::Invalid("Step Does Not Match the Frozen Test Case".into()));
-                    }
+                    let context = Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &procedure)?;
+                    let steps = procedure.rebind(context.test_case()?)?.steps;
+                    let step = steps
+                        .iter()
+                        .find(|step| step.identifier == request.step && step.operation == operation)
+                        .ok_or_else(|| Error::Invalid("Step Does Not Match the Frozen Test Case".into()))?;
                     crate::inputs::prepare(&context).await?;
                     step.handler.execute(&context).await?;
                     Ok(Wire(StepsExecuteResponse {}))
                 },
             );
-            let handler = operation::declared(handler, step.policy, step.replay_safe);
+            let handler = operation::declared(handler, declared.policy.clone(), declared.replay_safe);
             plugin = plugin.register(|registrar| registrar.register(handler))?;
         }
-        for (operation, criterion) in criteria {
-            let store = executions.clone();
-            let template = identifier.clone();
-            let (policy, replay_safe) = (criterion.policy.clone(), criterion.replay_safe);
-            plugin = plugin.register(|registrar| {
-                registrar.register(operation::declared(
-                    operation::wire(
-                        operation.clone(),
-                        Visibility::Protected,
-                        async move |transport: &plugin::Context, Wire(request): Wire<CriteriaEvaluateRequest>| {
-                            let context =
-                                Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &template)?;
-                            let present = context.test_case()?.criteria.iter().any(|criterion| {
-                                criterion.metadata.as_ref().is_some_and(|metadata| metadata.identifier == request.criterion)
-                                    && criterion.operation == operation
-                            });
-                            if !present {
-                                return Err(Error::Invalid("Criterion Does Not Match the Frozen Test Case".into()));
-                            }
-                            crate::inputs::prepare(&context).await?;
-                            let passed = criterion.handler.execute(&context).await?;
-                            Ok(Wire(CriteriaEvaluateResponse { passed }))
-                        },
-                    ),
-                    policy,
-                    replay_safe,
-                ))
-            })?;
+        for declared in &procedure.criteria {
+            let (store, procedure, operation) = (executions.clone(), procedure.clone(), declared.identifier.clone());
+            let handler = operation::wire(
+                operation.clone(),
+                Visibility::Protected,
+                async move |transport: &plugin::Context, Wire(request): Wire<CriteriaEvaluateRequest>| {
+                    let context = Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &procedure)?;
+                    let criteria = procedure.rebind(context.test_case()?)?.criteria;
+                    let criterion = criteria
+                        .iter()
+                        .find(|criterion| criterion.identifier == request.criterion && criterion.operation == operation)
+                        .ok_or_else(|| Error::Invalid("Criterion Does Not Match the Frozen Test Case".into()))?;
+                    crate::inputs::prepare(&context).await?;
+                    let passed = criterion.handler.execute(&context).await?;
+                    Ok(Wire(CriteriaEvaluateResponse { passed }))
+                },
+            );
+            let handler = operation::declared(handler, declared.policy.clone(), declared.replay_safe);
+            plugin = plugin.register(|registrar| registrar.register(handler))?;
         }
-        let allowed_steps = case.steps.iter().map(|step| step.operation.clone()).collect::<HashSet<_>>();
-        let allowed_criteria = case.criteria.iter().map(|criterion| criterion.operation.clone()).collect::<HashSet<_>>();
-        let allowed_streams = case.streams.iter().cloned().collect::<HashSet<_>>();
-        let template = identifier.clone();
+        let materialized = procedure.clone();
         plugin = plugin.register(|registrar| {
             registrar.register(operation::wire(
                 definition.materialize.clone(),
@@ -586,53 +788,25 @@ impl Composed {
                     if transport.scope().is_ok() {
                         return Err(Error::Invalid("Materialization Requires an Empty Execution Scope".into()));
                     }
-                    if request.template != template {
+                    if request.template != materialized.template {
                         return Err(Error::Invalid("Materialization Names a Different Template".into()));
                     }
-                    let mut case = case.clone();
-                    case.parameters = request.parameters.clone();
-                    if let Some(materialize) = &materialize {
-                        case = materialize(case, &request.parameters)?;
-                    }
-                    if case.parameters != request.parameters {
-                        return Err(Error::Invalid("Materialization Cannot Change Resolved Parameters".into()));
-                    }
-                    if case.steps.iter().any(|step| step.metadata.is_none())
-                        || case.criteria.iter().any(|criterion| criterion.metadata.is_none())
-                    {
-                        return Err(Error::Invalid("Materialized Steps and Criteria Require Metadata".into()));
-                    }
-                    validate_names(
-                        case.steps.iter().filter_map(|step| step.metadata.as_ref().map(|metadata| metadata.identifier.as_str())),
-                        "Step",
-                    )?;
-                    validate_names(
-                        case.criteria
-                            .iter()
-                            .filter_map(|criterion| criterion.metadata.as_ref().map(|metadata| metadata.identifier.as_str())),
-                        "Criterion",
-                    )?;
-                    if case.steps.iter().any(|step| !allowed_steps.contains(&step.operation))
-                        || case.criteria.iter().any(|criterion| !allowed_criteria.contains(&criterion.operation))
-                        || case.streams.iter().any(|stream| !allowed_streams.contains(stream))
-                    {
-                        return Err(Error::Invalid("Materialization References an Undeclared Operation or Stream".into()));
-                    }
+                    let case = materialized.bind(&request.parameters)?.message;
                     Ok(Wire(TestCasesMaterializeResponse { test_case: Some(case) }))
                 },
             ))
         })?;
         if let Some(initialize) = initialize {
             let operation = build_identifier(&identifier, "initialize", false);
-            let store = executions.clone();
-            let template = identifier.clone();
+            let (store, procedure) = (executions.clone(), procedure.clone());
             plugin = plugin.register(|registrar| {
                 registrar.register(operation::wire(
                     operation,
                     Visibility::Protected,
                     async move |transport: &plugin::Context, Wire(request): Wire<ExecutionsInitializeRequest>| {
                         let context =
-                            Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &template)?;
+                            Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &procedure)?;
+                        procedure.rebind(context.test_case()?)?;
                         crate::inputs::prepare(&context).await?;
                         initialize.execute(&context).await?;
                         Ok(Wire(ExecutionsInitializeResponse {}))
@@ -641,14 +815,13 @@ impl Composed {
             })?;
         }
         // Always Expose Cleanup So Even a Template Without a User Hook Releases Its Store.
-        let template = identifier;
         let store = executions.clone();
         plugin = plugin.register(|registrar| {
             registrar.register(operation::wire(
                 definition.cleanup.clone().expect("SDK Cleanup Operation"),
                 Visibility::Protected,
                 async move |transport: &plugin::Context, Wire(request): Wire<ExecutionsCleanupRequest>| {
-                    let context = Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &template)?;
+                    let context = Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &procedure)?;
                     let _end = context.end(store.clone());
                     let context = context.with_termination(request.termination)?;
                     if let Some(cleanup) = &cleanup {
@@ -690,6 +863,11 @@ pub(crate) fn validate_names<'a>(names: impl IntoIterator<Item = &'a str>, kind:
 }
 
 /* === Private Functions === */
+
+fn misplaced<M: Choice>(item: &M) -> Error {
+    let (kind, label) = (M::KIND, item.label());
+    Error::Invalid(format!("Materialize {kind} {label}: State How It Runs on the Template's {kind}, Not on the Case's"))
+}
 
 fn qualify(message: &mut DynamicMessage, names: &Names) {
     let kind = message.descriptor().full_name().to_owned();

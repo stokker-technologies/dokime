@@ -17,7 +17,7 @@
 
 // Standard Library Imports
 use std::env;
-use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
 // Third Party Imports
@@ -26,8 +26,7 @@ use std::time::Duration;
 use dokime::RetryPolicy;
 use dokime::documents::{Document, HeatStrip, Section, TimeSeries, Trace};
 use dokime::operations;
-use dokime::templates::Context;
-use dokime::templates::StatisticsReadOptions;
+use dokime::templates::{Case, Context, Materializer, StatisticsReadOptions};
 use dokime::{Classification, prelude::*};
 use dokime::{Severity, value::Kind};
 
@@ -76,6 +75,7 @@ struct Attempt {
 struct Bench {
     value: f64,
     fail_attempts: u32,
+    settled: Mutex<Vec<&'static str>>,
 }
 
 /// Reports the Execution's Configured Value on Each Sample.
@@ -146,32 +146,32 @@ fn main() -> Result<()> {
         records: vec![Attempt::record().into()],
         parameters: TemplateParameters::of::<Parameters>(),
         initialize: Some(Handler::new(initialize)),
-        steps: vec![
-            Step {
-                identifier: "baseline".into(),
-                ..Step::new("Baseline", baseline)
-            },
-            measure,
-            Step {
-                identifier: "tail".into(),
-                ..Step::new("Tail", baseline)
-            },
-        ],
+        steps: vec![Step::with_arguments("Settle", settle, "declared"), measure.clone()],
         criteria: vec![Criterion {
             identifier: "own_measurements".into(),
             ..Criterion::new("Own Measurements", own_measurements)
         }],
-        materialize: Some(Arc::new(move |mut case, parameters| {
-            if parameters.get("fail_attempts").is_some_and(|value| value.kind == Some(Kind::UnsignedInteger(u32::MAX as u64))) {
+        materialize: Some(Materializer::new(move |parameters: Parameters| {
+            if parameters.fail_attempts == u32::MAX {
                 return Err(Error::Invalid("Materialize: Correct the Failure Count".into()));
             }
-            if revised {
-                case.steps.pop();
+            let baseline = Step {
+                identifier: "baseline".into(),
+                ..Step::with_arguments("Baseline", settle, "before")
+            };
+            let tail = Step {
+                identifier: "tail".into(),
+                ..Step::with_arguments("Tail", settle, "after")
+            };
+            let mut steps = vec![baseline, measure.clone()];
+            if !revised {
+                steps.push(tail);
             }
-            if parameters.get("evaluate").is_some_and(|value| value.kind == Some(Kind::Boolean(false))) {
-                case.criteria.clear();
-            }
-            Ok(case)
+            Ok(Case {
+                steps: Some(steps),
+                criteria: (!parameters.evaluate).then(Vec::new),
+                ..Case::default()
+            })
         })),
         cleanup: Some(Handler::new(cleanup)),
         execution_document: Some(document.into()),
@@ -194,6 +194,7 @@ async fn initialize(ctx: &Context) -> Result<()> {
     ctx.set(Bench {
         value: parameters.value,
         fail_attempts: parameters.fail_attempts,
+        settled: Mutex::default(),
     });
     if parameters.initialize_failure == Some(true) {
         return Err(Error::Invalid("Initialize Execution: Resolve the Fixture's Requested Initialization Failure".into()));
@@ -211,7 +212,8 @@ async fn initialize(ctx: &Context) -> Result<()> {
     ctx.log(Severity::Info, parameters.value.to_string()).await
 }
 
-async fn baseline(ctx: &Context) -> Result<()> {
+async fn settle(ctx: &Context, position: &'static str) -> Result<()> {
+    ctx.get::<Bench>()?.settled.lock().unwrap().push(position);
     ctx.sleep(Duration::from_secs(1)).await
 }
 
@@ -243,6 +245,15 @@ async fn own_measurements(ctx: &Context) -> Result<bool> {
     });
     latest.at = stats.at.clone();
     let attempt = ctx.records(Attempt::record()).step(measure).last_or_none().await?;
+    // Two Steps Run One Handler, Each With Its Own Argument, So Only an Identifier Selects One of Them.
+    let settled = ctx.get::<Bench>()?.settled.lock().unwrap().clone();
+    let twice = settled == ["before", "after"];
+    let shared = ctx.records(Attempt::record()).step(settle).count().await;
+    let ambiguous = shared.is_err_and(|error| error.to_string().ends_with("Name One by Its Identifier: baseline, tail"));
+    let before = ctx.records(Attempt::record()).step("baseline").count().await?;
+    if twice != ambiguous || before != 0 {
+        return Err(Error::Invalid(format!("Select Steps by Handler and Identifier: {settled:?}, {ambiguous}, {before}")));
+    }
     Ok(stats == repeated
         && stats == latest
         && advanced

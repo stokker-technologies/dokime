@@ -67,8 +67,8 @@ const CANCEL: &str = "cancel";
 pub struct Harness {
     pub plugin: Plugin,
     pub template: String,
-    /// The case's parameters, as in `Case::of(SweepParameters { .. })`; by default every parameter's declared default.
-    pub parameters: Case,
+    /// The case's parameters, as in `CaseParameters::of(SweepParameters { .. })`; by default every parameter's declared default.
+    pub parameters: CaseParameters,
     pub answers: Vec<Answer>,
     pub start: Timestamp,
 }
@@ -113,9 +113,9 @@ pub struct Sample<T> {
     pub value: T,
 }
 
-/// The parameters of the one case a harness runs: `Case::of(SweepParameters { .. })`, or every default.
+/// The parameters of the one case a harness runs: `CaseParameters::of(SweepParameters { .. })`, or every default.
 #[derive(Default)]
-pub struct Case(HashMap<String, Value>);
+pub struct CaseParameters(HashMap<String, Value>);
 
 pub(crate) struct Selected {
     pub plugin: String,
@@ -198,7 +198,7 @@ impl Answer {
     }
 }
 
-impl Case {
+impl CaseParameters {
     pub fn of(parameters: impl Parameters) -> Self {
         let mut values = HashMap::new();
         parameters.write(&mut values);
@@ -211,7 +211,7 @@ impl Harness {
         Self {
             plugin,
             template: template.into(),
-            parameters: Case::default(),
+            parameters: CaseParameters::default(),
             answers: Vec::new(),
             start: Timestamp::default(),
         }
@@ -228,7 +228,7 @@ impl Harness {
             requirements,
             samplers,
         } = self.plugin.assemble().into_testing(&self.template)?;
-        let Case(overrides) = self.parameters;
+        let CaseParameters(overrides) = self.parameters;
         let answers = self
             .answers
             .into_iter()
@@ -245,12 +245,9 @@ impl Harness {
         let origin_ns = self.start.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(self.start.nanos));
         let Parts {
             definition,
-            case,
+            procedure,
             initialize,
             cleanup,
-            steps,
-            criteria,
-            materialize,
             producers: _,
         } = template;
         let identifier = definition.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default();
@@ -262,18 +259,15 @@ impl Harness {
             let value = match overrides.get(&name) {
                 Some(value) => value.clone(),
                 None => literal(parameter.expression.clone())
-                    .ok_or_else(|| Error::Invalid(format!("Test Template: Supply Parameter {name} With Case::of")))?,
+                    .ok_or_else(|| Error::Invalid(format!("Test Template: Supply Parameter {name} With CaseParameters::of")))?,
             };
             resolved.insert(name, value);
         }
         if let Some(unknown) = overrides.keys().find(|name| !resolved.contains_key(*name)) {
             return Err(Error::Invalid(format!("Test Template: Remove Undeclared Parameter {unknown}")));
         }
-        let mut case = case;
-        case.parameters = resolved.clone();
-        if let Some(materialize) = &materialize {
-            case = materialize(case, &resolved)?;
-        }
+        let case = procedure.bind(&resolved)?.message;
+        let bound = procedure.rebind(&case)?;
 
         // Observers of the Case's Streams Sample From Their First Due Interval.
         let observers = samplers
@@ -293,6 +287,7 @@ impl Harness {
             })),
         };
         let execution = Execution::new(case.clone(), origin);
+        execution.procedure.get_or_init(|| procedure.clone());
         let due_ns = observers.iter().map(|(_, interval_ns)| origin_ns.saturating_add(*interval_ns)).collect();
         let sequences = vec![0; observers.len()];
         let host = Arc::new_cyclic(|me| Memory {
@@ -327,19 +322,15 @@ impl Harness {
             }
         };
         if initialized && failure.is_none() {
-            for frozen in &case.steps {
-                let Some((_, step)) = steps.iter().find(|(operation, _)| *operation == frozen.operation) else {
-                    failure = Some(Error::Invalid(format!("Test Template: Materialize Only Declared Steps, Not {}", frozen.operation)));
-                    break;
-                };
-                let name = frozen.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default();
-                let retries = step.policy.as_ref().and_then(|policy| policy.retries.as_ref());
+            for step in &bound.steps {
+                let declared = procedure.steps.iter().find(|declared| declared.identifier == step.operation);
+                let retries = declared.and_then(|declared| declared.policy.as_ref()?.retries.as_ref());
                 let attempts = retries.map_or(1, |retries| retries.total_attempts.max(1));
                 let delay = retries.map_or(0, |retries| i64::try_from(retries.initial.as_nanos()).unwrap_or(i64::MAX));
                 let mut attempt = 1;
                 let result = loop {
-                    match step.handler.execute(&host.context(&name, attempt)).await {
-                        Err(_) if step.replay_safe && attempt < attempts => {
+                    match step.handler.execute(&host.context(&step.identifier, attempt)).await {
+                        Err(_) if declared.is_some_and(|declared| declared.replay_safe) && attempt < attempts => {
                             host.advance(delay).await?;
                             attempt += 1;
                         }
@@ -353,14 +344,12 @@ impl Harness {
             }
         }
         if failure.is_none() {
-            for frozen in &case.criteria {
-                let Some((_, criterion)) = criteria.iter().find(|(operation, _)| *operation == frozen.operation) else {
-                    failure = Some(Error::Invalid(format!("Test Template: Materialize Only Declared Criteria, Not {}", frozen.operation)));
-                    break;
-                };
-                let name = frozen.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default();
+            for criterion in &bound.criteria {
                 match criterion.handler.execute(&host.context("", 1)).await {
-                    Ok(passed) => evaluated.push(Evaluated { criterion: name, passed }),
+                    Ok(passed) => evaluated.push(Evaluated {
+                        criterion: criterion.identifier.clone(),
+                        passed,
+                    }),
                     Err(error) => {
                         failure = Some(error);
                         break;

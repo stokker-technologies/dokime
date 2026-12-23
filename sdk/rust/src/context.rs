@@ -40,10 +40,10 @@ use crate::operation::FutureResult;
 use crate::operations::{Secret, SettingType};
 use crate::plugin::{
     HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceNotesCreateOptions, HostEvidenceTraceabilityGetOptions,
-    HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Question, Step,
+    HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Question, StepSelector,
 };
 use crate::resource;
-use crate::template::Names;
+use crate::template::{Names, Procedure, SelectedStep};
 use crate::templates::{
     DocumentPart, Environment, PromptAnswer, RecordRow, StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
 };
@@ -110,9 +110,11 @@ pub(crate) struct Local {
     pub attempt: u32,
 }
 
+#[derive(Default)]
 pub(crate) struct Execution {
     pub test_case: OnceLock<TestCase>,
     pub origin: OnceLock<Origin>,
+    pub procedure: OnceLock<Arc<Procedure>>,
     resources: Resources,
 }
 
@@ -136,14 +138,14 @@ impl<T: ReflectMessage + Default + 'static> Watching<T> {
 pub struct RecordsQuery<'a, T: Record> {
     context: &'a Context,
     record: Named<T>,
-    step: String,
+    step: Option<SelectedStep>,
 }
 
 /// A Stream Field Summary Within the Current Template.
 pub struct StatisticsQuery<'a> {
     context: &'a Context,
     field: DataExpression,
-    step: String,
+    step: Option<SelectedStep>,
 }
 
 /// A Pending Operation Call; Await It to Invoke the Operation.
@@ -192,7 +194,7 @@ impl Execution {
         Arc::new(Self {
             test_case: OnceLock::from(test_case),
             origin: OnceLock::from(origin),
-            resources: Mutex::new(HashMap::new()),
+            ..Default::default()
         })
     }
     pub(crate) fn clear(&self) -> Result<()> {
@@ -205,7 +207,7 @@ impl Execution {
 impl Context {
     pub(crate) fn execution(
         transport: &plugin::Context, executions: &Executions, identifier: &str, test_case: Option<TestCase>, origin: Option<Origin>,
-        template: &str,
+        procedure: &Arc<Procedure>,
     ) -> Result<Self> {
         if identifier.is_empty() || transport.scope()? != identifier {
             return Err(Error::Invalid("Execution Must Match the Inherited Harmos Scope".into()));
@@ -215,7 +217,7 @@ impl Context {
         let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else {
             return Err(Error::Invalid("Plugin Operations Require a PluginRun Origin".into()));
         };
-        if run.template != template || run.plugin.is_empty() || run.test_case.as_ref() != Some(&test_case) {
+        if run.template != procedure.template || run.plugin.is_empty() || run.test_case.as_ref() != Some(&test_case) {
             return Err(Error::Invalid("Execution Origin Requires an Entry and Matching Template and Test Case".into()));
         }
         let state = executions.state.clone();
@@ -223,13 +225,7 @@ impl Context {
         let resources = executions.resources.clone();
         let names = executions.names.clone();
         let mut executions = executions.lock().map_err(|_| Error::Invalid("Execution Store Poisoned".into()))?;
-        let execution = executions.entry(identifier.into()).or_insert_with(|| {
-            Arc::new(Execution {
-                test_case: OnceLock::new(),
-                origin: OnceLock::new(),
-                resources: Mutex::new(HashMap::new()),
-            })
-        });
+        let execution = executions.entry(identifier.into()).or_default();
         if execution.test_case.get().is_some_and(|existing| existing != &test_case)
             || execution.origin.get().is_some_and(|existing| existing != &origin)
         {
@@ -237,6 +233,7 @@ impl Context {
         }
         execution.test_case.get_or_init(|| test_case);
         execution.origin.get_or_init(|| origin);
+        execution.procedure.get_or_init(|| procedure.clone());
         Ok(Self {
             transport: Transport::Harmos(Box::new(transport.clone())),
             execution: execution.clone(),
@@ -254,13 +251,7 @@ impl Context {
         let resources = executions.resources.clone();
         let names = executions.names.clone();
         let executions = executions.lock().map_err(|_| Error::Invalid("Execution Store Poisoned".into()))?;
-        let execution = executions.get(transport.scope().unwrap_or_default()).cloned().unwrap_or_else(|| {
-            Arc::new(Execution {
-                test_case: OnceLock::new(),
-                origin: OnceLock::new(),
-                resources: Mutex::new(HashMap::new()),
-            })
-        });
+        let execution = executions.get(transport.scope().unwrap_or_default()).cloned().unwrap_or_default();
         Ok(Self {
             transport: Transport::Harmos(Box::new(transport.clone())),
             execution,
@@ -279,13 +270,7 @@ impl Context {
         let names = executions.names.clone();
         let mut executions = executions.lock().map_err(|_| Error::Invalid("Execution Store Poisoned".into()))?;
         if transport.scope().is_err() {
-            executions.entry(String::new()).or_insert_with(|| {
-                Arc::new(Execution {
-                    test_case: OnceLock::new(),
-                    origin: OnceLock::new(),
-                    resources: Mutex::new(HashMap::new()),
-                })
-            });
+            executions.entry(String::new()).or_default();
         }
         let execution = executions.get(transport.scope().unwrap_or_default()).ok_or_else(|| {
             Error::Invalid(format!("Start Execution {} Before Requesting Its Samples", transport.scope().unwrap_or_default()))
@@ -520,6 +505,13 @@ impl Context {
         Ok(build_identifier(&run.template, local, false))
     }
 
+    fn frozen_step(&self, step: &SelectedStep) -> Result<String> {
+        let Some(origin::Kind::PluginRun(run)) = self.origin()?.kind.as_ref() else {
+            return Err(Error::Invalid("Select Step: Call From a Template Operation".into()));
+        };
+        step.resolve(self.test_case()?, &run.template, self.execution.procedure.get().map(Arc::as_ref))
+    }
+
     // Streams Belong to the Plugin: Select the One Frozen Case Stream Named by the Identifier.
     fn case_stream(&self, local: &str) -> Result<String> {
         let streams = &self.test_case()?.streams;
@@ -593,21 +585,13 @@ impl Context {
 
     /// Read back what this execution recorded, as in `ctx.records(LoadPoint::record()).last().await?`.
     pub fn records<T: Record>(&self, record: Named<T>) -> RecordsQuery<'_, T> {
-        RecordsQuery {
-            context: self,
-            record,
-            step: String::new(),
-        }
+        RecordsQuery { context: self, record, step: None }
     }
 
     /// Summarize one stream field over the execution, as in `ctx.statistics(Rail::voltage())`; narrow it to one step
     /// with `.step(..)`.
     pub fn statistics(&self, field: DataExpression) -> StatisticsQuery<'_> {
-        StatisticsQuery {
-            context: self,
-            field,
-            step: String::new(),
-        }
+        StatisticsQuery { context: self, field, step: None }
     }
 
     pub async fn progress(&self, completed: u64, total: u64, label: impl Into<String>) -> Result<()> {
@@ -757,13 +741,14 @@ impl Context {
 }
 
 impl<T: Record> RecordsQuery<'_, T> {
-    pub fn step(mut self, step: impl Into<Step>) -> Self {
-        self.step = step.into().identifier;
+    /// Read one step only: `.step(measure)`, or `.step("channel_2")` when several steps run that handler.
+    pub fn step<K>(mut self, step: impl StepSelector<K>) -> Self {
+        self.step = Some(step.select());
         self
     }
 
     fn selection(&self) -> Result<CapturedRecordSelection> {
-        let step_id = if self.step.is_empty() { None } else { Some(self.context.resolve(&self.step)?) };
+        let step_id = self.step.as_ref().map(|step| self.context.frozen_step(step)).transpose()?;
         Ok(CapturedRecordSelection {
             scope: Some(EvidenceScope { step_id, ..Default::default() }),
             ..Default::default()
@@ -838,8 +823,9 @@ impl<T: Record> RecordsQuery<'_, T> {
 }
 
 impl StatisticsQuery<'_> {
-    pub fn step(mut self, step: impl Into<Step>) -> Self {
-        self.step = step.into().identifier;
+    /// Read one step only: `.step(measure)`, or `.step("channel_2")` when several steps run that handler.
+    pub fn step<K>(mut self, step: impl StepSelector<K>) -> Self {
+        self.step = Some(step.select());
         self
     }
 
@@ -858,7 +844,7 @@ impl StatisticsQuery<'_> {
                     stream: self.context.case_stream(identifier)?,
                     field: field.clone(),
                     at: options.at,
-                    step: if self.step.is_empty() { String::new() } else { self.context.resolve(&self.step)? },
+                    step: self.step.as_ref().map(|step| self.context.frozen_step(step)).transpose()?.unwrap_or_default(),
                     ..Default::default()
                 },
                 None,

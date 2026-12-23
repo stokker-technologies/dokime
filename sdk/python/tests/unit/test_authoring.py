@@ -26,18 +26,20 @@ import dokime_sdk.templates
 
 # Local Imports
 from dokime_sdk import Lane, Plugin, Scalar, Suite
+from dokime_sdk._authoring import BoundCase
 from dokime_sdk._generated.proto.model.v1.metadata_pb2 import Metadata
 from dokime_sdk._generated.proto.model.v1.plots_pb2 import PLOT_KIND_HEAT_STRIP, REDUCTION_LAST
 from dokime_sdk.operations import Model, OperationPolicy, Request, RetryPolicy, Visibility, operation
 from dokime_sdk.templates import (
+    Case,
     Document,
     Field,
-    Materialization,
     Observer,
     Parameter,
     Parameters,
     Record,
     Section,
+    Step,
     Stream,
     TestTemplate,
     criterion,
@@ -218,8 +220,8 @@ class AuthoringStory(unittest.TestCase):
                 pass
 
             @materialize
-            def materialize(self, case: Materialization) -> None:
-                case.step("Read", self.take, identifier="example.channel")
+            def materialize(self) -> Case:
+                return Case(steps=[Step("Read", self.take, identifier="example.channel")])
 
         class LayoutSuite(Suite):
             identifier = "example.layout"
@@ -427,9 +429,9 @@ class AuthoringStory(unittest.TestCase):
                 pass
 
             @materialize
-            def channels(self, case: Materialization) -> None:
-                for channel in self.parameters.channels:
-                    case.step("Read", self.read, identifier=f"read_{channel}", channel=channel)
+            def channels(self) -> Case:
+                channels = self.parameters.channels
+                return Case(steps=[Step("Read", self.read, identifier=f"read_{item}", arguments={"channel": item}) for item in channels])
 
         class ChannelsSuite(Suite):
             templates = [ChannelsTestTemplate]
@@ -449,7 +451,14 @@ class AuthoringStory(unittest.TestCase):
             {identifier: arguments for (_, identifier), (_, arguments) in case.bindings.items()},
             {"channels.channels.channels.read_1": {"channel": 1}, "channels.channels.channels.read_2": {"channel": 2}},
         )
-        self.assertRaises(ValueError, case.step, "Duplicate", ChannelsTestTemplate.read, identifier="read_1")
+        read, one = ChannelsTestTemplate.read, {"channel": 1}
+        for steps, refusal in (
+            ([Step("First", read, arguments=one), Step("Second", read, arguments=one)], "Second: Give It an identifier No Other Step"),
+            ([Step("Read", read)], "Read: Pass the Arguments Its Handler Takes; missing a required .*'channel'"),
+            ([Step("Lift", ChannelsTestTemplate.channels)], "Lift: Pass a Method of ChannelsTestTemplate Decorated With @step"),
+        ):
+            with self.assertRaisesRegex((TypeError, ValueError), refusal):
+                BoundCase(template, Case(steps=steps), {})
 
     def test_operations_take_request_models_and_refuse_other_payloads(self) -> None:
         # The Request Model Names Its Reply, and Both Declare Under the Dokime Package.

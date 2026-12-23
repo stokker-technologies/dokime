@@ -40,7 +40,6 @@ use dokime_client_internal::PromptKind;
 use dokime_client_internal::PromptsAnswersCreateOptions;
 use dokime_client_internal::PromptsListOptions;
 use dokime_protocol::host::prompts::AnswersCreateRequest;
-use dokime_protocol::model::origin;
 use dokime_runtime::PluginProcess;
 use harmos_protocol::host::PluginPlacement;
 use harmos_protocol::host::PluginRemote;
@@ -91,10 +90,7 @@ fn client_answers_operator_prompts() -> Result<(), Box<dyn Error>> {
                 .await?;
             super::support::plugin_state(&client.plugins, entry, harmos_protocol::host::PluginState::Ready).await?;
             let cases = super::support::materialize(&client, "thermal.thermal", "thermal.thermal.cycle", HashMap::new()).await?;
-            let mut repeated_origin = cases[0].origin.clone().unwrap();
-            if let Some(origin::Kind::PluginRun(run)) = repeated_origin.kind.as_mut() {
-                run.test_case.as_mut().unwrap().steps[1].repeatable = true;
-            }
+            let repeated_origin = cases[0].origin.clone().unwrap();
             let cycle = super::support::admit(&client, cases).await?;
             let execution = cycle[0].clone();
             let mut watch = client.executions.progress.watch(cycle[0].clone()).await?;

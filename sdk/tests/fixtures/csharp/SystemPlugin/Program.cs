@@ -100,7 +100,7 @@ public sealed class CycleTestTemplate : TestTemplate<CycleParameters>
   [Step("Ramp to Target", Policy = nameof(Retried), ReplaySafe = true)]
   public Task Ramp(Context context) => context.ProgressAsync(1, 2, "Ramp to Target");
 
-  [Step("Hold")]
+  [Step("Hold", Repeatable = true)]
   public async Task Hold(Context context)
   {
     var answer = await context.PromptAsync("Is the Door Closed?", ["Yes", "No"]);
@@ -141,13 +141,13 @@ public sealed class LoadTestTemplate : TestTemplate<LoadParameters>
     new CounterObserver(Counter.Named("Single-Stream Ceiling", "burst"), "load_interval"),
   ];
 
-  public override TestCase Materialize(TestCase testCase)
+  public override Case Materialize() => new()
   {
-    var selected = testCase.Streams.Where(stream => stream.EndsWith(".burst", StringComparison.Ordinal) == Parameters.Burst).ToArray();
-    testCase.Streams.Clear();
-    testCase.Streams.AddRange(selected);
-    return testCase;
-  }
+    Streams = Parameters.Burst ? [Burst] : [.. Enumerable.Range(0, 128).Select(Channel)]
+  };
+
+  private static StreamType Burst => Counter.Named("Single-Stream Ceiling", "burst");
+  private static StreamSource Channel(int index) => Counter.Named($"Channel {index:000}", $"channel_{index:000}");
 
   public override Task InitializeAsync(Context context, CancellationToken cancellationToken = default) =>
       context.ProgressAsync(0, 1, "Hold", cancellationToken: cancellationToken);

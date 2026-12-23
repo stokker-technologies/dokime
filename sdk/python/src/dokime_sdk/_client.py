@@ -970,15 +970,17 @@ class Execution:
         )
 
     @overload
-    def records[T: Record](self, record: type[T], *, step: str = "") -> "RecordsQuery[T]": ...
+    def records[T: Record](self, record: type[T], *, step: str | None = None) -> "RecordsQuery[T]": ...
 
     @overload
-    def records[T: Record](self, record: str, *, step: str = "", row_type: type[T]) -> "RecordsQuery[T]": ...
+    def records[T: Record](self, record: str, *, step: str | None = None, row_type: type[T]) -> "RecordsQuery[T]": ...
 
     @overload
-    def records(self, record: str, *, step: str = "", row_type: None = None) -> "RecordsQuery[Any]": ...
+    def records(self, record: str, *, step: str | None = None, row_type: None = None) -> "RecordsQuery[Any]": ...
 
-    def records(self, record: "type[Record] | str", *, step: str = "", row_type: "type[Record] | None" = None) -> "RecordsQuery[Any]":
+    def records(
+        self, record: "type[Record] | str", *, step: str | None = None, row_type: "type[Record] | None" = None
+    ) -> "RecordsQuery[Any]":
         """Read a Record's Rows by Its Class, or by an Identifier Known Only at Run Time, Which row_type Types."""
         return RecordsQuery._for_execution(self, record, step=step, row_type=row_type)
 

@@ -21,8 +21,10 @@ from unittest.mock import AsyncMock, patch
 from harmos import plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
-# Local Imports
 from dokime_sdk import Plugin, Suite
+
+# Local Imports
+from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk.operations import Context
 from dokime_sdk.templates import Context as TemplateContext
 from dokime_sdk.templates import Document, Field, Observer, Section, Stream, TestTemplate, TimeSeries, stream
@@ -106,7 +108,7 @@ class RuntimeDocumentTests(unittest.IsolatedAsyncioTestCase):
 
         owner = Producing()
         transport = plugin.Context(Request(scope="execution", attempt=1), owner.identifier, {})
-        context = TemplateContext(transport, owner, owner._suites[0].templates[0])
+        context = TemplateContext(transport, owner, owner._suites[0].templates[0], TestCase())
         host = AsyncMock()
         with patch.object(context, "_host", host):
             await context.document(TimeSeries(y=Produced.load))

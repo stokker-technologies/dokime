@@ -172,7 +172,7 @@ Plugin {
 
 Handlers read `ctx.parameters::<LoadParameters>()?` and write `ctx.record(Fault { code: 3 }).await?`.
 Create cases with one value each: `client.cases().create::<T>([LoadParameters { .. }])`, or `[()]`
-for the template's defaults. Test with `Harness { parameters: Case::of(LoadParameters { .. }),
+for the template's defaults. Test with `Harness { parameters: CaseParameters::of(LoadParameters { .. }),
 answers, start, ..Harness::new(plugin, "obc.load.load") }.run()`. File captures take their interval
 as an argument: `ctx.stream(source, "logs", Duration::from_secs(1))` or
 `Interval::Setting("capture_interval".into())`.
@@ -253,6 +253,13 @@ or a `list`), and `| None` makes it optional. A list is one case's ordered input
 `sweep` expands cases. Every handler, a custom `@materialize` one included, reads
 `self.parameters`. Create cases with one value each:
 `await client.cases.create(LoadTestTemplate, [LoadParameters(load_ohm=80.0)])`.
+`@materialize` returns one `Case(steps=[...], criteria=[...], streams=...)`, and what it
+leaves out stays as declared. Steps sharing a handler each state an `identifier` and their
+`arguments`, as in `Step("Channel 2", self.measure, identifier="channel_2", arguments={"channel": 2})`;
+read one step's evidence with `step="channel_2"`, or `step=self.measure` when only one step runs it.
+The materializer runs again when the case does, so read nothing but the parameters in it. The other SDKs
+compose the same `Case`: `Materializer::new` and `Step::with_arguments` in Rust, an overridden `Materialize()`
+in C#, and a `materialize()` method in C++.
 Give every constructor its label first, then what it holds, then named options, as in
 `Secret("Remote API Token", identifier="api_token")`; durations are seconds or a `timedelta`.
 A template can declare one optional `execution_document` and one optional

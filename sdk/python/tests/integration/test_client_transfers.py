@@ -24,7 +24,6 @@ from grpc.aio import Channel, ServicerContext, server
 from harmos import OperationPolicy, plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
-# Local Imports
 from dokime_sdk import ArtifactState, Plugin, Suite, operations
 from dokime_sdk._client import Case, Cycle, Execution
 from dokime_sdk._connection import connect
@@ -42,6 +41,9 @@ from dokime_sdk._generated.proto.host.v1.executions.schemas_pb2_grpc import Sche
 from dokime_sdk._generated.proto.host.v1.executions_pb2 import ExecutionDetail
 from dokime_sdk._generated.proto.host.v1.files import uploads_pb2
 from dokime_sdk._generated.proto.host.v1.files.uploads_pb2_grpc import UploadsServicer, add_UploadsServicer_to_server
+
+# Local Imports
+from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk.operations import OperationError
 from dokime_sdk.templates import Context, Document, Field, Observer, Record, Section, Stream, Termination, Text
 from dokime_sdk.templates import TestTemplate as Template
@@ -266,7 +268,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         owner = CapturePlugin()
         channel = self.client._transport._owned_channel
         assert channel is not None
-        context = Context(ScopedCarrier(channel), owner, owner._suites[0].templates[0])
+        context = Context(ScopedCarrier(channel), owner, owner._suites[0].templates[0], TestCase())
         execution = Execution._bind(self.client, self.detail, self.cycle, Case._bind(self.client, "case", "", "", ""))
         client_artifact = await execution.artifact("trace.json", b"{}", request_id="same")
         client_requests = [type(request) for request in self.requests]
@@ -313,7 +315,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         assert isinstance(self.requests[0], notes_pb2.NotesCreateRequest)
         self.assertEqual(self.requests[0].owner.owner.execution.execution_id, "execution")
         self.assertEqual((note.text, note.author, note.cycle, note.execution), ("Operator Note", "plugin", "cycle", "execution"))
-        cleanup = Context(ScopedCarrier(channel), owner, owner._suites[0].templates[0], termination=Termination.STOPPED)
+        cleanup = Context(ScopedCarrier(channel), owner, owner._suites[0].templates[0], TestCase(), termination=Termination.STOPPED)
         self.assertIs(cleanup.termination, Termination.STOPPED)
 
     async def test_failed_upload_abandons_without_changing_the_request_identity(self) -> None:

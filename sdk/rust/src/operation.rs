@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{any::TypeId, future::Future, pin::Pin, sync::Arc};
 
 // Third Party Imports
 use ::harmos::Visibility;
@@ -25,7 +25,7 @@ use ::harmos::plugin;
 // Local Imports
 use crate::operations;
 use crate::templates::Context;
-use crate::{Lane, Message, OperationPolicy, Payload, Result, context, context::Executions, stream::Registration};
+use crate::{Lane, Message, OperationPolicy, Payload, Result, authoring, context, context::Executions, stream::Registration};
 
 /* === Constants === */
 
@@ -53,8 +53,16 @@ pub struct Wired(Box<dyn FnOnce(Executions) -> plugin::Operation + Send>);
 
 struct Function<H>(H);
 
+struct Bound<H, A> {
+    handler: H,
+    arguments: A,
+}
+
 /// A template lifecycle, step or criterion handler.
-pub struct Handler<T>(Arc<dyn Execute<T>>);
+pub struct Handler<T> {
+    run: Arc<dyn Execute<T>>,
+    pub(crate) function: Option<TypeId>,
+}
 
 /* === Enums === */
 
@@ -112,21 +120,47 @@ where
     }
 }
 
+impl<T, H, A> Execute<T> for Bound<H, A>
+where
+    H: for<'a> AsyncFn(&'a Context, A) -> Result<T> + Send + Sync + 'static,
+    A: Clone + Send + Sync + 'static,
+{
+    fn execute<'a>(&'a self, context: &'a Context) -> FutureResult<'a, T> {
+        Box::pin(context::scope(context, (self.handler)(context, self.arguments.clone())))
+    }
+}
+
 impl<T: 'static> Handler<T> {
     pub fn new<H>(handler: H) -> Self
     where
         H: for<'a> AsyncFn(&'a Context) -> Result<T> + Send + Sync + 'static,
     {
-        Self(Arc::new(Function(handler)))
+        Self {
+            run: Arc::new(Function(handler)),
+            function: authoring::function::<H>(),
+        }
+    }
+    pub(crate) fn with_arguments<H, A>(handler: H, arguments: A) -> Self
+    where
+        H: for<'a> AsyncFn(&'a Context, A) -> Result<T> + Send + Sync + 'static,
+        A: Clone + Send + Sync + 'static,
+    {
+        Self {
+            run: Arc::new(Bound { handler, arguments }),
+            function: authoring::function::<H>(),
+        }
     }
     pub(crate) fn execute<'a>(&'a self, context: &'a Context) -> FutureResult<'a, T> {
-        self.0.execute(context)
+        self.run.execute(context)
     }
 }
 
 impl<T> Clone for Handler<T> {
     fn clone(&self) -> Self {
-        Self(Arc::clone(&self.0))
+        Self {
+            run: Arc::clone(&self.run),
+            function: self.function,
+        }
     }
 }
 

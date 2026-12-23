@@ -33,7 +33,10 @@
 
 namespace dokime::detail {
 std::string mutation_identity(std::optional<std::string> request_id);
-}
+/// One step of a frozen case by its identifier within the case, or the only one `operation` runs.
+std::string frozen_step(const TestCase &test_case, const std::string &template_id, const std::string &step,
+                        const std::string &operation = {});
+} // namespace dokime::detail
 
 namespace dokime::templates {
 struct Environment {
@@ -41,8 +44,6 @@ struct Environment {
   bool in_step;
 };
 class Context;
-struct Step;
-struct Criterion;
 struct Template;
 struct HostRoot;
 enum class HostOperation;
@@ -61,6 +62,7 @@ struct Executions {
   void close(const std::string &execution);
   void clear();
 };
+template <auto Method> struct Call;
 } // namespace detail
 
 class Context : public operations::Context {
@@ -118,16 +120,22 @@ public:
   template <class T, auto Method = nullptr> RecordsQuery<T> records(const std::optional<RecordType<T>> &record = {}) {
     return RecordsQuery<T>(*this, stored(record.value_or(T::record())), step<Method>());
   }
-  /// Statistics over one captured field, as in `context.statistics(Rail::field(&Rail::voltage))`.
+  /// The records of one of several steps a method runs, by its identifier, as in `context.records<Trip>("channel_2")`.
+  template <class T> RecordsQuery<T> records(const std::string &step, const std::optional<RecordType<T>> &record = {}) {
+    return RecordsQuery<T>(*this, stored(record.value_or(T::record())), frozen_step(step));
+  }
+  /// Statistics over one captured field, as in `context.statistics(Rail::field(&Rail::voltage))`; a step narrows them the same way.
   template <auto Method = nullptr> Statistics statistics(const documents::Expression &field) {
     return statistics_of(field, step<Method>());
+  }
+  Statistics statistics(const documents::Expression &field, const std::string &step) {
+    return statistics_of(field, frozen_step(step));
   }
 
 private:
   friend class dokime::Plugin;
-  friend struct Step;
-  friend struct Criterion;
   friend struct Template;
+  template <auto Method> friend struct detail::Call;
 
   std::string scope() const override {
     return execution();
@@ -136,8 +144,9 @@ private:
     if constexpr (std::is_null_pointer_v<decltype(Method)>)
       return {};
     else
-      return resolve<Method>();
+      return frozen_step(detail::method_name<Method>(), resolve<Method>());
   }
+  std::string frozen_step(const std::string &step, const std::string &operation = {}) const;
   Statistics statistics_of(const documents::Expression &field, const std::string &step);
   template <class T> std::shared_ptr<T> instance() {
     std::lock_guard lock(resources_->mutex);

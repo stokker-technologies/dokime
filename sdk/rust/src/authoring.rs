@@ -17,7 +17,7 @@
 
 // Standard Library Imports
 
-use std::any;
+use std::any::{self, TypeId};
 
 // Third Party Imports
 
@@ -52,6 +52,12 @@ pub(crate) fn code_name<T>(type_name: bool) -> String {
         name
     };
     build_identifier("", name, true)
+}
+
+/// Which Function a Handler Is; Function Pointers of One Signature Share a Type, so They Name None.
+pub(crate) fn function<H: 'static>() -> Option<TypeId> {
+    let name = any::type_name::<H>();
+    (!name.starts_with("fn(") && !name.starts_with("for<")).then(TypeId::of::<H>)
 }
 
 pub(crate) fn build_identifier(parent: &str, name: &str, generated: bool) -> String {

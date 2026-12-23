@@ -25,7 +25,7 @@ use prost_types::Timestamp;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::testing::{Answer, Case, Evaluated, Harness, Logged, Prompted};
+use dokime::testing::{Answer, CaseParameters, Evaluated, Harness, Logged, Prompted};
 use dokime::{ExecutionProgressValue, PromptAction, Severity, Termination, Value, value::Kind};
 
 /* === Constants === */
@@ -201,7 +201,7 @@ async fn author_soaks_an_oven_without_a_host() -> Result<()> {
 
     // Answer the Prompt Programmatically and Change the Parameters for a Failing Run.
     let report = Harness {
-        parameters: Case::of(Setpoint { celsius: 40.0, hold_s: 0 }),
+        parameters: CaseParameters::of(Setpoint { celsius: 40.0, hold_s: 0 }),
         answers: vec![Answer::new("oven.oven.soak.door", "cancel")],
         ..Harness::new(plugin(), "oven.oven.soak")
     }

@@ -15,6 +15,7 @@
 
 // Third Party Imports
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 
 // Local Imports
 #include "dokime/client.hpp"
@@ -168,7 +169,11 @@ public:
     value.mutable_admitted_suite()->set_identifier("example.capture");
     value.mutable_admitted_template()->set_identifier("example.capture.confirmation");
     value.mutable_origin()->mutable_plugin_run()->set_plugin("example");
-    value.mutable_origin()->mutable_plugin_run()->mutable_test_case()->add_streams("example.samples");
+    value.mutable_origin()->mutable_plugin_run()->set_template_("example.capture.confirmation");
+    auto *test_case = value.mutable_origin()->mutable_plugin_run()->mutable_test_case();
+    test_case->add_streams("example.samples");
+    if (test_case->steps().empty())
+      test_case->add_steps()->mutable_metadata()->set_identifier("example.capture.confirmation.channel_2");
     *response->add_executions() = value;
     return Status::OK;
   }
@@ -246,12 +251,14 @@ class RecordsService final : public dokime::host::v1::evidence::Records::Service
 public:
   string execution;
   bool outside = false;
+  string step;
   Status List(ServerContext *, const dokime::host::v1::evidence::RecordsListRequest *request,
               dokime::host::v1::evidence::RecordsListResponse *response) override {
     if (request->selection().scope().execution_id() != execution)
       return {StatusCode::INVALID_ARGUMENT, "Select Bound Execution"};
     if (request->has_at() && request->at().positions(0).sequence() != 11)
       return {StatusCode::INVALID_ARGUMENT, "Retain Evidence Cut"};
+    step = request->selection().scope().step_id();
     response->mutable_resolved_at()->add_positions()->set_sequence(11);
     response->set_count(2);
     auto *record = response->add_records();
@@ -549,6 +556,9 @@ TEST_CASE("Bound Readers Decode Frozen Types and Retain Evidence Cuts") {
   REQUIRE(host.schemas.reads == 1);
   REQUIRE_THROWS_AS(samples.collect(1), std::invalid_argument);
   REQUIRE(execution.records<Confirmation>("example.confirmation").count() == 2);
+  REQUIRE(execution.records<Confirmation>({}, "channel_2").count() == 2);
+  REQUIRE(host.records.step == "example.capture.confirmation.channel_2");
+  REQUIRE_THROWS_WITH(execution.records<Confirmation>({}, "channel_3"), "Select Step channel_3: Name a Step This Case Runs: channel_2");
   auto wrong_type = execution.records<Confirmation>("example.samples");
   REQUIRE_THROWS_AS(wrong_type.last(), std::invalid_argument);
   host.records.outside = true;

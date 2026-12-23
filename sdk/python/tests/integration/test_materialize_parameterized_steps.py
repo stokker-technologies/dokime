@@ -11,6 +11,7 @@
 # === Imports === #
 
 # Standard Library Imports
+import re
 import runpy
 import unittest
 from datetime import timedelta
@@ -28,12 +29,14 @@ import dokime_sdk.templates
 from dokime_sdk import Client, Plugin, ResultStatus, Suite
 from dokime_sdk.operations import OperationError, OperationPolicy, RetryPolicy
 from dokime_sdk.templates import (
+    Case,
     Context,
     Field,
-    Materialization,
     Observer,
     Parameter,
     Parameters,
+    Record,
+    Step,
     Stream,
     Termination,
     TestTemplate,
@@ -63,10 +66,11 @@ class MaterializationStory(unittest.IsolatedAsyncioTestCase):
             parameters: ChannelsParameters
 
             @materialize
-            def channels(self, case: Materialization) -> None:
-                for channel in self.parameters.channels:
-                    case.step("Read", self.measure, identifier=f"channel_{channel}", channel=channel)
-                case.criterion("All Channels", self.all_channels)
+            def channels(self) -> Case:
+                channels = self.parameters.channels
+                return Case(
+                    steps=[Step("Read", self.measure, identifier=f"channel_{item}", arguments={"channel": item}) for item in channels]
+                )
 
             async def initialize(self, ctx: Context) -> None:
                 self.measured: list[int] = []
@@ -119,6 +123,16 @@ class MaterializationStory(unittest.IsolatedAsyncioTestCase):
             author.events, [(execution, item) for execution in ("first", "second") for item in ("initialize", 2, 4, Termination.COMPLETED)]
         )
         self.assertFalse(author._sessions)
+
+        # An Edited Case Is Refused Before Any Handler Runs.
+        author.events.clear()
+        case.steps[0].metadata.label = "Edited"
+        origin = {"plugin_run": {"plugin": author.identifier, "template": template.identifier, "test_case": case}}
+        transport = plugin.Context(Request(scope="edited", attempt=1), author.identifier, {})
+        definition, handler = handlers["channels.channels.channels.initialize"]
+        with self.assertRaisesRegex(ValueError, "Run channels.channels.channels: Create the Case Again"):
+            await handler(transport, cast(Any, definition.request)(execution="edited", test_case=case, origin=origin))
+        self.assertFalse(author.events)
 
     async def test_plugin_observers_use_the_actual_plugin_without_execution_fields(self) -> None:
         contexts: list[dokime_sdk.operations.Context] = []
@@ -173,10 +187,9 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
             parameters: RadioParameters
 
             @materialize
-            def create(self, case: Materialization) -> None:
+            def create(self) -> Case:
                 materialized.append(self.parameters)
-                case.step("Read", self.read)
-                case.criterion("Declared Parameters", self.resolved_parameters)
+                return Case()
 
             @step("Read")
             async def read(self, ctx: Context) -> None:
@@ -257,21 +270,27 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
         instances: list[list[int]] = []
         attempts: list[tuple[int, int]] = []
         lifecycle: list[tuple[str, object]] = []
+        refusals: list[bool] = []
 
         class ChannelsParameters(Parameters):
             channels: Parameter[list[int]] = Parameter("Channels")
 
+        class Measured(Record):
+            square: Field[int] = Field("Square")
+
         class ChannelsTestTemplate(TestTemplate):
             parameters: ChannelsParameters
+            records = (Measured,)
 
             def __init__(self) -> None:
                 self.measured_channels: list[int] = []
 
             @materialize
-            def channels_case(self, case: Materialization) -> None:
-                for channel in self.parameters.channels:
-                    case.step("Measure", self.measure, identifier=f"channel_{channel}", channel=channel)
-                case.criterion("All Channels", self.all_channels)
+            def channels_case(self) -> Case:
+                channels = self.parameters.channels
+                return Case(
+                    steps=[Step("Measure", self.measure, identifier=f"channel_{item}", arguments={"channel": item}) for item in channels]
+                )
 
             async def initialize(self, ctx: Context) -> None:
                 instances.append(self.measured_channels)
@@ -286,10 +305,20 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
                 measured = channel * channel
                 await ctx.artifact(f"channel_{channel}.bin", measured.to_bytes(4, "big"))
                 self.measured_channels.append(measured)
+                await ctx.record(Measured(square=measured))
 
             @criterion("All Channels")
             async def all_channels(self, ctx: Context) -> bool:
-                return self.measured_channels == [4, 16]
+                squares = [(await ctx.records(Measured, step=f"channel_{item}").last()).square for item in self.parameters.channels]
+                for selected, refusal in (
+                    (self.measure, "measure: Several.*: channel_2, channel_4"),
+                    ("channel_3", "channel_3: Name.*channel_4"),
+                ):
+                    try:
+                        ctx.records(Measured, step=selected)
+                    except ValueError as error:
+                        refusals.append(re.search(refusal, str(error)) is not None)
+                return squares == self.measured_channels == [4, 16]
 
         class ChannelsSuite(Suite):
             templates = [ChannelsTestTemplate]
@@ -320,10 +349,14 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
                 pass
             outcome = await execution.seal()
             self.assertEqual(outcome.status, ResultStatus.PASSED)
+            self.assertEqual((await execution.records(Measured, step="channel_4").last()).square, 16)
+            with self.assertRaisesRegex(ValueError, "channel_3: Name a Step This Case Runs: channel_2, channel_4"):
+                execution.records(Measured, step="channel_3")
             await cycle.seal()
             self.assertTrue(await cycle.evidence())
         self.assertEqual(instances, [[4, 16], [4, 16]])
         self.assertEqual(attempts, [(2, 1), (2, 2), (4, 1)] * 2)
+        self.assertEqual(refusals, [True] * 4)
         self.assertFalse(author._sessions)
         await registered.unregister()
         self.assertEqual(lifecycle, [("initialize", author), ("finalize", author)])

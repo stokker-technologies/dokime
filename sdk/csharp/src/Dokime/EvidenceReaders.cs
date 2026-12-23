@@ -15,9 +15,9 @@ public sealed class RecordsReader<T>
 {
   private readonly Execution execution;
   private readonly string identifier;
-  private readonly string step;
+  private readonly string? step;
   private ReadCut? at;
-  internal RecordsReader(Execution execution, string identifier, string step)
+  internal RecordsReader(Execution execution, string identifier, string? step)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
     this.execution = execution;
@@ -27,7 +27,7 @@ public sealed class RecordsReader<T>
   private async Task<RecordsListResponse> PageAsync(PageRequest page, CancellationToken cancellationToken)
   {
     await execution.PrepareAsync<T>(identifier, false, cancellationToken);
-    var reply = await execution.Client.Transport.Evidence.Records.List(identifier, [], new Window(), EvidenceSelection.Of(step, execution.Identifier), false,
+    var reply = await execution.Client.Transport.Evidence.Records.List(identifier, [], new Window(), EvidenceSelection.Of(step is null ? "" : execution.FrozenStep(step), execution.Identifier), false,
       at, page, execution.Client.Options(cancellationToken));
     at = Paging.Cut(at, reply.ResolvedAt);
     return reply;

@@ -32,7 +32,6 @@ using dokime::operations::OperationValue;
 using dokime::operations::RetryPolicy;
 using dokime::operations::Settings;
 using dokime::operations::Visibility;
-using dokime::templates::Case;
 using dokime::templates::Context;
 using dokime::templates::Criterion;
 using dokime::templates::Field;
@@ -420,33 +419,6 @@ TEST_CASE("Primitive Payloads Share One Operation Contract") {
       ++matched;
     }
   REQUIRE(matched == 4);
-}
-
-TEST_CASE("Materialized Instances Share Qualification and Refuse Undeclared Handlers") {
-  const auto step = Step("ReadVoltage", "Read", [](Context &) {
-  });
-  const auto criterion = Criterion("AcceptVoltage", "Accept", [](Context &) {
-    return true;
-  });
-  auto bindings = make_shared<dokime::templates::detail::Bindings>();
-  bindings->template_id = "one.accuracy.voltage";
-  bindings->identifiers.emplace(step.key, "one.accuracy.voltage.read_voltage");
-  bindings->identifiers.emplace(criterion.key, "one.accuracy.voltage.accept_voltage");
-  Case value(bindings, {step}, {criterion});
-  value.step(step, "First Read", "read_1");
-  value.step(step, "Second Read", "read_2");
-  value.criterion(criterion, "Accept", "accept_1");
-  REQUIRE(value.message.steps(0).metadata().identifier() == "one.accuracy.voltage.read_1");
-  REQUIRE(value.message.steps(1).metadata().identifier() == "one.accuracy.voltage.read_2");
-  REQUIRE(value.message.steps(1).operation() == "one.accuracy.voltage.read_voltage");
-  REQUIRE(value.message.criteria(0).metadata().identifier() == "one.accuracy.voltage.accept_1");
-  REQUIRE_THROWS_AS(value.step(step, "Repeated", "read_2"), invalid_argument);
-  REQUIRE_THROWS_AS(value.step(step, "Empty", ""), invalid_argument);
-  REQUIRE_THROWS_AS(value.step(Step("Other", "Other",
-                                    [](Context &) {
-                                    }),
-                               "Other"),
-                    invalid_argument);
 }
 
 TEST_CASE("Operation Policies Encode Every Field and Leave Validation to the Host") {

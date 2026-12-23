@@ -22,13 +22,62 @@ public abstract class TestTemplate
   public virtual IReadOnlyList<StreamSource> Streams => [];
   public virtual Documents.Document? ExecutionDocument => null;
   public virtual Documents.Document? CycleDocument => null;
-  public virtual TestCase Materialize(TestCase testCase) => testCase;
+  /// <summary>What a case runs, from its parameters alone: it is called when the case is created and again when it runs.</summary>
+  public virtual Case Materialize() => new();
   public virtual Task InitializeAsync(Context context, CancellationToken cancellationToken = default) => Task.CompletedTask;
   public virtual Task CleanupAsync(Context context, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
   internal virtual System.Type? ParametersType => null;
   internal virtual void Load(TestCase testCase, bool execution)
   {
+  }
+
+  // Nested, So an Author's Template Reads These Names Before the Host's Own Case, Step and Criterion.
+
+  /// <summary>What one case runs; a part left out stays as the template declares it.</summary>
+  public sealed class Case
+  {
+    public IReadOnlyList<Step>? Steps
+    {
+      get; init;
+    }
+    public IReadOnlyList<Criterion>? Criteria
+    {
+      get; init;
+    }
+    public IReadOnlyList<StreamSource>? Streams
+    {
+      get; init;
+    }
+  }
+
+  /// <summary>One run of a <c>[Step]</c> method, as in
+  /// <c>new Step("Channel 2", Measure) { Identifier = "channel_2", Arguments = new() { ["channel"] = 2 } }</c>.</summary>
+  public sealed class Step(string label, Delegate handler)
+  {
+    public string Label { get; } = label;
+    public Delegate Handler { get; } = handler;
+    /// <summary>Its name within the case; the method's own unless several steps run it.</summary>
+    public string? Identifier
+    {
+      get; init;
+    }
+    /// <summary>What the method takes after its context, by parameter name.</summary>
+    public Dictionary<string, object?> Arguments { get; init; } = [];
+  }
+
+  /// <summary>One evaluation of a <c>[Criterion]</c> method.</summary>
+  public sealed class Criterion(string label, Delegate handler)
+  {
+    public string Label { get; } = label;
+    public Delegate Handler { get; } = handler;
+    /// <summary>Its name within the case; the method's own unless several criteria run it.</summary>
+    public string? Identifier
+    {
+      get; init;
+    }
+    /// <summary>What the method takes after its context, by parameter name.</summary>
+    public Dictionary<string, object?> Arguments { get; init; } = [];
   }
 }
 

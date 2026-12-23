@@ -17,7 +17,7 @@
 
 # Third Party Imports
 from dokime_sdk import operations
-from dokime_sdk.templates import Context, Materialization, Observer, Parameter, Parameters, TestTemplate, Window, materialize, step
+from dokime_sdk.templates import Case, Context, Observer, Parameter, Parameters, TestTemplate, Window, materialize, step
 
 # isort: split
 
@@ -67,9 +67,8 @@ class ThermalLoadTestTemplate(TestTemplate):
         await ctx.progress(0, 1, label="Hold")
 
     @materialize
-    def select(self, case: Materialization) -> None:
-        case.streams = (Burst,) if self.parameters.burst else CHANNELS
-        case.step("Hold", self.hold)
+    def select(self) -> Case:
+        return Case(streams=(Burst,) if self.parameters.burst else CHANNELS)
 
     @step("Hold", identifier="hold")
     async def hold(self, ctx: Context) -> None:

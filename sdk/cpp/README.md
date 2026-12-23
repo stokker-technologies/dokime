@@ -266,6 +266,26 @@ refuses an empty selection; `count()` reports the population. Name a step, as in
 `ctx.records<Confirmation, &ConfirmationTestTemplate::confirm>()`, to read only what it wrote.
 `ctx.statistics(Rail::field(&Rail::voltage))` summarizes a captured field, and takes a step the same way.
 
+A case runs every declared step and criterion in order. When the parameters decide what runs,
+give the template a `materialize()` that returns the `Case`; whatever it leaves out stays as declared:
+
+```cpp
+void measure(dokime::templates::Context &ctx, std::int64_t channel);
+
+dokime::templates::Case materialize() {
+  std::vector<dokime::templates::Step> steps;
+  for (const auto channel : parameters.channels)
+    steps.push_back(dokime::templates::Step::method<&ChannelsTestTemplate::measure>(
+        "Channel " + std::to_string(channel), {.identifier = "channel_" + std::to_string(channel), .arguments = {channel}}));
+  return {.steps = std::move(steps)};
+}
+```
+
+`materialize()` runs again when the case does, so build the case from the parameters alone.
+When several steps run one method, name the one to read by its identifier, as in
+`ctx.records<Reading>("channel_2")`; reading them by the method is refused, and the message lists
+the identifiers. A client passes the same identifier: `execution.records<Reading>({}, "channel_2")`.
+
 ## Plain Operations
 
 ```cpp

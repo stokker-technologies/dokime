@@ -24,6 +24,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from harmos import PageRequest, ReadCut
 
 # Local Imports
+from ._authoring import frozen_step
 from ._expressions import Expression, reference
 from ._generated.proto.host.v1.evidence.records_pb2 import (
     CapturedRecord,
@@ -95,7 +96,7 @@ class RecordsQuery[T]:
         execution: "Execution",
         declaration: type[Record] | str,
         *,
-        step: str = "",
+        step: str | None = None,
         row_type: type[Record] | None = None,
     ) -> "RecordsQuery[T]":
         name, row = _selector(execution, declaration, row_type)
@@ -103,7 +104,9 @@ class RecordsQuery[T]:
         async def decode(payload: bytes) -> T:
             return cast(T, await _decode(execution, name, payload, row))
 
-        return cls(name, execution.identifier, execution._client._transport.evidence.records, decode, step=step, live=execution)
+        detail = execution._detail
+        selected = "" if step is None else frozen_step(detail.origin.plugin_run.test_case, detail.admitted_template.identifier, step)
+        return cls(name, execution.identifier, execution._client._transport.evidence.records, decode, step=selected, live=execution)
 
     @classmethod
     def _for_context(cls, context: "Context", declaration: type[Record], *, step: str = "") -> "RecordsQuery[T]":

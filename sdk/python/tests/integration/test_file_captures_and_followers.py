@@ -23,7 +23,6 @@ from harmos import plugin
 from harmos._generated.proto.host.v1.plugins.settings_pb2 import SettingsListRequest, SettingsListResponse
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
-# Local Imports
 from dokime_sdk import Plugin, Suite
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import (
     CapturedRecord,
@@ -52,6 +51,9 @@ from dokime_sdk._generated.proto.host.v1.files.follows_pb2 import (
     FollowsReadResponse,
 )
 from dokime_sdk._generated.proto.model.v1 import files_pb2
+
+# Local Imports
+from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
 from dokime_sdk.operations import Context as ObserverContext
 from dokime_sdk.templates import (
@@ -277,7 +279,7 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
 
         author = SoakPlugin()
         transport, requests = _transport(reply, scope="execution")
-        ctx = Context(transport, author, author._suites[0].templates[0])
+        ctx = Context(transport, author, author._suites[0].templates[0], TestCase())
         self.assertEqual(await ctx.records(DeviceLog.matches).last(), match)
         self.assertEqual([cast(Any, request).record_type for request in requests], ["soak.device_log.match"])
         with self.assertRaisesRegex(ValueError, "Select Record Voltage: List It"):

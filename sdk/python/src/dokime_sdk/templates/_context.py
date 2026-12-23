@@ -22,13 +22,13 @@ from harmos import plugin
 
 # Local Imports
 from .. import _inputs, operations
-from .._authoring import PromptDeclaration, TraceabilityEntry, _Template, prompt
+from .._authoring import PromptDeclaration, TraceabilityEntry, _Template, frozen_step, prompt
 from .._client import create_note
 from .._evidence import RecordsQuery
 from .._expressions import Expression, reference
 from .._generated.proto.host.v1.documents_pb2 import DocumentsAppendPartsRequest
 from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
-from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue
+from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue, TestCase
 from .._rows import Record
 from .._transfers import publish_artifact
 from .._values import Artifact, File, Note, Scalar, Statistics, Termination, decode, seconds
@@ -56,6 +56,7 @@ class Context(operations.Context):
         transport: plugin.Context,
         owner: "Plugin",
         template: _Template,
+        case: TestCase,
         *,
         termination: int | None = None,
     ) -> None:
@@ -63,6 +64,7 @@ class Context(operations.Context):
         self._execution = transport.scope()
         self.termination = Termination(termination) if termination is not None else None
         self._template = template
+        self._case = case
         self._stream_identities = ChainMap(template._streams, owner._streams)
 
     async def _download(self, values: dict[str, Scalar]) -> dict[str, Scalar]:
@@ -101,15 +103,15 @@ class Context(operations.Context):
         )
         return response.ordinal
 
-    def records[T: Record](self, record: type[T], *, step: Callable[..., object] | None = None) -> "RecordsQuery[T]":
+    def records[T: Record](self, record: type[T], *, step: Callable[..., object] | str | None = None) -> "RecordsQuery[T]":
         """Read a Record's Rows; a Text Observer's Are Its `matches`."""
-        return RecordsQuery._for_context(self, record, step=self._resolve(step) if step is not None else "")
+        return RecordsQuery._for_context(self, record, step=self._step(step))
 
     async def statistics(
         self,
         field: Expression,
         *,
-        step: Callable[..., object] | None = None,
+        step: Callable[..., object] | str | None = None,
     ) -> Statistics:
         """Summarize One Stream Field, as in `ctx.statistics(Rail.voltage, step=self.hold)`."""
         selected = reference(field)
@@ -122,7 +124,7 @@ class Context(operations.Context):
             Window(),
             [],
             selected.field,
-            self._resolve(step) if step is not None else "",
+            self._step(step),
         )
         value = response.statistics
         fields = ("min", "max", "mean", "median", "p05", "p95", "p99", "first", "last", "sum")
@@ -141,6 +143,15 @@ class Context(operations.Context):
             last=values["last"],
             sum=values["sum"],
         )
+
+    def _step(self, step: Callable[..., object] | str | None) -> str:
+        """The Frozen Step to Read: a Handler Only One Step Runs, or a Step's Identifier Within the Case."""
+        if step is None:
+            return ""
+        template = self._template.identifier or ""
+        if isinstance(step, str):
+            return frozen_step(self._case, template, step)
+        return frozen_step(self._case, template, getattr(step, "__name__", ""), operation=self._resolve(step))
 
     def _resolve(self, declaration: object) -> str:
         return self._template.resolve(declaration)
