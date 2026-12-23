@@ -659,7 +659,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                     if control.is_paused()? {
                         demand.held = true;
                     } else if let Err(error) = demand.open(&active.bindings).await {
-                        dispatch.resources.failure("streams", &error).await?;
+                        dispatch.resources.failure("streams", &error, error.cause()).await?;
                         return Err(error);
                     }
                 }
@@ -707,7 +707,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                             ExecutionCommandPhase::Interrupted
                         }
                         Err(error) => {
-                            dispatch.resources.failure("step", error).await?;
+                            dispatch.resources.failure("step", error, error.cause()).await?;
                             ExecutionCommandPhase::Failed
                         }
                     };
@@ -732,7 +732,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                     let mut demand = demand.lock().await;
                     demand.ended = true;
                     if let Err(error) = demand.close(&active.bindings).await {
-                        dispatch.resources.failure("streams", &error).await?;
+                        dispatch.resources.failure("streams", &error, error.cause()).await?;
                         return Err(error);
                     }
                 }
@@ -779,7 +779,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                         // A Stopped Evaluation Reached No Result; Only an Error Is Its Own.
                         Err(Error::Stopped(_)) => {}
                         Err(error) => {
-                            dispatch.resources.failure(&mark, error).await?;
+                            dispatch.resources.failure(&mark, error, error.cause()).await?;
                         }
                     }
                     host.signal_change();
@@ -813,7 +813,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         if let Err(error) = demand.into_inner().close(&active.bindings).await {
             termination = Termination::Interrupted;
             reason.get_or_insert_with(|| error.to_string());
-            dispatch.resources.failure("streams", &error).await?;
+            dispatch.resources.failure("streams", &error, error.cause()).await?;
         }
         // Cleanup must run even after the run token fires.
         let cleanup_control = RunControl::default();
@@ -833,11 +833,11 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             if let Err(error) = cleanup {
                 termination = Termination::Interrupted;
                 reason.get_or_insert_with(|| error.to_string());
-                dispatch.resources.failure("cleanup", &error).await?;
+                dispatch.resources.failure("cleanup", &error, error.cause()).await?;
             }
         }
         if let Some(error) = failure {
-            dispatch.resources.failure("execution", &error).await?;
+            dispatch.resources.failure("execution", &error, error.cause()).await?;
         }
         Ok((dispatch.resources, termination, evaluated, reason))
     }
@@ -873,13 +873,13 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     // A Stream Failure Found After the Last Invocation Still Names Its Stream and Action in the Outcome.
     if let Err(error) = closed {
         termination = Termination::Interrupted;
-        resources.failure("streams", &error).await?;
+        resources.failure("streams", &error, error.cause()).await?;
         reason.get_or_insert_with(|| error.to_string());
     }
     let failed = lock(&host.inner.sample_failures)?.remove(&execution);
     if let Some(source) = failed {
         termination = Termination::Interrupted;
-        resources.failure("streams", &source).await?;
+        resources.failure("streams", &source, None).await?;
         reason.get_or_insert(source);
     }
     // A Forgotten Observer Looks Like a Stream the Steps Write; a Run Cut Short May Not Have Reached the Step That Does.

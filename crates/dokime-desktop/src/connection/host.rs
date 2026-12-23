@@ -608,9 +608,9 @@ fn log_failure(operation: &str, code: Code, failure: &model::Failure, plugin: &s
             model::Classification::Refused | model::Classification::Cancelled | model::Classification::TimedOut
         );
     if !expected && matches!(code, Code::Internal | Code::Unknown | Code::DataLoss) {
-        tracing::error!(operation, failure_operation = %failure.operation, code = code as i32, failure_code = %failure.code, message = %failure_text(failure), plugin);
+        tracing::error!(operation, failure_operation = %failure.operation, code = code as i32, classification = failure.classification().as_str_name(), failure_code = %failure.code, message = %failure_text(failure), plugin);
     } else {
-        tracing::warn!(operation, failure_operation = %failure.operation, code = code as i32, failure_code = %failure.code, message = %failure_text(failure), plugin);
+        tracing::warn!(operation, failure_operation = %failure.operation, code = code as i32, classification = failure.classification().as_str_name(), failure_code = %failure.code, message = %failure_text(failure), plugin);
     }
 }
 

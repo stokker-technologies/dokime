@@ -2513,6 +2513,10 @@ pub struct Diagnostic {
     pub span_trace: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, tag = "5")]
     pub backtrace: ::prost::alloc::string::String,
+    #[prost(enumeration = "::harmos_protocol::model::Classification", tag = "6")]
+    pub classification: i32,
+    #[prost(string, tag = "7")]
+    pub code: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2727,6 +2731,10 @@ pub struct ExecutionCriterion {
     pub message: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(message, repeated, tag = "6")]
     pub checks: ::prost::alloc::vec::Vec<JudgedCheck>,
+    #[prost(enumeration = "::harmos_protocol::model::Classification", tag = "7")]
+    pub classification: i32,
+    #[prost(string, tag = "8")]
+    pub code: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

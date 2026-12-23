@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Protocol, cast
 
 # Third Party Imports
+from harmos import CLASSIFICATION_PERMANENT
+
 # Local Imports
 from dokime_sdk import Client, Plugin, PromptAnswer, PromptQuestion, ResultStatus, Suite
 from dokime_sdk.operations import OperationPolicy, RetryPolicy
@@ -125,6 +127,10 @@ class PromptsStory(unittest.IsolatedAsyncioTestCase):
         outcome = await execution.seal()
         self.assertNotEqual(outcome.status, ResultStatus.PASSED)
         self.assertIn("Prompt Charger Inspection: The Operator Cancelled It", outcome.reason)
+        # A Program Reads the Kind and Code; the Text for People Never Names Them.
+        (step,) = [step for step in (await client._transport.executions.steps(execution.identifier)).steps if step.HasField("detail")]
+        self.assertEqual((step.detail.classification, step.detail.code), (CLASSIFICATION_PERMANENT, "prompt_cancelled"))
+        self.assertNotIn("[", step.detail.message)
 
 
 # === Public Functions === #

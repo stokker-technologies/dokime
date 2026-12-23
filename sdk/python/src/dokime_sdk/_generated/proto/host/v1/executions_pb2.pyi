@@ -435,12 +435,16 @@ class Diagnostic(_message.Message, metaclass=GeneratedProtocolMessageType):
     LOCATION_FIELD_NUMBER: _ClassVar[int]
     SPAN_TRACE_FIELD_NUMBER: _ClassVar[int]
     BACKTRACE_FIELD_NUMBER: _ClassVar[int]
+    CLASSIFICATION_FIELD_NUMBER: _ClassVar[int]
+    CODE_FIELD_NUMBER: _ClassVar[int]
     message: str
     chain: _containers.RepeatedScalarFieldContainer[str]
     location: str
     span_trace: _containers.RepeatedScalarFieldContainer[str]
     backtrace: str
-    def __init__(self, message: _Optional[str] = ..., chain: _Optional[_Iterable[str]] = ..., location: _Optional[str] = ..., span_trace: _Optional[_Iterable[str]] = ..., backtrace: _Optional[str] = ...) -> None: ...
+    classification: _failure_pb2.Classification
+    code: str
+    def __init__(self, message: _Optional[str] = ..., chain: _Optional[_Iterable[str]] = ..., location: _Optional[str] = ..., span_trace: _Optional[_Iterable[str]] = ..., backtrace: _Optional[str] = ..., classification: _Optional[_Union[_failure_pb2.Classification, str]] = ..., code: _Optional[str] = ...) -> None: ...
 
 @final
 class ExecutionBinding(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -658,13 +662,17 @@ class ExecutionCriterion(_message.Message, metaclass=GeneratedProtocolMessageTyp
     EVALUATED_AT_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     CHECKS_FIELD_NUMBER: _ClassVar[int]
+    CLASSIFICATION_FIELD_NUMBER: _ClassVar[int]
+    CODE_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     ordinal: int
     status: CriterionStatus
     evaluated_at: _timestamp_pb2.Timestamp
     message: str
     checks: _containers.RepeatedCompositeFieldContainer[JudgedCheck]
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., ordinal: _Optional[int] = ..., status: _Optional[_Union[CriterionStatus, str]] = ..., evaluated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., message: _Optional[str] = ..., checks: _Optional[_Iterable[_Union[JudgedCheck, _Mapping]]] = ...) -> None: ...
+    classification: _failure_pb2.Classification
+    code: str
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., ordinal: _Optional[int] = ..., status: _Optional[_Union[CriterionStatus, str]] = ..., evaluated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., message: _Optional[str] = ..., checks: _Optional[_Iterable[_Union[JudgedCheck, _Mapping]]] = ..., classification: _Optional[_Union[_failure_pb2.Classification, str]] = ..., code: _Optional[str] = ...) -> None: ...
 
 @final
 class JudgedCheck(_message.Message, metaclass=GeneratedProtocolMessageType):
