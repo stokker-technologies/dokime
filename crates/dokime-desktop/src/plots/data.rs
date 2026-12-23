@@ -6,7 +6,7 @@
 //
 // ***
 
-use super::PlotView;
+use super::{PlotEvent, PlotView};
 use crate::settings_page::file::Density;
 use crate::{
     client,
@@ -180,7 +180,7 @@ impl Card {
                 view.set_behind(behind, cx);
                 if live && view.window != window {
                     // The viewer asked for another time window, so a locked plot shows it too.
-                    view.unlock(cx);
+                    view.release(cx);
                 }
                 if let Some(plot) = frame.plot {
                     view.set_plot(plot, cx)
@@ -197,6 +197,14 @@ impl Card {
                 view.set_window(window, cx);
                 view
             });
+            cx.subscribe(&view, |doc, view, event, cx| {
+                if let PlotEvent::Locked(at) = event
+                    && let Some(clock) = view.read(cx).plot.clock()
+                {
+                    doc.panels.lock(clock, *at, cx);
+                }
+            })
+            .detach();
             let legend = view.clone();
             self.stats = Some(cx.new(|cx| Statistics::new(legend, cx)));
             let mut previous = None;
@@ -224,14 +232,40 @@ impl Card {
 }
 
 impl Panels {
+    fn views(&self) -> impl Iterator<Item = &Entity<PlotView>> {
+        self.cards.values().filter_map(|card| card.view.as_ref())
+    }
+
+    /// Locks the cursor of every plot on `clock`, on screen or not, or releases them all.
+    fn lock(&self, clock: Option<f64>, at: Option<f64>, cx: &mut Context<Document>) {
+        for view in self.views().filter(|view| view.read(cx).plot.clock() == Some(clock)).cloned().collect::<Vec<_>>() {
+            view.update(cx, |view, cx| view.lock_with(at, cx));
+        }
+    }
+
+    fn apply(&mut self, id: &str, frame: Frame, cx: &mut Context<Document>) {
+        let Some(card) = self.cards.get_mut(id) else { return };
+        let new = card.view.is_none();
+        card.apply(frame, &self.markers, self.live, cx);
+        // A plot that loads while the others are locked joins them.
+        if let Some(view) = card.view.clone().filter(|_| new)
+            && let Some(clock) = view.read(cx).plot.clock()
+        {
+            let locked =
+                self.views().map(|view| view.read(cx)).filter(|view| view.plot.clock() == Some(clock)).find_map(|view| view.locked);
+            view.update(cx, |view, cx| view.lock_with(locked.map(|(x, _)| x), cx));
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn sample(&mut self, key: &str, plot: Plot, cx: &mut Context<Document>) {
-        self.cards.entry(key.into()).or_default().apply(Frame { plot: Some(plot), ..Default::default() }, &[], false, cx);
+        self.cards.entry(key.into()).or_default();
+        self.apply(key, Frame { plot: Some(plot), ..Default::default() }, cx);
     }
 
     #[cfg(test)]
     pub(crate) fn painted(&self, cx: &App) -> bool {
-        self.cards.values().filter_map(|c| c.view.as_ref()).any(|v| !v.read(cx).stats().paint.is_empty())
+        self.views().any(|v| !v.read(cx).stats().paint.is_empty())
     }
 
     pub(crate) fn annotations<'a>(
@@ -336,12 +370,7 @@ impl Panels {
                     let worker = open(definition.clone(), tx, cx);
                     let delivery = cx.spawn(async move |weak, cx| {
                         while let Some(frame) = rx.recv().await {
-                            let _ = weak.update(cx, |doc, cx| {
-                                let panels = &mut doc.panels;
-                                if let Some(card) = panels.cards.get_mut(&id) {
-                                    card.apply(frame, &panels.markers, panels.live, cx);
-                                }
-                            });
+                            let _ = weak.update(cx, |doc, cx| doc.panels.apply(&id, frame, cx));
                         }
                     });
                     card.watch = Some(Watch {
@@ -1340,6 +1369,130 @@ mod tests {
         doc.read_with(cx, |doc, _| assert!(doc.panels.cards["Near"].view.is_some() && doc.panels.cards["Far"].watch.is_none()));
         act(window, cx, |w, cx| w.scroll("story", ScrollDelta::Pixels(point(px(0.), px(-6000.))), cx));
         assert!(settle(cx) > 0, "a plot on screen shows that it loads");
+    }
+
+    #[gpui_kit::test]
+    fn plots_on_one_clock_lock_their_cursors_together(cx: &mut TestAppContext) {
+        use crate::document::tests::{act, open};
+        use dokime_plots::{TimeAxis, TimeSeries, Trace};
+        use gpui_kit::{
+            MouseButton, MouseDownEvent, ParentElement, PlatformInput, Styled, Task, base::Root, component::v_flex, test::TestWindowExt,
+        };
+
+        struct Report(Entity<Document>);
+        impl Render for Report {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                self.0.update(cx, |doc, cx| {
+                    let mut panel = |name: &str| {
+                        let mut def = DocumentPlotDefinition::default();
+                        def.request.get_or_insert_default().plot_id = Some(name.into());
+                        doc.panels.panel(&def, Some((name, "")), None, true, cx).flex_shrink_0()
+                    };
+                    // The window shows the first two at most.
+                    v_flex().size_full().children(["Near", "Next", "Other Clock", "Far", "Late"].map(&mut panel))
+                })
+            }
+        }
+        // A minute of a signal, up to `end`.
+        let page = |end: f64, epoch_offset: f64| {
+            let x: Vec<f64> = (0..=60).map(|n| end - 60. + f64::from(n)).collect();
+            let mut plot = TimeSeries {
+                y: vec![Trace {
+                    y: x.clone().into(),
+                    x: x.into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            plot.axes.time_origin = Some(TimeAxis { zero: 0., epoch_offset });
+            plot
+        };
+        let (window, doc) = open(cx, String::new(), 420.);
+        let feed = |cx: &mut TestAppContext, name: &str, end: f64| {
+            let epoch = if name == "Other Clock" { 5. } else { 0. };
+            doc.update(cx, |doc, cx| {
+                doc.panels.live = true;
+                let mut definition = DocumentPlotDefinition::default();
+                definition.request.get_or_insert_default().window_s = Some(60.);
+                let watch = super::Watch {
+                    definition,
+                    _worker: Task::ready(()),
+                    _delivery: Task::ready(()),
+                };
+                doc.panels.cards.entry(name.into()).or_default().watch = Some(watch);
+                doc.panels.sample(name, page(end, epoch).into(), cx);
+            });
+        };
+        let first = ["Near", "Next", "Other Clock", "Far"];
+        first.iter().for_each(|name| feed(cx, name, 60.));
+        window
+            .update(cx, |root, w, cx| {
+                let report = cx.new(|cx| {
+                    cx.observe(&doc, |_, _, cx| cx.notify()).detach();
+                    Report(doc.clone())
+                });
+                *root = Root::new(report, w, cx);
+                cx.notify();
+            })
+            .unwrap();
+        let settle = |cx: &mut TestAppContext| {
+            for _ in 0..6 {
+                act(window, cx, |w, cx| {
+                    w.simulate_next_frame(cx);
+                });
+            }
+        };
+        settle(cx);
+        let view = |cx: &mut TestAppContext, name: &str| doc.read_with(cx, |doc, _| doc.panels.cards[name].view.clone().unwrap());
+        let locks = |cx: &mut TestAppContext| -> Vec<Option<f64>> {
+            let names = ["Near", "Next", "Far", "Other Clock"];
+            names.iter().map(|name| view(cx, name).read_with(cx, |view, _| view.locked.map(|(x, _)| x))).collect()
+        };
+        let click = |cx: &mut TestAppContext, name: &str| {
+            let center = view(cx, name).read_with(cx, |view, _| view.area.center());
+            act(window, cx, |w, cx| w.drag(center, center, cx));
+            settle(cx);
+        };
+
+        click(cx, "Near");
+        let at = locks(cx)[0];
+        assert!(at.is_some_and(|x| (x - 30.).abs() < 1.), "{at:?}");
+        assert_eq!(locks(cx), [at, at, at, None]);
+
+        // All of them stand still at that time while samples come in, and one that loads joins them.
+        first.iter().for_each(|name| feed(cx, name, 100.));
+        feed(cx, "Late", 80.);
+        settle(cx);
+        for name in ["Next", "Far", "Late"] {
+            view(cx, name).read_with(cx, |view, _| {
+                assert_eq!(view.locked, at.map(|x| (x, None)), "{name}");
+                assert!(view.stands(), "{name}: {:?}", view.viewport);
+            });
+        }
+        // One that no longer holds the time moves on, without the cursor.
+        doc.update(cx, |doc, _| doc.panels.cards.remove("Late"));
+        feed(cx, "Late", 200.);
+        view(cx, "Late").read_with(cx, |view, _| assert!(view.locked.is_some() && !view.stands()));
+
+        // A click on any of them releases them all.
+        click(cx, "Next");
+        assert_eq!(locks(cx), [None; 4]);
+        view(cx, "Far").read_with(cx, |view, _| assert!(view.newest.is_none()));
+
+        // So does a reset, as by a double click, whose first click locks them.
+        click(cx, "Next");
+        assert!(locks(cx)[..3].iter().all(Option::is_some));
+        let position = view(cx, "Next").read_with(cx, |view, _| view.area.center());
+        act(window, cx, |w, cx| {
+            let event = MouseDownEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 2,
+                ..Default::default()
+            };
+            w.dispatch_event(PlatformInput::MouseDown(event), cx);
+        });
+        assert_eq!(locks(cx), [None; 4]);
     }
 
     #[gpui_kit::test]

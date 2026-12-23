@@ -26,7 +26,7 @@ use gpui_kit::{
 
 use dokime_plots::color::{Color, Theme};
 use dokime_plots::glide::{Glide, Pace};
-use dokime_plots::model::Plot;
+use dokime_plots::model::{Plot, TimeSeries};
 use dokime_plots::raster::Raster;
 use dokime_plots::scene::{self, Align, Cache, Primitive, Rect, Scene};
 use dokime_plots::view::{Hidden, Lag, Range, Viewport};
@@ -36,6 +36,8 @@ pub enum PlotEvent {
     /// None restores the owner's live window.
     WindowChanged(Option<Range>),
     HiddenChanged(Box<Hidden>),
+    /// The time a click locked the cursor at, or its release; for the other plots on this clock.
+    Locked(Option<f64>),
 }
 impl EventEmitter<PlotEvent> for PlotView {}
 
@@ -159,8 +161,9 @@ pub struct PlotView {
     hovered: Option<HitboxId>,
     /// Whether the window had the pointer at this plot's last pointer event.
     window_hovered: bool,
-    /// A cursor a click locked in place, in data coordinates; another click releases it.
-    locked: Option<[f64; 2]>,
+    /// A cursor a click locked in place, in data coordinates; another click releases it. One locked
+    /// in another plot has only a time.
+    locked: Option<(f64, Option<f64>)>,
     /// The newest page while a locked view keeps older samples in `plot`.
     newest: Option<Plot>,
     /// The plot area of the last frame, in window coordinates.
@@ -223,15 +226,17 @@ impl PlotView {
         match (window, &mut self.glide) {
             (Some(span), Some(glide)) => glide.span = span,
             // It still looks after the samples a locked view shows, until that is unlocked.
-            (None, Some(_)) if self.locked.is_some() => {}
+            (None, Some(_)) if self.stands() => {}
             _ => self.glide = self.start(cx),
         }
         cx.notify();
     }
 
-    /// For when the pages that follow hold other traces, which share no samples with these.
+    /// For when the pages that follow hold other traces, which share no samples with these. A locked
+    /// cursor keeps its time, which the other plots show too.
     pub fn restart(&mut self) {
-        self.locked = None;
+        self.locked = self.locked.map(|(x, _)| (x, None));
+        self.viewport.live = None;
         self.newest = None;
         self.glide = None;
     }
@@ -249,17 +254,56 @@ impl PlotView {
             plot.count_on(older);
         }
         let started = self.start(cx);
-        let locked = self.locked.is_some() && !self.viewport.holds_x();
-        self.newest = (locked && self.glide.is_some()).then(|| self.plot.clone());
+        let stands = self.stands();
+        self.newest = (stands && self.glide.is_some()).then(|| self.plot.clone());
+        // On its way to a locked time, no line crosses samples it never received.
+        let apart =
+            |plot: &TimeSeries, older: &TimeSeries| plot.extent_x().zip(older.extent_x()).is_some_and(|(new, old)| new.min > old.max);
         if let (Some(glide), Plot::TimeSeries(plot), Plot::TimeSeries(older)) = (&mut self.glide, &mut self.plot, older)
-            && (started.is_some() || locked)
+            && (started.is_some() || stands)
+            && (stands || self.locked.is_none() || !apart(plot, older))
             && let Some(data) = plot.extent_x()
         {
             glide.arrive(data, now(cx));
-            glide.keep(plot, older, self.viewport.live.filter(|_| locked));
+            glide.keep(plot, older, self.viewport.live.filter(|_| stands));
         } else {
             self.glide = started;
         }
+    }
+
+    /// Whether a live view stands still to show the time its cursor is locked at. One without that
+    /// time, which may have left before the lock, moves on.
+    fn stands(&self) -> bool {
+        let shows = |(x, _)| self.viewport.live.is_some_and(|live| live.contains(x));
+        !self.viewport.holds_x() && self.locked.is_some_and(shows)
+    }
+
+    /// Locks the cursor at the time it was locked at in another plot, or releases it as there.
+    fn lock_with(&mut self, at: Option<f64>, cx: &mut Context<Self>) {
+        match at {
+            Some(x) if self.locked.is_none_or(|(own, _)| own != x) => {
+                self.locked = Some((x, None));
+                // Off screen, the view is still where it was last drawn.
+                if !self.viewport.holds_x()
+                    && !self.stands()
+                    && let Some(glide) = &mut self.glide
+                {
+                    glide.advance(now(cx));
+                    self.viewport.live = Some(glide.range());
+                }
+            }
+            None if self.locked.is_some() => self.unlock(cx),
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    /// Unlocks this plot and those that share its cursor.
+    fn release(&mut self, cx: &mut Context<Self>) {
+        if self.locked.is_some() {
+            cx.emit(PlotEvent::Locked(None));
+        }
+        self.unlock(cx);
     }
 
     /// Lets go of a locked cursor, and resumes on the newest page.
@@ -277,7 +321,7 @@ impl PlotView {
     /// Moves the view with the glide on the shared beat, once that shifts it by a device pixel.
     fn glide(&mut self, bounds: Bounds<Pixels>, beat: Option<f64>, window: &Window, cx: &mut Context<Self>) {
         let beat = beat.or(self.missed.take());
-        if self.locked.is_some() || self.viewport.holds_x() {
+        if self.stands() || self.viewport.holds_x() {
             return;
         }
         if self.building {
@@ -394,7 +438,7 @@ impl PlotView {
     /// Whether the glide has yet to show the newest sample.
     fn moves(&self) -> bool {
         let ahead = |glide: Glide| !glide.rests() || self.viewport.live != Some(glide.range());
-        self.locked.is_none() && !self.viewport.holds_x() && self.glide.is_some_and(ahead)
+        !self.stands() && !self.viewport.holds_x() && self.glide.is_some_and(ahead)
     }
 
     /// Whether the scene shows the cursor where it no longer is.
@@ -411,11 +455,12 @@ impl PlotView {
             f32::from(self.area.left() - bounds.left()) + fraction * f32::from(self.area.size.width)
         };
         let pointer = window.mouse_position();
-        if let Some([x, y]) = self.locked {
-            Some([
-                across(x),
-                f32::from(self.area.top() - bounds.top()) + (1. - self.viewport.y.fraction(y) as f32) * f32::from(self.area.size.height),
-            ])
+        let down = |y| {
+            let fraction = 1. - self.viewport.y.fraction(y) as f32;
+            f32::from(self.area.top() - bounds.top()) + fraction * f32::from(self.area.size.height)
+        };
+        if let Some((x, y)) = self.locked {
+            Some([across(x), y.map_or(0., down)])
         } else if self.hovered.is_some() && !self.left(window) && self.drag.is_none() && bounds.contains(&pointer) {
             Some(position(pointer - bounds.origin))
         } else {
@@ -426,8 +471,11 @@ impl PlotView {
     /// Starts laying out a scene unless the last one still holds.
     fn build(&mut self, bounds: Bounds<Pixels>, window: &Window, cx: &mut Context<Self>) {
         // What the viewer changes while it is locked, by zooming or hiding traces, still fits y anew.
-        let shown = self.prepared.as_ref().map(|(key, _)| key.viewport.hidden);
-        self.viewport.still = shown.filter(|_| self.locked.is_some() && self.viewport.live.is_some() && !self.viewport.holds_x());
+        // A scene on its way is of the view as it was, so this waits for it.
+        if !self.building {
+            let shown = self.prepared.as_ref().map(|(key, _)| (key.viewport.live, key.viewport.hidden));
+            self.viewport.still = shown.filter(|_| self.stands());
+        }
         let linked = self.linked(cx.entity_id(), window, cx);
         let key = SceneKey {
             revision: self.revision,
@@ -551,7 +599,7 @@ impl PlotView {
 
     /// Shows the home view again, without the lock that a double click's first click made.
     fn reset(&mut self, cx: &mut Context<Self>) {
-        self.unlock(cx);
+        self.release(cx);
         let old = self.viewport;
         self.viewport.reset();
         self.report(old, cx);
@@ -690,19 +738,21 @@ impl PlotView {
             area.apply_selection(selection, &mut self.viewport);
             if old.holds_x() && !self.viewport.holds_x() {
                 // The samples it was locked on may be gone by now.
-                self.unlock(cx);
+                self.release(cx);
             }
             self.report(old, cx);
         } else if !drag.pan && drag.button == MouseButton::Left && event.click_count == 1 {
-            // A click without a drag locks the cursor where it is, or releases a locked one. A short
-            // drag that ends off the plot has no place to lock.
+            // A click without a drag locks the cursor where it is, or releases a locked one, in every
+            // plot that shares it. A short drag that ends off the plot has no place to lock.
             if self.locked.is_some() {
-                self.unlock(cx);
+                self.release(cx);
             } else if self.area.contains(&event.position) {
                 let [x, y] = position(event.position);
                 let fx = f64::from((x - area.x) / area.w);
                 let fy = f64::from((y - area.y) / area.h);
-                self.locked = Some([self.viewport.x.at(fx), self.viewport.y.at(1. - fy)]);
+                let x = self.viewport.x.at(fx);
+                self.locked = Some((x, Some(self.viewport.y.at(1. - fy))));
+                cx.emit(PlotEvent::Locked(Some(x)));
             }
         }
         cx.notify();
@@ -1044,7 +1094,7 @@ pub(crate) mod data;
 mod tests {
     use super::*;
     use crate::testing::{act, open};
-    use dokime_plots::{Mode, TimeAxis, TimeSeries, Trace};
+    use dokime_plots::{Mode, TimeAxis, Trace};
     use gpui_kit::{Modifiers, PlatformInput, TestAppContext, WindowHandle, base::Root, test::TestWindowExt};
 
     #[gpui_kit::test]
@@ -1322,14 +1372,14 @@ mod tests {
 
         // A locked cursor keeps its own time.
         let before = times(cx);
-        plots[0].update(cx, |plot, _| plot.locked = Some([5., 5.]));
+        plots[0].update(cx, |plot, _| plot.locked = Some((5., Some(5.))));
         feed(cx, 12);
         frames(cx, 40);
         let later = times(cx);
         assert!(same(later[2], later[1]) && same(later[0], Some(5.)) && later[1] > before[1], "{later:?}");
         plots[0].update(cx, |plot, cx| plot.unlock(cx));
         // Nor does one under the pointer keep the others busy.
-        plots[1].update(cx, |plot, _| plot.locked = Some([5., 5.]));
+        plots[1].update(cx, |plot, _| plot.locked = Some((5., Some(5.))));
         feed(cx, 13);
         rest(cx);
         plots[1].update(cx, |plot, cx| plot.unlock(cx));
@@ -1438,7 +1488,7 @@ mod tests {
         // A locked view stands still, also once the run has ended and its last page is in.
         let y = plot.read_with(cx, |plot, _| plot.viewport().y);
         plot.update(cx, |plot, cx| {
-            plot.locked = Some([35., 35.]);
+            plot.locked = Some((35., Some(35.)));
             plot.set_plot(page(90), cx);
         });
         frames(cx, 200);
@@ -1458,7 +1508,7 @@ mod tests {
             plot.set_plot(page(39), cx);
         });
         frames(cx, 200);
-        plot.update(cx, |plot, _| plot.locked = Some([35., 35.]));
+        plot.update(cx, |plot, _| plot.locked = Some((35., Some(35.))));
         plot.update(cx, |plot, cx| {
             plot.set_plot(page(40), cx);
             plot.set_window(None, cx);
@@ -1485,7 +1535,7 @@ mod tests {
                 page
             };
             plot.set_plot(from(page(41), 31.), cx);
-            plot.locked = Some([35., 35.]);
+            plot.locked = Some((35., Some(35.)));
             plot.set_plot(from(page(60), 50.), cx);
             plot.unlock(cx);
             let Plot::TimeSeries(data) = &plot.plot else { unreachable!() };
