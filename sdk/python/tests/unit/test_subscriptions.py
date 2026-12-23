@@ -22,10 +22,11 @@ from harmos import OperationError, plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import ChildResponse, Request
 from harmos._generated.proto.plugin.v1.subscriptions_pb2 import SubscriptionsSubscribeRequest, SubscriptionsSubscribeResponse
 
-# Local Imports
-from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk import Gap, Plugin, StreamRow, Suite, templates
 from dokime_sdk._generated.host import HostOperation, host_requirement
+
+# Local Imports
+from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk.operations import Context
 from dokime_sdk.templates import Field, Stream, TestTemplate, stream
 

@@ -16,12 +16,13 @@ from harmos import OperationPolicy, plugin
 from harmos._generated.proto.host.v1.time_pb2 import TimeGetResponse
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
-# Local Imports
-from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk import Plugin, Suite, _logs
 from dokime_sdk._generated.proto.host.v1.evidence.logs_pb2 import LogsAppendRequest, LogsAppendResponse
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendRequest, RecordsAppendResponse
 from dokime_sdk._generated.proto.model.v1.evidence_pb2 import SEVERITY_FAILURE, SEVERITY_INFO, SEVERITY_WARNING
+
+# Local Imports
+from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk.templates import Field, Record, TestTemplate
 from dokime_sdk.templates._context import Context
 

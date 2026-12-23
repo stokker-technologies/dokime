@@ -21,9 +21,10 @@ from unittest.mock import AsyncMock, patch
 from harmos import plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
+from dokime_sdk import Plugin, Suite
+
 # Local Imports
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
-from dokime_sdk import Plugin, Suite
 from dokime_sdk.operations import Context
 from dokime_sdk.templates import Context as TemplateContext
 from dokime_sdk.templates import Document, Field, Observer, Section, Stream, TestTemplate, TimeSeries, stream

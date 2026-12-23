@@ -31,9 +31,9 @@ from dokime_sdk._generated.proto.model.v1.metadata_pb2 import Metadata
 from dokime_sdk._generated.proto.model.v1.plots_pb2 import PLOT_KIND_HEAT_STRIP, REDUCTION_LAST
 from dokime_sdk.operations import Model, OperationPolicy, Request, RetryPolicy, Visibility, operation
 from dokime_sdk.templates import (
+    Case,
     Document,
     Field,
-    Case,
     Observer,
     Parameter,
     Parameters,

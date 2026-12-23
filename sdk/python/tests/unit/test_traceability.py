@@ -14,9 +14,9 @@ from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
 # Local Imports
 import dokime_sdk.templates
-from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk import Plugin, Suite, TraceabilityEntry
 from dokime_sdk._generated.proto.host.v1.evidence.traceability_pb2 import TraceabilityGetResponse, TraceabilitySetResponse
+from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk._generated.proto.model.v1.traceability_pb2 import TraceabilityContribution
 from dokime_sdk._generated.proto.plugin.v1.traceability_pb2 import TraceabilityReadRequest, TraceabilityReadResponse
 from dokime_sdk.operations import Context

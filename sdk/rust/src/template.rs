@@ -54,13 +54,15 @@ use dokime_protocol::plugin::{
 
 /* === Type Aliases === */
 
+type Materialize = dyn Fn(&HashMap<String, Value>) -> Result<Case> + Send + Sync;
+
 /* === Structs === */
 
 /// Builds a case from its parameter values, as in `Materializer::new(|parameters: SweepParameters| Ok(Case { .. }))`.
 ///
 /// It runs when a case is created and again when the case runs, so it depends on nothing but the parameters.
 #[derive(Clone)]
-pub struct Materializer(Arc<dyn Fn(&HashMap<String, Value>) -> Result<Case> + Send + Sync>);
+pub struct Materializer(Arc<Materialize>);
 
 /// What one case runs, composed with `..Case::default()`; a part left out stays as the template declares it.
 #[derive(Default)]

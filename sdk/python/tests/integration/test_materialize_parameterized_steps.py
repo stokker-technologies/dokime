@@ -29,9 +29,9 @@ import dokime_sdk.templates
 from dokime_sdk import Client, Plugin, ResultStatus, Suite
 from dokime_sdk.operations import OperationError, OperationPolicy, RetryPolicy
 from dokime_sdk.templates import (
+    Case,
     Context,
     Field,
-    Case,
     Observer,
     Parameter,
     Parameters,
