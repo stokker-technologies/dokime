@@ -94,13 +94,7 @@ Note create_note(const shared_ptr<ClientState> &client, const string &cycle, con
   options.request_id = mutation_identity(move(request_id));
   options.context = client->context();
   const auto result = client->transport->evidence.notes.create(owner, writable, options);
-  const auto &value = result.note();
-  Note note{value.note_id(), value.message(), {}, instant(value.created_at()), value.scope().cycle_id(), {}};
-  if (value.has_author())
-    note.author = value.author();
-  if (!value.scope().execution_id().empty())
-    note.execution = value.scope().execution_id();
-  return note;
+  return note_value(result.note());
 }
 shared_ptr<grpc::ClientContext> ClientState::context() const {
   lock_guard lock(contexts_mutex);

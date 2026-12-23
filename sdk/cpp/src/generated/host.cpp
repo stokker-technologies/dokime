@@ -109,7 +109,6 @@ using ::harmos::FileMetadata;
 using ::harmos::FileReference;
 using ::harmos::InstanceState;
 using ::harmos::Receipt;
-using ::harmos::Source;
 using ::harmos::Upload;
 using ::harmos::host::v1::InvocationsCancelRequest;
 using ::harmos::host::v1::InvocationsCancelResponse;
@@ -324,7 +323,7 @@ HostInvocationsWatch HostInvocationsResource::watch(const uint64_t &instance, si
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
-uint64_t HostFilesFollowsResource::open(const Source &source, HostFilesFollowsOpenOptions options) {
+uint64_t HostFilesFollowsResource::open(const ::harmos::Source &source, HostFilesFollowsOpenOptions options) {
   FollowsOpenRequest request;
   *request.mutable_source() = source;
   auto operation = Operation<FollowsOpenRequest, FollowsOpenResponse>("dokime.host.v1.files.Follows/Open", VISIBILITY_PUBLIC);
@@ -345,7 +344,7 @@ vector<FollowedChunk> HostFilesFollowsResource::read(const uint64_t &follow_id, 
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
-::dokime::plugin::CapturesCopyResponse HostFilesCapturesResource::copy(const Source &source, const string &output,
+::dokime::plugin::CapturesCopyResponse HostFilesCapturesResource::copy(const ::harmos::Source &source, const string &output,
                                                                        HostFilesCapturesCopyOptions options) {
   CapturesCopyRequest request;
   *request.mutable_source() = source;
@@ -354,7 +353,7 @@ vector<FollowedChunk> HostFilesFollowsResource::read(const uint64_t &follow_id, 
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
-uint64_t HostFilesCapturesResource::stream(const Source &source, const string &output, const uint32_t &interval_ms,
+uint64_t HostFilesCapturesResource::stream(const ::harmos::Source &source, const string &output, const uint32_t &interval_ms,
                                            HostFilesCapturesStreamOptions options) {
   CapturesStreamRequest request;
   *request.mutable_source() = source;
@@ -364,7 +363,7 @@ uint64_t HostFilesCapturesResource::stream(const Source &source, const string &o
   auto response = context.operation(operation, request, options.policy).get();
   return response.capture_id();
 }
-uint64_t HostFilesCapturesResource::mirror(const Source &source, const string &output, const uint32_t &interval_ms,
+uint64_t HostFilesCapturesResource::mirror(const ::harmos::Source &source, const string &output, const uint32_t &interval_ms,
                                            HostFilesCapturesMirrorOptions options) {
   CapturesMirrorRequest request;
   *request.mutable_source() = source;

@@ -12,6 +12,8 @@
 #include "dokime/templates/context.hpp"
 #include "dokime/detail/transfers.hpp"
 #include "inputs.hpp"
+#include <cmath>
+#include <limits>
 
 using std::invalid_argument;
 using std::lock_guard;
@@ -94,6 +96,72 @@ Artifact Context::artifact(const string &name, const ArtifactContent &content, c
   attach.caption = options.caption;
   const auto result = resources.content.artifacts.create(file, name, options.mime, attach);
   return dokime::detail::artifact_value(result.artifact());
+}
+Note Context::note(const string &text) {
+  // Without an Owner, the Note Belongs to the Calling Plugin's Own Execution.
+  NoteWritable value;
+  value.set_message(text);
+  HostEvidenceNotesCreateOptions options;
+  options.request_id = dokime::detail::mutation_identity({});
+  return dokime::detail::note_value(host().evidence.notes.create({}, value, options).note());
+}
+Source::Source(harmos::Source message, const FileSelection &files, const optional<operations::Secret> &secret) : message_(move(message)) {
+  message_.mutable_include()->Assign(files.include.begin(), files.include.end());
+  message_.mutable_exclude()->Assign(files.exclude.begin(), files.exclude.end());
+  message_.set_newest(files.newest);
+  if (secret)
+    message_.set_secret(secret->identifier);
+}
+Source Source::plugin(const string &path, const FileSelection &files) {
+  harmos::Source message;
+  message.set_plugin(path);
+  return {move(message), files, {}};
+}
+Source Source::host(const string &path, const FileSelection &files) {
+  harmos::Source message;
+  message.set_host(path);
+  return {move(message), files, {}};
+}
+Source Source::ftp(const string &url, const FileSelection &files, const optional<operations::Secret> &secret) {
+  harmos::Source message;
+  message.set_ftp(url);
+  return {move(message), files, secret};
+}
+Source Source::ssh(const string &host, const string &path, const FileSelection &files, const optional<operations::Secret> &secret) {
+  harmos::Source message;
+  message.mutable_ssh()->set_host(host);
+  message.mutable_ssh()->set_path(path);
+  return {move(message), files, secret};
+}
+CaptureResult Context::copy(const Source &source, const string &output) {
+  const auto reply = host().files.captures.copy(source.message(), output);
+  return {{reply.artifacts().begin(), reply.artifacts().end()}, {reply.gaps().begin(), reply.gaps().end()}};
+}
+Capture Context::stream(const Source &source, const string &output, const CaptureOptions &options) {
+  return Capture(host().files.captures.stream(source.message(), output, interval_ms(output, options)));
+}
+Capture Context::mirror(const Source &source, const string &output, const CaptureOptions &options) {
+  return Capture(host().files.captures.mirror(source.message(), output, interval_ms(output, options)));
+}
+CaptureResult Capture::stop(Context &context) const {
+  const auto reply = context.host().files.captures.stop(identifier_);
+  return {{reply.artifacts().begin(), reply.artifacts().end()}, {reply.gaps().begin(), reply.gaps().end()}};
+}
+std::uint32_t Context::interval_ms(const string &output, const CaptureOptions &options) {
+  auto interval = options.interval;
+  if (!options.interval_setting.empty()) {
+    const auto settings = host().plugins.settings.list();
+    const auto &values = settings.value().values();
+    const auto value = values.find(options.interval_setting);
+    if (value == values.end() || !value->second.has_duration())
+      throw invalid_argument("Read Setting " + options.interval_setting + ": Configure a Duration in the Plugin Settings");
+    const auto &saved = value->second.duration();
+    interval = std::chrono::seconds(saved.seconds()) + std::chrono::duration<double, std::nano>(saved.nanos());
+  }
+  const auto milliseconds = std::round(interval.count() * 1000);
+  if (!(milliseconds >= 1 && milliseconds <= std::numeric_limits<std::uint32_t>::max()))
+    throw invalid_argument("Start Capture " + output + ": Give an Interval From 1 ms to 49 Days");
+  return static_cast<std::uint32_t>(milliseconds);
 }
 Environment Context::environment() {
   const auto result = host().backend.environment();

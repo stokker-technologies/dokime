@@ -320,8 +320,7 @@ public sealed class Client : IAsyncDisposable
     var owner = execution is null ? new AnnotationOwner { Owner = new AnnotationOwnerOwner { CycleId = cycle } }
       : new AnnotationOwner { Owner = new AnnotationOwnerOwner { Execution = new ExecutionNoteOwner { CycleId = cycle, ExecutionId = execution } } };
     var reply = await Transport.Evidence.Notes.Create(owner, new NoteWritable { Message = text }, Identity(requestId), Options(cancellationToken));
-    var note = reply.Note;
-    return new Note(note.NoteId, note.Message, note.HasAuthor ? note.Author : null, note.CreatedAt.ToDateTimeOffset(), note.Scope.CycleId, string.IsNullOrEmpty(note.Scope.ExecutionId) ? null : note.Scope.ExecutionId);
+    return Note.FromWire(reply.Note);
   }
 
   internal async Task<Artifact> ArtifactAsync(ArtifactScope scope, string name, ArtifactContent content, string mime, string caption, string? requestId, CancellationToken cancellationToken)
@@ -346,7 +345,11 @@ public sealed record Outcome(ResultStatus Status, string Attribution, string Rea
     _ => throw new InvalidDataException("Seal Execution: Request a Stable Outcome from the Host")
   };
 }
-public sealed record Note(string Identifier, string Text, string? Author, DateTimeOffset CreatedAt, string Cycle, string? Execution);
+public sealed record Note(string Identifier, string Text, string? Author, DateTimeOffset CreatedAt, string Cycle, string? Execution)
+{
+  internal static Note FromWire(Dokime.Clients.EvidenceResources.OperatorNote note) => new(note.NoteId, note.Message, note.HasAuthor ? note.Author : null,
+    note.CreatedAt.ToDateTimeOffset(), note.Scope.CycleId, string.IsNullOrEmpty(note.Scope.ExecutionId) ? null : note.Scope.ExecutionId);
+}
 /// <summary>One field of a form; the value is what it opened with, null while it is blank.</summary>
 public sealed record PromptField(string Name, string Label, string Unit, object? Value, IReadOnlyList<object?> Choices, bool Required)
 {
