@@ -25,6 +25,7 @@ pub mod client;
 mod columns;
 mod configuration;
 mod context;
+mod fields;
 mod follow;
 mod inputs;
 pub mod operations;

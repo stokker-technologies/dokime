@@ -27,7 +27,7 @@ use dokime::documents::{Document, Records, Section, Summary, Tile};
 use dokime::operations;
 use dokime::plugin::{Criterion, Handler, ObserverType, Prompt, Schedule, Step, Template, TemplateParameters, Window, WindowObserver};
 use dokime::templates::Context;
-use dokime::{Aggregate, Error, PromptAction, PromptArchetype, Record, Result, Value, value};
+use dokime::{Aggregate, Error, PromptAction, PromptArchetype, Record, Result};
 
 /* === Constants === */
 
@@ -185,12 +185,9 @@ async fn confirmation(ctx: &Context) -> Result<()> {
     Ok(())
 }
 async fn exact(ctx: &Context) -> Result<bool> {
-    let Some(statistics) = ctx.statistics(MeterRegister::energy_register()).read().await? else {
-        return Ok(false);
-    };
-    let exact = |value: Option<Value>| matches!(value.and_then(|value| value.kind), Some(value::Kind::UnsignedInteger(REGISTER)));
+    let register = ctx.statistics(MeterRegister::energy_register()).read().await?;
     let confirmed = ctx.records(Confirmation::record()).last_or_none().await?.is_some_and(|record| record.accepted);
-    Ok(statistics.count > 0 && exact(statistics.min) && exact(statistics.max) && confirmed)
+    Ok(register.min == REGISTER && register.max == REGISTER && confirmed)
 }
 async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.get::<Bench>()?.stop();

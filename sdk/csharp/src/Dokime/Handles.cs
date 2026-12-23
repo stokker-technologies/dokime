@@ -340,7 +340,6 @@ internal static class MutationIdentity
 
 internal static class Scalars
 {
-  internal static object? Optional(Value? value) => value is null ? null : Decode(value);
   internal static Value Encode(object? value) => value switch
   {
     null => new() { Null = new Null() },

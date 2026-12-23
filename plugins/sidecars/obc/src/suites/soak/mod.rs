@@ -31,7 +31,7 @@ use dokime::plugin::{
     Criterion, Handler, Observer, ObserverType, Schedule, Step, Suite, Template, TemplateParameters, TextObserver, Window, WindowObserver,
 };
 use dokime::templates::{Context, Source};
-use dokime::{Error, Named, Record, Result, Row, Severity};
+use dokime::{Error, Named, Record, Result, Row, Severity, Stream};
 
 /* === Constants === */
 
@@ -357,8 +357,7 @@ async fn track(ctx: &Context) -> Result<()> {
 }
 
 async fn recorded(ctx: &Context) -> Result<bool> {
-    let statistics = ctx.statistics(SoakDistance::meters()).step(track).read().await?;
-    Ok(statistics.is_some_and(|statistics| statistics.count > 0))
+    Ok(ctx.samples(SoakDistance::stream()).step(track).count().await? > 0)
 }
 
 fn log_path(root: &Path, index: u64) -> PathBuf {

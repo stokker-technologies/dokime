@@ -24,7 +24,7 @@ public sealed class Filter
 /// <summary>A value read from each row, or computed from several; comparing it builds a <see cref="Filter"/>.</summary>
 /// <remarks>Arithmetic combines expressions row by row; an aggregate operand is one value over the whole run, so
 /// <c>voltage - voltage.Median()</c> plots each sample's deviation from the run's median.</remarks>
-public sealed class Expression
+public class Expression
 {
   internal Expression(DataExpression message, string title = "")
   {
@@ -133,4 +133,13 @@ public sealed class Expression
       Operator = op,
       Value = Scalars.Encode(value)
     });
+}
+
+/// <summary>One declared field, as <c>Rail.Field(row => row.Voltage)</c> reads it; <typeparamref name="T"/> is the type of a value it holds.</summary>
+/// <remarks>Anything computed from it is a plain <see cref="Expression"/>.</remarks>
+public sealed class FieldExpression<T> : Expression
+{
+  internal FieldExpression(Expression field) : base(field.Message, field.Title)
+  {
+  }
 }

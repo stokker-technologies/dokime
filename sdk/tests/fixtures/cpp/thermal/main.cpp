@@ -152,8 +152,7 @@ public:
   bool within_limit(Context &ctx) {
     const auto statistics = ctx.statistics<&CycleTestTemplate::hold>(Temperature::field(&Temperature::celsius));
     const auto door = ctx.records<Door, &CycleTestTemplate::hold>().last();
-    const bool has_samples = statistics.count() > 0 && statistics.has_max() && statistics.max().has_number();
-    return has_samples && statistics.max().number() <= parameters.limit && door.closed;
+    return statistics.max <= parameters.limit && ctx.samples<RampProfile>().count() == 3 && door.closed;
   }
   void cleanup(Context &ctx) {
     ctx.log("Cleaned Up");

@@ -33,7 +33,7 @@ use dokime::Error;
 use dokime::operations;
 use dokime::plugin::Suite;
 use dokime::templates::{Context, TraceabilitySetOptions};
-use dokime::{Result, Value};
+use dokime::{Result, Stream, Value};
 
 /* === Constants === */
 
@@ -119,8 +119,7 @@ pub fn captures(ctx: &operations::Context) -> bool {
 
 /// The Captured Charger Samples, From Saved Evidence.
 pub async fn sample_count(ctx: &Context) -> Result<u64> {
-    let statistics = ctx.statistics(Measurement::voltage_v()).read().await?;
-    Ok(statistics.map_or(0, |statistics| statistics.count))
+    ctx.samples(Measurement::stream()).count().await
 }
 
 /// Upload Bytes Into This Execution's Scope and Attach Them as a Named Artifact.

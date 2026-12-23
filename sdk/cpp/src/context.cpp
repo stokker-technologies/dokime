@@ -18,6 +18,7 @@ using std::lock_guard;
 using std::make_shared;
 using std::move;
 using std::optional;
+using std::runtime_error;
 using std::shared_ptr;
 using std::string;
 using std::unordered_map;
@@ -173,13 +174,22 @@ void Context::document(const documents::Card &part, string section) {
   plugin_->names.qualify(*options.card);
   host().documents.append_parts(execution(), section, move(options));
 }
+string Context::stored_stream(const string &identifier) const {
+  const auto known = plugin_->names.streams.find(identifier);
+  return known == plugin_->names.streams.end() ? identifier : known->second;
+}
 Statistics Context::statistics_of(const documents::Expression &field, const string &step) {
   if (!field.message.has_stream())
     throw invalid_argument("Read Statistics: Pass a Stream's Field as Declared, Such as Rail::field(&Rail::voltage)");
   const auto &stream = field.message.stream();
-  const auto known = plugin_->names.streams.find(stream.identifier());
-  const auto &identity = known == plugin_->names.streams.end() ? stream.identifier() : known->second;
-  return host().evidence.statistics(identity, {}, {}, {}, stream.field(), step).statistics();
+  auto read = host().evidence.statistics(stored_stream(stream.identifier()), {}, {}, {}, stream.field(), step).statistics();
+  if (read.count() == 0)
+    throw runtime_error("Read Statistics: " + stream.identifier() + "." + stream.field() + " Has No Values" +
+                        (step.empty() ? "" : " in Step " + step) + "; Ask samples().count() First Whether There Are Any");
+  return read;
+}
+std::uint64_t Context::SamplesSelection::count() const {
+  return context_.host().evidence.samples.count(context_.execution(), stream_, step_);
 }
 void Context::append_samples(const AnyStream &stream, size_t count, const SampleTimes &times,
                              const std::function<const void *(size_t)> &row) {

@@ -136,9 +136,7 @@ public sealed class CycleTestTemplate : TestTemplate<CycleParameters>
   {
     var statistics = await context.StatisticsAsync(Temperature.Field(row => row.Celsius), step: Hold);
     var record = await context.Records<Door>(step: Hold).LastAsync();
-    var withinLimit = statistics.Count > 0 && statistics.Max is double maximum
-      && maximum <= Parameters.Limit;
-    return withinLimit && record.Closed;
+    return statistics.Max <= Parameters.Limit && await context.Samples<RampProfile>().CountAsync() == 3 && record.Closed;
   }
 
   public override Task CleanupAsync(Context context, CancellationToken cancellationToken = default) =>

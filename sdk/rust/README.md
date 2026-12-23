@@ -238,6 +238,18 @@ A long call is sent in parts, so one that is cut short keeps the samples already
 retried step adds its samples after those of the failed attempt.
 A run that ends without a row in such a stream logs a warning that names it.
 
+Steps and criteria read a stream back as numbers of the field's own type:
+
+```rust,ignore
+let voltage = ctx.statistics(Rail::voltage()).step(hold).read().await?;
+let settled = voltage.max <= 12.6 && voltage.stddev < 0.05;
+```
+
+`min`, `max`, `first` and `last` have the field's type and `sum` is `i128` for whole numbers, so they
+stay exact at any size; the mean, the deviation, the median and the percentiles are `f64`. A field
+without values is refused; `ctx.samples(Rail::stream()).count().await?` answers whether there are any.
+Anything calculated from a field is a `DataExpression` and has no statistics.
+
 Each sampling period starts a fresh instance from `Default` and calls `close` when sampling stops.
 `INTERVAL_SETTING` names a plugin duration setting that gives the interval. A failed sample stays a
 hole in every stream, the execution gets a note when the observer fails and when it recovers, and

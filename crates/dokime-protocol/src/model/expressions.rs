@@ -116,22 +116,24 @@ impl FieldReference {
 }
 
 impl DataExpression {
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
+    pub fn label(&self, label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            kind: self.kind.clone(),
+        }
     }
 
-    pub fn detail(self, field: impl Into<String>) -> Self {
+    pub fn detail(&self, field: impl Into<String>) -> Self {
         self.transform(transform_expression::Kind::Detail(field.into()))
     }
 
-    pub fn time_between(self, record: impl Into<RecordName>) -> Self {
+    pub fn time_between(&self, record: impl Into<RecordName>) -> Self {
         self.transform(transform_expression::Kind::TimeBetween(record.into().0))
     }
 
     /// The value held when each record was written, as in `Rail::voltage().at(LoadPoint::record(), None)`; a record
     /// whose held value is older than `within` is left out.
-    pub fn at(self, record: impl Into<RecordName>, within: impl Into<Option<Duration>>) -> Self {
+    pub fn at(&self, record: impl Into<RecordName>, within: impl Into<Option<Duration>>) -> Self {
         self.transform(transform_expression::Kind::At(AtExpression {
             record_type: record.into().0,
             within_s: within.into().map(|within| within.as_secs_f64()),
@@ -139,41 +141,41 @@ impl DataExpression {
     }
 
     /// A filter keeping the rows whose value equals this one, as in `LinkChange::event().eq("connected")`.
-    pub fn eq(self, value: impl Into<value::Kind>) -> DocumentFilter {
+    pub fn eq(&self, value: impl Into<value::Kind>) -> DocumentFilter {
         self.filter(FilterOperator::Eq, Some(value.into()))
     }
 
-    pub fn ne(self, value: impl Into<value::Kind>) -> DocumentFilter {
+    pub fn ne(&self, value: impl Into<value::Kind>) -> DocumentFilter {
         self.filter(FilterOperator::Ne, Some(value.into()))
     }
 
-    pub fn gt(self, value: impl Into<value::Kind>) -> DocumentFilter {
+    pub fn gt(&self, value: impl Into<value::Kind>) -> DocumentFilter {
         self.filter(FilterOperator::Gt, Some(value.into()))
     }
 
-    pub fn ge(self, value: impl Into<value::Kind>) -> DocumentFilter {
+    pub fn ge(&self, value: impl Into<value::Kind>) -> DocumentFilter {
         self.filter(FilterOperator::Ge, Some(value.into()))
     }
 
-    pub fn lt(self, value: impl Into<value::Kind>) -> DocumentFilter {
+    pub fn lt(&self, value: impl Into<value::Kind>) -> DocumentFilter {
         self.filter(FilterOperator::Lt, Some(value.into()))
     }
 
-    pub fn le(self, value: impl Into<value::Kind>) -> DocumentFilter {
+    pub fn le(&self, value: impl Into<value::Kind>) -> DocumentFilter {
         self.filter(FilterOperator::Le, Some(value.into()))
     }
 
-    pub fn contains(self, value: impl Into<value::Kind>) -> DocumentFilter {
+    pub fn contains(&self, value: impl Into<value::Kind>) -> DocumentFilter {
         self.filter(FilterOperator::Contains, Some(value.into()))
     }
 
-    pub fn exists(self) -> DocumentFilter {
+    pub fn exists(&self) -> DocumentFilter {
         self.filter(FilterOperator::Exists, None)
     }
 
-    fn filter(self, operator: FilterOperator, value: Option<value::Kind>) -> DocumentFilter {
+    fn filter(&self, operator: FilterOperator, value: Option<value::Kind>) -> DocumentFilter {
         DocumentFilter {
-            expression: Some(self),
+            expression: Some(self.clone()),
             operator: operator as i32,
             value: value.map(|kind| Value { kind: Some(kind) }),
         }
@@ -286,22 +288,22 @@ impl DataExpression {
         }
     }
 
-    pub fn per_case(self) -> Self {
+    pub fn per_case(&self) -> Self {
         self.transform(transform_expression::Kind::PerCase(true))
     }
 
-    pub fn aggregate(self, kind: Aggregate) -> Self {
+    pub fn aggregate(&self, kind: Aggregate) -> Self {
         self.aggregate_with_percentile(kind, 0.0)
     }
 
-    pub fn percentile(self, rank: f64) -> Self {
+    pub fn percentile(&self, rank: f64) -> Self {
         self.aggregate_with_percentile(Aggregate::Percentile, rank)
     }
 
-    fn aggregate_with_percentile(self, kind: Aggregate, percentile: f64) -> Self {
+    fn aggregate_with_percentile(&self, kind: Aggregate, percentile: f64) -> Self {
         let label = self.label.clone();
         let aggregate = AggregateExpression {
-            input: Some(Box::new(self)),
+            input: Some(Box::new(self.clone())),
             kind: kind as i32,
             percentile,
         };
@@ -311,10 +313,10 @@ impl DataExpression {
         }
     }
 
-    fn transform(self, kind: transform_expression::Kind) -> Self {
+    fn transform(&self, kind: transform_expression::Kind) -> Self {
         let label = self.label.clone();
         let transform = TransformExpression {
-            input: Some(Box::new(self)),
+            input: Some(Box::new(self.clone())),
             kind: Some(kind),
         };
         Self {
@@ -323,43 +325,43 @@ impl DataExpression {
         }
     }
 
-    pub fn count(self) -> Self {
+    pub fn count(&self) -> Self {
         self.aggregate(Aggregate::Count)
     }
 
-    pub fn sum(self) -> Self {
+    pub fn sum(&self) -> Self {
         self.aggregate(Aggregate::Sum)
     }
 
-    pub fn min(self) -> Self {
+    pub fn min(&self) -> Self {
         self.aggregate(Aggregate::Min)
     }
 
-    pub fn max(self) -> Self {
+    pub fn max(&self) -> Self {
         self.aggregate(Aggregate::Max)
     }
 
-    pub fn mean(self) -> Self {
+    pub fn mean(&self) -> Self {
         self.aggregate(Aggregate::Mean)
     }
 
-    pub fn std(self) -> Self {
+    pub fn std(&self) -> Self {
         self.aggregate(Aggregate::Stddev)
     }
 
-    pub fn median(self) -> Self {
+    pub fn median(&self) -> Self {
         self.aggregate(Aggregate::Median)
     }
 
-    pub fn rms(self) -> Self {
+    pub fn rms(&self) -> Self {
         self.aggregate(Aggregate::Rms)
     }
 
-    pub fn first(self) -> Self {
+    pub fn first(&self) -> Self {
         self.aggregate(Aggregate::First)
     }
 
-    pub fn last(self) -> Self {
+    pub fn last(&self) -> Self {
         self.aggregate(Aggregate::Last)
     }
 

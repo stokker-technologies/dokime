@@ -157,7 +157,11 @@ class PromptAnswer:
 
 @dataclass(frozen=True)
 class Statistics[T]:
-    """One Field's Values Summarized; T Is the Field's Own Type, So a Whole Number Stays Exact at Any Size."""
+    """One Field's Values Summarized; T Is the Field's Own Type, So a Whole Number Stays Exact at Any Size.
+
+    `median` and the percentiles are exact when a step is named; over a whole run that is still open they are
+    estimates within one histogram bin.
+    """
 
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 

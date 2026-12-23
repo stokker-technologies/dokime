@@ -749,6 +749,7 @@ Plugin &Plugin::context_operations() {
   registrar.add(HostOperation::EvidenceRecordsAppend);
   registrar.add(HostOperation::EvidenceRecordsList);
   registrar.add(HostOperation::EvidenceSamplesAppend);
+  registrar.add(HostOperation::EvidenceSamplesCount);
   registrar.add(HostOperation::EvidenceStatistics);
   registrar.add(HostOperation::ExecutionsProgressGet);
   registrar.add(HostOperation::ExecutionsProgressSet);

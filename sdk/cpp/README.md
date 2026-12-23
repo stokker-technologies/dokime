@@ -279,7 +279,11 @@ transfer implementation.
 `ctx.record` returns the acknowledged ordinal. `ctx.records<Confirmation>().last()`
 refuses an empty selection; `count()` reports the population. Name a step, as in
 `ctx.records<Confirmation, &ConfirmationTestTemplate::confirm>()`, to read only what it wrote.
-`ctx.statistics(Rail::field(&Rail::voltage))` summarizes a captured field, and takes a step the same way.
+`ctx.statistics(Rail::field(&Rail::voltage))` summarizes a declared field, and takes a step the same way.
+Its `min`, `max`, `first` and `last` have the field's own type, so a `std::uint64_t` counter stays exact;
+the mean, deviation, median and percentiles are `double`, and `sum()` is 64 bits wide and throws
+`std::overflow_error` past that. A field without values is refused; `ctx.samples<Rail>().count()` answers
+whether there are any. Anything calculated from a field has no statistics.
 
 A case runs every declared step and criterion in order. When the parameters decide what runs,
 give the template a `materialize()` that returns the `Case`; whatever it leaves out stays as declared:

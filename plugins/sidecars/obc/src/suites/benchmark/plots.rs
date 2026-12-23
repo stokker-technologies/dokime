@@ -248,7 +248,7 @@ pub fn document() -> Document {
         description: "RMS voltage as a step line per charging phase, thinned to 500 displayed points.".into(),
         y: vec![Trace::from(Measurement::voltage_rms_v())],
         style: PlotStyle::Step,
-        series_by: Some(Measurement::phase()),
+        series_by: Some(Measurement::phase().into()),
         display_points: Some(500),
         ..Default::default()
     };
@@ -313,10 +313,10 @@ pub fn document() -> Document {
         label: "Signal Correlation".into(),
         identifier: format!("{TEMPLATE}.signal_correlation"),
         description: "Instantaneous current against voltage per charging phase, with a one-sigma interval.".into(),
-        x: Some(Measurement::voltage_v()),
+        x: Some(Measurement::voltage_v().into()),
         y: vec![Trace::from(Measurement::current_a())],
         style: PlotStyle::Points,
-        series_by: Some(Measurement::phase()),
+        series_by: Some(Measurement::phase().into()),
         interval: Some(XyInterval::Sigma),
         ..Default::default()
     };
@@ -324,9 +324,9 @@ pub fn document() -> Document {
         label: "Conversion".into(),
         identifier: format!("{TEMPLATE}.conversion"),
         description: "DC output power against AC input power, coloured by elapsed time.".into(),
-        x: Some(Measurement::input_power_w()),
+        x: Some(Measurement::input_power_w().into()),
         y: vec![Trace {
-            color: Some(Measurement::elapsed_s()),
+            color: Some(Measurement::elapsed_s().into()),
             color_scale: ColorScale::Viridis,
             ..Trace::from(dc_power.clone())
         }],
@@ -339,7 +339,7 @@ pub fn document() -> Document {
         label: "Electrical Trajectory".into(),
         identifier: format!("{TEMPLATE}.trajectory"),
         description: "The path the instantaneous voltage and current trace through each AC cycle.".into(),
-        x: Some(Measurement::voltage_v()),
+        x: Some(Measurement::voltage_v().into()),
         y: vec![Trace::from(Measurement::current_a())],
         columns: Some(6),
         ..Default::default()
@@ -348,9 +348,9 @@ pub fn document() -> Document {
         label: "Trajectory by Phase".into(),
         identifier: format!("{TEMPLATE}.phase_trajectory"),
         description: "RMS current against RMS voltage per charging phase, with a band around the current limit.".into(),
-        x: Some(Measurement::voltage_rms_v()),
+        x: Some(Measurement::voltage_rms_v().into()),
         y: vec![Trace::from(Measurement::current_rms_a())],
-        series_by: Some(Measurement::phase()),
+        series_by: Some(Measurement::phase().into()),
         style: PlotStyle::LinePoints,
         columns: Some(6),
         reference_bands: vec![ReferenceBand {
@@ -372,9 +372,9 @@ pub fn document() -> Document {
         label: "Input Power Map".into(),
         identifier: format!("{TEMPLATE}.power_map"),
         description: "Mean AC input power over the voltage and current plane, drawn as bands.".into(),
-        x: Some(Measurement::voltage_v()),
+        x: Some(Measurement::voltage_v().into()),
         y: vec![Trace {
-            z: Some(Measurement::input_power_w()),
+            z: Some(Measurement::input_power_w().into()),
             ..Trace::from(Measurement::current_a())
         }],
         unit: "W".into(),
@@ -387,7 +387,7 @@ pub fn document() -> Document {
         label: "Peak DC Output Map".into(),
         identifier: format!("{TEMPLATE}.dc_map"),
         description: "Peak DC output power over the RMS voltage and current plane, drawn as cells.".into(),
-        x: Some(Measurement::voltage_rms_v()),
+        x: Some(Measurement::voltage_rms_v().into()),
         y: vec![Trace {
             z: Some(dc_power),
             color_scale: ColorScale::Inferno,
@@ -404,8 +404,8 @@ pub fn document() -> Document {
         identifier: format!("{TEMPLATE}.latest_rise"),
         description: "Latest temperature rise of each sensor, one strip per module.".into(),
         y: vec![Trace::from(Survey::rise_k())],
-        cells: Some(Survey::sensor()),
-        facet: Some(Survey::module()),
+        cells: Some(Survey::sensor().into()),
+        facet: Some(Survey::module().into()),
         columns: Some(6),
         ..Default::default()
     };
@@ -417,15 +417,15 @@ pub fn document() -> Document {
             color_scale: ColorScale::Cividis,
             ..Trace::from(Survey::rise_k())
         }],
-        cells: Some(Survey::module()),
+        cells: Some(Survey::module().into()),
         reduction: Some(Reduction::Max),
         columns: Some(6),
         ..Default::default()
     };
     let channels = Grid {
-        row: Some(Survey::module()),
-        column: Some(Survey::sensor()),
-        frame: Some(Survey::sweep()),
+        row: Some(Survey::module().into()),
+        column: Some(Survey::sensor().into()),
+        frame: Some(Survey::sweep().into()),
         rows: ["A", "B", "C", "D"].iter().enumerate().map(|(index, name)| axis(index, format!("Module {name}"))).collect(),
         columns: (0..8).map(|index| axis(index, format!("Sensor {}", index + 1))).collect(),
         summary_label: "Total Rise".into(),
@@ -460,7 +460,7 @@ pub fn document() -> Document {
         identifier: format!("{TEMPLATE}.current_distribution"),
         description: "How often each RMS current occurred, split by charging phase in 40 bins.".into(),
         y: vec![Trace::from(Measurement::current_rms_a())],
-        series_by: Some(Measurement::phase()),
+        series_by: Some(Measurement::phase().into()),
         bins: Some(40),
         ..Default::default()
     };
@@ -469,7 +469,7 @@ pub fn document() -> Document {
         identifier: format!("{TEMPLATE}.voltage_by_phase"),
         description: "Spread of the instantaneous AC voltage in each charging phase.".into(),
         y: vec![Trace::from(Measurement::voltage_v())],
-        series_by: Some(Measurement::phase()),
+        series_by: Some(Measurement::phase().into()),
         ..Default::default()
     };
     let outputs = BoxPlot {
@@ -491,7 +491,7 @@ pub fn document() -> Document {
         label: "Mean Signal by Phase".into(),
         identifier: format!("{TEMPLATE}.mean_signal_by_phase"),
         description: "Mean instantaneous and RMS voltage in each charging phase, side by side.".into(),
-        x: Some(Measurement::phase()),
+        x: Some(Measurement::phase().into()),
         y: vec![Trace::from(Measurement::voltage_v().mean()), Trace::from(Measurement::voltage_rms_v().mean())],
         arrangement: Some(BarArrangement::Grouped),
         ..Default::default()
@@ -500,7 +500,7 @@ pub fn document() -> Document {
         label: "RMS Voltage Statistics by Phase".into(),
         identifier: format!("{TEMPLATE}.voltage_statistics"),
         description: "Minimum, median, 95th percentile and maximum RMS voltage in each charging phase.".into(),
-        x: Some(Measurement::phase()),
+        x: Some(Measurement::phase().into()),
         y: vec![
             Trace::from(Measurement::voltage_rms_v().min()),
             Trace::from(Measurement::voltage_rms_v().median()),
@@ -513,7 +513,7 @@ pub fn document() -> Document {
         label: "Power Share by Phase".into(),
         identifier: format!("{TEMPLATE}.power_share"),
         description: "Summed input and apparent power in each charging phase, stacked.".into(),
-        x: Some(Measurement::phase()),
+        x: Some(Measurement::phase().into()),
         y: vec![Trace::from(Measurement::input_power_w().sum()), Trace::from(apparent_power.clone().sum())],
         unit: "W".into(),
         arrangement: Some(BarArrangement::Stacked),
@@ -523,7 +523,7 @@ pub fn document() -> Document {
         label: "Phase Sample Totals".into(),
         identifier: format!("{TEMPLATE}.phase_totals"),
         description: "Samples captured in each charging phase, largest first.".into(),
-        x: Some(Measurement::phase()),
+        x: Some(Measurement::phase().into()),
         y: vec![Trace::from(Measurement::sample_index().count())],
         unit: "samples".into(),
         pareto: true,
@@ -533,7 +533,7 @@ pub fn document() -> Document {
         label: "Current Spread by Phase".into(),
         identifier: format!("{TEMPLATE}.current_spread"),
         description: "Standard deviation and RMS of the AC current in each charging phase.".into(),
-        x: Some(Measurement::phase()),
+        x: Some(Measurement::phase().into()),
         y: vec![Trace::from(Measurement::current_a().std()), Trace::from(Measurement::current_a().rms())],
         ..Default::default()
     };
@@ -541,7 +541,7 @@ pub fn document() -> Document {
         label: "Samples by Phase".into(),
         identifier: format!("{TEMPLATE}.phase_share"),
         description: "Share of samples captured in each charging phase.".into(),
-        x: Some(Measurement::phase()),
+        x: Some(Measurement::phase().into()),
         y: vec![Trace::from(Measurement::sample_index().count())],
         unit: "samples".into(),
         hole: Some(0.5),
@@ -551,7 +551,7 @@ pub fn document() -> Document {
         label: "Input Energy by Phase".into(),
         identifier: format!("{TEMPLATE}.energy_share"),
         description: "Share of summed AC input power drawn in each charging phase.".into(),
-        x: Some(Measurement::phase()),
+        x: Some(Measurement::phase().into()),
         y: vec![Trace::from(Measurement::input_power_w().sum())],
         ..Default::default()
     };

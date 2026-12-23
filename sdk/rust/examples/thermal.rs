@@ -22,12 +22,12 @@ use std::time::Duration;
 
 // Local Imports
 use dokime::RetryPolicy;
+use dokime::Severity;
 use dokime::documents::{Document, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::{Case, Context, Materializer, SampleTimes};
 use dokime::{Setting, SettingKind};
-use dokime::{Severity, value};
 
 /* === Constants === */
 
@@ -309,16 +309,9 @@ fn counter(window: &Window) -> Result<Vec<Counter>> {
 }
 
 async fn within_limit(ctx: &Context) -> Result<bool> {
-    let stats = ctx
-        .statistics(Temperature::celsius())
-        .step(hold)
-        .read()
-        .await?
-        .ok_or_else(|| Error::Invalid("Read Statistics: Missing Payload".into()))?;
+    let stats = ctx.statistics(Temperature::celsius()).step(hold).read().await?;
     let closed = ctx.records(Door::record()).step(hold).last_or_none().await?.is_some_and(|door| door.closed);
-    Ok(stats.count > 0
-        && matches!(stats.max.as_ref().and_then(|value| value.kind.as_ref()), Some(value::Kind::Number(value)) if *value <= ctx.get::<Bench>()?.limit)
-        && closed)
+    Ok(stats.max <= ctx.get::<Bench>()?.limit && closed)
 }
 
 async fn cleanup(ctx: &Context) -> Result<()> {

@@ -59,6 +59,52 @@ public sealed class AuthorWritesMeasuredSamples
   }
 
   [Fact]
+  public async Task ACriterionReadsNumbersOfItsFieldsOwnType()
+  {
+    await using var server = await PluginServer.StartAsync(new MeterPlugin());
+    var description = await server.Wire.DescribeAsync();
+    var template = Assert.Single(Assert.Single(new MessageParser<Suites>(() => new Suites()).ParseFrom(
+      description.Declarations.Sections.Single(item => item.Type == Suites.Descriptor.FullName).Payload).Suites_).Templates);
+    var testCase = (await server.Wire.InvokeAsync<TestCasesMaterializeResponse>(description, template.Materialize,
+      new TestCasesMaterializeRequest { Template = template.Metadata.Identifier })).TestCase;
+    var origin = new Origin { PluginRun = new PluginRun { Plugin = description.Id, Template = template.Metadata.Identifier, TestCase = testCase } };
+    ulong count = 0;
+    Task<StepsExecuteResponse> Read() => server.Wire.InvokeAsync<StepsExecuteResponse>(description, testCase.Steps[0].Operation,
+      new StepsExecuteRequest { Execution = "run", Step = testCase.Steps[0].Metadata.Identifier, TestCase = testCase, Origin = origin }, "run", child =>
+      {
+        if (child.Operation == HostContracts.EvidenceSamplesCount.Contract.Id)
+          return new SamplesCountResponse { Count = count }.ToByteString();
+        var whole = new Dokime.Value { UnsignedInteger = ulong.MaxValue };
+        var half = new Dokime.Value { Exact = new ExactNumber { Numerator = "7", Denominator = "2" } };
+        var total = new Dokime.Value { Exact = new ExactNumber { Numerator = "36893488147419103230", Denominator = "1" } };
+        return new Dokime.Clients.EvidenceStatisticsResponse
+        {
+          Statistics = count == 0 ? new() : new()
+          {
+            Count = count,
+            Min = whole,
+            Max = whole,
+            First = whole,
+            Last = whole,
+            Sum = total,
+            Mean = half,
+            Median = half,
+            P05 = half,
+            P95 = half,
+            P99 = half
+          }
+        }.ToByteString();
+      });
+
+    // An Empty Stream Counts Zero and Has No Statistics.
+    var refused = await Assert.ThrowsAnyAsync<Exception>(Read);
+    Assert.Contains("meter.energy Has No Values", refused.Message);
+    // The Step Itself Compares What It Read.
+    count = 2;
+    await Read();
+  }
+
+  [Fact]
   public void ARowWithAListIsRefusedWhenItIsDeclared()
   {
     var refused = Assert.Throws<ArgumentException>(() => new SweepPlugin().Adapter.Build());
@@ -101,6 +147,40 @@ public sealed class AuthorWritesMeasuredSamples
       await context.SampleAsync<Waveform>([]);
       var rows = Enumerable.Range(0, Rows).Select(index => new Waveform { Voltage = index, Clipped = index % 2 == 0 ? true : null }).ToArray();
       await context.SampleAsync(rows, interval: TimeSpan.FromMicroseconds(1));
+    }
+  }
+
+  public sealed class Meter : Dokime.Templates.Stream<Meter>
+  {
+    [Field("Energy")]
+    public ulong? Energy
+    {
+      get; init;
+    }
+  }
+
+  public sealed class MeterPlugin : Dokime.Plugin
+  {
+    public override string Version => "1.0.0";
+    public override IReadOnlyList<System.Type> Suites => [typeof(MeterSuite)];
+  }
+
+  public sealed class MeterSuite : Suite
+  {
+    public override IReadOnlyList<System.Type> Templates => [typeof(MeterTestTemplate)];
+  }
+
+  public sealed class MeterTestTemplate : TestTemplate
+  {
+    public override IReadOnlyList<StreamSource> Streams => [typeof(Meter)];
+
+    [Step("Read")]
+    public async Task Read(Context context)
+    {
+      var count = await context.Samples<Meter>().CountAsync();
+      Statistics<ulong> energy = await context.StatisticsAsync(Meter.Field(row => row.Energy));
+      Assert.Equal((count, ulong.MaxValue, ulong.MaxValue, 3.5), (energy.Count, energy.Min, energy.Max, energy.Mean));
+      Assert.Equal((UInt128)ulong.MaxValue * 2, energy.Sum);
     }
   }
 

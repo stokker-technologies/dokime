@@ -26,7 +26,7 @@ use std::time::Duration;
 use dokime::RetryPolicy;
 use dokime::documents::{Document, HeatStrip, Section, TimeSeries, Trace};
 use dokime::operations;
-use dokime::templates::{Case, Context, Materializer, StatisticsReadOptions};
+use dokime::templates::{Case, Context, Materializer};
 use dokime::{Classification, prelude::*};
 use dokime::{Severity, value::Kind};
 
@@ -235,15 +235,8 @@ async fn measure(ctx: &Context) -> Result<()> {
 }
 
 async fn own_measurements(ctx: &Context) -> Result<bool> {
-    let stats = ctx.statistics(Reading::value()).step(measure).snapshot(StatisticsReadOptions::default()).await?;
-    let repeated = ctx.statistics(Reading::value()).step(measure).snapshot(StatisticsReadOptions { at: stats.at.clone() }).await?;
-    let mut latest = ctx.statistics(Reading::value()).step(measure).snapshot(StatisticsReadOptions::default()).await?;
-    let advanced = latest.at.as_ref().zip(stats.at.as_ref()).is_some_and(|(latest, first)| {
-        latest.positions.iter().any(|current| {
-            first.positions.iter().any(|previous| current.history == previous.history && current.sequence > previous.sequence)
-        })
-    });
-    latest.at = stats.at.clone();
+    let stats = ctx.statistics(Reading::value()).step(measure).read().await?;
+    let samples = ctx.samples(Reading::stream()).step(measure).count().await?;
     let attempt = ctx.records(Attempt::record()).step(measure).last_or_none().await?;
     // Two Steps Run One Handler, Each With Its Own Argument, So Only an Identifier Selects One of Them.
     let settled = ctx.get::<Bench>()?.settled.lock().unwrap().clone();
@@ -254,14 +247,8 @@ async fn own_measurements(ctx: &Context) -> Result<bool> {
     if twice != ambiguous || before != 0 {
         return Err(Error::Invalid(format!("Select Steps by Handler and Identifier: {settled:?}, {ambiguous}, {before}")));
     }
-    Ok(stats == repeated
-        && stats == latest
-        && advanced
-        && stats.value.as_ref().is_some_and(|statistics| statistics.count > 0)
-        && stats.value.as_ref().and_then(|statistics| statistics.min.as_ref()).and_then(|value| value.kind.as_ref())
-            == Some(&Kind::Number(ctx.get::<Bench>()?.value))
-        && stats.value.as_ref().map(|statistics| &statistics.max) == stats.value.as_ref().map(|statistics| &statistics.min)
-        && attempt.is_some_and(|record| record.value == ctx.get::<Bench>().map(|bench| bench.value).unwrap_or_default()))
+    let value = ctx.get::<Bench>()?.value;
+    Ok(stats.count == samples && (stats.min, stats.max) == (value, value) && attempt.is_some_and(|record| record.value == value))
 }
 
 async fn cleanup(ctx: &Context) -> Result<()> {

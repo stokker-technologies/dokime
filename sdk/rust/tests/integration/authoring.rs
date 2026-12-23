@@ -324,14 +324,23 @@ async fn author_serve_materialize_and_execute_a_thermal_suite() -> TestResult {
     assert!(query.scope.is_none());
     assert_eq!(query.step, "thermal.thermal.cycle.hold");
     assert_eq!(query.field, "celsius");
+    let held = Some(Value { kind: Some(value::Kind::Number(84.0)) });
     criterion
         .reply(
             stats.call,
             EvidenceStatisticsResponse {
                 statistics: Some(Statistics {
                     count: 2,
-                    max: Some(Value { kind: Some(value::Kind::Number(84.0)) }),
-                    min: Some(Value { kind: Some(value::Kind::Number(84.0)) }),
+                    min: held.clone(),
+                    max: held.clone(),
+                    first: held.clone(),
+                    last: held.clone(),
+                    sum: held.clone(),
+                    mean: held.clone(),
+                    median: held.clone(),
+                    p05: held.clone(),
+                    p95: held.clone(),
+                    p99: held,
                     ..Default::default()
                 }),
                 ..Default::default()

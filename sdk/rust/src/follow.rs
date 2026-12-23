@@ -29,10 +29,11 @@ use prost_types::{DescriptorProto, FieldDescriptorProto, FileDescriptorProto, Fi
 use regex::Regex;
 
 // Local Imports
+use crate::fields::FieldExpression;
 use crate::plugin::FollowedChunk;
 use crate::rows::{Named, Record, Row, RowField};
 use crate::stream::{self, Observer, Sampler, Schedule, Streams};
-use crate::{CaptureGapReason, DataExpression, Error, Result, Source, authoring, operations};
+use crate::{CaptureGapReason, Error, Result, Source, authoring, operations};
 
 /* === Constants === */
 
@@ -232,17 +233,17 @@ impl Row for LogMatch {
 impl Record for LogMatch {}
 
 impl LogMatch {
-    pub fn pattern() -> DataExpression {
+    pub fn pattern() -> FieldExpression<String> {
         Self::reference("pattern")
     }
-    pub fn file() -> DataExpression {
+    pub fn file() -> FieldExpression<String> {
         Self::reference("file")
     }
-    pub fn line() -> DataExpression {
+    pub fn line() -> FieldExpression<String> {
         Self::reference("line")
     }
     /// The named groups; `groups().detail("code")` reads one.
-    pub fn groups() -> DataExpression {
+    pub fn groups() -> FieldExpression<HashMap<String, String>> {
         Self::reference("groups")
     }
 }

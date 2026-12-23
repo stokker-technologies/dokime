@@ -238,8 +238,7 @@ async fn stop(ctx: &Context) -> Result<()> {
 async fn watch(ctx: &Context) -> Result<()> {
     // The Observer's Follow Starts at the Log's End on Its First Sample, So the Device Writes Only After One.
     let pause = Duration::from_millis(20);
-    let hits = DeviceLogObserver::stream().field(LogHits::hits());
-    while ctx.statistics(hits.clone()).read().await?.is_none_or(|statistics| statistics.count == 0) {
+    while ctx.samples(DeviceLogObserver::stream()).count().await? == 0 {
         ctx.sleep(pause).await?;
     }
     append(&Path::new(&ctx.parameters::<Device>()?.root).join("device.log"), b"ERROR 42\nINFO ready\n")?;

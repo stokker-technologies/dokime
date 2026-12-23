@@ -36,6 +36,7 @@ use prost_types::Timestamp;
 
 // Local Imports
 use crate::client::{mutations, queries::Paging};
+use crate::fields::{FieldExpression, FieldStatistics, Numeric};
 use crate::operation::FutureResult;
 use crate::operations::{Secret, SettingType};
 use crate::plugin::{
@@ -44,12 +45,10 @@ use crate::plugin::{
 };
 use crate::resource;
 use crate::template::{Names, Procedure, SelectedStep};
-use crate::templates::{
-    DocumentPart, Environment, PromptAnswer, RecordRow, SampleTimes, StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
-};
+use crate::templates::{DocumentPart, Environment, PromptAnswer, RecordRow, SampleTimes, TraceabilitySetOptions};
 use crate::wire::host::EvidenceStatisticsRequest;
 use crate::wire::host::evidence::{
-    CapturedRecordSelection, LogsAppendRequest, RecordsAppendRequest, RecordsListRequest, SamplesAppendRequest,
+    CapturedRecordSelection, LogsAppendRequest, RecordsAppendRequest, RecordsListRequest, SamplesAppendRequest, SamplesCountRequest,
 };
 use crate::{AnnotationOwner, NoteWritable, OperatorNote, PromptAction};
 use crate::{
@@ -57,15 +56,14 @@ use crate::{
     transfers::{self, Uploads},
 };
 use crate::{
-    DataExpression, FieldReference,
+    Classification, FieldReference,
     authoring::build_identifier,
     data_expression, payload,
     rows::{Named, Record, Stream},
 };
 use crate::{Error, Parameters, Result, requests, requests::Wire};
 use crate::{
-    EvidenceScope, ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, RecordsListResponse, Severity, Statistics,
-    TraceabilityEntry, Value,
+    EvidenceScope, ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, RecordsListResponse, Severity, TraceabilityEntry, Value,
 };
 use crate::{Origin, Termination, TestCase, origin};
 
@@ -146,9 +144,16 @@ pub struct RecordsQuery<'a, T: Record> {
 }
 
 /// A Stream Field Summary Within the Current Template.
-pub struct StatisticsQuery<'a> {
+pub struct StatisticsQuery<'a, T: Numeric> {
     context: &'a Context,
-    field: DataExpression,
+    field: FieldExpression<T>,
+    step: Option<SelectedStep>,
+}
+
+/// The Samples This Execution Has Saved of One Stream.
+pub struct SamplesSelection<'a> {
+    context: &'a Context,
+    stream: String,
     step: Option<SelectedStep>,
 }
 
@@ -627,9 +632,18 @@ impl Context {
         RecordsQuery { context: self, record, step: None }
     }
 
+    /// Select the samples a stream has saved so far, as in `ctx.samples(Rail::stream()).count().await?`.
+    pub fn samples<T: Stream>(&self, stream: Named<T>) -> SamplesSelection<'_> {
+        SamplesSelection {
+            context: self,
+            stream: stream.identifier().into(),
+            step: None,
+        }
+    }
+
     /// Summarize one stream field over the execution, as in `ctx.statistics(Rail::voltage())`; narrow it to one step
     /// with `.step(..)`.
-    pub fn statistics(&self, field: DataExpression) -> StatisticsQuery<'_> {
+    pub fn statistics<T: Numeric>(&self, field: FieldExpression<T>) -> StatisticsQuery<'_, T> {
         StatisticsQuery { context: self, field, step: None }
     }
 
@@ -861,38 +875,53 @@ impl<T: Record> RecordsQuery<'_, T> {
     }
 }
 
-impl StatisticsQuery<'_> {
+impl SamplesSelection<'_> {
     /// Read one step only: `.step(measure)`, or `.step("channel_2")` when several steps run that handler.
     pub fn step<K>(mut self, step: impl StepSelector<K>) -> Self {
         self.step = Some(step.select());
         self
     }
 
-    pub async fn read(&self) -> Result<Option<Statistics>> {
-        Ok(self.snapshot(StatisticsReadOptions::default()).await?.value)
+    pub async fn count(&self) -> Result<u64> {
+        let request = SamplesCountRequest {
+            execution: self.context.execution_id().into(),
+            stream: self.context.case_stream(&self.stream)?,
+            step: self.step.as_ref().map(|step| self.context.frozen_step(step)).transpose()?.unwrap_or_default(),
+        };
+        Ok(self.context.operation_with(request, None).await?.count)
+    }
+}
+
+impl<T: Numeric> StatisticsQuery<'_, T> {
+    /// Read one step only: `.step(measure)`, or `.step("channel_2")` when several steps run that handler.
+    pub fn step<K>(mut self, step: impl StepSelector<K>) -> Self {
+        self.step = Some(step.select());
+        self
     }
 
-    pub async fn snapshot(&self, options: StatisticsReadOptions) -> Result<StatisticsSnapshot> {
+    /// Refused while the field has no values: ask `ctx.samples(..).count()` first where a stream may be empty.
+    pub async fn read(&self) -> Result<FieldStatistics<T>> {
         let Some(data_expression::Kind::Stream(FieldReference { identifier, field })) = &self.field.kind else {
             return Err(Error::Invalid("Read Statistics: Pass a Stream's Own Field, as in Rail::voltage()".into()));
         };
-        let response = self
-            .context
-            .operation_with(
-                EvidenceStatisticsRequest {
-                    stream: self.context.case_stream(identifier)?,
-                    field: field.clone(),
-                    at: options.at,
-                    step: self.step.as_ref().map(|step| self.context.frozen_step(step)).transpose()?.unwrap_or_default(),
-                    ..Default::default()
-                },
-                None,
-            )
-            .await?;
-        Ok(StatisticsSnapshot {
-            value: response.statistics,
-            at: response.resolved_at,
-        })
+        let step = self.step.as_ref().map(|step| self.context.frozen_step(step)).transpose()?.unwrap_or_default();
+        let request = EvidenceStatisticsRequest {
+            stream: self.context.case_stream(identifier)?,
+            field: field.clone(),
+            step: step.clone(),
+            ..Default::default()
+        };
+        let statistics = self.context.operation_with(request, None).await?.statistics.unwrap_or_default();
+        if statistics.count == 0 {
+            let within = if step.is_empty() { String::new() } else { format!(" in Step {step}") };
+            return Err(Error::failure(
+                Classification::Permanent,
+                "empty_selection",
+                format!("{identifier}.{field} Has No Values{within}"),
+                "Ask ctx.samples(..).count() First Whether There Are Any",
+            ));
+        }
+        FieldStatistics::of(&statistics)
     }
 }
 

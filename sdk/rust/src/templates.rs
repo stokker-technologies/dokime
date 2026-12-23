@@ -15,7 +15,8 @@
 
 pub use crate::capture::{Capture, Interval};
 pub use crate::client::queries::{RecordRow, SampleRow};
-pub use crate::context::{Context, RecordsQuery, StatisticsQuery};
+pub use crate::context::{Context, RecordsQuery, SamplesSelection, StatisticsQuery};
+pub use crate::fields::{FieldExpression, FieldStatistics, Numeric};
 pub use crate::follow::{BinaryObserver, Bytes, Line, LogHits, LogMatch, TextObserver};
 pub use crate::inputs::File;
 pub use crate::operation::Handler;
@@ -35,7 +36,7 @@ use prost_types::Timestamp;
 
 // Local Imports
 use crate::model::Section;
-use crate::{Card, ReadCut, Statistics, Value};
+use crate::{Card, Value};
 
 /* === Constants === */
 
@@ -53,17 +54,6 @@ pub struct SampleTimes {
     /// The first sample's time. Without it the last sample lands now, or the first follows the stream's last one if that
     /// is later.
     pub start: Option<Timestamp>,
-}
-
-#[derive(Default)]
-pub struct StatisticsReadOptions {
-    pub at: Option<ReadCut>,
-}
-
-#[derive(Clone, PartialEq)]
-pub struct StatisticsSnapshot {
-    pub value: Option<Statistics>,
-    pub at: Option<ReadCut>,
 }
 
 pub struct PromptAnswer {

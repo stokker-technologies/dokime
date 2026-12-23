@@ -226,6 +226,7 @@ pub fn expand(input: &DeriveInput, kind: Kind) -> syn::Result<TokenStream> {
                 name: field_name.clone(),
                 label,
                 unit: described.1,
+                value: inner(&field.ty, "Option").unwrap_or(&field.ty).clone(),
                 column: column(&sdk, &encoding, ident, tag, shape),
             });
         }
