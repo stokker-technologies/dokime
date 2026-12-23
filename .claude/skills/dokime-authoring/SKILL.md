@@ -145,7 +145,9 @@ Refer to fields as `Output::voltage()`, filter with `Fault::code().eq(3_u64)` an
 
 Templates, steps, criteria, prompts, suites, plugins and operations are structs
 with public fields, filled with struct literals over a `new`/`of` default. A template's
-`observers` bring their own streams and records; `streams` lists only other data:
+`observers` bring their own streams and records; `streams` lists only other data, including
+a stream nothing feeds, whose rows a step writes with
+`ctx.sample(Trace::stream(), &rows, SampleTimes { interval, ..SampleTimes::default() })`:
 
 ```rust
 let template = Template {
@@ -207,7 +209,10 @@ them, so do not repeat a label or unit there. The class name gives the identifie
 state `identifier` only to keep a stored name. A template declares its inputs and
 evidence in slots: `parameters: LoadParameters` annotates its `Parameters` class, `observers` lists its
 observers, which bring their own streams and records, `records` lists the records its
-handlers write, and `streams` only streams no listed observer writes. Keep execution
+handlers write, and `streams` only streams no listed observer writes. A step that reads many
+samples at once, such as an oscilloscope trace, writes them with
+`await ctx.sample(Trace, {"voltage": volts}, interval=1e-6)` to a stream in `streams` that no
+observer feeds; never store such data as records. Keep execution
 resources on the template instance and close them explicitly in cleanup. Keep unique
 evidence definitions with the owning template and share only definitions used by
 several templates.
@@ -339,7 +344,9 @@ optional. Create cases with one value each: `client.Cases.CreateAsync<LoadTestTe
 Refer to fields as `Output.Field(row => row.Voltage)`, filter with `Fault.Field(row => row.Code) == 3` and align
 with `.At(typeof(Fault), TimeSpan.FromSeconds(0.5))`. `Output.Named("Channel 2", "channel_2")` declares the
 same fields again. Create observers inside the `Observers` property, since every sampling period opens its own;
-derive from `WindowObserver<T>` for fast streams. Documents are records with init properties, label first:
+derive from `WindowObserver<T>` for fast streams. A step writes samples it read at once with
+`await context.SampleAsync(rows, interval: ...)`, to a stream in `Streams` that no observer feeds.
+Documents are records with init properties, label first:
 
 ```csharp
 var current = new Trace(Output.Field(row => row.Current)) { Axis = TraceAxis.Right };
@@ -359,7 +366,8 @@ Include `dokime/dokime.hpp`. A stream, record or parameters value is a struct wh
 struct that leaves one out is refused. Rows, observers, parameters and templates live in
 `dokime::templates`; document values are aggregates in `dokime::documents`. A template
 lists its `steps`, `criteria`, `observers`, `records` and `prompts`, and `streams` only
-for streams none of its observers feed. A plugin takes a `PluginContents` aggregate
+for streams none of its observers feed; a step writes one that nothing feeds with
+`ctx.sample(rows, {.interval = ...})`. A plugin takes a `PluginContents` aggregate
 (`suites`, `lanes`, `operations`, `settings`, `resources`, `secrets`, `failure`).
 Keep execution benches behind their device interface and explicit cleanup.
 
