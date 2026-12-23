@@ -117,6 +117,27 @@ internal sealed class Wire(CallInvoker calls)
     return columns;
   }
 
+  /// <summary>Grant One Window of a Several-Stream Observer and Return Each Tick's Rows by Stream, or Null for a Failed Tick.</summary>
+  internal async Task<IReadOnlyList<(string Stream, ByteString Row)>?[]> TicksAsync(string[] streams, ulong count)
+  {
+    using var call = calls.AsyncDuplexStreamingCall(Method(MethodType.DuplexStreaming, "Samples"), null, new CallOptions());
+    Task Send(string name, IMessage value) => call.RequestStream.WriteAsync(Frame("InstanceSamplesRequest", (name, value)).ToByteString());
+    await Send("open", Frame("SamplesSelection", ("stream", streams.Min(StringComparer.Ordinal)!), ("scope", "execution-a")));
+    var demand = Frame("CollectionDemand");
+    foreach (var stream in streams)
+      Field<System.Collections.IList>(demand, "streams").Add(stream);
+    await Send("demand", demand);
+    await Send("window", Frame("Window", ("start", new Timestamp { Seconds = 123 }), ("period", new Duration { Seconds = 1 }), ("count", count), ("sequence", 1ul)));
+    var ticks = new List<IReadOnlyList<(string, ByteString)>?>();
+    while ((ulong)ticks.Count < count && await call.ResponseStream.MoveNext())
+      if (Field<IMessage?>(Descriptor("InstanceSamplesResponse").Parser.ParseFrom(call.ResponseStream.Current), "collection") is { } batch)
+        ticks.Add(Field<string>(batch, "failure").Length != 0 ? null :
+          [.. Field<System.Collections.IList>(batch, "streams").Cast<IMessage>().SelectMany(filled =>
+            Field<System.Collections.IList>(filled, "rows").Cast<ByteString>().Select(row => (Field<string>(filled, "stream"), row)))]);
+    await call.RequestStream.CompleteAsync();
+    return [.. ticks];
+  }
+
   internal async Task StopAsync()
   {
     using var call = calls.AsyncUnaryCall(Method(MethodType.Unary, "Stop"), null, new CallOptions(),

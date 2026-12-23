@@ -11,7 +11,10 @@
 // Standard Library Imports
 #include <chrono>
 #include <cstdint>
+#include <optional>
+#include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 // Third Party Imports
@@ -57,6 +60,12 @@ struct Rail : Stream<Rail> {
             .fields = {Field::of<&Rail::voltage>("Output Voltage", {.unit = "V"}), Field::of<&Rail::count>("Samples Read")}};
   }
 };
+struct Fan : Stream<Fan> {
+  double speed = 0;
+  static Row definition() {
+    return {.label = "Fan", .fields = {Field::of<&Fan::speed>("Fan Speed", {.unit = "rpm"})}};
+  }
+};
 struct Trip : Record<Trip> {
   string reason;
   static Row definition() {
@@ -97,6 +106,22 @@ public:
     return rows;
   }
 };
+// Fills Two Rails and a Fan From One Read, Which Fails on the Second Sample.
+class SupplyObserver {
+public:
+  std::tuple<Rail, std::optional<Rail>, vector<Fan>> sample(dokime::operations::Context &) {
+    ++count_;
+    if (count_ == 2)
+      throw std::runtime_error("Supply Disconnected");
+    const Rail input{.voltage = 24, .count = count_};
+    if (count_ == 1)
+      return {input, std::nullopt, {{.speed = 900}, {.speed = 910}}};
+    return {input, Rail{.voltage = 12, .count = count_}, {}};
+  }
+
+private:
+  uint64_t count_ = 0;
+};
 class SweepTestTemplate : public TestTemplate {
 public:
   static Template definition() {
@@ -112,7 +137,9 @@ public:
         {}, {.execution_document = report,
              .cycle_document = report,
              .observers = {Observer::from<RailObserver>({.interval = milliseconds(50), .records = {Trip::record()}}),
-                           Observer::from<FastObserver>({.stream = fast, .interval = milliseconds(1)})}});
+                           Observer::from<FastObserver>({.streams = {fast}, .interval = milliseconds(1)}),
+                           Observer::from<SupplyObserver>(
+                               {.streams = {Rail::named("Input", "input"), Rail::named("Output", "output"), Fan::stream()}})}});
   }
 };
 

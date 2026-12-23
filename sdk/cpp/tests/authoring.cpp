@@ -22,6 +22,7 @@
 #include <future>
 #include <limits>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 using dokime::File;
@@ -151,6 +152,11 @@ struct Gauge : Stream<Gauge> {
 };
 struct GaugeObserver {
   Gauge sample(dokime::operations::Context &) {
+    return {};
+  }
+};
+struct SupplyObserver {
+  std::tuple<OutletTemperature, std::optional<Gauge>, std::vector<OutletTemperature>> sample(dokime::operations::Context &) {
     return {};
   }
 };
@@ -312,11 +318,19 @@ TEST_CASE("Rows Name Their Mistakes Where They Are Declared") {
 TEST_CASE("Observers Feed Plain Fields and Each Stream Once") {
   const auto outlet = Observer::from<OutletObserver>();
   REQUIRE_NOTHROW(declare(
-      {.observers = {outlet, Observer::from<OutletObserver>({.stream = OutletTemperature::named("Second Outlet", "second_outlet")})}}));
+      {.observers = {outlet, Observer::from<OutletObserver>({.streams = {OutletTemperature::named("Second Outlet", "second_outlet")}})}}));
   REQUIRE_THROWS_WITH(declare({.observers = {outlet, Observer::from<FastObserver>()}}),
                       "Declare Observer of outlet_temperature: Feed Each Stream From One Observer");
-  REQUIRE_THROWS_WITH(Observer::from<OutletObserver>({.stream = Gauge::stream()}),
-                      "Declare Observer of Gauge: Name a Stream of OutletTemperature");
+  REQUIRE_THROWS_WITH(Observer::from<OutletObserver>({.streams = {Gauge::stream()}}),
+                      "Declare Observer: List in .streams One Stream of OutletTemperature, in That Order");
+  // One Read May Fill Several Streams, Which Take Names of Their Own When They Share a Row.
+  const auto inlet = OutletTemperature::named("Inlet", "inlet");
+  REQUIRE_NOTHROW(
+      declare({.observers = {Observer::from<SupplyObserver>({.streams = {inlet, Gauge::stream(), OutletTemperature::stream()}})}}));
+  REQUIRE_THROWS_WITH(declare({.observers = {Observer::from<SupplyObserver>()}}),
+                      "Declare Observer of outlet_temperature: Feed Each Stream From One Observer");
+  REQUIRE_THROWS_WITH(Observer::from<SupplyObserver>({.streams = {inlet, OutletTemperature::stream()}}),
+                      "Declare Observer: List in .streams One Stream of OutletTemperature, Gauge, OutletTemperature, in That Order");
   REQUIRE_THROWS_AS(declare({.observers = {Observer::from<GaugeObserver>()}}), invalid_argument);
 }
 

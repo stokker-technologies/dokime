@@ -60,8 +60,9 @@ if TYPE_CHECKING:
 class Observer:
     """Reads One Instrument Every Interval; Created Anew for Each Sampling Period.
 
-    `async def sample(self, ctx)` returns one row of the stream it lists. With a third argument, `window`, it answers
-    `window.count` samples at once: a list of rows, or one array per field.
+    `async def sample(self, ctx)` returns one row of the stream it lists. An observer that lists several streams returns
+    the rows one read gave, any number for any of them, as in `return Rail(...), Heatsink(...)`. With a third argument,
+    `window`, it answers `window.count` samples of its one stream at once: a list of rows, or one array per field.
     """
 
     streams: ClassVar[Sequence[type[Stream]]] = ()

@@ -4,6 +4,9 @@
 
 # === Imports === #
 
+from datetime import UTC, date, datetime, timedelta
+from enum import Enum
+from typing import Literal
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock
 
@@ -17,7 +20,7 @@ from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppe
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
 from dokime_sdk.operations import Context
-from dokime_sdk.templates import Document, Field, Record, Section, TestTemplate, TimeSeries
+from dokime_sdk.templates import Document, Field, Record, Section, TestTemplate, TimeSeries, UInt64
 
 # === Classes === #
 
@@ -74,6 +77,27 @@ class PluginRecordTests(IsolatedAsyncioTestCase):
         self.assertEqual(bound.transform.input.record.identifier, template.resolve(Ended))
         self.assertEqual(elapsed.message.transform.time_between, "began")
         self.assertEqual(elapsed.message.transform.input.record.identifier, "ended")
+
+    def test_fields_hold_named_states_times_and_large_counts_exactly(self) -> None:
+        class State(Enum):
+            READY = "ready"
+            TRIPPED = "tripped"
+
+        class Status(Record):
+            state: Field[State] = Field("State")
+            mode: Field[Literal["local", "remote"]] = Field("Mode")
+            since: Field[datetime] = Field("Since")
+            due: Field[date] = Field("Calibration Due")
+            held: Field[timedelta] = Field("Held")
+            cycles: Field[UInt64] = Field("Cycles")
+            limits: Field[list[UInt64]] = Field("Limits")
+
+        since = datetime(2026, 12, 22, 8, 30, tzinfo=UTC)
+        stated = {"state": State.TRIPPED, "mode": "remote", "since": since, "due": since.date(), "held": timedelta(milliseconds=5)}
+        status = Status(**stated, cycles=2**64 - 1, limits=[0, 2**64 - 1])
+        self.assertEqual(Status._decode(Status._message().FromString(status._encode().SerializeToString())), status)
+        self.assertRaises(ValueError, Status, **stated, cycles=-1, limits=[])
+        self.assertRaises(ValueError, Status, **stated | {"mode": "automatic"}, cycles=1, limits=[])
 
     def test_records_carry_their_field_labels_and_units(self) -> None:
         owner = EventPlugin()

@@ -7,7 +7,6 @@
  * ***
  */
 
-using System.Collections;
 using System.Collections.Concurrent;
 using System.Reflection;
 using Dokime.Documents;
@@ -364,8 +363,6 @@ internal abstract class Slot<T>
   internal abstract int Size(T row);
   internal abstract void Write(T row, CodedOutputStream output);
   internal abstract void Read(T row, CodedInputStream input);
-  /// <summary>This property's values over many rows.</summary>
-  internal abstract IList Column(IReadOnlyList<T> rows);
   /// <summary>Writes this property's values over many rows as the repeated field <paramref name="number"/>.</summary>
   internal abstract void WriteColumn(IReadOnlyList<T> rows, int number, CodedOutputStream output);
 }
@@ -378,7 +375,6 @@ internal sealed class ValueSlot<T, TValue>(PropertyInfo property, FieldCodec<TVa
   internal override int Size(T row) => codec.CalculateSizeWithTag(Value(row));
   internal override void Write(T row, CodedOutputStream output) => codec.WriteTagAndValue(output, Value(row));
   internal override void Read(T row, CodedInputStream input) => set(row, codec.Read(input));
-  internal override IList Column(IReadOnlyList<T> rows) => rows.Select(Value).ToArray();
   internal override void WriteColumn(IReadOnlyList<T> rows, int number, CodedOutputStream output)
   {
     RepeatedField<TValue> values = [.. rows.Select(Value)];
@@ -396,7 +392,6 @@ internal abstract class OpenSlot<T, TValue>(FieldCodec<TValue> codec) : Slot<T>
   private protected RepeatedField<TValue> Entries(T row) => [.. Values(row)];
   internal override int Size(T row) => Entries(row).CalculateSize(codec);
   internal override void Write(T row, CodedOutputStream output) => Entries(row).WriteTo(output, codec);
-  internal override IList Column(IReadOnlyList<T> rows) => throw new NotSupportedException();
   internal override void WriteColumn(IReadOnlyList<T> rows, int number, CodedOutputStream output)
   {
     foreach (var row in rows)

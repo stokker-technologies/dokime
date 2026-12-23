@@ -19,6 +19,8 @@ from types import MappingProxyType, NoneType
 from typing import Any, ClassVar, Self, TypeVar, cast, dataclass_transform, get_args, get_origin, get_type_hints, overload
 
 # Third Party Imports
+import harmos.plugin
+
 # Local Imports
 from ._generated.proto.model.v1.parameters_pb2 import Parameter as ParameterMessage
 from ._generated.proto.model.v1.parameters_pb2 import ParameterExpression
@@ -45,9 +47,8 @@ _REQUIRED: Any = object()
 
 # === Types === #
 
-type UInt64 = int
+UInt64 = harmos.plugin.UInt64
 """A Whole Number From 0 to 2**64 - 1."""
-
 _SCALAR_KINDS: dict[object, tuple[type, ValueType]] = {
     bool: (bool, VALUE_TYPE_BOOLEAN),
     int: (int, VALUE_TYPE_INTEGER),
@@ -161,7 +162,7 @@ class Parameter[T]:
         expected, _ = _SCALAR_KINDS[kind]
         if expected is float and type(value) is int:
             return float(value)
-        if type(value) is not expected or kind is UInt64 and not 0 <= cast(int, value) < 2**64:
+        if type(value) is not expected or kind == UInt64 and not 0 <= cast(int, value) < 2**64:
             raise self._mistyped(value, where)
         if expected is float and not math.isfinite(cast(float, value)):
             raise ValueError(f"{where}: Give {self.name} a Finite Number, Not {value}")
@@ -172,7 +173,7 @@ class Parameter[T]:
         return TypeError(f"{where}: Give {self.name} a Value of Type {kind}, Not {value!r}")
 
     def _encoded(self, value: Scalar) -> Value:
-        if self._kind is UInt64 and value is not None:
+        if self._kind == UInt64 and value is not None:
             return Value(unsigned_integer=cast(int, value))
         return encode(value)
 
@@ -219,7 +220,7 @@ class Fields:
         for name in inspect.get_annotations(cls):
             if name not in own:
                 raise TypeError(f'{where}: Write {name} as {name}: Parameter[...] = Parameter("Label")')
-        hints = get_type_hints(cls) if own else {}
+        hints = get_type_hints(cls, include_extras=True) if own else {}
         for name, value in own.items():
             if name.startswith("_") or name in cls._taken:
                 raise ValueError(f"{where}: Rename the Parameter {name}; the Class Uses That Name")
@@ -299,7 +300,7 @@ def declared(template: type) -> type[Parameters] | None:
 
 
 def _name(kind: object) -> str:
-    return str(getattr(kind, "__name__", kind))
+    return "UInt64" if kind == UInt64 else str(getattr(kind, "__name__", kind))
 
 
 # === Entry Point === #

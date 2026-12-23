@@ -109,15 +109,19 @@ states another label or identifier. Each field states its label and unit once, a
 tiles and tables read them. A label on the plot itself wins.
 
 - **Several streams with the same fields**: `Rail.Named("Channel 2", "channel_2")` returns
-  a stream to pass to an observer, whose `Stream` property says which one it writes.
+  a stream to pass to an observer, whose `Streams` property says which ones it writes.
 - **Fields**: `double?` and other nullable properties may be left out, and lists hold
-  several values. A stream an observer samples takes neither, and one a step writes takes no lists.
+  several values. A stream sampled on its own takes neither, and one a step writes takes no lists.
 - **Expressions**: compare a field to filter, as in `Rail.Field(row => row.Voltage) > 12.0`, and
   align it with a record with `.At(typeof(LoadPoint), TimeSpan.FromSeconds(0.5))`.
 - **Observers**: list them on the template in a property that creates each one. Every sampling
   period gets a fresh instance, closed with `CloseAsync`. A template that lists an observer
-  captures its stream and may read its records. `Streams` lists only other data. For fast
-  streams derive from `WindowObserver<T>` and return a whole window of rows.
+  captures its streams and may read its records. `Streams` lists only other data. For a fast
+  stream derive from `WindowObserver<T>` and return a whole window of rows. A failed sample
+  stays a gap while sampling goes on, unless `Strict` ends the execution.
+- **Several streams from one read**: derive from `Observer<(Rail, Heatsink)>` and return both rows
+  together. `Rail?` leaves a stream out of some samples, and `IReadOnlyList<Rail>` returns any
+  number of rows.
 - **Samples a step reads at once**, such as an oscilloscope trace: list the stream in `Streams` and leave it
   without an observer, then write `await context.SampleAsync(rows, interval: TimeSpan.FromMicroseconds(1))`.
   `start` is the first row's time. Without it the last row lands now, or the first follows the stream's

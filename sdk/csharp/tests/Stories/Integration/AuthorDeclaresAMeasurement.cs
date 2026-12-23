@@ -79,6 +79,47 @@ public sealed class AuthorDeclaresAMeasurement
   }
 
   [Fact]
+  public async Task OneReadFillsSeveralStreams()
+  {
+    await using var server = await PluginServer.StartAsync(new ObserverPlugin<SupplyObserver>());
+    var ticks = await server.Wire.TicksAsync(["observer.input", "observer.output", "observer.relay", "observer.fan"], 3);
+
+    // Two Streams Share One Class, a Null Row Is Left Out, and a Failed Tick Is Missing From Every Stream.
+    Assert.Equal(
+    [
+      ("observer.input", new Rail { Voltage = 24 }),
+      ("observer.output", new Rail { Voltage = 12 }),
+      ("observer.fan", new Fan { Speed = 900 }),
+      ("observer.fan", new Fan { Speed = 910 }),
+    ], Rows(ticks[0]!));
+    Assert.Null(ticks[1]);
+    Assert.Equal(
+    [
+      ("observer.input", new Rail { Voltage = 24 }),
+      ("observer.output", new Rail { Voltage = 12 }),
+      ("observer.relay", new Relay { Closed = true }),
+    ], Rows(ticks[2]!));
+
+    static IEnumerable<(string, object)> Rows(IEnumerable<(string Stream, ByteString Row)> tick) => tick.Select(item => (item.Stream, item.Stream switch
+    {
+      "observer.relay" => Read(new Relay(), item.Row),
+      "observer.fan" => Read(new Fan(), item.Row),
+      _ => (object)Read(new Rail(), item.Row),
+    }));
+    static IMessage Read(IMessage row, ByteString bytes) => row.Descriptor.Parser.ParseFrom(bytes);
+  }
+
+  [Fact]
+  public void ObserversRefuseStreamsTheirRowsDoNotName()
+  {
+    Assert.Equal("Declare Observer MismatchedObserver: List in Streams One of Rail, Fan, in That Order", Refused<MismatchedObserver>());
+    Assert.Equal("Name Stream Trip: Derive It From Stream<Trip>", Refused<TripObserver>());
+    Assert.Equal("Declare Observer of rail: Feed Each Stream From One Observer", Refused<RepeatedObserver>());
+
+    static string Refused<TObserver>() where TObserver : Observer, new() => Assert.Throws<ArgumentException>(() => new ObserverPlugin<TObserver>().Adapter.Build()).Message;
+  }
+
+  [Fact]
   public void RowsKeepEveryValue()
   {
     IMessage<Reading> reading = new Reading { Total = ulong.MaxValue, Offset = 0.0, Note = "", Samples = [1.5, 0.0], Raw = ByteString.CopyFrom(0, 255) };
@@ -209,10 +250,10 @@ public sealed class AuthorDeclaresAMeasurement
     public string Title { get; init; } = null!;
   }
 
-  public sealed class RailObserver(StreamType<Rail>? stream = null) : Observer<Rail>
+  public sealed class RailObserver(StreamType? stream = null) : Observer<Rail>
   {
     private double voltage;
-    public override StreamType<Rail> Stream => stream ?? base.Stream;
+    public override IReadOnlyList<StreamType> Streams => stream is null ? base.Streams : [stream];
     public override IReadOnlyList<RecordType> Records => [typeof(Trip)];
     public override Task<Rail> SampleAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) =>
       Task.FromResult(new Rail { Voltage = ++voltage, LoadCurrent = 0.5 });
@@ -222,6 +263,81 @@ public sealed class AuthorDeclaresAMeasurement
   {
     public override Task<IReadOnlyList<Trace>> SampleAsync(Dokime.Operations.Context context, SampleWindow window, CancellationToken cancellationToken = default) =>
       Task.FromResult<IReadOnlyList<Trace>>(Enumerable.Repeat(new Trace { Count = ulong.MaxValue, Valid = true }, (int)window.Count).ToArray());
+  }
+
+  public sealed class Relay : Dokime.Templates.Stream<Relay>
+  {
+    [Field("Closed")]
+    public bool Closed
+    {
+      get; init;
+    }
+  }
+
+  public sealed class Fan : Dokime.Templates.Stream<Fan>
+  {
+    [Field("Fan Speed", Unit = "rpm")]
+    public double Speed
+    {
+      get; init;
+    }
+  }
+
+  public sealed class SupplyObserver : Observer<(Rail, Rail, Relay?, IReadOnlyList<Fan>)>
+  {
+    private int tick;
+    public override IReadOnlyList<StreamType> Streams => [Rail.Named("Input", "input"), Rail.Named("Output", "output"), typeof(Relay), typeof(Fan)];
+    public override Task<(Rail, Rail, Relay?, IReadOnlyList<Fan>)> SampleAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) =>
+      ++tick == 2 ? throw new InvalidOperationException("Supply Disconnected") : Task.FromResult<(Rail, Rail, Relay?, IReadOnlyList<Fan>)>((
+        new()
+        {
+          Voltage = 24
+        }, new()
+        {
+          Voltage = 12
+        }, tick == 1 ? null : new()
+        {
+          Closed = true
+        },
+        tick == 1 ? [new() { Speed = 900 }, new() { Speed = 910 }] : []));
+  }
+
+  public sealed class MismatchedObserver : Observer<(Rail, Fan)>
+  {
+    public override IReadOnlyList<StreamType> Streams => [typeof(Fan), typeof(Rail)];
+    public override Task<(Rail, Fan)> SampleAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+  }
+
+  public sealed class TripObserver : Observer<(Rail, Trip)>
+  {
+    public override Task<(Rail, Trip)> SampleAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+  }
+
+  public sealed class RepeatedObserver : Observer<(Rail, Rail)>
+  {
+    public override Task<(Rail, Rail)> SampleAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+  }
+
+  public sealed class ObserverTestTemplate<TObserver> : TestTemplate where TObserver : Observer, new()
+  {
+    public override string Identifier => "observer";
+    public override string Label => "Observer";
+    public override IReadOnlyList<Observer> Observers => [new TObserver()];
+  }
+
+  public sealed class ObserverSuite<TObserver> : Suite where TObserver : Observer, new()
+  {
+    public override string Identifier => "observer";
+    public override string Label => "Observer";
+    public override IReadOnlyList<System.Type> Templates => [typeof(ObserverTestTemplate<TObserver>)];
+  }
+
+  public sealed class ObserverPlugin<TObserver> : Dokime.Plugin where TObserver : Observer, new()
+  {
+    public override string Version => "1.0.0";
+    public override string Identifier => "observer";
+    public override string Label => "Observer";
+    public override IReadOnlyList<System.Type> Suites => [typeof(ObserverSuite<TObserver>)];
   }
 
   public sealed class SweepTestTemplate : TestTemplate<SweepParameters>

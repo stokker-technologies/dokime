@@ -116,7 +116,7 @@ def cpp_dependency(root: Path, *, check: bool = False) -> None:
         "FetchContent_Declare(harmos\n"
         f"  URL {url}\n"
         f"  URL_HASH SHA256={checksum}\n"
-        "  SOURCE_SUBDIR sdk/cpp DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\n"
+        "  SOURCE_SUBDIR sdk/cpp DOWNLOAD_EXTRACT_TIMESTAMP FALSE)\n"
         "FetchContent_MakeAvailable(harmos)\n"
     )
     path = root / "sdk/cpp/cmake/Dependencies.cmake"

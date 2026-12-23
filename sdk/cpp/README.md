@@ -197,7 +197,25 @@ const auto rail = Observer::from<RailObserver>({.interval = std::chrono::millise
 For a fast stream, write `std::vector<Rail> sample(dokime::operations::Context &, const SampleWindow &window)` and return
 exactly `window.count` rows. A template that lists the observer in `.observers` captures its stream and holds its records
 without listing them again; `.streams` names only streams that no observer listed there feeds. Several streams with the
-same fields each take a name, as in `.stream = Rail::named("Channel 2", "channel_2")`.
+same fields each take a name, as in `.streams = {Rail::named("Channel 2", "channel_2")}`.
+
+One read that fills several streams returns their rows together, from one observer:
+
+```cpp
+class SupplyObserver {
+public:
+  std::tuple<Rail, Heatsink> sample(dokime::operations::Context &) {
+    const auto reading = supply_.read();
+    return {Rail{.voltage = reading.voltage, .current = reading.current}, Heatsink{.temperature = reading.temperature}};
+  }
+
+private:
+  Supply supply_;
+};
+```
+
+In a tuple, `std::optional<Rail>` leaves a stream out of some samples and `std::vector<Rail>` returns any number of rows.
+A failed sample stays a gap in every stream while sampling goes on; `.strict = true` ends the execution instead.
 
 A step that reads many samples at once, such as an oscilloscope trace, writes them to a stream that the template lists in
 `.streams` and no observer feeds:

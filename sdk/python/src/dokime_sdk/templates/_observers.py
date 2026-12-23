@@ -14,7 +14,7 @@
 # Standard Library Imports
 import codecs
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
@@ -91,7 +91,7 @@ class _Follower(Observer):
 class TextObserver(_Follower):
     """Splits the Source's New Bytes Into Complete Lines and Writes One Record to `matches` per Pattern Hit.
 
-    A class that lists its own stream writes `async def sample(self, ctx, lines)` and returns that stream's row.
+    A class that lists streams of its own writes `async def sample(self, ctx, lines)` and returns their rows.
     """
 
     identifier: ClassVar[str] = ""
@@ -137,7 +137,7 @@ class TextObserver(_Follower):
             files[chunk.path] = (decoder, partial)
         return await self.sample(ctx, lines)
 
-    async def sample(self, ctx: operations.Context, lines: list[Line]) -> Stream:
+    async def sample(self, ctx: operations.Context, lines: list[Line]) -> Stream | Sequence[Stream]:
         hits = 0
         for line in lines:
             for name, pattern in self._compiled:
@@ -147,8 +147,8 @@ class TextObserver(_Follower):
                 groups = {key: value for key, value in found.groupdict().items() if value is not None}
                 await ctx.record(self.matches(pattern=name, file=line.path, line=line.text, groups=groups))
                 hits += 1
-        (stream,) = self.streams
-        if not issubclass(stream, LogHits):
+        stream, *others = self.streams
+        if others or not issubclass(stream, LogHits):
             raise TypeError(f"Sample {type(self).__name__}: Write async def sample(self, ctx, lines) Returning {stream.__name__}")
         return stream(hits=hits)
 
@@ -163,7 +163,7 @@ class BinaryObserver(_Follower):
     async def _sample(self, ctx: operations.Context, *arguments: object) -> object:
         return await self.sample(ctx, b"".join(chunk.data for chunk in await self._chunks(ctx)))
 
-    async def sample(self, ctx: operations.Context, data: bytes) -> Stream:
+    async def sample(self, ctx: operations.Context, data: bytes) -> Stream | Sequence[Stream]:
         raise NotImplementedError("Declare Binary Observer: Implement sample(ctx, data)")
 
 

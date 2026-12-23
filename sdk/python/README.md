@@ -78,8 +78,8 @@ heaviest = LoadPoint.load.max()
 
 `point.load` is the value `1.5`; `LoadPoint.load` is an expression for plots, tiles
 and queries, so a misspelled field fails where it is written. Fields take `float`,
-`int`, `bool`, `str`, `bytes`, an int `Enum`, a `Model`, `T | None`, `list[T]` or
-`dict[str, T]`. Rows are immutable and compare by value.
+`int`, `UInt64`, `bool`, `str`, `bytes`, a text or int `Enum`, a `Literal` of texts, `date`,
+`datetime` with a time zone, `timedelta`, a `Model`, `T | None`, `list[T]` or `dict[str, T]`. Rows are immutable and compare by value.
 
 Comparing a field builds a filter: `LinkChange.event == "connected"`, `Rail.voltage > 12`,
 `LinkChange.event.contains("lost")` or `LinkChange.event.exists()`. A comparison is a
@@ -211,7 +211,7 @@ stream and record reference. Observer rows preserve optional field presence, inc
 explicit zero values.
 Observers are plugin-owned classes. The library starts a fresh instance when sampling demand
 begins and calls its optional `close()` when the last sampling scope stops. `streams` names the
-stream its samples belong to, `records` the records it writes, and `interval` the seconds between
+streams its samples belong to, `records` the records it writes, and `interval` the seconds between
 samples, as a number or a `timedelta`. `sample` is async; wrap a blocking driver call in
 `asyncio.to_thread`. An observer uses an operation context and publishes records to the call's
 capturing executions.
@@ -235,8 +235,24 @@ class Capture(TestTemplate):
     observers = (RailObserver,)
 ```
 
-A plugin lists in its own `observers` only those no template lists.
+An observer that reads one instrument for several streams lists them all and returns the rows
+one read gave. Each row's class says which stream it belongs to, and a tick may give any
+number of rows for any of them; return an empty tuple for none:
 
+```python
+class SupplyObserver(Observer):
+    streams = (Rail, Heatsink)
+    records = (Trip,)
+    interval = 0.05
+
+    async def sample(self, ctx: Context) -> tuple[Rail, Heatsink]:
+        reading = await self.supply.read()
+        if reading.tripped:
+            await ctx.record(Trip(reason=reading.fault))
+        return Rail(voltage=reading.voltage, current=reading.current), Heatsink(temperature=reading.temperature)
+```
+
+A plugin lists in its own `observers` only those no template lists.
 The thermal example observer starts each sampling period at 23 °C and approaches
 84 °C with each granted sample, retaining its simulated temperature between calls.
 
@@ -350,7 +366,8 @@ Declare operation payloads in code. A `Request[Reply]` model names the `Model` i
 replies with, or `Request[None]` for an empty reply. Fields become protobuf fields in
 declaration order under the `dokime.user` package, as with the Rust `Message` derive,
 so equal payloads share one schema across languages. Fields take `float`, `int`,
-`bool`, `str`, `bytes`, an int `Enum`, a `Model`, `T | None`, `list[T]` or
+`UInt64`, `bool`, `str`, `bytes`, a text or int `Enum`, a `Literal` of texts, `date`, `datetime`
+with a time zone, `timedelta`, a `Model`, `T | None`, `list[T]` or
 `dict[str, T]`. The handler annotates its request with the `Request` class and returns
 its reply; declaring any other payload raises an error that names the fix.
 

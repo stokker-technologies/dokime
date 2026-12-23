@@ -271,6 +271,9 @@ class LoadTestTemplate(TestTemplate):
         await ctx.record(Fault(code=0))
 ```
 
+One read that fills several streams is one observer: list them all in `streams` and return their rows
+together, `return Output(...), Heatsink(...)`; each row's class names its stream.
+
 The annotation states a parameter's type (`bool`, `int`, `UInt64`, `float`, `str`, `File`
 or a `list`), and `| None` makes it optional. A list is one case's ordered input, while a
 `sweep` expands cases. Every handler, a custom `@materialize` one included, reads
