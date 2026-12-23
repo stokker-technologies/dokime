@@ -193,7 +193,7 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
             // Start a Host with an Explicit Endpoint and Controlled Clock
             let storage = directory.path().join("storage");
             let mut host = super::command()
-                .args(["--endpoint", "127.0.0.1:0", "server", "--controlled-clock", "--storage"])
+                .args(["--endpoint", "127.0.0.1:0", "server", "--controlled-clock", "--stop-on-input-end", "--storage"])
                 .arg(&storage)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())

@@ -290,7 +290,7 @@ def main(arguments: list[str] | None = None) -> int:
 
         # Install Them Into the Desktop's Data Folder Through a Short-Lived Host; the Desktop Host Starts Them Again
         server = owner.start(
-            [cli, "--credential-namespace", namespace, "server", "--endpoint", "127.0.0.1:0", "--storage", data],
+            [cli, "--credential-namespace", namespace, "server", "--stop-on-input-end", "--endpoint", "127.0.0.1:0", "--storage", data],
             cwd=root,
             env=environment,
             stdin=subprocess.PIPE,

@@ -66,7 +66,7 @@ impl HostProcess {
         use tokio::io::{AsyncBufReadExt, BufReader};
         let root = credentials::tempdir()?;
         let mut child = command()
-            .args(["--endpoint", "127.0.0.1:0", "server", "--controlled-clock", "--storage"])
+            .args(["--endpoint", "127.0.0.1:0", "server", "--controlled-clock", "--stop-on-input-end", "--storage"])
             .arg(root.path().join("storage"))
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
