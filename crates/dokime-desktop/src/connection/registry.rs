@@ -117,12 +117,7 @@ impl Store {
         restrict_to_owner(&self.path, 0o700).map_err(io::Error::other)?;
         let destination = self.path.join(format!("{identifier}.pair"));
         let bytes = pairing.to_bytes().map_err(io::Error::other)?;
-        let mut staged = tempfile::NamedTempFile::new_in(&self.path)?;
-        restrict_to_owner(staged.path(), 0o600).map_err(io::Error::other)?;
-        use std::io::Write;
-        staged.write_all(&bytes)?;
-        staged.as_file().sync_all()?;
-        staged.persist_noclobber(&destination).map_err(io::Error::other)?;
+        create_private(&destination, &bytes)?;
         profile(pairing, identifier, &destination)
     }
 
@@ -194,6 +189,18 @@ pub fn session_error(error: crate::native_session::DesktopSessionError) -> Conne
         | DesktopSessionError::StorageReset { message, .. } => message,
     };
     ConnectionError::BackendUnavailable { cause }
+}
+
+/// Creates a file only its owner can read, never replacing one that exists.
+pub(crate) fn create_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let folder = path.parent().ok_or_else(|| io::Error::other("Create a Private File: Its Folder Is Missing"))?;
+    let mut staged = tempfile::NamedTempFile::new_in(folder)?;
+    restrict_to_owner(staged.path(), 0o600).map_err(io::Error::other)?;
+    staged.write_all(bytes)?;
+    staged.as_file().sync_all()?;
+    staged.persist_noclobber(path)?;
+    Ok(())
 }
 
 /* === Private Functions === */
@@ -339,5 +346,23 @@ mod tests {
         store.remove("lab")?;
         assert!(store.load()?.profiles.is_empty());
         Ok(())
+    }
+
+    #[test]
+    fn a_private_file_is_readable_by_its_owner_alone_and_never_replaced() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("private");
+        create_private(&path, b"first").unwrap();
+        assert!(create_private(&path, b"second").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions()) & 0o777, 0o600);
+        #[cfg(windows)]
+        {
+            // One Full-Access Entry, Not Inherited From the Folder
+            let listing = std::process::Command::new("icacls").arg(&path).output().unwrap();
+            let listing = String::from_utf8_lossy(&listing.stdout).into_owned();
+            assert_eq!((listing.matches(":(").count(), listing.contains("(I)")), (1, false), "{listing}");
+        }
     }
 }

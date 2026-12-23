@@ -90,7 +90,7 @@ fn assistant_runs_a_test() -> Result<(), Box<dyn Error>> {
             super::support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             let connected = Arc::new(Mutex::new(Some(Host { client, context: Default::default() })));
             let current = connected.clone();
-            let key = Key::load(&root.path().join("mcp.key"))?;
+            let key = Key::load(&root.path().join("mcp.key"), |path, key| std::fs::write(path, key))?;
             let server = Server::start(0, key.clone(), Arc::new(move || current.lock().unwrap().clone())).await?;
             let assistant = Assistant {
                 http: reqwest::Client::new(),

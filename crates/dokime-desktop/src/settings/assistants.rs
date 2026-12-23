@@ -78,7 +78,7 @@ impl Interface {
             if !settings.enabled {
                 return Ok(None);
             }
-            let key = Key::load(&key)?;
+            let key = Key::load(&key, registry::create_private)?;
             let server = Server::start(settings.port, key.clone(), connected).await?;
             io::Result::Ok(Some(Running { server, key }))
         };

@@ -12,13 +12,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{
-    fmt,
-    fs::OpenOptions,
-    io::{self, Write},
-    path::Path,
-    sync::Arc,
-};
+use std::{fmt, io, path::Path, sync::Arc};
 
 // Third Party Imports
 use sha2::{Digest, Sha256};
@@ -29,15 +23,15 @@ const KEY_BYTES: usize = 32;
 
 /* === Structs === */
 
-/// A bearer key kept in a file only this user can read, so a client's saved setup keeps working across restarts.
+/// A bearer key kept in a file, so a client's saved setup keeps working across restarts.
 #[derive(Clone)]
 pub struct Key(Arc<str>);
 
 /* === Implementations === */
 
 impl Key {
-    /// Reads the key at `path`, or creates it the first time.
-    pub fn load(path: &Path) -> io::Result<Self> {
+    /// Reads the key at `path`, or has `create` write one there the first time, readable by this user only.
+    pub fn load(path: &Path, create: impl FnOnce(&Path, &[u8]) -> io::Result<()>) -> io::Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(text) if text.trim().len() == KEY_BYTES * 2 => return Ok(Self(text.trim().into())),
             Ok(_) => return Err(io::Error::other(format!("Remove {} to create a new key", path.display()))),
@@ -47,10 +41,7 @@ impl Key {
         let mut bytes = [0u8; KEY_BYTES];
         getrandom::fill(&mut bytes).map_err(io::Error::other)?;
         let key = bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-        let mut options = OpenOptions::new();
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options.create_new(true).write(true).open(path)?.write_all(key.as_bytes())?;
+        create(path, key.as_bytes())?;
         Ok(Self(key.into()))
     }
 
@@ -81,14 +72,12 @@ mod tests {
     fn a_key_survives_restarts_and_admits_only_itself() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("mcp.key");
-        let key = Key::load(&path).unwrap();
-        assert_eq!(Key::load(&path).unwrap().authorization(), key.authorization());
+        let key = Key::load(&path, |path, key| std::fs::write(path, key)).unwrap();
+        assert_eq!(Key::load(&path, |_, _| unreachable!()).unwrap().authorization(), key.authorization());
         assert!(key.admits(Some(key.authorization().as_bytes())));
         assert!(!key.admits(None) && !key.admits(Some(b"Bearer ")));
         assert_eq!(format!("{key:?}"), "Key(..)");
-        #[cfg(unix)]
-        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions()) & 0o777, 0o600);
         std::fs::write(&path, "short").unwrap();
-        assert!(Key::load(&path).is_err());
+        assert!(Key::load(&path, |_, _| unreachable!()).is_err());
     }
 }
