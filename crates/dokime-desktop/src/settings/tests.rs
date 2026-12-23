@@ -94,6 +94,7 @@ fn dialog(cx: &mut TestAppContext) {
     let titles = [
         "Theme",
         "Saved Backends",
+        "Assistant Access",
         "Update Automatically",
         "Application Root",
         "Operator",
