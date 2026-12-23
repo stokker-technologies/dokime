@@ -223,10 +223,11 @@ impl PlotView {
             return;
         }
         self.window = window;
+        let stands = self.stands();
         match (window, &mut self.glide) {
             (Some(span), Some(glide)) => glide.span = span,
             // It still looks after the samples a locked view shows, until that is unlocked.
-            (None, Some(_)) if self.stands() => {}
+            (None, Some(_)) if stands => {}
             _ => self.glide = self.start(cx),
         }
         cx.notify();
