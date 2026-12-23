@@ -213,9 +213,9 @@ public:
       ctx.sleep(poll_interval);
   }
   static Template definition() {
-    return Template::from<WatchTestTemplate>(
-        {}, {.steps = {Step::method<&WatchTestTemplate::watch>("Watch")},
-             .observers = {Observer::from<DeviceLogObserver>({.interval = poll_interval}), Observer::from<TraceObserver>({.interval = poll_interval})}});
+    return Template::from<WatchTestTemplate>({}, {.steps = {Step::method<&WatchTestTemplate::watch>("Watch")},
+                                                  .observers = {Observer::from<DeviceLogObserver>({.interval = poll_interval}),
+                                                                Observer::from<TraceObserver>({.interval = poll_interval})}});
   }
 };
 class InspectTestTemplate : public TestTemplate {
