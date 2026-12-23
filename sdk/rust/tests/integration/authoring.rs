@@ -50,6 +50,8 @@ use dokime_protocol::host::evidence::LogsAppendRequest;
 use dokime_protocol::host::evidence::LogsAppendResponse;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::evidence::RecordsAppendResponse;
+use dokime_protocol::host::evidence::SamplesAppendRequest;
+use dokime_protocol::host::evidence::SamplesAppendResponse;
 use dokime_protocol::host::evidence::RecordsListRequest;
 use dokime_protocol::host::evidence::RecordsListResponse;
 use dokime_protocol::host::executions::ProgressGetResponse;
@@ -156,7 +158,7 @@ async fn author_serve_materialize_and_execute_a_thermal_suite() -> TestResult {
         case.steps.iter().map(|step| step.metadata.as_ref().unwrap().identifier.as_str()).collect::<Vec<_>>(),
         ["thermal.thermal.cycle.ramp", "thermal.thermal.cycle.hold"]
     );
-    assert_eq!(case.streams, ["thermal.temperature", "thermal.counter"]);
+    assert_eq!(case.streams, ["thermal.temperature", "thermal.counter", "thermal.ramp_profile"]);
     assert_eq!(case.criteria[0].metadata.as_ref().unwrap().identifier, "thermal.thermal.cycle.within_limit");
     attached.stop("Materialization Complete").await?;
     runtime.stop().await?;
@@ -188,7 +190,7 @@ async fn author_serve_materialize_and_execute_a_thermal_suite() -> TestResult {
     initialize.reply(log.call, LogsAppendResponse::default()).await?;
     initialize.finish::<ExecutionsInitializeResponse>().await?;
 
-    // Run the First Step and Observe Its Acknowledged Progress Call.
+    // Run the First Step: It Samples the Ramp It Read Back, Then Reports Its Progress.
     let mut ramp = process
         .invoke(
             &case.steps[0].operation,
@@ -201,6 +203,12 @@ async fn author_serve_materialize_and_execute_a_thermal_suite() -> TestResult {
             },
         )
         .await?;
+    let sampled = ramp.child().await?;
+    assert_eq!(sampled.operation, "dokime.host.v1.evidence.Samples/Append");
+    let samples = SamplesAppendRequest::decode(sampled.payload.as_slice())?;
+    assert_eq!((samples.stream.as_str(), samples.count, samples.remaining), ("thermal.ramp_profile", 3, 3));
+    assert_eq!((samples.interval_ns, samples.start_at), (1_000_000_000, None));
+    ramp.reply(sampled.call, SamplesAppendResponse::default()).await?;
     let get = ramp.child().await?;
     ramp.reply(
         get.call,

@@ -36,6 +36,7 @@ use dokime::plugin::StepsExecuteResponse;
 use dokime::plugin::TestCasesMaterializeResponse;
 use dokime::value;
 use dokime_protocol::host::evidence::LogsAppendResponse;
+use dokime_protocol::host::evidence::SamplesAppendResponse;
 use dokime_protocol::host::executions::ProgressGetResponse;
 use dokime_protocol::host::executions::ProgressSetRequest;
 use dokime_protocol::host::executions::ProgressSetResponse;
@@ -171,6 +172,8 @@ async fn keep_execution_resources_isolated_and_release_them_after_cleanup() -> T
         harmos_protocol::model::Classification::Permanent as i32
     );
     let mut ramp = process.invoke(&case.steps[0].operation, "b", StepsExecuteRequest { execution: "b".into(), ..step }).await?;
+    let sampled = ramp.child().await?;
+    ramp.reply(sampled.call, SamplesAppendResponse::default()).await?;
     let get = ramp.child().await?;
     ramp.reply(
         get.call,

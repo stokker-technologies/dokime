@@ -45,10 +45,10 @@ use crate::plugin::{
 use crate::resource;
 use crate::template::{Names, Procedure, SelectedStep};
 use crate::templates::{
-    DocumentPart, Environment, PromptAnswer, RecordRow, StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
+    DocumentPart, Environment, PromptAnswer, RecordRow, SampleTimes, StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
 };
 use crate::wire::host::EvidenceStatisticsRequest;
-use crate::wire::host::evidence::{CapturedRecordSelection, LogsAppendRequest, RecordsAppendRequest, RecordsListRequest};
+use crate::wire::host::evidence::{CapturedRecordSelection, LogsAppendRequest, RecordsAppendRequest, RecordsListRequest, SamplesAppendRequest};
 use crate::{AnnotationOwner, NoteWritable, OperatorNote, PromptAction};
 use crate::{
     ArtifactMetadata,
@@ -58,7 +58,7 @@ use crate::{
     DataExpression, FieldReference,
     authoring::build_identifier,
     data_expression, payload,
-    rows::{Named, Record},
+    rows::{Named, Record, Stream},
 };
 use crate::{Error, Parameters, Result, requests, requests::Wire};
 use crate::{
@@ -68,6 +68,8 @@ use crate::{
 use crate::{Origin, Termination, TestCase, origin};
 
 /* === Constants === */
+
+const PART_BYTES: usize = 1024 * 1024;
 
 tokio::task_local! {
     // The Running Template Handler, So a Capture Started by an Earlier Step Stops Through a Later One.
@@ -522,8 +524,8 @@ impl Context {
         let mut streams = streams.iter().filter(|stream| stream.ends_with(&suffix));
         match (streams.next(), streams.next()) {
             (Some(stream), None) => Ok(stream.clone()),
-            (Some(_), Some(_)) => Err(Error::Invalid(format!("Read Statistics: Name the Qualified Stream of {local}"))),
-            (None, _) => Err(Error::Invalid(format!("Read Statistics: Select a Stream of This Execution's Frozen Case: {local}"))),
+            (Some(_), Some(_)) => Err(Error::Invalid(format!("Select Stream {local}: State Its Qualified Identifier"))),
+            (None, _) => Err(Error::Invalid(format!("Select Stream {local}: List It on the Template"))),
         }
     }
 
@@ -581,6 +583,41 @@ impl Context {
         )
         .await
         .map(|reply| reply.ordinal)
+    }
+
+    /// Write samples this step already holds to a stream its template lists and nothing else feeds, as in
+    /// `ctx.sample(Waveform::stream(), &rows, SampleTimes { interval, ..Default::default() })`.
+    ///
+    /// A long call is sent in parts; one that is cut short keeps the samples already accepted.
+    pub async fn sample<T: Stream>(&self, stream: Named<T>, rows: &[T], times: SampleTimes) -> Result<()> {
+        let identifier = self.case_stream(stream.identifier())?;
+        let interval_ns = u64::try_from(times.interval.as_nanos())
+            .map_err(|_| Error::Invalid(format!("Sample Stream {identifier}: Give a Shorter interval Between Rows")))?;
+        let (mut rows, mut size, mut start_at) = (rows, rows.len(), times.start);
+        while !rows.is_empty() {
+            // A Part Stays Well Within the Host's Message Limit; Rows Above It Halve the Part Until It Fits.
+            size = size.min(rows.len());
+            let mut columns = Vec::new();
+            T::columns(&rows[..size], &mut columns);
+            if columns.len() > PART_BYTES && size > 1 {
+                size = size.div_ceil(2);
+                continue;
+            }
+            let request = SamplesAppendRequest {
+                execution: self.execution_id().into(),
+                stream: identifier.clone(),
+                start_at,
+                interval_ns,
+                count: size as u64,
+                remaining: rows.len() as u64,
+                columns,
+                request_id: mutations::request_id(None)?,
+            };
+            let placed = self.operation_with(request, None).await?.start_at.unwrap_or_default();
+            start_at = Some(timestamp(timestamp_ns(&placed) + size as i64 * interval_ns as i64));
+            rows = &rows[size..];
+        }
+        Ok(())
     }
 
     /// Read back what this execution recorded, as in `ctx.records(LoadPoint::record()).last().await?`.
@@ -914,6 +951,17 @@ pub(crate) fn clear(executions: &Executions) -> Result<()> {
 }
 
 /* === Private Functions === */
+
+pub(crate) fn timestamp(ns: i64) -> Timestamp {
+    Timestamp {
+        seconds: ns.div_euclid(1_000_000_000),
+        nanos: ns.rem_euclid(1_000_000_000) as i32,
+    }
+}
+
+pub(crate) fn timestamp_ns(at: &Timestamp) -> i64 {
+    at.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(at.nanos))
+}
 
 /* === Tests === */
 

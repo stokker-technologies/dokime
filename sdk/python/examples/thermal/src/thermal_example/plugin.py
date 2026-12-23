@@ -27,7 +27,7 @@ from dokime_sdk.templates import Context, Observer, Parameter, Parameters, TestT
 # Local Imports
 from thermal_example import sampling
 from thermal_example.load import ThermalLoadTestTemplate
-from thermal_example.models import Counter, Door, Temperature
+from thermal_example.models import Counter, Door, RampProfile, Temperature
 
 # Type Checking Imports
 
@@ -78,6 +78,7 @@ class ThermalCycleTestTemplate(TestTemplate):
     label = "Thermal Cycle"
     parameters: ThermalCycleParameters
     observers = (TemperatureObserver, CounterObserver)
+    streams = (RampProfile,)
     records = (Door,)
 
     async def initialize(self, ctx: Context) -> None:
@@ -91,6 +92,8 @@ class ThermalCycleTestTemplate(TestTemplate):
         replay_safe=True,
     )
     async def ramp(self, ctx: Context) -> None:
+        logged = [RampProfile(setpoint=25.0, heater=True), RampProfile(setpoint=60.0, heater=True), RampProfile(setpoint=84.0)]
+        await ctx.sample(RampProfile, logged, interval=1.0)
         await ctx.progress(1, 2, label="Ramp to Target")
 
     @step("Hold", identifier="hold", repeatable=True)

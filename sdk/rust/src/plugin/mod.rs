@@ -324,8 +324,8 @@ impl Assembled {
         for template in &mut bound.templates {
             self = mem::take(&mut template.observers).into_iter().fold(self, Assembled::observer);
             self = mem::take(&mut template.records).into_iter().fold(self, Assembled::record);
-            for producer in &template.producers {
-                self.name_stream(&producer.stream);
+            for stream in template.producers.iter().map(|producer| &producer.stream).chain(&template.plugin_streams) {
+                self.name_stream(stream);
             }
         }
         self.assembly.suites.push(bound);
@@ -392,7 +392,7 @@ impl Assembled {
         if !self.assembly.errors.is_empty() {
             return Err(Error::Invalid(self.assembly.errors.join("; ")));
         }
-        self.selected_streams()?;
+        let written = self.written_streams()?;
         let mut selected = Vec::new();
         for suite in self.assembly.suites {
             selected.extend(suite.templates.into_iter().filter(|candidate| candidate.identifier() == template));
@@ -416,6 +416,7 @@ impl Assembled {
             requirements: self.assembly.requirements,
             state: self.assembly.state,
             samplers,
+            written,
         })
     }
 
@@ -424,19 +425,27 @@ impl Assembled {
         self.with_requirements().assemble()
     }
 
-    /// Refuse a Template Capturing a Plugin Stream That Nothing in the Plugin Feeds.
-    fn selected_streams(&self) -> Result<()> {
-        let member = |local: &str| authoring::plugin_member(&self.assembly.identifier, local);
-        let fed = self.assembly.streams.iter().map(|stream| member(&stream.identifier)).collect::<HashSet<_>>();
+    /// The Streams Templates List That Nothing in the Plugin Feeds, Which Their Steps Write, by Qualified Identifier.
+    fn written_streams(&self) -> Result<BTreeMap<String, StreamType>> {
+        let member = |stream: &StreamType| authoring::plugin_member(&self.assembly.identifier, &stream.identifier);
         let templates = self.assembly.suites.iter().flat_map(|suite| &suite.templates);
-        match templates.flat_map(|template| &template.plugin_streams).find(|local| !fed.contains(&member(local))) {
-            Some(missing) => Err(Error::Invalid(format!("Capture Stream {missing}: Feed It From the Plugin's streams or observers"))),
-            None => Ok(()),
+        let produced = templates.clone().flat_map(|template| &template.producers).map(|producer| &producer.stream);
+        let fed = self.assembly.streams.iter().chain(produced).map(member).collect::<HashSet<_>>();
+        let mut written = BTreeMap::<String, StreamType>::new();
+        for stream in templates.flat_map(|template| &template.plugin_streams) {
+            let identifier = member(stream);
+            if written.get(&identifier).is_some_and(|shared| shared.message != stream.message) {
+                return Err(Error::Invalid(format!("Declare Stream {identifier}: Share One Row Message Across Templates")));
+            }
+            if !fed.contains(&identifier) {
+                written.insert(identifier, stream.clone());
+            }
         }
+        Ok(written)
     }
 
     fn assemble(self) -> Result<native::Plugin> {
-        self.selected_streams()?;
+        let written = self.written_streams()?;
         let Assembly {
             identifier,
             metadata,
@@ -534,8 +543,13 @@ impl Assembled {
                 return Err(Error::Invalid(format!("Declare Stream {member}: Feed It From One Place")));
             }
         }
-        if !streams.is_empty() {
-            let streams = streams.into_values().map(|stream| stream.contract(&identifier)).collect();
+        let mut contracts = streams.into_values().map(|stream| stream.contract(&identifier)).collect::<Vec<_>>();
+        for stream in written.into_values() {
+            inner = inner.register(stream.register)?;
+            contracts.push(stream.written(&identifier)?);
+        }
+        if !contracts.is_empty() {
+            let streams = contracts;
             inner = inner.register(|registrar| registrar.register(native::Contribution(Wire(StreamContracts { streams }))))?;
         }
         if !records.is_empty() {

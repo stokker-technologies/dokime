@@ -220,8 +220,22 @@ let template = Template {
 
 A template that lists an observer gets its streams and records without listing them again; its
 `streams` lists only other data: `TemplateStream::from(producer)` for a `Producer` publishing on
-its own, or `TemplateStream::external(identifier)` for another plugin's stream. List an observer in
-`Plugin { observers, .. }` when it samples outside a template.
+its own, `TemplateStream::external(identifier)` for another plugin's stream, or a stream nothing
+feeds, which the template's steps write. List an observer in `Plugin { observers, .. }` when it samples
+outside a template.
+
+A step that reads many samples at once, such as an oscilloscope trace, writes them to a stream listed
+as `streams: vec![Waveform::stream().into()]`:
+
+```rust,ignore
+let times = SampleTimes { interval: Duration::from_micros(1), ..SampleTimes::default() };
+ctx.sample(Waveform::stream(), &rows, times).await?;
+```
+
+Rows are `interval` apart and `start` is the first one's time. Without it the last row lands now, or
+the first follows the stream's last sample if that is later; a `start` before that sample is refused.
+A long call is sent in parts, so one that is cut short keeps the samples already accepted, and a
+retried step adds its samples after those of the failed attempt.
 
 Each sampling period starts a fresh instance from `Default` and calls `close` when sampling stops.
 `INTERVAL_SETTING` names a plugin duration setting that gives the interval. A failed sample stays a
