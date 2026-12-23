@@ -28,6 +28,7 @@ from zipfile import ZipFile
 
 # Third Party Imports
 from dokime_sdk import Client, ResultStatus
+from harmos._generated.proto.host.v1.plugins_pb2 import PLUGIN_STATE_OFFLINE
 
 # isort: split
 
@@ -296,6 +297,17 @@ class CreatedProjectStory(unittest.IsolatedAsyncioTestCase):
                 process.kill()
             await process.wait()
             await asyncio.gather(completed, return_exceptions=True)
+
+        # A Closed Client Leaves Its Plugin Listed, Offline Until It Registers Again.
+        plugins = host.client._transport.plugins
+        changes = plugins.watch(name="created_starter")
+        try:
+            while (
+                await plugins.get("created_starter")
+            ).entry.state != PLUGIN_STATE_OFFLINE:
+                await asyncio.wait_for(anext(changes), timeout)
+        finally:
+            await changes.aclose()
 
         # Verify the Stable Outcome, Cycle Seal and Retained Archive.
         execution = await host.client.executions.get(execution_id)
