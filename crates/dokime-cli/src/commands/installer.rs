@@ -120,10 +120,10 @@ pub async fn run(args: Args) -> Result<()> {
             let mut observer = if args.json { Observer::default() } else { Observer::new(&mut report) };
             let outputs = dokime_packaging::installer::package(&args.manifest, &options, &mut observer).await?;
             if args.json {
-                println!("{}", serde_json::to_string_pretty(&outputs)?);
+                crate::output::line(serde_json::to_string_pretty(&outputs)?)?;
             } else {
                 for output in &outputs {
-                    println!("{}", output.display());
+                    crate::output::line(output.display())?;
                 }
                 let noun = if outputs.len() == 1 { "Installer" } else { "Installers" };
                 eprintln!("\nPackaged {} {noun} in {:.1} s", outputs.len(), started.elapsed().as_secs_f64());

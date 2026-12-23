@@ -253,7 +253,7 @@ class Trace:
         *,
         z: Expression | None = None,
         color: Expression | None = None,
-        color_scale: ColorScale = ColorScale.THERMAL,
+        color_scale: ColorScale | None = None,
         axis: TraceAxis = TraceAxis.LEFT,
     ) -> None:
         self.message = TraceMessage(axis=cast(TraceAxisMessage, _enum(axis, TraceAxis)))
@@ -263,6 +263,7 @@ class Trace:
             self.message.z.CopyFrom(_expression(z))
         if color is not None:
             self.message.color.CopyFrom(_expression(color))
+        if color_scale is not None:
             self.message.color_scale = cast(ColorScaleMessage, _enum(color_scale, ColorScale))
 
 

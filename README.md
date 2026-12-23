@@ -205,15 +205,22 @@ dokime plugin bundle . --out ../my-project.dokime
 
 ## Remote
 
-Leave the host at the bench. Turn on **Settings > Sharing > Remote Listener**, create an access file, and use it anywhere on your network:
+Leave the host at the bench, open it at its network address and hand out an access file:
 
 ```sh
+dokime server --endpoint 127.0.0.1:7000 --storage ./data
+dokime --endpoint http://127.0.0.1:7000 access listen 192.168.1.20:7443
+dokime --endpoint http://127.0.0.1:7000 access pairing export --label Lab --out lab.pair
+```
+
+Then work from anywhere on the network:
+
+```sh
+dokime --remote lab.pair execution list
 dokime --remote lab.pair execution start <execution>
 ```
 
-The connection is encrypted and pinned to that host. Python takes the same file: `connect("lab.pair")`.
-
-No screen at the bench? `dokime server --endpoint 127.0.0.1:7000 --storage ./data` runs the host alone.
+The connection is encrypted and pinned to that host. Python takes the same file: `connect("lab.pair")`. The desktop shares its own host under **Settings > Sharing**.
 
 ## And
 
@@ -239,6 +246,8 @@ It includes the `dokime` command. For the command alone, use [mise](https://mise
 mise use -g "github:stokker-technologies/dokime[matching=dokime-cli]"
 ```
 
+`dokime completions` prints completions for your shell.
+
 Dokime is pre-1.0: a release can change APIs and the storage format. Export what you need before you upgrade.
 
 ## Build
@@ -249,6 +258,6 @@ mise trust && mise install
 mise run build
 ```
 
-`mise tasks` lists the rest. [Security](.github/SECURITY.md) · [Notice](NOTICE)
+`mise tasks` lists the rest. [Contributing](CONTRIBUTING.md) · [Security](.github/SECURITY.md) · [Notice](NOTICE)
 
 <sub>From Greek δοκιμή, a test that proves. Built by [Stokker Technologies](https://stokkertechnologies.ch), [Apache-2.0](LICENSE).</sub>

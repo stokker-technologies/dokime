@@ -160,9 +160,9 @@ pub(crate) async fn run(command: Command, settings: Settings) -> Result<()> {
         report["recovery"] = "Back Up the Existing Root; Choose a Fresh Root or Reset It Explicitly After Backup".into();
     }
     if args.json {
-        println!("{}", serde_json::to_string(&report)?);
+        crate::output::line(serde_json::to_string(&report)?)?;
     } else {
-        println!("Storage Diagnostics\n{}", serde_json::to_string_pretty(&report)?);
+        crate::output::line(format!("Storage Diagnostics\n{}", serde_json::to_string_pretty(&report)?))?;
     }
     result.map_err(|error| match error {
         crate::error::Error::Capacity(_) => error,

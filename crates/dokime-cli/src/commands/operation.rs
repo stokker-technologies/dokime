@@ -143,9 +143,9 @@ pub(crate) async fn run(command: Command, endpoint: Option<String>, settings: cr
                 value["response_shape"] = shape(response);
             }
             if json {
-                println!("{}", serde_json::to_string(&value)?);
+                crate::output::line(serde_json::to_string(&value)?)?;
             } else {
-                println!("{}", serde_json::to_string_pretty(&value)?);
+                crate::output::line(serde_json::to_string_pretty(&value)?)?;
             }
             Ok(())
         }
@@ -154,9 +154,9 @@ pub(crate) async fn run(command: Command, endpoint: Option<String>, settings: cr
             let operations = operations.iter().map(crate::output::value).collect::<crate::Result<Vec<_>>>()?;
             let value = serde_json::json!({"operations": operations});
             if json {
-                println!("{}", serde_json::to_string(&value)?);
+                crate::output::line(serde_json::to_string(&value)?)?;
             } else {
-                println!("{}", serde_json::to_string_pretty(&value)?);
+                crate::output::line(serde_json::to_string_pretty(&value)?)?;
             }
             Ok(())
         }

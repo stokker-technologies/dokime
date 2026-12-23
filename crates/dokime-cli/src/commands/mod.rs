@@ -12,6 +12,7 @@
 /* === Modules === */
 
 mod catalog;
+mod completions;
 mod cycle;
 mod doctor;
 mod download;
@@ -49,7 +50,6 @@ use crate::{Result, settings::Settings};
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
-    Installer(installer::Args),
     /// Run a Dokime Host.
     Server(server::Args),
 
@@ -91,6 +91,11 @@ pub(crate) enum Command {
     /// Discover and Call Host Operations.
     #[command(subcommand)]
     Operation(operation::Command),
+
+    /// Print a Shell Completion Script.
+    Completions(completions::Args),
+
+    Installer(installer::Args),
 }
 
 /* === Traits === */
@@ -100,7 +105,6 @@ pub(crate) enum Command {
 impl Command {
     pub fn action(&self) -> &'static str {
         match self {
-            Self::Installer(_) => "Package Installer",
             Self::Server(_) => "Start Host",
             Self::Plugin(command) => command.action(),
             Self::Proto(_) => "Export Protocol",
@@ -109,9 +113,11 @@ impl Command {
             Self::Cycle(command) => command.action(),
             Self::Execution(command) => command.action(),
             Self::Doctor(_) => "Diagnose Storage",
-            Self::Access(_) => "Export Access Pairing",
+            Self::Access(command) => command.action(),
             Self::Status(_) => "Read Host Status",
             Self::Operation(command) => command.action(),
+            Self::Completions(_) => "Print Completions",
+            Self::Installer(_) => "Package Installer",
         }
     }
 }
@@ -120,7 +126,7 @@ impl Command {
 
 pub(crate) async fn run(command: Command, endpoint: Option<String>, mut settings: Settings) -> Result<()> {
     let local = match &command {
-        Command::Installer(_) | Command::Server(_) | Command::Doctor(_) | Command::Proto(_) => true,
+        Command::Installer(_) | Command::Completions(_) | Command::Server(_) | Command::Doctor(_) | Command::Proto(_) => true,
         Command::Plugin(command) => {
             command.admit(&dokime_runtime::policy::Policy::enforced())?;
             command.local()
@@ -132,6 +138,7 @@ pub(crate) async fn run(command: Command, endpoint: Option<String>, mut settings
     }
     match command {
         Command::Installer(args) => installer::run(args).await,
+        Command::Completions(args) => completions::run(args),
         Command::Server(args) => Box::pin(server::run(args, endpoint, settings)).await,
         Command::Plugin(command) => plugin::run(command, endpoint, settings).await,
         Command::Proto(command) => proto::run(command),

@@ -60,7 +60,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
         return crate::output::print(&value, true);
     }
     for entry in &value.entries {
-        println!("{}\t{}", summary(entry), placement(entry));
+        crate::output::line(format!("{}\t{}", summary(entry), placement(entry)))?;
     }
     Ok(())
 }

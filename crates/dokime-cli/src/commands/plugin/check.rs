@@ -100,10 +100,10 @@ pub(crate) async fn run(args: Args, _endpoint: Option<String>, settings: Setting
     let (_, description) = super::project::describe(&args.folder, &settings).await?;
     let findings = findings(&description.id, description.declarations.as_ref());
     if args.json {
-        println!("{}", serde_json::to_string(&findings)?);
+        crate::output::line(serde_json::to_string(&findings)?)?;
     } else {
         for finding in &findings {
-            println!("{finding}");
+            crate::output::line(finding)?;
         }
     }
     refuse_errors("Check Plugin", &findings)

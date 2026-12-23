@@ -390,11 +390,17 @@ fn case_summary(context: &Context, case: PlannedCase, rows: &[&CycleRow]) -> Res
             CaseStatus::Queued
         } else {
             match snapshot.execution.outcome.as_ref().and_then(|outcome| outcome.attribution.as_ref()) {
-                Some(Attribution::Evaluated(outcome)) if outcome.status == ResultStatus::Passed as i32 => CaseStatus::Passed,
-                Some(Attribution::Evaluated(_)) => CaseStatus::Failed,
-                Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32 => CaseStatus::NotRun,
-                Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Stopped as i32 => CaseStatus::Stopped,
-                _ => CaseStatus::Interrupted,
+                Some(Attribution::Evaluated(outcome)) if outcome.status() == ResultStatus::Passed => CaseStatus::Passed,
+                Some(Attribution::Declared(outcome)) if outcome.status() == ResultStatus::Passed => CaseStatus::Passed,
+                Some(Attribution::Evaluated(_) | Attribution::Declared(_)) => CaseStatus::Failed,
+                Some(Attribution::NotEvaluated(outcome)) => match outcome.termination() {
+                    Termination::Completed => CaseStatus::Completed,
+                    Termination::Failed => CaseStatus::Failed,
+                    Termination::NotRun => CaseStatus::NotRun,
+                    Termination::Stopped => CaseStatus::Stopped,
+                    _ => CaseStatus::Interrupted,
+                },
+                None => CaseStatus::Interrupted,
             }
         } as i32;
         entry.actions = Some(CaseActions {

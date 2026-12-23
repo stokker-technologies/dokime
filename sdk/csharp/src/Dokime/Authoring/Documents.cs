@@ -30,7 +30,10 @@ public sealed record Trace(DataExpression? Y = null)
   {
     get; init;
   }
-  public ColorScale ColorScale { get; init; } = ColorScale.Thermal;
+  public ColorScale ColorScale
+  {
+    get; init;
+  }
   public TraceAxis Axis { get; init; } = TraceAxis.Left;
 
   public static implicit operator Trace(DataExpression y) => new(y);
@@ -40,7 +43,7 @@ public sealed record Trace(DataExpression? Y = null)
     Y = Y?.Clone(),
     Z = Z?.Clone(),
     Color = Color?.Clone(),
-    ColorScale = Color is null ? ColorScale.Unspecified : ColorScale,
+    ColorScale = ColorScale,
     Axis = Axis,
   };
 }

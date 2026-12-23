@@ -205,7 +205,7 @@ pub fn expand(store: &Store, cuts: &[&ExecutionCut], document: &Document, offset
 
 /* === Private Functions === */
 
-fn display(value: &Value) -> String {
+pub(crate) fn display(value: &Value) -> String {
     match &value.kind {
         Some(value::Kind::Number(value)) => value.to_string(),
         Some(value::Kind::Integer(value)) => value.to_string(),

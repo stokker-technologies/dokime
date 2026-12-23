@@ -397,7 +397,7 @@ fn write_project(directory: &Path, mut outputs: Vec<(String, Vec<u8>)>) -> Resul
         }
         return Err(error);
     }
-    println!("Created {}", path::absolute(directory)?.display());
+    crate::output::line(format!("Created {}", path::absolute(directory)?.display()))?;
     Ok(())
 }
 

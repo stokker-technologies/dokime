@@ -118,7 +118,7 @@ pub(crate) fn run(command: Command, endpoint: Option<String>, settings: Settings
         Command::Dev(args) => Box::pin(dev::run(args, settings)),
         Command::Check(args) => Box::pin(check::run(args, endpoint, settings)),
         Command::Schema => Box::pin(async {
-            println!("{:#}", dokime_packaging::project::manifest_schema());
+            crate::output::line(format!("{:#}", dokime_packaging::project::manifest_schema()))?;
             Ok(())
         }),
         Command::Remove(args) => Box::pin(remove::run(args, endpoint, settings)),

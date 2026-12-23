@@ -513,7 +513,7 @@ registers the plugin, creates a cycle, materializes its template classes and run
 each execution. It prints progress and sealed outcomes, seals the cycle and
 writes its evidence archive under `_output/`. Operator questions remain pending
 until answered or the execution is stopped. Answer them in the desktop or with
-`dokime execution prompt answer EXECUTION --action 0 --accepted`.
+`dokime execution prompt answer EXECUTION --action Yes`.
 `dokime execution list --json` lists all cycles; each execution ID is at
 `executions[i].summary.execution_id`. Add `--cycle CYCLE` to narrow the list.
 `mise run test` checks the declared suites, template, steps, criterion

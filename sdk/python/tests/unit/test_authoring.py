@@ -511,6 +511,12 @@ class HeatStripTests(unittest.TestCase):
         self.assertRaises(TypeError, templates.HeatStrip, y=[value], reduction=4)
         self.assertRaises(TypeError, templates.Plot, y=[value])
 
+    def test_color_scale_applies_without_a_color_expression(self) -> None:
+        templates = dokime_sdk.templates
+        samples = templates.Stream("example.samples")
+        value = templates.Trace(samples.field("y"), z=samples.field("z"), color_scale=templates.ColorScale.VIRIDIS)
+        self.assertEqual(value.message.color_scale, templates.ColorScale.VIRIDIS)
+
 
 # === Public Functions === #
 

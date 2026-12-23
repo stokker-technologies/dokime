@@ -14,6 +14,7 @@
 // Standard Library Imports
 use std::{
     io::Write,
+    net::SocketAddr,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -27,7 +28,10 @@ use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
 use crate::Result;
 use crate::error::Error;
 use crate::settings::Settings;
-use dokime_client_internal::{AccessPairingsDeleteOptions, CallOptions, Client, StatusGetOptions, create_pairing};
+use dokime_client_internal::{
+    AccessListenerGetOptions, AccessListenerSetOptions, AccessPairingsDeleteOptions, CallOptions, Client, StatusGetOptions, create_pairing,
+    move_listener, pairing_endpoints,
+};
 
 /* === Structs === */
 
@@ -43,6 +47,15 @@ pub(crate) struct ExportArgs {
     json: bool,
 }
 
+#[derive(clap::Args)]
+pub(crate) struct ListenArgs {
+    #[arg(help = "This Host's Network Address and Port, Such as 192.168.1.20:7443")]
+    address: SocketAddr,
+
+    #[arg(long = "name", value_name = "HOST", help = "Another Name or Address Clients Reach This Host By; Repeat for Each")]
+    names: Vec<String>,
+}
+
 /* === Enums === */
 
 #[derive(clap::Subcommand)]
@@ -50,12 +63,26 @@ pub(crate) enum Command {
     /// Manage Pairing Files.
     #[command(subcommand)]
     Pairing(PairingCommand),
+
+    /// Accept Paired Clients From the Network; a New Address or Name Revokes Existing Pairings.
+    Listen(ListenArgs),
 }
 
 #[derive(clap::Subcommand)]
 pub(crate) enum PairingCommand {
     /// Export a .pair File for an Operator or Client.
     Export(ExportArgs),
+}
+
+/* === Implementations === */
+
+impl Command {
+    pub(crate) fn action(&self) -> &'static str {
+        match self {
+            Self::Pairing(_) => "Export Access Pairing",
+            Self::Listen(_) => "Open Listener",
+        }
+    }
 }
 
 /* === Public Functions === */
@@ -99,7 +126,10 @@ pub(crate) async fn channel(pairing: &Pairing, settings: &Settings) -> Result<Ch
 }
 
 pub(crate) async fn run(command: Command, endpoint: Option<String>, settings: Settings) -> Result<()> {
-    let Command::Pairing(PairingCommand::Export(args)) = command;
+    let args = match command {
+        Command::Pairing(PairingCommand::Export(args)) => args,
+        Command::Listen(args) => return listen(args, endpoint, settings).await,
+    };
     if args.out.extension().and_then(|value| value.to_str()) != Some("pair") {
         return Err(Error::Invalid("Export to a .pair File".into()));
     }
@@ -125,9 +155,34 @@ pub(crate) async fn run(command: Command, endpoint: Option<String>, settings: Se
         return Err(error);
     }
     if args.json {
-        println!("{}", serde_json::json!({"path": args.out, "pairing_id": id}));
+        crate::output::line(serde_json::json!({"path": args.out, "pairing_id": id}))?;
     } else {
-        println!("Exported Pairing {id} to {}", args.out.display());
+        crate::output::line(format!("Exported Pairing {id} to {}", args.out.display()))?;
+    }
+    Ok(())
+}
+
+/* === Private Functions === */
+
+async fn listen(args: ListenArgs, endpoint: Option<String>, settings: Settings) -> Result<()> {
+    if args.address.ip().is_unspecified() && args.names.is_empty() {
+        return Err(Error::Invalid("Supply --name With This Host's Network Name or Address, or Listen on One Address".into()));
+    }
+    let client = settings.sdk(endpoint).await?;
+    let current = client.access.listener.get_with(AccessListenerGetOptions { context: settings.context()? }).await?;
+    let mut value = current.value.ok_or("Open Listener: Host Did Not Report Listener Settings")?;
+    value.enabled = true;
+    move_listener(&mut value, args.address.to_string());
+    for name in args.names {
+        if !value.certificate_names.contains(&name) {
+            value.certificate_names.push(name);
+        }
+    }
+    let names = value.certificate_names.clone();
+    let options = AccessListenerSetOptions { context: settings.context()? };
+    let bound = client.access.listener.set_with(value, current.revision, options).await?.bound_endpoint;
+    for endpoint in pairing_endpoints(&bound, &names).map_err(Error::Invalid)? {
+        crate::output::line(endpoint)?;
     }
     Ok(())
 }

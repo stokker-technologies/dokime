@@ -1644,6 +1644,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "clap_complete"
+version = "4.6.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a35200383f20018d41c14d1ab19c1727c697f544492143f7d93aa39f0187848"
+dependencies = [
+ "clap",
+]
+
+[[package]]
 name = "clap_derive"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2597,9 +2606,11 @@ name = "dokime-cli"
 version = "0.1.27"
 dependencies = [
  "clap",
+ "clap_complete",
  "dokime",
  "dokime-client-internal",
  "dokime-packaging",
+ "dokime-presentation",
  "dokime-protocol",
  "dokime-runtime",
  "dokime-test-support",
@@ -2607,6 +2618,7 @@ dependencies = [
  "harmos-runtime",
  "prost",
  "prost-reflect",
+ "prost-types",
  "reqwest 0.13.5",
  "rustls",
  "serde",

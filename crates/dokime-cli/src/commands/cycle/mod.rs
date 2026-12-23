@@ -14,6 +14,7 @@
 mod append;
 mod create;
 mod export;
+mod list;
 mod report;
 mod rerun;
 mod seal;
@@ -40,6 +41,8 @@ mod seal;
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// List Cycles, Newest First.
+    List(list::Args),
     /// Download a Cycle's HTML Report.
     Report(report::Args),
 
@@ -62,6 +65,7 @@ pub(crate) enum Command {
 impl Command {
     pub(crate) fn action(&self) -> &'static str {
         match self {
+            Self::List(_) => "List Cycles",
             Self::Report(_) => "Fetch Cycle Report",
             Self::Export(_) => "Export Cycle Evidence",
             Self::Create(_) => "Start Cycle",
@@ -76,6 +80,7 @@ impl Command {
 
 pub(crate) async fn run(command: Command, endpoint: Option<String>, settings: crate::settings::Settings) -> crate::Result<()> {
     match command {
+        Command::List(args) => list::run(args, endpoint, settings).await,
         Command::Report(args) => report::run(args, endpoint, settings).await,
         Command::Export(args) => export::run(args, endpoint, settings).await,
         Command::Create(args) => create::run(args, endpoint, settings).await,

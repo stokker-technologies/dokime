@@ -23,7 +23,7 @@ mod settings;
 /* === Imports === */
 
 // Standard Library Imports
-use std::{env, process::ExitCode, result};
+use std::{env, io::ErrorKind::BrokenPipe, process::ExitCode, result};
 
 // Third Party Imports
 use clap::{CommandFactory, Parser, error::ErrorKind};
@@ -54,11 +54,8 @@ type Result<T> = result::Result<T, error::Error>;
 fn main() -> ExitCode {
     let mut cli = cli::Cli::parse();
     if cli.version {
-        return match cli::version(cli.json) {
-            Ok(version) => {
-                println!("{version}");
-                ExitCode::SUCCESS
-            }
+        return match cli::version(cli.json).and_then(output::line) {
+            Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("Read Build Version: {error}");
                 ExitCode::from(error.exit_code())
@@ -103,6 +100,8 @@ async fn run(cli: cli::Cli, command: commands::Command) -> ExitCode {
     let action = command.action();
     match Box::pin(commands::run(command, cli.endpoint.or(settings.endpoint.clone()), settings)).await {
         Ok(()) => ExitCode::SUCCESS,
+        // The Reader Has Enough, as in `dokime execution list | head`.
+        Err(error::Error::Output(error)) if error.kind() == BrokenPipe => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{action}: {}", harmos_runtime::failure::Report(&error));
             let code = error.exit_code();
