@@ -286,7 +286,8 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                     lake.files.get(&stream).is_some_and(|file| file.visible.starts_with(b"PAR1")),
                     "each stream lands as its own table"
                 );
-                let staged = |name: &String| name.contains("/Files/_dokime/") && name.ends_with(".parquet");
+                // Both Hosts Publish Edited Rows Right After the Ledger, So Another Publication May Be Staged Meanwhile
+                let staged = |name: &String| name.contains(&format!("/Files/_dokime/{execution}-"));
                 assert!(!lake.files.keys().any(staged), "staged files move into their table");
 
                 // The Semantic Model Over Those Tables Reads Each Directly From OneLake and Relates It to Its Execution
