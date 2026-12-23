@@ -63,8 +63,7 @@ struct Device {
   string root;
   string reports;
   static vector<Parameter> definition() {
-    return {Parameter::of<&Device::root>("Root Folder"),
-            Parameter::of<&Device::reports>("Reports Folder")};
+    return {Parameter::of<&Device::root>("Root Folder"), Parameter::of<&Device::reports>("Reports Folder")};
   }
 };
 struct Captured : Record<Captured> {
@@ -72,8 +71,7 @@ struct Captured : Record<Captured> {
   uint64_t bytes = 0;
   std::uint32_t gaps = 0;
   static Row definition() {
-    return {.fields = {Field::of<&Captured::files>("Files"),
-                       Field::of<&Captured::bytes>("Bytes", {.unit = "B"}),
+    return {.fields = {Field::of<&Captured::files>("Files"), Field::of<&Captured::bytes>("Bytes", {.unit = "B"}),
                        Field::of<&Captured::gaps>("Gaps")},
             .package = "capture"};
   }
@@ -86,9 +84,7 @@ struct Inspection {
   static Prompt definition() {
     return {.label = "Charger Inspection",
             .fields = {Parameter::of<&Inspection::note>("Note"),
-                       Parameter::of<&Inspection::supply>(
-                           "Supply Voltage",
-                           {.unit = "V", .min = 0, .required = true}),
+                       Parameter::of<&Inspection::supply>("Supply Voltage", {.unit = "V", .min = 0, .required = true}),
                        Parameter::of<&Inspection::passed>("Passed")}};
   }
 };
@@ -97,9 +93,7 @@ struct Inspected : Record<Inspected> {
   optional<double> supply{};
   bool passed = false;
   static Row definition() {
-    return {.fields = {Field::of<&Inspected::note>("Note"),
-                       Field::of<&Inspected::supply>("Supply Voltage",
-                                                     {.unit = "V"}),
+    return {.fields = {Field::of<&Inspected::note>("Note"), Field::of<&Inspected::supply>("Supply Voltage", {.unit = "V"}),
                        Field::of<&Inspected::passed>("Passed")},
             .package = "capture"};
   }
@@ -107,8 +101,7 @@ struct Inspected : Record<Inspected> {
 struct Trace : Stream<Trace> {
   std::int64_t bytes = 0;
   static Row definition() {
-    return {.fields = {Field::of<&Trace::bytes>("New Bytes", {.unit = "B"})},
-            .package = "capture"};
+    return {.fields = {Field::of<&Trace::bytes>("New Bytes", {.unit = "B"})}, .package = "capture"};
   }
 };
 
@@ -120,8 +113,7 @@ void append(const string &path, const string &data) {
   ofstream(path, ios::binary | ios::app) << data;
 }
 void record(Context &ctx, const CaptureResult &result) {
-  Captured written{.files = static_cast<std::uint32_t>(result.artifacts.size()),
-                   .gaps = static_cast<std::uint32_t>(result.gaps.size())};
+  Captured written{.files = static_cast<std::uint32_t>(result.artifacts.size()), .gaps = static_cast<std::uint32_t>(result.gaps.size())};
   for (const auto &artifact : result.artifacts)
     written.bytes += artifact.size_bytes();
   ctx.record(written);
@@ -142,8 +134,7 @@ struct TraceObserver : BinaryObserver {
   static Source source() {
     return Source::plugin(device() + "/nested/trace.bin");
   }
-  Trace sample(dokime::operations::Context &,
-               const vector<std::uint8_t> &data) {
+  Trace sample(dokime::operations::Context &, const vector<std::uint8_t> &data) {
     return {.bytes = static_cast<std::int64_t>(data.size())};
   }
 };
@@ -152,13 +143,11 @@ public:
   Device parameters;
 
   void copy(Context &ctx) {
-    record(ctx, ctx.copy(Source::plugin(parameters.root, {.include = {"**"}}),
-                         "device"));
+    record(ctx, ctx.copy(Source::plugin(parameters.root, {.include = {"**"}}), "device"));
   }
   static Template definition() {
-    return Template::from<CopyTestTemplate>(
-        {}, {.steps = {Step::method<&CopyTestTemplate::copy>("Copy")},
-             .records = {Captured::record()}});
+    return Template::from<CopyTestTemplate>({},
+                                            {.steps = {Step::method<&CopyTestTemplate::copy>("Copy")}, .records = {Captured::record()}});
   }
 };
 class WindowTestTemplate : public TestTemplate {
@@ -166,21 +155,19 @@ public:
   Device parameters;
 
   void start(Context &ctx) {
-    capture_ =
-        ctx.stream(Source::plugin(parameters.root, {.include = {"*.log"}}),
-                   "window", {.interval_setting = "capture_interval"});
+    capture_ = ctx.stream(Source::plugin(parameters.root, {.include = {"*.log"}}), "window", {.interval_setting = "capture_interval"});
   }
   void produce(Context &) {
-    // The Device Appends to Its Existing Log and Creates a New One Inside the
-    // Window.
+    // The Device Appends to Its Existing Log and Creates a New One Inside the Window.
     append(parameters.root + "/device.log", "late\n");
     append(parameters.root + "/fresh.log", "fresh\n");
   }
-  void stop(Context &ctx) { record(ctx, capture_->stop(ctx)); }
+  void stop(Context &ctx) {
+    record(ctx, capture_->stop(ctx));
+  }
   static Template definition() {
     return Template::from<WindowTestTemplate>(
-        {}, {.steps = {Step::method<&WindowTestTemplate::start>("Start"),
-                       Step::method<&WindowTestTemplate::produce>("Produce"),
+        {}, {.steps = {Step::method<&WindowTestTemplate::start>("Start"), Step::method<&WindowTestTemplate::produce>("Produce"),
                        Step::method<&WindowTestTemplate::stop>("Stop")},
              .records = {Captured::record()}});
   }
@@ -194,19 +181,17 @@ public:
 
   void start(Context &ctx) {
     // Only the Initial Pass and the Final Pass at Stop Run Within the Hour.
-    capture_ =
-        ctx.mirror(Source::plugin(parameters.reports,
-                                  {.include = {"*.txt"}, .newest = true}),
-                   "mirror", {.interval = hours(1)});
+    capture_ = ctx.mirror(Source::plugin(parameters.reports, {.include = {"*.txt"}, .newest = true}), "mirror", {.interval = hours(1)});
   }
   void rewrite(Context &) {
     ofstream(parameters.reports + "/b.txt", ios::binary) << "b22\n";
   }
-  void stop(Context &ctx) { record(ctx, capture_->stop(ctx)); }
+  void stop(Context &ctx) {
+    record(ctx, capture_->stop(ctx));
+  }
   static Template definition() {
     return Template::from<MirrorTestTemplate>(
-        {}, {.steps = {Step::method<&MirrorTestTemplate::start>("Start"),
-                       Step::method<&MirrorTestTemplate::rewrite>("Rewrite"),
+        {}, {.steps = {Step::method<&MirrorTestTemplate::start>("Start"), Step::method<&MirrorTestTemplate::rewrite>("Rewrite"),
                        Step::method<&MirrorTestTemplate::stop>("Stop")},
              .records = {Captured::record()}});
   }
@@ -219,23 +204,18 @@ public:
   Device parameters;
 
   void watch(Context &ctx) {
-    // Each Observer's Follow Starts at Its File's End on Its First Sample, So
-    // the Device Writes Only After One.
-    while (ctx.samples<LogHits>(DeviceLogObserver::stream()).count() == 0 ||
-           ctx.samples<Trace>().count() == 0)
+    // Each Observer's Follow Starts at Its File's End on Its First Sample, So the Device Writes Only After One.
+    while (ctx.samples<LogHits>(DeviceLogObserver::stream()).count() == 0 || ctx.samples<Trace>().count() == 0)
       ctx.sleep(poll_interval);
     append(parameters.root + "/device.log", "ERROR 42\nINFO ready\n");
     append(parameters.root + "/nested/trace.bin", "\3\4\5\6");
-    while (ctx.records<LogMatch>(DeviceLogObserver::matches()).count() == 0 ||
-           ctx.statistics(Trace::field(&Trace::bytes)).sum() < 4)
+    while (ctx.records<LogMatch>(DeviceLogObserver::matches()).count() == 0 || ctx.statistics(Trace::field(&Trace::bytes)).sum() < 4)
       ctx.sleep(poll_interval);
   }
   static Template definition() {
     return Template::from<WatchTestTemplate>(
         {}, {.steps = {Step::method<&WatchTestTemplate::watch>("Watch")},
-             .observers = {
-                 Observer::from<DeviceLogObserver>({.interval = poll_interval}),
-                 Observer::from<TraceObserver>({.interval = poll_interval})}});
+             .observers = {Observer::from<DeviceLogObserver>({.interval = poll_interval}), Observer::from<TraceObserver>({.interval = poll_interval})}});
   }
 };
 class InspectTestTemplate : public TestTemplate {
@@ -243,12 +223,9 @@ public:
   Device parameters;
 
   void inspect(Context &ctx) {
-    const auto found =
-        ctx.prompt(Inspection{.note = "Cable 2"}, "Look at the Indicator");
+    const auto found = ctx.prompt(Inspection{.note = "Cable 2"}, "Look at the Indicator");
     ctx.note(found.note + " Inspected");
-    ctx.artifact("scope/burst.txt",
-                 vector<std::uint8_t>{'b', 'u', 'r', 's', 't', '\n'},
-                 {.caption = "Load Step at 5 A"});
+    ctx.artifact("scope/burst.txt", vector<std::uint8_t>{'b', 'u', 'r', 's', 't', '\n'}, {.caption = "Load Step at 5 A"});
     Inspected written;
     written.note = found.note;
     written.supply = found.supply;
@@ -257,8 +234,7 @@ public:
   }
   static Template definition() {
     return Template::from<InspectTestTemplate>(
-        {}, {.steps = {Step::method<&InspectTestTemplate::inspect>("Inspect")},
-             .records = {Inspected::record()}});
+        {}, {.steps = {Step::method<&InspectTestTemplate::inspect>("Inspect")}, .records = {Inspected::record()}});
   }
 };
 } // namespace
@@ -267,8 +243,7 @@ public:
 
 Suite capture_suite() {
   return {"thermal.capture",
-          {CopyTestTemplate::definition(), WindowTestTemplate::definition(),
-           MirrorTestTemplate::definition(), WatchTestTemplate::definition(),
-           InspectTestTemplate::definition()},
+          {CopyTestTemplate::definition(), WindowTestTemplate::definition(), MirrorTestTemplate::definition(),
+           WatchTestTemplate::definition(), InspectTestTemplate::definition()},
           "Capture"};
 }
