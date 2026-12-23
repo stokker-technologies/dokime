@@ -44,7 +44,6 @@ struct Drag {
     start: Point<Pixels>,
     button: MouseButton,
     pan: bool,
-    started_inside: bool,
 }
 
 /// Seconds on the clock every glide reads.
@@ -158,6 +157,8 @@ pub struct PlotView {
     legend: Vec<(Bounds<Pixels>, usize)>,
     /// The hitbox the pointer is in, if it is in the plot's.
     hovered: Option<HitboxId>,
+    /// Whether the window had the pointer at this plot's last pointer event.
+    window_hovered: bool,
     /// A cursor a click locked in place, in data coordinates; another click releases it.
     locked: Option<[f64; 2]>,
     /// The newest page while a locked view keeps older samples in `plot`.
@@ -191,6 +192,7 @@ impl PlotView {
             activation: None,
             legend: Vec::new(),
             hovered: None,
+            window_hovered: false,
             locked: None,
             newest: None,
             area: Bounds::default(),
@@ -371,6 +373,12 @@ impl PlotView {
         self.stats = FrameStats::default();
     }
 
+    /// Whether the pointer has left the window since this plot's last pointer event. Windows only
+    /// redraws the window then, without an exit event, and again when the pointer is back.
+    fn left(&self, window: &Window) -> bool {
+        self.window_hovered && !window.is_window_hovered()
+    }
+
     /// The time under the pointer in another plot on this one's clock, and whether it moves on.
     fn linked(&self, this: EntityId, window: &Window, cx: &App) -> Option<(f64, bool)> {
         let clock = self.plot.clock()?;
@@ -378,7 +386,7 @@ impl PlotView {
         let source = beat.pointed.as_ref()?.upgrade().filter(|source| source.entity_id() != this)?;
         let source = source.read(cx);
         // The window forgets the hitbox of a plot that it no longer draws.
-        let hovered = source.hovered.is_some_and(|hitbox| hitbox.should_handle_scroll(window));
+        let hovered = !source.left(window) && source.hovered.is_some_and(|hitbox| hitbox.should_handle_scroll(window));
         let x = rect(source.area).cursor_x(source.viewport.next_x(), position(window.mouse_position()))?;
         (hovered && source.plot.clock() == Some(clock)).then_some((x, source.moves()))
     }
@@ -408,7 +416,7 @@ impl PlotView {
                 across(x),
                 f32::from(self.area.top() - bounds.top()) + (1. - self.viewport.y.fraction(y) as f32) * f32::from(self.area.size.height),
             ])
-        } else if self.hovered.is_some() && self.drag.is_none() && bounds.contains(&pointer) {
+        } else if self.hovered.is_some() && !self.left(window) && self.drag.is_none() && bounds.contains(&pointer) {
             Some(position(pointer - bounds.origin))
         } else {
             linked.map(|x| [across(x), 0.])
@@ -632,9 +640,9 @@ impl PlotView {
             if event.click_count == 2 && event.button == MouseButton::Left {
                 self.reset(cx);
             } else {
+                self.window_hovered = window.is_window_hovered();
                 self.drag = Some(Drag {
                     start: event.position,
-                    started_inside: window.is_window_hovered(),
                     button: event.button,
                     pan: event.modifiers.shift || event.button == MouseButton::Middle,
                 });
@@ -646,7 +654,8 @@ impl PlotView {
         cx.notify();
     }
 
-    fn mouse_move(&mut self, event: &MouseMoveEvent, inside: Option<HitboxId>, cx: &mut Context<Self>) {
+    fn mouse_move(&mut self, event: &MouseMoveEvent, inside: Option<HitboxId>, window: &Window, cx: &mut Context<Self>) {
+        self.window_hovered = window.is_window_hovered();
         if let Some(drag) = self.drag {
             if event.pressed_button != Some(drag.button) {
                 self.drag = None;
@@ -685,10 +694,11 @@ impl PlotView {
             }
             self.report(old, cx);
         } else if !drag.pan && drag.button == MouseButton::Left && event.click_count == 1 {
-            // A click without a drag locks the cursor where it is, or releases a locked one.
+            // A click without a drag locks the cursor where it is, or releases a locked one. A short
+            // drag that ends off the plot has no place to lock.
             if self.locked.is_some() {
                 self.unlock(cx);
-            } else {
+            } else if self.area.contains(&event.position) {
                 let [x, y] = position(event.position);
                 let fx = f64::from((x - area.x) / area.w);
                 let fy = f64::from((y - area.y) / area.h);
@@ -725,7 +735,7 @@ impl Render for PlotView {
                 }
             }));
         }
-        if self.drag.is_some_and(|d| d.started_inside) && !window.is_window_hovered() {
+        if self.left(window) {
             self.drag = None;
         }
         let view = cx.entity();
@@ -826,7 +836,7 @@ fn listen(view: &Entity<PlotView>, hitbox: Hitbox, window: &mut Window) {
             if inside.is_some() {
                 Beats::of(window, cx).pointed = Some(target.downgrade());
             }
-            target.update(cx, |this, cx| this.mouse_move(event, inside, cx));
+            target.update(cx, |this, cx| this.mouse_move(event, inside, window, cx));
         } else {
             target.update(cx, |this, cx| {
                 if this.outdated(cx.entity_id(), bounds, window, cx) {
@@ -1189,6 +1199,22 @@ mod tests {
             );
             assert_eq!(plot.read(cx).viewport().mode, home);
         });
+        for _ in 0..4 {
+            act(window, cx, |w, cx| {
+                w.simulate_next_frame(cx);
+            });
+        }
+        act(window, cx, |w, cx| {
+            // A press too close to the edge to select a range locks nothing once released outside,
+            // but still lets go of a locked cursor.
+            let area = plot.read(cx).area;
+            let edge = point(area.right() - px(1.), area.center().y);
+            let outside = edge + point(px(6.), px(0.));
+            for (released, locks) in [(outside, false), (edge, true), (outside, false)] {
+                w.drag(edge, released, cx);
+                assert_eq!(plot.read(cx).locked.is_some(), locks);
+            }
+        });
     }
 
     /// Ten seconds of a signal, up to `end`.
@@ -1313,6 +1339,19 @@ mod tests {
         point_at(point(px(5.), px(895.)), window, cx);
         frames(cx, 4);
         assert_eq!(times(cx), hidden);
+        point_at(center, window, cx);
+        rest(cx);
+        assert!(times(cx)[0].is_some() && times(cx)[2].is_some());
+        // The test window never counts as hovered, so this is one that the pointer has left as
+        // Windows reports it, with a redraw and no exit event.
+        for plot in &plots {
+            plot.update(cx, |plot, _| plot.window_hovered = true);
+        }
+        act(window, cx, |w, _| w.refresh());
+        frames(cx, 2);
+        assert_eq!(times(cx), hidden);
+        rest(cx);
+        // The next move shows it again.
         point_at(center, window, cx);
         rest(cx);
         assert!(times(cx)[0].is_some() && times(cx)[2].is_some());

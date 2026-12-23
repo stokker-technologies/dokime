@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+mod assistant_runs_a_test;
 mod client_answers_operator_prompts;
 mod client_browses_catalog;
 mod client_browses_sealed_history;

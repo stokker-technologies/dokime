@@ -6,6 +6,7 @@
 //
 // ***
 
+mod assistants;
 pub(crate) mod file;
 mod firewall;
 mod host;
@@ -72,6 +73,7 @@ pub(crate) struct Settings {
     state: Entity<SettingsState>,
     pub(crate) personal: Personal,
     updates: Entity<Updates>,
+    interface: Entity<assistants::Interface>,
     error: Option<String>,
     notice: Option<String>,
     profiles: Vec<registry::Profile>,
@@ -131,7 +133,16 @@ impl Settings {
         cx.observe(&plugins, |_, _, cx| cx.notify()).detach();
         let sources = Projection::load(&session, &[Change::Settings], host::sources, cx);
         cx.observe(&sources, |_, _, cx| cx.notify()).detach();
+        let interface = cx.new(|_| assistants::Interface::new(&paths, transport.clone()));
+        // What Changed While It Was Starting Is Applied Once It Has
+        cx.observe(&interface, |this, interface, cx| {
+            let wanted = this.personal.assistants;
+            interface.update(cx, |interface, cx| interface.configure(wanted, cx));
+            cx.notify();
+        })
+        .detach();
         let mut this = Self {
+            interface,
             sources,
             plugins,
             secrets,
@@ -179,6 +190,7 @@ impl Settings {
         if value.updates != self.personal.updates {
             self.updates.update(cx, |u, cx| u.configure(&value.updates, cx));
         }
+        self.interface.update(cx, |interface, cx| interface.configure(value.assistants, cx));
         if value.window != self.personal.window {
             cx.emit(value.window.clone());
         }
@@ -401,11 +413,12 @@ impl Render for Settings {
             .state(&self.state)
             .sidebar_width((cx.theme().font_size * (200. / 15.)).min(px(250.)))
             .with_group_variant(GroupBoxVariant::Outline);
-        for (heading, range) in [("Application", 0..5), ("Server", 5..11)] {
+        for (heading, range) in [("Application", 0..6), ("Server", 6..12)] {
             let mut group = SettingSection::new(heading);
             for &(section, title) in &SECTIONS[range] {
                 let items = match section {
                     Section::Appearance => self.appearance(cx),
+                    Section::Assistants => self.assistants(cx),
                     Section::Updates => self.update_rows(cx),
                     Section::Connection => self.backends(cx),
                     Section::Identity => self.identity(),

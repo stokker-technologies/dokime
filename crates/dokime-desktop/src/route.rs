@@ -46,6 +46,7 @@ impl Route {
 pub enum Section {
     Appearance,
     Connection,
+    Assistants,
     Updates,
     Diagnostics,
     Identity,
@@ -59,9 +60,10 @@ pub enum Section {
 
 /// Settings pages: the Application group (this app on this machine) first, then the Server group
 /// (the connected host). `settings::GROUPS` slices this list.
-pub const SECTIONS: [(Section, &str); 11] = [
+pub const SECTIONS: [(Section, &str); 12] = [
     (Section::Appearance, "Appearance"),
     (Section::Connection, "Connection"),
+    (Section::Assistants, "Assistants"),
     (Section::Updates, "Updates"),
     (Section::Diagnostics, "Diagnostics"),
     (Section::Identity, "Identity"),
