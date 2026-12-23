@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using Dokime;
+using Dokime.Clients.FilesResources;
 using Stories.Support;
 using Xunit;
 
@@ -31,6 +32,30 @@ public sealed class ClientRunsBoundExecutions
     Assert.Equal(["/dokime.host.v1.Executions/Start", "/dokime.host.v1.executions.Progress/Watch", "/dokime.host.v1.Executions/Seal"], backend.Calls.TakeLast(3));
     await cycle.ExecutionAsync(testCase, requestId: "retained");
     Assert.Equal(backend.Bindings[0], backend.Bindings[1]);
+    await client.CloseAsync();
+  }
+
+  [Fact]
+  public async Task ArtifactSendsAFileInPartsUnderItsExecution()
+  {
+    var backend = new FakeBackend();
+    var client = Connect(backend);
+    var cycle = await client.CycleAsync("Capture");
+    var execution = await cycle.ExecutionAsync(await client.Cases.GetAsync("case"));
+    var path = Path.GetTempFileName();
+    try
+    {
+      await System.IO.File.WriteAllTextAsync(path, "abcde");
+      var artifact = await execution.ArtifactAsync("scope/burst-01.png", new FileInfo(path), caption: "Load Step at 5 A");
+      Assert.Equal(("scope/burst-01.png", "Load Step at 5 A", 5UL), (artifact.Name, artifact.Caption, artifact.SizeBytes));
+    }
+    finally
+    {
+      System.IO.File.Delete(path);
+    }
+    Assert.Equal("abcde", System.Text.Encoding.UTF8.GetString(backend.Uploaded.ToArray()));
+    Assert.Equal([0UL, 2UL, 4UL], backend.Requests.OfType<UploadsAppendRequest>().Select(part => part.Offset));
+    Assert.Equal($"execution/{execution.Identifier}", backend.Requests.OfType<UploadsCreateRequest>().Single().Metadata.Scope);
     await client.CloseAsync();
   }
 

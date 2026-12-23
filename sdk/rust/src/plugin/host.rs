@@ -81,7 +81,6 @@ use dokime_protocol::model::ArtifactScope;
 use dokime_protocol::model::Card;
 use dokime_protocol::model::EvidenceScope;
 use dokime_protocol::model::ExecutionProgressValue;
-use dokime_protocol::model::Metadata;
 use dokime_protocol::model::PromptDefinition;
 use dokime_protocol::model::Section;
 use dokime_protocol::model::Severity;
@@ -313,7 +312,7 @@ pub struct HostBackendEnvironmentOptions {
 pub struct HostContentArtifactsCreateOptions {
     pub scope: Option<ArtifactScope>,
     pub request_id: Option<String>,
-    pub metadata: Option<Metadata>,
+    pub caption: Option<String>,
     pub policy: Option<OperationPolicy>,
 }
 #[derive(Default)]
@@ -597,7 +596,7 @@ impl HostContentArtifactsResource {
                 Some(value) => value,
                 None => harmos::client::request_id()?,
             },
-            metadata: options.metadata,
+            caption: options.caption,
         };
         let response: ArtifactsCreateResponse = self.context.operation_with(request, options.policy).await?;
         Ok(response)

@@ -16,7 +16,9 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::io::Read;
+use std::fs::File;
+use std::io::{Cursor, Read};
+use std::path::{Path, PathBuf};
 
 // Third Party Imports
 use sha2::{Digest, Sha256};
@@ -41,7 +43,26 @@ use crate::{Error, FileMetadata, FileReference, Result, Upload};
 
 /* === Structs === */
 
+/// One File to Attach, as in `ArtifactFile { caption: "Load Step at 5 A".into(), ..ArtifactFile::new("scope/burst.png", path) }`.
+#[derive(Clone, Debug)]
+pub struct ArtifactFile {
+    /// Its folders come from the name, separated by `/`.
+    pub name: String,
+    pub content: ArtifactContent,
+    /// Shows beside the file in the app and the report.
+    pub caption: String,
+    /// Follows from the name's extension when empty.
+    pub mime: String,
+}
+
 /* === Enums === */
+
+/// What a file holds: bytes in memory, or a file on disk, which is sent in parts and never read whole.
+#[derive(Clone, Debug)]
+pub enum ArtifactContent {
+    Bytes(Vec<u8>),
+    File(PathBuf),
+}
 
 pub(crate) enum Uploads<'a> {
     Client { files: &'a Files, context: CallOptions },
@@ -51,6 +72,35 @@ pub(crate) enum Uploads<'a> {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl ArtifactFile {
+    pub fn new(name: impl Into<String>, content: impl Into<ArtifactContent>) -> Self {
+        Self {
+            name: name.into(),
+            content: content.into(),
+            caption: String::new(),
+            mime: String::new(),
+        }
+    }
+}
+
+impl From<Vec<u8>> for ArtifactContent {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self::Bytes(bytes)
+    }
+}
+
+impl From<&Path> for ArtifactContent {
+    fn from(path: &Path) -> Self {
+        Self::File(path.into())
+    }
+}
+
+impl From<PathBuf> for ArtifactContent {
+    fn from(path: PathBuf) -> Self {
+        Self::File(path)
+    }
+}
 
 impl Uploads<'_> {
     async fn create(&self, metadata: FileMetadata, request_id: String) -> Result<UploadsCreateResponse> {
@@ -150,10 +200,33 @@ impl Uploads<'_> {
 
 /* === Public Functions === */
 
-pub(crate) async fn upload(endpoint: Uploads<'_>, mut reader: impl Read, length: u64, request_id: &str) -> Result<FileReference> {
+/// Publish `content` as a File of `scope`, Which an Artifact Then Names.
+pub(crate) async fn upload(
+    endpoint: Uploads<'_>, scope: Option<String>, content: ArtifactContent, request_id: &str,
+) -> Result<FileReference> {
+    match content {
+        ArtifactContent::Bytes(bytes) => {
+            let length = bytes.len() as u64;
+            transfer(endpoint, scope, Cursor::new(bytes), length, request_id).await
+        }
+        ArtifactContent::File(path) => {
+            let unread = |error| Error::Invalid(format!("Upload Artifact: Select a Readable File, Not {}: {error}", path.display()));
+            let file = File::open(&path).map_err(unread)?;
+            let length = file.metadata().map_err(unread)?.len();
+            transfer(endpoint, scope, file, length, request_id).await
+        }
+    }
+}
+
+/* === Private Functions === */
+
+async fn transfer(
+    endpoint: Uploads<'_>, scope: Option<String>, mut reader: impl Read, length: u64, request_id: &str,
+) -> Result<FileReference> {
     let created = endpoint
         .create(
             FileMetadata {
+                scope,
                 expected_length: Some(length),
                 ..Default::default()
             },
@@ -190,7 +263,7 @@ pub(crate) async fn upload(endpoint: Uploads<'_>, mut reader: impl Read, length:
             digest.update(&buffer[..size]);
         }
         if offset != length {
-            return Err(invalid("Keep the Source Length Stable During Upload"));
+            return Err(invalid("Publish the File Once Nothing Writes to It; Its Size Changed While It Was Read"));
         }
         let sha256 = digest.finalize().to_vec();
         let reply = endpoint.publish(upload.clone(), offset, sha256.clone(), format!("{request_id}/publish")).await?;
@@ -211,8 +284,6 @@ pub(crate) async fn upload(endpoint: Uploads<'_>, mut reader: impl Read, length:
     work
 }
 
-/* === Private Functions === */
-
 fn invalid(action: &str) -> Error {
     Error::Invalid(format!("Upload Artifact: {action}"))
 }
@@ -221,11 +292,14 @@ fn invalid(action: &str) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::Path;
     use std::sync::{Arc, Mutex};
 
     use prost::Message;
     use sha2::{Digest, Sha256};
 
+    use super::ArtifactFile;
     use crate::context::{Context, Execution, Local, LocalHost};
     use crate::operation::FutureResult;
     use crate::wire::host::content::{ArtifactsCreateRequest, ArtifactsCreateResponse};
@@ -320,6 +394,7 @@ mod tests {
                         Ok(ArtifactsCreateResponse {
                             artifact: Some(ArtifactMetadata {
                                 filename: request.filename,
+                                caption: request.caption.unwrap_or_default(),
                                 size_bytes: state.bytes.len() as u64,
                                 ..Default::default()
                             }),
@@ -350,8 +425,14 @@ mod tests {
                 Execution::new(TestCase::default(), Origin::default()),
                 Arc::new(()),
             );
-            let bytes = b"capture-data".to_vec();
-            let result = context.artifact("capture.bin", bytes.clone(), "application/octet-stream").await;
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+            let bytes = fs::read(&path)?;
+            let result = context
+                .artifact(ArtifactFile {
+                    caption: "Load Step at 5 A".into(),
+                    ..ArtifactFile::new("capture.bin", path)
+                })
+                .await;
             let state = host.state.lock().unwrap();
             if corrupt_fence || corrupt_digest {
                 assert!(result.is_err());
@@ -359,13 +440,16 @@ mod tests {
                 assert_eq!(state.abandoned, corrupt_fence);
                 continue;
             }
-            assert_eq!(result?.size_bytes, bytes.len() as u64);
+            let artifact = result?;
+            assert_eq!((artifact.size_bytes, artifact.caption.as_str()), (bytes.len() as u64, "Load Step at 5 A"));
             assert_eq!(state.bytes, bytes);
             assert!(state.attached);
             assert!(!state.abandoned);
             let prefix = state.identities[0].strip_suffix("/create").unwrap();
             let suffixes = state.identities.iter().map(|identity| identity.strip_prefix(prefix).unwrap()).collect::<Vec<_>>();
-            assert_eq!(suffixes, ["/create", "/append/0", "/append/3", "/append/6", "/append/9", "/publish", "/attach"]);
+            let parts = (0..bytes.len()).step_by(3).map(|offset| format!("/append/{offset}"));
+            let steps = ["/create".into()].into_iter().chain(parts).chain(["/publish".into(), "/attach".into()]);
+            assert_eq!(suffixes, steps.collect::<Vec<_>>());
         }
         Ok(())
     }

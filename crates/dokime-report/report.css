@@ -96,7 +96,9 @@ input[type=range] { flex: 1; min-width: 0; padding: 0 }
 .state[data-tone=failed] { color: var(--destructive); --state-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 8v4M12 16h.01'/%3E%3C/svg%3E") }
 .state.plot { height: clamp(270px,35vh,460px) }
 .gallery:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(300px,100%),1fr)); gap: 12px }
+.gallery .file { border-bottom: 0 }
 .gallery .pager { grid-column: 1/-1 }
+.file .caption { margin: 4px 0 0; color: var(--muted-foreground) }
 .file :is(img,video,audio) { display: block; max-width: 100%; max-height: 440px; margin: 0 auto 12px }
 canvas { width: 100%; height: clamp(270px,35vh,460px); display: block; cursor: crosshair; touch-action: none; user-select: none }
 .lazy:empty { min-height: 180px }

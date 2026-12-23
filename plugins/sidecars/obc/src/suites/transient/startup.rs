@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::fs;
 use std::sync::{Mutex, PoisonError};
 
 // Third Party Imports
@@ -27,18 +26,15 @@ use crate::prompts::inspection::Inspection;
 use crate::records::charger::{self, Completed, Initialized, Started};
 use crate::settings;
 use crate::streams::measurement::{self, MeasurementObserver};
-use crate::suites::{self, SimulationParameters, SupplyParameters, attach, sample_count};
+use crate::suites::{self, SimulationParameters, SupplyParameters, sample_count};
 use dokime::documents::Document;
 use dokime::plugin::{Criterion, Handler, ObserverType, Step, Template, TemplateParameters};
 use dokime::templates::Context;
-use dokime::{Error, Record, Result, Severity};
+use dokime::{ArtifactFile, Record, Result, Severity};
 
 /* === Constants === */
 
 pub const TEMPLATE: &str = "obc.transient.startup";
-
-// The Largest Reference Image the Evidence Step Attaches.
-const MOST_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
 
 /* === Macros === */
 
@@ -231,19 +227,16 @@ async fn settle(ctx: &Context) -> Result<()> {
             "operator_note": note,
             "accepted": accepted,
         });
-        attach(ctx, "startup-summary.json", "application/json", &serde_json::to_vec_pretty(&summary).unwrap_or_default()).await?;
+        ctx.artifact(ArtifactFile::new("startup-summary.json", serde_json::to_vec_pretty(&summary).unwrap_or_default())).await?;
     }
     if parameters.attach_reference {
         // Attach the Installed Reference Image
         let path = settings::images_directory(ctx).await?.join("reference.png");
-        let size = fs::metadata(&path)
-            .map_err(|error| Error::Invalid(format!("Attach Reference Image: Place reference.png in {}: {error}", path.display())))?
-            .len();
-        if size > MOST_IMAGE_BYTES {
-            return Err(Error::Invalid("Attach Reference Image: Reduce reference.png to at Most 4 MiB".into()));
-        }
-        let bytes = fs::read(&path).map_err(|error| Error::Invalid(format!("Attach Reference Image: {error}")))?;
-        attach(ctx, "reference.png", "image/png", &bytes).await?;
+        ctx.artifact(ArtifactFile {
+            caption: "Bench Setup".into(),
+            ..ArtifactFile::new("reference.png", path)
+        })
+        .await?;
     }
     Ok(())
 }

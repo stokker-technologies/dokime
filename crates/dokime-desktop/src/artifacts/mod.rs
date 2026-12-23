@@ -178,7 +178,7 @@ impl Artifacts {
         let id = file.artifact_id.clone();
         let owner = cx.weak_entity();
         let source = file.clone();
-        let header = Header::new(artifacts::display_path(&file.filename), move |cx| {
+        let header = Header::new(artifacts::titled(artifacts::display_path(&file.filename), file), move |cx| {
             let _ = owner.update(cx, |this, cx| this.save(&source, cx));
         });
         let viewer: AnyView = match artifacts::media_kind(file) {

@@ -2,7 +2,9 @@
 
 using Dokime;
 using Dokime.Clients;
+using Dokime.Clients.ContentResources;
 using Dokime.Clients.ExecutionsResources;
+using Dokime.Clients.FilesResources;
 using Dokime.Clients.PluginsResources;
 using Google.Protobuf;
 using Grpc.Core;
@@ -34,6 +36,7 @@ internal sealed class FakeBackend : CallInvoker
   private ExecutionDetail? execution;
   private readonly Dictionary<string, PluginEntry> plugins = [];
   private SettingValues settings = new();
+  internal MemoryStream Uploaded { get; } = new();
   internal List<string> Calls { get; } = [];
   internal List<IMessage> Requests { get; } = [];
   internal List<ExecutionBinding> Bindings { get; } = [];
@@ -79,6 +82,27 @@ internal sealed class FakeBackend : CallInvoker
         throw new RpcException(new Grpc.Core.Status(StatusCode.InvalidArgument, "Invoke Operation: Select the Fixture Contract"));
       return new Harmos.Clients.InvocationsCreateResponse { Payload = invocation.Payload };
     }
+    if (request is UploadsCreateRequest)
+      return new UploadsCreateResponse { Upload = new Harmos.Upload { Id = "upload" }, ChunkBytes = 2, MessageBytes = 16 };
+    if (request is UploadsAppendRequest part)
+    {
+      Uploaded.Write(part.Data.Span);
+      return new UploadsAppendResponse { Upload = new Harmos.Upload { Id = "upload", AcceptedLength = (ulong)Uploaded.Length } };
+    }
+    if (request is UploadsPublishRequest finished)
+      return new UploadsPublishResponse { Upload = new Harmos.FileReference { Length = finished.Length, Sha256 = finished.Sha256 } };
+    if (request is ArtifactsCreateRequest attached)
+      return new ArtifactsCreateResponse
+      {
+        Artifact = new ArtifactMetadata
+        {
+          Filename = attached.Filename,
+          Caption = attached.Caption,
+          SizeBytes = attached.File.Length,
+          Sha256 = Convert.ToHexString(attached.File.Sha256.Span),
+          Scope = attached.Scope
+        }
+      };
     if (request is CasesGetRequest selected)
     {
       if (selected.Name.Length == 0)

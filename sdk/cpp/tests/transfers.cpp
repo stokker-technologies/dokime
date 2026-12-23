@@ -10,6 +10,8 @@
 /* === Imports === */
 
 // Standard Library Imports
+#include <filesystem>
+#include <fstream>
 
 // Third Party Imports
 #include <catch2/catch_test_macros.hpp>
@@ -21,7 +23,7 @@
 using dokime::UploadsAppendResponse;
 using dokime::UploadsCreateResponse;
 using dokime::UploadsPublishResponse;
-using dokime::detail::upload_bytes;
+using dokime::detail::upload;
 using dokime::detail::UploadOperations;
 using harmos::FileMetadata;
 using harmos::Upload;
@@ -93,8 +95,7 @@ public:
 TEST_CASE("Shared Uploads Preserve Fences, Offsets and Mutation Identities") {
   UploadHost host;
   FileMetadata metadata;
-  metadata.set_expected_length(5);
-  const auto file = upload_bytes(host.operations(), {'a', 'b', 'c', 'd', 'e'}, metadata, "upload-request");
+  const auto file = upload(host.operations(), vector<std::uint8_t>{'a', 'b', 'c', 'd', 'e'}, metadata, "upload-request");
   REQUIRE(host.data == "abcde");
   REQUIRE(file.length() == host.data.size());
   REQUIRE(file.sha256() == harmos::plugin::detail::sha256(host.data));
@@ -102,10 +103,20 @@ TEST_CASE("Shared Uploads Preserve Fences, Offsets and Mutation Identities") {
                                             "upload-request/append/4", "upload-request/publish"});
   REQUIRE_FALSE(host.abandoned);
 }
+TEST_CASE("A File on Disk Is Sent in Parts, With the Digest of Its Bytes") {
+  UploadHost host;
+  const auto path = std::filesystem::temp_directory_path() / "dokime-transfers-burst.bin";
+  std::ofstream(path, std::ios::binary) << "abc\r\nde";
+  const auto file = upload(host.operations(), path, {}, "burst");
+  std::filesystem::remove(path);
+  REQUIRE(host.data == "abc\r\nde");
+  REQUIRE(file.sha256() == harmos::plugin::detail::sha256(host.data));
+  REQUIRE_THROWS_AS(upload(host.operations(), path, {}, "missing"), std::invalid_argument);
+}
 TEST_CASE("Shared Uploads Abandon an Unpublished Fence Failure") {
   UploadHost host;
   host.wrong_fence = true;
-  REQUIRE_THROWS_AS(upload_bytes(host.operations(), {'a', 'b', 'c'}, {}, "upload-request"), std::runtime_error);
+  REQUIRE_THROWS_AS(upload(host.operations(), vector<std::uint8_t>{'a', 'b', 'c'}, {}, "upload-request"), std::runtime_error);
   REQUIRE(host.abandoned);
   REQUIRE(host.identities.back() == "upload-request/abandon");
   REQUIRE(host.data == "ab");
@@ -113,6 +124,6 @@ TEST_CASE("Shared Uploads Abandon an Unpublished Fence Failure") {
 TEST_CASE("Shared Uploads Refuse a Changed Published Digest Without Deleting It") {
   UploadHost host;
   host.wrong_digest = true;
-  REQUIRE_THROWS_AS(upload_bytes(host.operations(), {'a'}, {}, "upload-request"), std::runtime_error);
+  REQUIRE_THROWS_AS(upload(host.operations(), vector<std::uint8_t>{'a'}, {}, "upload-request"), std::runtime_error);
   REQUIRE_FALSE(host.abandoned);
 }

@@ -35,7 +35,6 @@ from harmos._generated.proto.model.v1.receipt_pb2 import Receipt
 from harmos._generated.proto.model.v1.source_pb2 import Source
 from harmos._generated.proto.plugin.v1.subscriptions_pb2 import SubscriptionsSubscribeRequest, SubscriptionsSubscribeResponse
 
-import dokime_sdk._generated.proto.model.v1.metadata_pb2
 from dokime_sdk._generated.proto.host.v1.backend_pb2 import BackendEnvironmentRequest, BackendEnvironmentResponse
 from dokime_sdk._generated.proto.host.v1.content.artifacts_pb2 import ArtifactsCreateRequest, ArtifactsCreateResponse
 from dokime_sdk._generated.proto.host.v1.documents_pb2 import DocumentsAppendPartsRequest, DocumentsAppendPartsResponse
@@ -470,7 +469,7 @@ class HostContentArtifactsResource:
         *,
         scope: ArtifactScope | None = None,
         request_id: str | None = None,
-        metadata: dokime_sdk._generated.proto.model.v1.metadata_pb2.Metadata | None = None,
+        caption: str | None = None,
         policy: OperationPolicy | None = None,
     ) -> ArtifactsCreateResponse:
         request = ArtifactsCreateRequest(
@@ -479,7 +478,7 @@ class HostContentArtifactsResource:
             filename=filename,
             content_type=content_type,
             request_id=request_id if request_id is not None else str(uuid4()),
-            metadata=metadata,
+            caption=caption,
         )
         response = await self._context._call(_CONTENT_ARTIFACTS_CREATE, request, policy=policy)
         return response

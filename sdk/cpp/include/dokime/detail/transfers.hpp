@@ -37,8 +37,8 @@ struct UploadOperations {
   std::function<void(const harmos::Upload &, const std::string &)> abandon;
 };
 std::string mutation_identity(std::optional<std::string> request_id);
-harmos::FileReference upload_bytes(const UploadOperations &uploads, const std::vector<std::uint8_t> &data,
-                                   const harmos::FileMetadata &metadata, const std::string &identity);
+harmos::FileReference upload(const UploadOperations &uploads, const ArtifactContent &content, harmos::FileMetadata metadata,
+                             const std::string &identity);
 Artifact artifact_value(const ArtifactMetadata &value);
 } // namespace dokime::detail
 

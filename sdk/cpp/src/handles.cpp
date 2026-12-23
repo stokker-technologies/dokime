@@ -167,18 +167,18 @@ vector<uint8_t> download(const shared_ptr<ClientState> &client, const harmos::Fi
   return data;
 }
 Artifact publish_artifact(const shared_ptr<ClientState> &client, const ArtifactScope &scope, const string &name,
-                          const vector<uint8_t> &data, const string &mime, optional<string> request_id) {
+                          const ArtifactContent &content, const ArtifactOptions &options, optional<string> request_id) {
   const auto identity = mutation_identity(move(request_id));
   harmos::FileMetadata metadata;
   metadata.set_scope(scope.execution_id().empty() ? "cycle/" + scope.cycle_id() : "execution/" + scope.execution_id());
-  metadata.set_media_type(mime);
-  metadata.set_expected_length(data.size());
-  const auto file = upload_bytes(uploads(client), data, metadata, identity);
-  client::ContentArtifactsCreateOptions options;
-  options.scope = scope;
-  options.request_id = identity + "/attach";
-  options.context = client->context();
-  const auto result = client->transport->content.artifacts.create(file, name, mime, options);
+  metadata.set_media_type(options.mime);
+  const auto file = upload(uploads(client), content, metadata, identity);
+  client::ContentArtifactsCreateOptions attach;
+  attach.scope = scope;
+  attach.request_id = identity + "/attach";
+  attach.caption = options.caption;
+  attach.context = client->context();
+  const auto result = client->transport->content.artifacts.create(file, name, options.mime, attach);
   return artifact_value(result.artifact());
 }
 shared_ptr<ExecutionState> ExecutionState::bind(shared_ptr<ClientState> client, client::ExecutionDetail detail,
@@ -542,10 +542,10 @@ vector<std::uint8_t> Cycle::evidence() {
 Note Cycle::note(const string &text, optional<string> request_id) {
   return detail::create_note(state_->client, identifier(), "", text, move(request_id));
 }
-Artifact Cycle::artifact(const string &name, const vector<std::uint8_t> &data, const string &mime, optional<string> request_id) {
+Artifact Cycle::artifact(const string &name, const ArtifactContent &content, const ArtifactOptions &options, optional<string> request_id) {
   ArtifactScope scope;
   scope.set_cycle_id(identifier());
-  return detail::publish_artifact(state_->client, scope, name, data, mime, move(request_id));
+  return detail::publish_artifact(state_->client, scope, name, content, options, move(request_id));
 }
 const string &Cycle::identifier() const {
   return state_->summary.cycle_id();
@@ -666,10 +666,11 @@ vector<std::uint8_t> Execution::evidence() {
 Note Execution::note(const string &text, optional<string> request_id) {
   return detail::create_note(state_->client, state_->cycle->summary.cycle_id(), identifier(), text, move(request_id));
 }
-Artifact Execution::artifact(const string &name, const vector<std::uint8_t> &data, const string &mime, optional<string> request_id) {
+Artifact Execution::artifact(const string &name, const ArtifactContent &content, const ArtifactOptions &options,
+                             optional<string> request_id) {
   ArtifactScope scope;
   scope.set_execution_id(identifier());
-  return detail::publish_artifact(state_->client, scope, name, data, mime, move(request_id));
+  return detail::publish_artifact(state_->client, scope, name, content, options, move(request_id));
 }
 const string &Execution::identifier() const {
   return state_->detail.summary().execution_id();

@@ -640,8 +640,8 @@ Receipt HostDocumentsResource::append_parts(const string &execution, const strin
   request.set_filename(filename);
   request.set_content_type(content_type);
   request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
-  if (options.metadata) {
-    *request.mutable_metadata() = *options.metadata;
+  if (options.caption) {
+    request.set_caption(*options.caption);
   }
   auto operation = Operation<ArtifactsCreateRequest, ArtifactsCreateResponse>("dokime.host.v1.content.Artifacts/Create", VISIBILITY_PUBLIC);
   auto response = context.operation(operation, request, options.policy).get();

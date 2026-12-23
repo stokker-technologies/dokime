@@ -122,12 +122,6 @@ pub async fn sample_count(ctx: &Context) -> Result<u64> {
     ctx.samples(Measurement::stream()).count().await
 }
 
-/// Upload Bytes Into This Execution's Scope and Attach Them as a Named Artifact.
-pub async fn attach(ctx: &Context, filename: &str, content_type: &str, bytes: &[u8]) -> Result<()> {
-    ctx.artifact(filename, bytes.to_vec(), content_type).await?;
-    Ok(())
-}
-
 /// Replace One Execution Traceability Entry at Its Current Revision, Shown Under the Device or Bench Section.
 pub async fn trace(ctx: &Context, id: &str, label: &str, value: Value, unit: &str, source: &str) -> Result<()> {
     let section = if source == "bench" { "Bench" } else { "Device" };

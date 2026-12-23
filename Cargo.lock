@@ -2755,6 +2755,7 @@ dependencies = [
  "harmos-query",
  "harmos-runtime",
  "keyring",
+ "mime_guess",
  "prost",
  "prost-reflect",
  "prost-types",

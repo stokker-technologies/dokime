@@ -72,6 +72,10 @@ pub fn display_path(path: &str) -> String {
         s.split('/').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("/")
     }
 }
+/// `name` followed by the artifact's caption, if it has one.
+pub fn titled(name: String, a: &ArtifactMetadata) -> String {
+    if a.caption.is_empty() { name } else { format!("{name} · {}", a.caption) }
+}
 pub fn size(n: u64) -> String {
     match n {
         0..1024 => format!("{n} B"),

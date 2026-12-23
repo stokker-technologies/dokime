@@ -44,6 +44,7 @@ tracing = { workspace = true }
 
 # Utilities
 keyring = { workspace = true }
+mime_guess = { workspace = true }
 uuid = { workspace = true }
 zeroize = { workspace = true, features = ["serde"] }
 

@@ -194,7 +194,7 @@ internal sealed class HostContentResource(Context context)
 }
 internal sealed class HostContentArtifactsResource(Context context)
 {
-  public async Task<global::Dokime.Clients.ContentResources.ArtifactsCreateResponse> Create(global::Harmos.FileReference file, string filename, string content_type, global::Dokime.ArtifactScope? scope = null, string? request_id = null, global::Dokime.Metadata? metadata = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  public async Task<global::Dokime.Clients.ContentResources.ArtifactsCreateResponse> Create(global::Harmos.FileReference file, string filename, string content_type, global::Dokime.ArtifactScope? scope = null, string? request_id = null, string? caption = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
   {
     var request = new global::Dokime.Clients.ContentResources.ArtifactsCreateRequest
     {
@@ -207,9 +207,9 @@ internal sealed class HostContentArtifactsResource(Context context)
     {
       request.Scope = scope;
     }
-    if (metadata is not null)
+    if (caption is not null)
     {
-      request.Metadata = metadata;
+      request.Caption = caption;
     }
     var response = await context.Operation(HostContracts.ContentArtifactsCreate, request, policy, cancellationToken);
     return response;

@@ -12,7 +12,6 @@
 /* === Modules === */
 
 mod connection;
-mod files;
 mod handles;
 pub(crate) mod mutations;
 mod pairing;

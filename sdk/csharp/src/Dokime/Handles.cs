@@ -169,8 +169,9 @@ public sealed class Cycle
   public Task<byte[]> EvidenceAsync(CancellationToken cancellationToken = default) => client.ArchiveAsync(new EvidenceSubject { Cycle = Identifier }, cancellationToken);
   public Task<Note> NoteAsync(string text, string? requestId = null, CancellationToken cancellationToken = default) =>
     client.NoteAsync(Identifier, null, text, requestId, cancellationToken);
-  public Task<Artifact> ArtifactAsync(string name, byte[] data, string mime = "application/octet-stream", string? requestId = null, CancellationToken cancellationToken = default) =>
-    client.ArtifactAsync(new ArtifactScope { CycleId = Identifier }, name, data, mime, requestId, cancellationToken);
+  /// <summary>Attaches bytes or a <see cref="FileInfo"/>; its folder comes from the name, and its type from the extension unless stated.</summary>
+  public Task<Artifact> ArtifactAsync(string name, ArtifactContent content, string mime = "", string caption = "", string? requestId = null, CancellationToken cancellationToken = default) =>
+    client.ArtifactAsync(new ArtifactScope { CycleId = Identifier }, name, content, mime, caption, requestId, cancellationToken);
 }
 
 public sealed class Executions
@@ -282,8 +283,9 @@ public sealed class Execution
   public Task<byte[]> EvidenceAsync(CancellationToken cancellationToken = default) => client.ArchiveAsync(new EvidenceSubject { Execution = Identifier }, cancellationToken);
   public Task<Note> NoteAsync(string text, string? requestId = null, CancellationToken cancellationToken = default) =>
     client.NoteAsync(Cycle.Identifier, Identifier, text, requestId, cancellationToken);
-  public Task<Artifact> ArtifactAsync(string name, byte[] data, string mime = "application/octet-stream", string? requestId = null, CancellationToken cancellationToken = default) =>
-    client.ArtifactAsync(new ArtifactScope { ExecutionId = Identifier }, name, data, mime, requestId, cancellationToken);
+  /// <summary>Attaches bytes or a <see cref="FileInfo"/>; its folder comes from the name, and its type from the extension unless stated.</summary>
+  public Task<Artifact> ArtifactAsync(string name, ArtifactContent content, string mime = "", string caption = "", string? requestId = null, CancellationToken cancellationToken = default) =>
+    client.ArtifactAsync(new ArtifactScope { ExecutionId = Identifier }, name, content, mime, caption, requestId, cancellationToken);
   /// <summary>The records of one class, as in <c>execution.Records&lt;LoadPoint&gt;()</c>; <paramref name="record"/> names another plugin's.</summary>
   public RecordsReader<T> Records<T>(string? record = null, string? step = null) => new(this, Resolve(names => names.Records, record, () => ((RecordType)typeof(T)).Identifier), step);
   /// <summary>The samples of one stream, as in <c>execution.Samples&lt;Rail&gt;()</c>; <paramref name="stream"/> names another plugin's.</summary>

@@ -32,7 +32,7 @@ class Open(TestTemplate):
     @step("Open Project")
     async def read(self, ctx: Context) -> None:
         project = self.parameters.project
-        await ctx.artifact("observed.bin", project.path.read_bytes())
+        await ctx.artifact("observed.bin", project.path)
 
 
 class Supply(TestTemplate):
@@ -44,9 +44,7 @@ class Supply(TestTemplate):
 
     @step("Supply Project")
     async def supply(self, ctx: Context) -> None:
-        await ctx.artifact(
-            "observed.bin", self.parameters.project.path.read_bytes()
-        )
+        await ctx.artifact("observed.bin", self.parameters.project.path)
 
 
 class Projects(Suite):

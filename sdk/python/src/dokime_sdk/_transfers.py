@@ -11,9 +11,11 @@
 # === Imports === #
 
 # Standard Library Imports
+from asyncio import to_thread
 from hashlib import sha256
-from mimetypes import guess_type
-from typing import Protocol
+from io import SEEK_END, BytesIO, FileIO
+from os import PathLike
+from typing import BinaryIO, Protocol
 from uuid import uuid4
 
 # Third Party Imports
@@ -59,28 +61,26 @@ async def publish_artifact(
     transport: dokime_sdk._generated.client.Client | HostRoot,
     scope: ArtifactScope,
     name: str,
-    data: bytes,
+    content: bytes | PathLike[str],
     *,
-    mime: str | None = None,
+    caption: str = "",
+    mime: str = "",
     request_id: str | None = None,
 ) -> Artifact:
     if request_id == "":
         raise ValueError("Publish Artifact: Supply a Nonempty Request Identity")
     identity = request_id if request_id is not None else str(uuid4())
-    media_type = mime if mime is not None else guess_type(name)[0] or "application/octet-stream"
-    file = await upload_bytes(
-        transport.files.uploads,
-        data,
-        metadata=FileMetadata(
-            scope=f"execution/{scope.execution_id}" if scope.execution_id else f"cycle/{scope.cycle_id}",
-            media_type=media_type,
-            expected_length=len(data),
-        ),
-        request_id=identity,
-    )
+    if not isinstance(content, (bytes, PathLike)):
+        raise TypeError(f"Publish Artifact {name}: Pass Bytes or the Path of a File, Not {type(content).__name__}")
+    source = BytesIO(content) if isinstance(content, bytes) else await to_thread(FileIO, content)
+    try:
+        owner = f"execution/{scope.execution_id}" if scope.execution_id else f"cycle/{scope.cycle_id}"
+        file = await upload(transport.files.uploads, source, metadata=FileMetadata(scope=owner, media_type=mime), request_id=identity)
+    finally:
+        source.close()
     reply = await call(
         "content.artifacts.create",
-        transport.content.artifacts.create(file, name, media_type, scope=scope, request_id=f"{identity}/attach"),
+        transport.content.artifacts.create(file, name, mime, scope=scope, caption=caption, request_id=f"{identity}/attach"),
         identity,
     )
     value = reply.artifact
@@ -93,19 +93,30 @@ async def publish_artifact(
         ArtifactState(value.state),
         value.scope.cycle_id or None,
         value.scope.execution_id or None,
+        value.caption,
     )
 
 
-async def upload_bytes(uploads: Uploads, data: bytes, *, metadata: FileMetadata, request_id: str | None = None) -> FileReference:
-    identity = request_id if request_id is not None else str(uuid4())
+async def upload(uploads: Uploads, source: BinaryIO, *, metadata: FileMetadata, request_id: str) -> FileReference:
+    """Send a Source in Parts of the Host's Size, So a Large File Is Never Held in Memory."""
+    identity = request_id
+    length = metadata.expected_length = source.seek(0, SEEK_END)
+    source.seek(0)
+    digest = sha256()
+
+    def part(size: int) -> bytes:
+        chunk = source.read(size)
+        digest.update(chunk)
+        return chunk
+
     created = await call("uploads.create", uploads.create(metadata, request_id=f"{identity}/create"), identity)
     published_file = False
     handle = Upload.FromString(created.upload.SerializeToString())
     try:
         if not created.HasField("upload") or not 0 < created.chunk_bytes < created.message_bytes:
             raise invalid("uploads.create", "Invalid Upload or Host Limits", request_id=identity)
-        for offset in range(0, len(data), created.chunk_bytes):
-            chunk = data[offset : offset + created.chunk_bytes]
+        offset = 0
+        while chunk := await to_thread(part, created.chunk_bytes):
             acknowledged = await call(
                 "uploads.append", uploads.append(handle, offset, chunk, request_id=f"{identity}/append/{offset}"), identity
             )
@@ -118,11 +129,14 @@ async def upload_bytes(uploads: Uploads, data: bytes, *, metadata: FileMetadata,
             ):
                 raise invalid("uploads.append", "The Host Returned a Different Upload Fence or Offset", request_id=identity)
             handle.CopyFrom(acknowledged.upload)
+            offset += len(chunk)
+        if offset != length:
+            raise ValueError("Upload File: Its Size Changed While It Was Read; Publish It Once Nothing Writes to It")
         published = await call(
-            "uploads.publish", uploads.publish(handle, len(data), sha256(data).digest(), request_id=f"{identity}/publish"), identity
+            "uploads.publish", uploads.publish(handle, length, digest.digest(), request_id=f"{identity}/publish"), identity
         )
         published_file = True
-        if not published.HasField("upload") or published.upload.length != len(data) or published.upload.sha256 != sha256(data).digest():
+        if not published.HasField("upload") or published.upload.length != length or published.upload.sha256 != digest.digest():
             raise invalid("uploads.publish", "Published Identity Differs from the Content", request_id=identity)
         return published.upload
     except BaseException as error:

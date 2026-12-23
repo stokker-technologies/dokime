@@ -132,6 +132,7 @@ class Artifact:
     state: ArtifactState
     cycle: str | None
     execution: str | None
+    caption: str = ""
 
 
 @dataclass(frozen=True)

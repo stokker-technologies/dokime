@@ -509,8 +509,10 @@ Cycle/execution creation, execution controls, cycle sealing, notes and artifacts
 offer `_with` methods accepting operation-specific request identity options.
 Reuse a request identity with identical inputs when replaying a mutation.
 Execution creation derives the same execution UUID from that identity.
-Template contexts also support `artifact()` and `artifact_with()`; they share the
-client's fenced upload implementation and attach only to the calling execution.
+Attach bytes, or a file by its path, with `ctx.artifact(ArtifactFile { caption: "Load Step at 5 A".into(),
+..ArtifactFile::new("scope/burst-01.png", Path::new("burst-01.png")) })`. The folder comes from the name and the
+type from its extension, unless `mime` states it; the caption shows beside the file in the app and the report, and
+a file is sent in parts, so its size does not matter. Cycles and executions take the same value.
 Their `note()` and `note_with()` write on the calling execution, authored by the plugin's identifier.
 Contexts take no request identity: the SDK gives each of their calls its own.
 

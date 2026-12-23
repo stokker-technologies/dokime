@@ -23,7 +23,6 @@ _sym_db = _symbol_database.Default()
 
 
 from dokime_sdk._generated.proto.model.v1 import evidence_pb2 as dokime_dot_model_dot_v1_dot_evidence__pb2
-from dokime_sdk._generated.proto.model.v1 import metadata_pb2 as dokime_dot_model_dot_v1_dot_metadata__pb2
 from harmos._generated.proto.model.v1 import callers_pb2 as harmos_dot_model_dot_v1_dot_callers__pb2
 from harmos._generated.proto.model.v1 import failure_pb2 as harmos_dot_model_dot_v1_dot_failure__pb2
 from harmos._generated.proto.model.v1 import file_pb2 as harmos_dot_model_dot_v1_dot_file__pb2
@@ -32,7 +31,7 @@ from harmos._generated.proto.model.v1 import position_pb2 as harmos_dot_model_do
 from harmos._generated.proto.model.v1 import receipt_pb2 as harmos_dot_model_dot_v1_dot_receipt__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n&dokime/host/v1/content/artifacts.proto\x12\x16\x64okime.host.v1.content\x1a\x1e\x64okime/model/v1/evidence.proto\x1a\x1e\x64okime/model/v1/metadata.proto\x1a\x1dharmos/model/v1/callers.proto\x1a\x1dharmos/model/v1/failure.proto\x1a\x1aharmos/model/v1/file.proto\x1a\x1aharmos/model/v1/page.proto\x1a\x1eharmos/model/v1/position.proto\x1a\x1dharmos/model/v1/receipt.proto\"U\n\x13\x41rtifactsGetRequest\x12\x0c\n\x04name\x18\x01 \x01(\t\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"\xd1\x01\n\x14\x41rtifactsGetResponse\x12\x33\n\x08metadata\x18\x01 \x01(\x0b\x32!.dokime.model.v1.ArtifactMetadata\x12,\n\x04\x66ile\x18\x02 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12\'\n\x06upload\x18\x03 \x01(\x0b\x32\x17.harmos.model.v1.Upload\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"\xff\x01\n\x16\x41rtifactsCreateRequest\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12\x32\n\x05scope\x18\x02 \x01(\x0b\x32\x1e.dokime.model.v1.ArtifactScopeH\x00\x88\x01\x01\x12\x10\n\x08\x66ilename\x18\x03 \x01(\t\x12\x14\n\x0c\x63ontent_type\x18\x04 \x01(\t\x12\x12\n\nrequest_id\x18\x05 \x01(\t\x12\x30\n\x08metadata\x18\x06 \x01(\x0b\x32\x19.dokime.model.v1.MetadataH\x01\x88\x01\x01\x42\x08\n\x06_scopeB\x0b\n\t_metadata\"y\n\x17\x41rtifactsCreateResponse\x12\x33\n\x08\x61rtifact\x18\x01 \x01(\x0b\x32!.dokime.model.v1.ArtifactMetadata\x12)\n\x07receipt\x18\x02 \x01(\x0b\x32\x18.harmos.model.v1.Receipt\"\xb1\x01\n\x14\x41rtifactsListRequest\x12-\n\x05scope\x18\x01 \x01(\x0b\x32\x1e.dokime.model.v1.ArtifactScope\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x12/\n\x04page\x18[ \x01(\x0b\x32\x1c.harmos.model.v1.PageRequestH\x01\x88\x01\x01\x42\x05\n\x03_atB\x07\n\x05_page\"\x95\x01\n\x15\x41rtifactsListResponse\x12\x34\n\tartifacts\x18\x01 \x03(\x0b\x32!.dokime.model.v1.ArtifactMetadata\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\x12\x17\n\x0fnext_page_token\x18[ \x01(\t\"J\n\x14\x41rtifactsMoveRequest\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x10\n\x08\x66ilename\x18\x02 \x01(\t\x12\x12\n\nrequest_id\x18\x03 \x01(\t\"w\n\x15\x41rtifactsMoveResponse\x12\x33\n\x08\x61rtifact\x18\x01 \x01(\x0b\x32!.dokime.model.v1.ArtifactMetadata\x12)\n\x07receipt\x18\x02 \x01(\x0b\x32\x18.harmos.model.v1.Receipt\"\xb2\x01\n\x15\x41rtifactsWatchRequest\x12-\n\x05scope\x18\x01 \x01(\x0b\x32\x1e.dokime.model.v1.ArtifactScope\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x12/\n\x04page\x18[ \x01(\x0b\x32\x1c.harmos.model.v1.PageRequestH\x01\x88\x01\x01\x42\x05\n\x03_atB\x07\n\x05_page\"\xc1\x01\n\x16\x41rtifactsWatchResponse\x12\x34\n\tartifacts\x18\x01 \x03(\x0b\x32!.dokime.model.v1.ArtifactMetadata\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\x12\x0f\n\x07opening\x18[ \x01(\x08\x12\x31\n\x0fresync_required\x18\\ \x01(\x0b\x32\x18.harmos.model.v1.Failure2\xaa\x04\n\tArtifacts\x12\x66\n\x03Get\x12+.dokime.host.v1.content.ArtifactsGetRequest\x1a,.dokime.host.v1.content.ArtifactsGetResponse\"\x04\xc8\xf3\x18\x01\x12o\n\x06\x43reate\x12..dokime.host.v1.content.ArtifactsCreateRequest\x1a/.dokime.host.v1.content.ArtifactsCreateResponse\"\x04\xc8\xf3\x18\x03\x12i\n\x04List\x12,.dokime.host.v1.content.ArtifactsListRequest\x1a-.dokime.host.v1.content.ArtifactsListResponse\"\x04\xc8\xf3\x18\x01\x12i\n\x04Move\x12,.dokime.host.v1.content.ArtifactsMoveRequest\x1a-.dokime.host.v1.content.ArtifactsMoveResponse\"\x04\xc8\xf3\x18\x01\x12n\n\x05Watch\x12-.dokime.host.v1.content.ArtifactsWatchRequest\x1a..dokime.host.v1.content.ArtifactsWatchResponse\"\x04\xc8\xf3\x18\x01\x30\x01\x42\"\xaa\x02\x1f\x44okime.Clients.ContentResourcesb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n&dokime/host/v1/content/artifacts.proto\x12\x16\x64okime.host.v1.content\x1a\x1e\x64okime/model/v1/evidence.proto\x1a\x1dharmos/model/v1/callers.proto\x1a\x1dharmos/model/v1/failure.proto\x1a\x1aharmos/model/v1/file.proto\x1a\x1aharmos/model/v1/page.proto\x1a\x1eharmos/model/v1/position.proto\x1a\x1dharmos/model/v1/receipt.proto\"U\n\x13\x41rtifactsGetRequest\x12\x0c\n\x04name\x18\x01 \x01(\t\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"\xd1\x01\n\x14\x41rtifactsGetResponse\x12\x33\n\x08metadata\x18\x01 \x01(\x0b\x32!.dokime.model.v1.ArtifactMetadata\x12,\n\x04\x66ile\x18\x02 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12\'\n\x06upload\x18\x03 \x01(\x0b\x32\x17.harmos.model.v1.Upload\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"\xf2\x01\n\x16\x41rtifactsCreateRequest\x12,\n\x04\x66ile\x18\x01 \x01(\x0b\x32\x1e.harmos.model.v1.FileReference\x12\x32\n\x05scope\x18\x02 \x01(\x0b\x32\x1e.dokime.model.v1.ArtifactScopeH\x00\x88\x01\x01\x12\x10\n\x08\x66ilename\x18\x03 \x01(\t\x12\x14\n\x0c\x63ontent_type\x18\x04 \x01(\t\x12\x12\n\nrequest_id\x18\x05 \x01(\t\x12\x14\n\x07\x63\x61ption\x18\x07 \x01(\tH\x01\x88\x01\x01\x42\x08\n\x06_scopeB\n\n\x08_captionJ\x04\x08\x06\x10\x07R\x08metadata\"y\n\x17\x41rtifactsCreateResponse\x12\x33\n\x08\x61rtifact\x18\x01 \x01(\x0b\x32!.dokime.model.v1.ArtifactMetadata\x12)\n\x07receipt\x18\x02 \x01(\x0b\x32\x18.harmos.model.v1.Receipt\"\xb1\x01\n\x14\x41rtifactsListRequest\x12-\n\x05scope\x18\x01 \x01(\x0b\x32\x1e.dokime.model.v1.ArtifactScope\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x12/\n\x04page\x18[ \x01(\x0b\x32\x1c.harmos.model.v1.PageRequestH\x01\x88\x01\x01\x42\x05\n\x03_atB\x07\n\x05_page\"\x95\x01\n\x15\x41rtifactsListResponse\x12\x34\n\tartifacts\x18\x01 \x03(\x0b\x32!.dokime.model.v1.ArtifactMetadata\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\x12\x17\n\x0fnext_page_token\x18[ \x01(\t\"J\n\x14\x41rtifactsMoveRequest\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x10\n\x08\x66ilename\x18\x02 \x01(\t\x12\x12\n\nrequest_id\x18\x03 \x01(\t\"w\n\x15\x41rtifactsMoveResponse\x12\x33\n\x08\x61rtifact\x18\x01 \x01(\x0b\x32!.dokime.model.v1.ArtifactMetadata\x12)\n\x07receipt\x18\x02 \x01(\x0b\x32\x18.harmos.model.v1.Receipt\"\xb2\x01\n\x15\x41rtifactsWatchRequest\x12-\n\x05scope\x18\x01 \x01(\x0b\x32\x1e.dokime.model.v1.ArtifactScope\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x12/\n\x04page\x18[ \x01(\x0b\x32\x1c.harmos.model.v1.PageRequestH\x01\x88\x01\x01\x42\x05\n\x03_atB\x07\n\x05_page\"\xc1\x01\n\x16\x41rtifactsWatchResponse\x12\x34\n\tartifacts\x18\x01 \x03(\x0b\x32!.dokime.model.v1.ArtifactMetadata\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\x12\x0f\n\x07opening\x18[ \x01(\x08\x12\x31\n\x0fresync_required\x18\\ \x01(\x0b\x32\x18.harmos.model.v1.Failure2\xaa\x04\n\tArtifacts\x12\x66\n\x03Get\x12+.dokime.host.v1.content.ArtifactsGetRequest\x1a,.dokime.host.v1.content.ArtifactsGetResponse\"\x04\xc8\xf3\x18\x01\x12o\n\x06\x43reate\x12..dokime.host.v1.content.ArtifactsCreateRequest\x1a/.dokime.host.v1.content.ArtifactsCreateResponse\"\x04\xc8\xf3\x18\x03\x12i\n\x04List\x12,.dokime.host.v1.content.ArtifactsListRequest\x1a-.dokime.host.v1.content.ArtifactsListResponse\"\x04\xc8\xf3\x18\x01\x12i\n\x04Move\x12,.dokime.host.v1.content.ArtifactsMoveRequest\x1a-.dokime.host.v1.content.ArtifactsMoveResponse\"\x04\xc8\xf3\x18\x01\x12n\n\x05Watch\x12-.dokime.host.v1.content.ArtifactsWatchRequest\x1a..dokime.host.v1.content.ArtifactsWatchResponse\"\x04\xc8\xf3\x18\x01\x30\x01\x42\"\xaa\x02\x1f\x44okime.Clients.ContentResourcesb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -50,26 +49,26 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_ARTIFACTS'].methods_by_name['Move']._serialized_options = b'\310\363\030\001'
   _globals['_ARTIFACTS'].methods_by_name['Watch']._loaded_options = None
   _globals['_ARTIFACTS'].methods_by_name['Watch']._serialized_options = b'\310\363\030\001'
-  _globals['_ARTIFACTSGETREQUEST']._serialized_start=311
-  _globals['_ARTIFACTSGETREQUEST']._serialized_end=396
-  _globals['_ARTIFACTSGETRESPONSE']._serialized_start=399
-  _globals['_ARTIFACTSGETRESPONSE']._serialized_end=608
-  _globals['_ARTIFACTSCREATEREQUEST']._serialized_start=611
-  _globals['_ARTIFACTSCREATEREQUEST']._serialized_end=866
-  _globals['_ARTIFACTSCREATERESPONSE']._serialized_start=868
-  _globals['_ARTIFACTSCREATERESPONSE']._serialized_end=989
-  _globals['_ARTIFACTSLISTREQUEST']._serialized_start=992
-  _globals['_ARTIFACTSLISTREQUEST']._serialized_end=1169
-  _globals['_ARTIFACTSLISTRESPONSE']._serialized_start=1172
-  _globals['_ARTIFACTSLISTRESPONSE']._serialized_end=1321
-  _globals['_ARTIFACTSMOVEREQUEST']._serialized_start=1323
-  _globals['_ARTIFACTSMOVEREQUEST']._serialized_end=1397
-  _globals['_ARTIFACTSMOVERESPONSE']._serialized_start=1399
-  _globals['_ARTIFACTSMOVERESPONSE']._serialized_end=1518
-  _globals['_ARTIFACTSWATCHREQUEST']._serialized_start=1521
-  _globals['_ARTIFACTSWATCHREQUEST']._serialized_end=1699
-  _globals['_ARTIFACTSWATCHRESPONSE']._serialized_start=1702
-  _globals['_ARTIFACTSWATCHRESPONSE']._serialized_end=1895
-  _globals['_ARTIFACTS']._serialized_start=1898
-  _globals['_ARTIFACTS']._serialized_end=2452
+  _globals['_ARTIFACTSGETREQUEST']._serialized_start=279
+  _globals['_ARTIFACTSGETREQUEST']._serialized_end=364
+  _globals['_ARTIFACTSGETRESPONSE']._serialized_start=367
+  _globals['_ARTIFACTSGETRESPONSE']._serialized_end=576
+  _globals['_ARTIFACTSCREATEREQUEST']._serialized_start=579
+  _globals['_ARTIFACTSCREATEREQUEST']._serialized_end=821
+  _globals['_ARTIFACTSCREATERESPONSE']._serialized_start=823
+  _globals['_ARTIFACTSCREATERESPONSE']._serialized_end=944
+  _globals['_ARTIFACTSLISTREQUEST']._serialized_start=947
+  _globals['_ARTIFACTSLISTREQUEST']._serialized_end=1124
+  _globals['_ARTIFACTSLISTRESPONSE']._serialized_start=1127
+  _globals['_ARTIFACTSLISTRESPONSE']._serialized_end=1276
+  _globals['_ARTIFACTSMOVEREQUEST']._serialized_start=1278
+  _globals['_ARTIFACTSMOVEREQUEST']._serialized_end=1352
+  _globals['_ARTIFACTSMOVERESPONSE']._serialized_start=1354
+  _globals['_ARTIFACTSMOVERESPONSE']._serialized_end=1473
+  _globals['_ARTIFACTSWATCHREQUEST']._serialized_start=1476
+  _globals['_ARTIFACTSWATCHREQUEST']._serialized_end=1654
+  _globals['_ARTIFACTSWATCHRESPONSE']._serialized_start=1657
+  _globals['_ARTIFACTSWATCHRESPONSE']._serialized_end=1850
+  _globals['_ARTIFACTS']._serialized_start=1853
+  _globals['_ARTIFACTS']._serialized_end=2407
 # @@protoc_insertion_point(module_scope)

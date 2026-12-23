@@ -153,7 +153,7 @@ struct ContentArtifactsGetOptions {
 struct ContentArtifactsCreateOptions {
   std::optional<::dokime::ArtifactScope> scope;
   std::optional<std::string> request_id;
-  std::optional<::dokime::Metadata> metadata;
+  std::optional<std::string> caption;
   std::shared_ptr<grpc::ClientContext> context;
 };
 struct ContentArtifactsListOptions {
@@ -656,8 +656,8 @@ struct ContentArtifactsResource {
     request.set_filename(filename);
     request.set_content_type(content_type);
     request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
-    if (options.metadata) {
-      *request.mutable_metadata() = *options.metadata;
+    if (options.caption) {
+      request.set_caption(*options.caption);
     }
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
     detail::packages::dokime::host::content::ArtifactsCreateResponse response;

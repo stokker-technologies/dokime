@@ -19,9 +19,7 @@
 use std::{
     any::{self, Any, TypeId},
     collections::{HashMap, HashSet},
-    future,
-    io::Cursor,
-    mem,
+    future, mem,
     num::NonZeroUsize,
     ops::Deref,
     sync::{Arc, Mutex, OnceLock},
@@ -55,7 +53,7 @@ use crate::wire::model::PromptDefinition;
 use crate::{AnnotationOwner, NoteWritable, OperatorNote};
 use crate::{
     ArtifactMetadata,
-    transfers::{self, Uploads},
+    transfers::{self, ArtifactFile, Uploads},
 };
 use crate::{
     Classification, FieldReference,
@@ -642,19 +640,21 @@ impl Context {
         Ok(())
     }
 
-    pub async fn artifact(&self, name: &str, data: Vec<u8>, mime: &str) -> Result<ArtifactMetadata> {
+    /// Attach a file, as in `ctx.artifact(ArtifactFile::new("scope/burst.png", Path::new("burst.png"))).await?`.
+    pub async fn artifact(&self, artifact: ArtifactFile) -> Result<ArtifactMetadata> {
         let request_id = mutations::request_id(None)?;
-        let length = data.len() as u64;
-        let file = transfers::upload(Uploads::Template(self), Cursor::new(data), length, &request_id).await?;
+        let scope = Some(format!("execution/{}", self.execution_id()));
+        let file = transfers::upload(Uploads::Template(self), scope, artifact.content, &request_id).await?;
         let reply = self
             .host()
             .content
             .artifacts
             .create_with(
                 file,
-                name.into(),
-                mime.into(),
+                artifact.name,
+                artifact.mime,
                 HostContentArtifactsCreateOptions {
+                    caption: Some(artifact.caption),
                     request_id: Some(format!("{request_id}/attach")),
                     ..Default::default()
                 },

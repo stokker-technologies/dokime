@@ -15,6 +15,7 @@ from collections import ChainMap
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from fractions import Fraction
+from os import PathLike
 from typing import TYPE_CHECKING, Any, cast, overload
 
 # Third Party Imports
@@ -240,8 +241,14 @@ class Context(operations.Context):
     async def note(self, text: str) -> Note:
         return await create_note(self._host, "", self.execution, text, None)
 
-    async def artifact(self, name: str, data: bytes, *, mime: str | None = None) -> Artifact:
-        return await publish_artifact(self._host, ArtifactScope(execution_id=self.execution), name, data, mime=mime)
+    async def artifact(self, name: str, content: bytes | PathLike[str], *, caption: str = "", mime: str = "") -> Artifact:
+        """Attach bytes or a file, as in `ctx.artifact("scope/burst-01.png", Path("burst-01.png"), caption="Load step at 5 A")`.
+
+        The folder comes from the name, and the type from its extension unless `mime` states it. The caption shows beside the
+        file in the app and the report.
+        """
+        scope = ArtifactScope(execution_id=self.execution)
+        return await publish_artifact(self._host, scope, name, content, caption=caption, mime=mime)
 
     async def copy(self, source: Source, output: str) -> CaptureResult:
         """Copy the Selected Files Once, as They Are Now, Into Complete Execution Artifacts."""

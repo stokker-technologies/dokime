@@ -418,7 +418,12 @@ fn file(r: Saved, files: Files, id: &'static str, filename: Option<String>) -> A
             let kind = if filename.is_some() { None } else { a.kind };
             let name = filename.unwrap_or_else(|| a.name.clone());
             let size = artifacts::size(a.metadata.size_bytes);
-            let Some(index) = a.index else { return view! {<p>{name}" · "{size}" · Unavailable"</p>}.into_any() };
+            let caption = &a.metadata.caption;
+            let alt = if caption.is_empty() { name.clone() } else { caption.clone() };
+            let caption = (!caption.is_empty()).then(|| view! {<p class="caption">{caption.clone()}</p>});
+            let Some(index) = a.index else {
+                return view! {<div class="file">{name}" · "{size}" · Unavailable"{caption}</div>}.into_any();
+            };
             let chunks = js_sys::Array::new();
             for read in &r.capture.files[index].reads {
                 chunks.push(&js_sys::Uint8Array::from(read.data.as_slice()));
@@ -432,12 +437,12 @@ fn file(r: Saved, files: Files, id: &'static str, filename: Option<String>) -> A
                 let _ = web_sys::Url::revoke_object_url(&cleanup);
             });
             let preview = match kind {
-                Some("image") => view! {<img src=url.clone() alt=name.clone()/>}.into_any(),
+                Some("image") => view! {<img src=url.clone() alt=alt/>}.into_any(),
                 Some("video") => view! {<video controls src=url.clone()/>}.into_any(),
                 Some("audio") => view! {<audio controls src=url.clone()/>}.into_any(),
                 _ => ().into_any(),
             };
-            view! {<div class="file">{preview}<a href=url download=name.clone()>{name.clone()}</a>" · "{size}</div>}.into_any()
+            view! {<div class="file">{preview}<a href=url download=name.clone()>{name.clone()}</a>" · "{size}{caption}</div>}.into_any()
         })
     })
 }

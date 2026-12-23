@@ -380,8 +380,6 @@ pub fn sections(cards: impl IntoIterator<Item = DocumentCardKind>) -> BTreeSet<S
     cards
         .into_iter()
         .map(|k| match k {
-            Steps | Criteria => Section::StepsAndCriteria,
-            Notes => Section::Notes,
             Media => Section::Media,
             Artifacts => Section::Files,
             Records => Section::Records,

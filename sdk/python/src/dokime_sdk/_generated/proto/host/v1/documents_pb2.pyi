@@ -29,10 +29,7 @@ class DocumentCardKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     DOCUMENT_CARD_KIND_TELEMETRY_SUMMARY: _ClassVar[DocumentCardKind]
     DOCUMENT_CARD_KIND_PLOT: _ClassVar[DocumentCardKind]
     DOCUMENT_CARD_KIND_TABLE: _ClassVar[DocumentCardKind]
-    DOCUMENT_CARD_KIND_STEPS: _ClassVar[DocumentCardKind]
-    DOCUMENT_CARD_KIND_CRITERIA: _ClassVar[DocumentCardKind]
     DOCUMENT_CARD_KIND_TRACEABILITY: _ClassVar[DocumentCardKind]
-    DOCUMENT_CARD_KIND_NOTES: _ClassVar[DocumentCardKind]
     DOCUMENT_CARD_KIND_RECORDS: _ClassVar[DocumentCardKind]
     DOCUMENT_CARD_KIND_ARTIFACTS: _ClassVar[DocumentCardKind]
     DOCUMENT_CARD_KIND_MEDIA: _ClassVar[DocumentCardKind]
@@ -92,10 +89,7 @@ DOCUMENT_CARD_KIND_TEXT: DocumentCardKind
 DOCUMENT_CARD_KIND_TELEMETRY_SUMMARY: DocumentCardKind
 DOCUMENT_CARD_KIND_PLOT: DocumentCardKind
 DOCUMENT_CARD_KIND_TABLE: DocumentCardKind
-DOCUMENT_CARD_KIND_STEPS: DocumentCardKind
-DOCUMENT_CARD_KIND_CRITERIA: DocumentCardKind
 DOCUMENT_CARD_KIND_TRACEABILITY: DocumentCardKind
-DOCUMENT_CARD_KIND_NOTES: DocumentCardKind
 DOCUMENT_CARD_KIND_RECORDS: DocumentCardKind
 DOCUMENT_CARD_KIND_ARTIFACTS: DocumentCardKind
 DOCUMENT_CARD_KIND_MEDIA: DocumentCardKind

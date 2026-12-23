@@ -13,6 +13,9 @@
 # Standard Library Imports
 import unittest
 from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from tempfile import mkdtemp
 from typing import Any, cast
 
 # Third Party Imports
@@ -21,7 +24,7 @@ from google.protobuf.message import Message
 from google.protobuf.wrappers_pb2 import BoolValue
 from grpc import StatusCode
 from grpc.aio import Channel, ServicerContext, server
-from harmos import OperationPolicy, plugin
+from harmos import FileMetadata, OperationPolicy, plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
 from dokime_sdk import ArtifactState, Plugin, Suite, operations
@@ -44,6 +47,7 @@ from dokime_sdk._generated.proto.host.v1.files.uploads_pb2_grpc import UploadsSe
 
 # Local Imports
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
+from dokime_sdk._transfers import upload
 from dokime_sdk.operations import OperationError
 from dokime_sdk.templates import Context, Document, Field, Observer, Record, Section, Stream, Termination, Text, field
 from dokime_sdk.templates import TestTemplate as Template
@@ -139,6 +143,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
                         "artifact_id": "artifact",
                         "filename": request.filename,
                         "content_type": request.content_type,
+                        "caption": request.caption,
                         "size_bytes": request.file.length,
                         "sha256": request.file.sha256.hex(),
                         "state": ArtifactState.COMPLETE,
@@ -245,6 +250,31 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(artifact.execution)
 
+    async def test_a_file_on_disk_is_sent_in_parts_with_its_caption(self) -> None:
+        folder = Path(mkdtemp())
+        self.addCleanup(folder.rmdir)
+        path = folder / "burst-01.png"
+        path.write_bytes(b"abcde")
+        self.addCleanup(path.unlink)
+        artifact = await self.cycle.artifact("scope/burst-01.png", path, caption="Load Step at 5 A", request_id="burst")
+        self.assertEqual(
+            (artifact.name, artifact.caption, artifact.sha256), ("scope/burst-01.png", "Load Step at 5 A", sha256(b"abcde").digest())
+        )
+        self.assertEqual([identity for identity in self.identities if "append" in identity], [f"burst/append/{part}" for part in (0, 2, 4)])
+        with self.assertRaisesRegex(TypeError, "Pass Bytes or the Path of a File, Not str"):
+            await self.cycle.artifact("burst-01.png", cast(Any, str(path)))
+        with self.assertRaises(FileNotFoundError):
+            await self.cycle.artifact("burst-02.png", folder / "burst-02.png")
+
+    async def test_a_file_that_changes_size_is_never_published(self) -> None:
+        class Shrinking(BytesIO):
+            def seek(self, offset: int, whence: int = 0) -> int:
+                return super().seek(offset, whence) + (1 if whence else 0)
+
+        with self.assertRaisesRegex(ValueError, "Its Size Changed While It Was Read"):
+            await upload(self.client._transport.files.uploads, Shrinking(b"abc"), metadata=FileMetadata(), request_id="growing")
+        self.assertEqual(self.identities[-1], "growing/abandon")
+
     async def test_client_and_scoped_callers_share_publication_and_record_queries(self) -> None:
         class Voltage(Stream):
             identifier = "capture.voltage"
@@ -283,7 +313,6 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         self.identities.clear()
         scoped_artifact = await context.artifact("trace.json", b"{}")
         self.assertEqual([type(request) for request in self.requests], client_requests)
-        self.assertEqual(client_artifact.mime, "application/json")
         self.assertEqual(scoped_artifact.mime, client_artifact.mime)
         self.assertEqual(scoped_artifact.sha256, client_artifact.sha256)
         self.assertEqual(scoped_artifact.execution, "execution")

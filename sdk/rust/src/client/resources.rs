@@ -852,7 +852,7 @@ impl Clone for ContentArtifactsGetOptions {
 pub struct ContentArtifactsCreateOptions {
     pub scope: Option<ArtifactScope>,
     pub request_id: Option<String>,
-    pub metadata: Option<Metadata>,
+    pub caption: Option<String>,
     pub context: CallOptions,
 }
 impl Clone for ContentArtifactsCreateOptions {
@@ -860,7 +860,7 @@ impl Clone for ContentArtifactsCreateOptions {
         Self {
             scope: self.scope.clone(),
             request_id: self.request_id.clone(),
-            metadata: self.metadata.clone(),
+            caption: self.caption.clone(),
             context: CallOptions {
                 metadata: self.context.metadata.clone(),
                 timeout: self.context.timeout,
@@ -2796,7 +2796,7 @@ impl ContentArtifacts {
                 Some(value) => value,
                 None => request_id()?,
             },
-            metadata: options.metadata,
+            caption: options.caption,
         };
         let request = options.context.request(value);
         let response = self

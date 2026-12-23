@@ -31,6 +31,8 @@ message ArtifactMetadata {
   string sha256 = 7;
   .dokime.model.v1.ArtifactState state = 8;
   .google.protobuf.Timestamp created_at = 9;
+  // What the content shows, in the author's words; empty without one.
+  string caption = 10;
 }
 
 // ArtifactScope value owned by this resource.

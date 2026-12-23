@@ -181,6 +181,10 @@ finalize operations with empty payloads. Template lifecycle methods retain their
 execution context. Plugin operations and observers also write records with
 `context.RecordAsync`; outside an execution a record reaches every execution capturing then.
 
+`await context.ArtifactAsync("scope/burst-01.png", new FileInfo("burst-01.png"), caption: "Load Step at 5 A")` attaches a
+file, which is sent in parts, so its size does not matter; a byte array works too. The folder comes from the name, and
+the type from its extension unless `mime` states it. The caption shows beside the file in the app and the report.
+
 `await context.PromptAsync("Is the Door Closed?", ["Yes", "No"])` asks a question and returns the choice. A form
 derives from `Prompt` and declares its fields like parameters:
 

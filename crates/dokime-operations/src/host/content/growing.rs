@@ -108,7 +108,7 @@ pub async fn continue_artifact(context: &Context, scope: ArtifactScope, filename
         filename: filename.into(),
         content_type: content_type.into(),
         request_id: format!("continued/{filename}"),
-        metadata: None,
+        ..Default::default()
     };
     let owner = owner(context, &mut request)?;
     let identifier = artifact_identifier(&owner, &request.request_id);
@@ -300,7 +300,7 @@ async fn open(
         filename: filename.into(),
         content_type: content_type.into(),
         request_id,
-        metadata: None,
+        ..Default::default()
     };
     let owner = owner(context, &mut request)?;
     let _guard = context.administration.lock().await;
@@ -316,6 +316,7 @@ async fn open(
         sha256: String::new(),
         state: ArtifactState::Growing as i32,
         created_at: Some(crate::host::projection::timestamp(context.host.now_ns())),
+        ..Default::default()
     };
     let stored = StoredArtifact {
         request: Some(request.clone()),

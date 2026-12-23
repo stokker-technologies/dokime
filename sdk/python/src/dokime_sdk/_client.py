@@ -824,9 +824,18 @@ class Cycle:
     async def note(self, text: str, *, request_id: str | None = None) -> Note:
         return await create_note(self._client._transport, self.identifier, None, text, request_id)
 
-    async def artifact(self, name: str, data: bytes, *, mime: str | None = None, request_id: str | None = None) -> Artifact:
+    async def artifact(
+        self, name: str, content: bytes | PathLike[str], *, caption: str = "", mime: str = "", request_id: str | None = None
+    ) -> Artifact:
+        """Attach Bytes or a File; Its Folder Comes From the Name, and Its Type From the Extension Unless mime States It."""
         return await publish_artifact(
-            self._client._transport, ArtifactScope(cycle_id=self.identifier), name, data, mime=mime, request_id=request_id
+            self._client._transport,
+            ArtifactScope(cycle_id=self.identifier),
+            name,
+            content,
+            caption=caption,
+            mime=mime,
+            request_id=request_id,
         )
 
 
@@ -969,9 +978,18 @@ class Execution:
     async def note(self, text: str, *, request_id: str | None = None) -> Note:
         return await create_note(self._client._transport, self.cycle.identifier, self.identifier, text, request_id)
 
-    async def artifact(self, name: str, data: bytes, *, mime: str | None = None, request_id: str | None = None) -> Artifact:
+    async def artifact(
+        self, name: str, content: bytes | PathLike[str], *, caption: str = "", mime: str = "", request_id: str | None = None
+    ) -> Artifact:
+        """Attach Bytes or a File; Its Folder Comes From the Name, and Its Type From the Extension Unless mime States It."""
         return await publish_artifact(
-            self._client._transport, ArtifactScope(execution_id=self.identifier), name, data, mime=mime, request_id=request_id
+            self._client._transport,
+            ArtifactScope(execution_id=self.identifier),
+            name,
+            content,
+            caption=caption,
+            mime=mime,
+            request_id=request_id,
         )
 
     @overload

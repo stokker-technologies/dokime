@@ -61,6 +61,7 @@ use super::{
     reactions::{self, Reactions},
     reconnect::{Reconnect, settle},
 };
+use crate::transfers::{self, ArtifactFile, Uploads};
 use crate::{
     AnnotationOwner, AnnotationOwnerOwner, ArtifactMetadata, ArtifactScope, Classification, Client, Error, ExecutionNoteOwner,
     FileReference, Metadata, NoteWritable, OperatorNote, PageRequest, Parameters, Plugin, Result, Termination, Value,
@@ -859,19 +860,17 @@ impl Cycle {
         Ok((report, evidence))
     }
 
-    pub async fn artifact(&self, name: &str, data: Vec<u8>, mime: &str) -> Result<ArtifactMetadata> {
-        self.artifact_with(name, data, mime, ArtifactCreateOptions::default()).await
+    pub async fn artifact(&self, artifact: ArtifactFile) -> Result<ArtifactMetadata> {
+        self.artifact_with(artifact, ArtifactCreateOptions::default()).await
     }
-    pub async fn artifact_with(&self, name: &str, data: Vec<u8>, mime: &str, options: ArtifactCreateOptions) -> Result<ArtifactMetadata> {
+    pub async fn artifact_with(&self, file: ArtifactFile, options: ArtifactCreateOptions) -> Result<ArtifactMetadata> {
         artifact(
             &self.client,
             ArtifactScope {
                 cycle_id: Some(self.identifier.clone()),
                 ..Default::default()
             },
-            name,
-            data,
-            mime,
+            file,
             options,
         )
         .await
@@ -1079,19 +1078,17 @@ impl Execution {
         Ok(outcome)
     }
 
-    pub async fn artifact(&self, name: &str, data: Vec<u8>, mime: &str) -> Result<ArtifactMetadata> {
-        self.artifact_with(name, data, mime, ArtifactCreateOptions::default()).await
+    pub async fn artifact(&self, artifact: ArtifactFile) -> Result<ArtifactMetadata> {
+        self.artifact_with(artifact, ArtifactCreateOptions::default()).await
     }
-    pub async fn artifact_with(&self, name: &str, data: Vec<u8>, mime: &str, options: ArtifactCreateOptions) -> Result<ArtifactMetadata> {
+    pub async fn artifact_with(&self, file: ArtifactFile, options: ArtifactCreateOptions) -> Result<ArtifactMetadata> {
         artifact(
             &self.client,
             ArtifactScope {
                 execution_id: Some(self.identifier.clone()),
                 ..Default::default()
             },
-            name,
-            data,
-            mime,
+            file,
             options,
         )
         .await
@@ -1295,24 +1292,32 @@ async fn note(client: &Client, cycle: &str, execution: Option<&str>, text: Strin
 }
 
 async fn artifact(
-    client: &Client, scope: ArtifactScope, name: &str, data: Vec<u8>, mime: &str, options: ArtifactCreateOptions,
+    client: &Client, scope: ArtifactScope, artifact: ArtifactFile, options: ArtifactCreateOptions,
 ) -> Result<ArtifactMetadata> {
     client.ensure_open()?;
     let request_id = mutations::request_id(options.request_id)?;
-    let file = client.resources.files.upload_bytes(data, client.context.clone(), &request_id).await?;
+    let owner = match (&scope.execution_id, &scope.cycle_id) {
+        (Some(execution), _) => Some(format!("execution/{execution}")),
+        (None, cycle) => cycle.as_ref().map(|cycle| format!("cycle/{cycle}")),
+    };
+    let uploads = Uploads::Client {
+        files: &client.resources.files,
+        context: client.context.clone(),
+    };
+    let file = transfers::upload(uploads, owner, artifact.content, &request_id).await?;
     let reply = client
         .resources
         .content
         .artifacts
         .create_with(
             file,
-            name,
-            mime,
+            &artifact.name,
+            &artifact.mime,
             ContentArtifactsCreateOptions {
+                caption: Some(artifact.caption),
                 request_id: Some(format!("{request_id}/attach")),
                 scope: Some(scope),
                 context: client.context.clone(),
-                ..Default::default()
             },
         )
         .await?;

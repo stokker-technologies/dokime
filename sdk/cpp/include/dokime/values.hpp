@@ -67,6 +67,16 @@ struct Artifact {
   std::vector<std::uint8_t> sha256;
   std::optional<std::string> cycle;
   std::optional<std::string> execution;
+  std::string caption;
+};
+/// What a file holds: bytes in memory, or a file on disk, which is sent in parts and never read whole.
+using ArtifactContent = std::variant<std::vector<std::uint8_t>, std::filesystem::path>;
+/// What an attached file may state, as in `{.caption = "Load Step at 5 A"}`.
+struct ArtifactOptions {
+  /// Shows beside the file in the app and the report.
+  std::string caption{};
+  /// Follows from the name's extension when empty.
+  std::string mime{};
 };
 namespace templates {
 class Parameter;
