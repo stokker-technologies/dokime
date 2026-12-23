@@ -175,6 +175,11 @@ Plugin {
 .run()
 ```
 
+A criterion returns the checks it judged, each with its value, inclusive limits and unit, so the app and the
+report show how close a run came. Return a `bool` only when there is no value to show:
+`Ok(Check { max: Some(20.0.into()), unit: "mV".into(), ..Check::new("Ripple", ripple) })`, a `Vec` for several.
+Python returns `Check("Ripple", ripple, max=20.0, unit="mV")` or a list.
+
 Handlers read `ctx.parameters::<LoadParameters>()?` and write `ctx.record(Fault { code: 3 }).await?`.
 Create cases with one value each: `client.cases().create::<T>([LoadParameters { .. }])`, or `[()]`
 for the template's defaults. Test with `Harness { parameters: CaseParameters::of(LoadParameters { .. }),

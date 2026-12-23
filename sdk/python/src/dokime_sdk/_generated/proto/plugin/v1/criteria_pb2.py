@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from dokime_sdk._generated.proto.model.v1 import execution_pb2 as dokime_dot_model_dot_v1_dot_execution__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1f\x64okime/plugin/v1/criteria.proto\x12\x10\x64okime.plugin.v1\x1a\x1f\x64okime/model/v1/execution.proto\"\x96\x01\n\x17\x43riteriaEvaluateRequest\x12\x11\n\texecution\x18\x01 \x01(\t\x12\x11\n\tcriterion\x18\x02 \x01(\t\x12,\n\ttest_case\x18\x03 \x01(\x0b\x32\x19.dokime.model.v1.TestCase\x12\'\n\x06origin\x18\x04 \x01(\x0b\x32\x17.dokime.model.v1.Origin\"*\n\x18\x43riteriaEvaluateResponse\x12\x0e\n\x06passed\x18\x01 \x01(\x08\x32o\n\x08\x43riteria\x12\x63\n\x08\x45valuate\x12).dokime.plugin.v1.CriteriaEvaluateRequest\x1a*.dokime.plugin.v1.CriteriaEvaluateResponse\"\x00\x42\x11\xaa\x02\x0e\x44okime.Pluginsb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1f\x64okime/plugin/v1/criteria.proto\x12\x10\x64okime.plugin.v1\x1a\x1f\x64okime/model/v1/execution.proto\"\x96\x01\n\x17\x43riteriaEvaluateRequest\x12\x11\n\texecution\x18\x01 \x01(\t\x12\x11\n\tcriterion\x18\x02 \x01(\t\x12,\n\ttest_case\x18\x03 \x01(\x0b\x32\x19.dokime.model.v1.TestCase\x12\'\n\x06origin\x18\x04 \x01(\x0b\x32\x17.dokime.model.v1.Origin\"j\n\x18\x43riteriaEvaluateResponse\x12\x10\n\x06passed\x18\x01 \x01(\x08H\x00\x12\x32\n\x06\x63hecks\x18\x02 \x01(\x0b\x32 .dokime.model.v1.CriterionChecksH\x00\x42\x08\n\x06\x61nswer2o\n\x08\x43riteria\x12\x63\n\x08\x45valuate\x12).dokime.plugin.v1.CriteriaEvaluateRequest\x1a*.dokime.plugin.v1.CriteriaEvaluateResponse\"\x00\x42\x11\xaa\x02\x0e\x44okime.Pluginsb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -36,7 +36,7 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_CRITERIAEVALUATEREQUEST']._serialized_start=87
   _globals['_CRITERIAEVALUATEREQUEST']._serialized_end=237
   _globals['_CRITERIAEVALUATERESPONSE']._serialized_start=239
-  _globals['_CRITERIAEVALUATERESPONSE']._serialized_end=281
-  _globals['_CRITERIA']._serialized_start=283
-  _globals['_CRITERIA']._serialized_end=394
+  _globals['_CRITERIAEVALUATERESPONSE']._serialized_end=345
+  _globals['_CRITERIA']._serialized_start=347
+  _globals['_CRITERIA']._serialized_end=458
 # @@protoc_insertion_point(module_scope)

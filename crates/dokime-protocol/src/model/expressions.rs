@@ -25,8 +25,8 @@ use std::{
 
 // Local Imports
 use crate::model::{
-    Aggregate, AggregateExpression, ArithmeticExpression, ArithmeticOperator, AtExpression, DataExpression, DocumentFilter, FieldReference,
-    FilterOperator, TransformExpression, Value, data_expression, transform_expression, value,
+    Aggregate, AggregateExpression, ArithmeticExpression, ArithmeticOperator, AtExpression, DataExpression, DocumentFilter, ExactNumber,
+    FieldReference, FilterOperator, TransformExpression, Value, data_expression, transform_expression, value,
 };
 
 /* === Constants === */
@@ -57,6 +57,11 @@ macro_rules! values {
         impl From<$source> for value::Kind {
             fn from(value: $source) -> Self {
                 Self::$kind(value.into())
+            }
+        }
+        impl From<$source> for Value {
+            fn from(value: $source) -> Self {
+                Self { kind: Some(value.into()) }
             }
         }
     )+};
@@ -401,7 +406,24 @@ impl From<String> for RecordName {
     }
 }
 
-values!(f64 => Number, i32 => Integer, i64 => Integer, u32 => UnsignedInteger, u64 => UnsignedInteger, bool => Boolean, &str => Text, String => Text);
+values!(f32 => Number, f64 => Number, i32 => Integer, i64 => Integer, u32 => UnsignedInteger, u64 => UnsignedInteger, bool => Boolean, &str => Text, String => Text);
+/// A whole number of any size, such as a stream field's sum; one past 64 bits travels as a fraction over one.
+impl From<i128> for Value {
+    fn from(value: i128) -> Self {
+        if let Ok(value) = i64::try_from(value) {
+            return value.into();
+        }
+        if let Ok(value) = u64::try_from(value) {
+            return value.into();
+        }
+        let exact = ExactNumber {
+            negative: value < 0,
+            numerator: value.unsigned_abs().to_string(),
+            denominator: "1".into(),
+        };
+        Self { kind: Some(value::Kind::Exact(exact)) }
+    }
+}
 arithmetic!(Add, add, Add);
 arithmetic!(Sub, sub, Subtract);
 arithmetic!(Mul, mul, Multiply);

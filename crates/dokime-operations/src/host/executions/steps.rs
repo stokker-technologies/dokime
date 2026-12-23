@@ -26,6 +26,7 @@ use prost::Message;
 use crate::host::{self, Context, execution_state};
 use crate::{Error, Result};
 use dokime_protocol::host::CriterionStatus;
+use dokime_protocol::host::CriterionVerdict;
 use dokime_protocol::host::Diagnostic;
 use dokime_protocol::host::ExecutionCriterion;
 use dokime_protocol::host::ExecutionStep;
@@ -34,7 +35,6 @@ use dokime_protocol::host::ExecutionsStepsResponse;
 use dokime_protocol::host::StepStatus;
 use dokime_protocol::host::execution_outcome::Attribution;
 use dokime_protocol::model::Criterion;
-use dokime_protocol::plugin::CriteriaEvaluateResponse;
 use dokime_storage::{Evidence, ExecutionCut, ExecutionState, Store};
 
 /* === Constants === */
@@ -165,8 +165,9 @@ fn criteria_at(store: &Store, fixed: &ExecutionCut, declared: &[Criterion]) -> R
                 }
                 Some(entry) => {
                     result.evaluated_at = Some(crate::host::projection::timestamp(entry.receipt_ns));
-                    let passed = CriteriaEvaluateResponse::decode(entry.payload.as_slice())?.passed;
-                    if passed { CriterionStatus::Passed } else { CriterionStatus::Failed }
+                    let verdict = CriterionVerdict::decode(entry.payload.as_slice())?;
+                    result.checks = verdict.checks;
+                    if verdict.passed { CriterionStatus::Passed } else { CriterionStatus::Failed }
                 }
                 None if fixed.state == ExecutionState::Sealed => CriterionStatus::NotEvaluated,
                 None => CriterionStatus::Pending,
@@ -185,7 +186,7 @@ mod tests {
 
     use prost::Message;
 
-    use super::{CriteriaEvaluateResponse, Criterion, CriterionStatus, ExecutionState, StepStatus, Store, response_at};
+    use super::{Criterion, CriterionStatus, CriterionVerdict, ExecutionState, StepStatus, Store, response_at};
     use crate::host::executions::parameters;
     use dokime_protocol::host::ExecutionParameterSet;
     use dokime_protocol::model::{Metadata, Origin, PluginRun, Step, TestCase, Value, origin, value};
@@ -336,8 +337,8 @@ mod tests {
 
         // One Passes, One Fails and One Raises an Error Before the Run Ends
         let results = [
-            ("criterion:level", CriteriaEvaluateResponse { passed: true }.encode_to_vec()),
-            ("criterion:noise", CriteriaEvaluateResponse { passed: false }.encode_to_vec()),
+            ("criterion:level", CriterionVerdict { passed: true, checks: Vec::new() }.encode_to_vec()),
+            ("criterion:noise", CriterionVerdict { passed: false, checks: Vec::new() }.encode_to_vec()),
             ("criterion:drift:failure", b"Evaluate Drift: Connect the Reference".to_vec()),
         ];
         for (second, (kind, payload)) in (1..).zip(results) {

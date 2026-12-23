@@ -30,6 +30,7 @@ from dokime_sdk import Client, Plugin, ResultStatus, Suite
 from dokime_sdk.operations import OperationError, OperationPolicy, RetryPolicy
 from dokime_sdk.templates import (
     Case,
+    Check,
     Context,
     Field,
     Observer,
@@ -82,8 +83,8 @@ class MaterializationStory(unittest.IsolatedAsyncioTestCase):
                 cast(ChannelsPlugin, ctx.plugin).events.append((ctx.execution, channel))
 
             @criterion("All Channels")
-            async def all_channels(self, ctx: Context) -> bool:
-                return self.measured == [4, 16]
+            async def all_channels(self, ctx: Context) -> list[Check]:
+                return [Check("Channels", len(self.measured), equals=2), Check("Highest", max(self.measured), min=0.5, max=16, unit="V")]
 
             async def cleanup(self, ctx: Context) -> None:
                 cast(ChannelsPlugin, ctx.plugin).events.append((ctx.execution, ctx.termination))
@@ -118,7 +119,9 @@ class MaterializationStory(unittest.IsolatedAsyncioTestCase):
                 request = cast(Any, definition.request)(execution=execution, test_case=case, origin=origin, **arguments)
                 result = await handler(transport, request)
                 if name == "all_channels":
-                    self.assertTrue(cast(Any, result).passed)
+                    channels, highest = cast(Any, result).checks.checks
+                    self.assertEqual((channels.value.integer, channels.equals.integer, channels.HasField("max")), (2, 2, False))
+                    self.assertEqual((highest.label, highest.min.number, highest.max.integer, highest.unit), ("Highest", 0.5, 16, "V"))
         self.assertEqual(
             author.events, [(execution, item) for execution in ("first", "second") for item in ("initialize", 2, 4, Termination.COMPLETED)]
         )

@@ -42,6 +42,8 @@ use crate::{
     run_control::RunControl,
     streams::{ExecutionTime, SampleScope, gap_evidence},
 };
+use harmos_protocol::model::{Classification, Failure};
+
 use dokime_operations::Resources;
 use dokime_operations::host::Context;
 use dokime_operations::host::evidence::notes;
@@ -754,10 +756,25 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                             },
                         )
                         .await;
+                    // The Host Judges Every Check, So One Rule Holds in Each Language.
+                    let verdict = response.and_then(|response| {
+                        response.verdict().map_err(|message| {
+                            Error::Plugin(Box::new(Failure {
+                                classification: Classification::Permanent as i32,
+                                code: "invalid_checks".into(),
+                                message: format!(
+                                    "Criterion {}: {message}",
+                                    criterion.metadata.as_ref().map_or("", |metadata| &metadata.label)
+                                ),
+                                operation: criterion.operation.clone(),
+                                ..Default::default()
+                            }))
+                        })
+                    });
                     let mark = format!("criterion:{identifier}");
-                    match &response {
-                        Ok(response) => {
-                            dispatch.resources.evidence(&mark, response.encode_to_vec(), None).await?;
+                    match &verdict {
+                        Ok(verdict) => {
+                            dispatch.resources.evidence(&mark, verdict.encode_to_vec(), None).await?;
                         }
                         // A Stopped Evaluation Reached No Result; Only an Error Is Its Own.
                         Err(Error::Stopped(_)) => {}
@@ -766,8 +783,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                         }
                     }
                     host.signal_change();
-                    let response = response?;
-                    evaluated.push(response.passed);
+                    evaluated.push(verdict?.passed);
                 }
                 Ok(())
             };

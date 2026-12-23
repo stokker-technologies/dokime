@@ -23,6 +23,7 @@
 
 using dokime::Plugin;
 using dokime::templates::Case;
+using dokime::templates::Check;
 using dokime::templates::Context;
 using dokime::templates::Criterion;
 using dokime::templates::Field;
@@ -95,7 +96,7 @@ public:
     context.sample(waveform, {.interval = std::chrono::microseconds(1)});
   }
   void other(Context &) {}
-  bool read_back(Context &context) {
+  vector<Check> read_back(Context &context) {
     refused(
         [&] {
           context.records<Reading, &ChannelsTestTemplate::measure>();
@@ -120,8 +121,10 @@ public:
           energy.sum();
         },
         "Read Statistics: The Number Does Not Fit Its Type");
-    return context.samples<Meter>().count() == 2 && energy.min == UINT64_MAX && energy.max == UINT64_MAX && energy.mean == 3.5 &&
-           context.records<Reading>("channel_4").last().channel == 4;
+    return {{.label = "Samples", .value = context.samples<Meter>().count(), .equals = 2},
+            {.label = "Highest Energy", .value = energy.max, .min = energy.min, .max = UINT64_MAX, .unit = "J"},
+            {.label = "Mean Energy", .value = energy.mean, .min = 3.5F},
+            {.label = "Last Channel", .value = std::to_string(context.records<Reading>("channel_4").last().channel), .equals = "4"}};
   }
   static Template definition() {
     return Template::from<ChannelsTestTemplate>({}, {.steps = {Step::method<&ChannelsTestTemplate::measure>("Measure")},

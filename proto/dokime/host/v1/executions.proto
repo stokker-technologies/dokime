@@ -412,6 +412,20 @@ message ExecutionCriterion {
   .google.protobuf.Timestamp evaluated_at = 4;
   // Why the evaluation ended without a result.
   optional string message = 5;
+  // What the criterion judged, in its own order; none when it answered pass or fail alone.
+  repeated .dokime.host.v1.JudgedCheck checks = 6;
+}
+
+// JudgedCheck value owned by this resource.
+message JudgedCheck {
+  .dokime.model.v1.CriterionCheck check = 1;
+  bool passed = 2;
+}
+
+// What the host stores for an evaluated criterion.
+message CriterionVerdict {
+  bool passed = 1;
+  repeated .dokime.host.v1.JudgedCheck checks = 2;
 }
 
 // ExecutionWritable value owned by this resource.

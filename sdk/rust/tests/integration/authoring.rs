@@ -366,7 +366,9 @@ async fn author_serve_materialize_and_execute_a_thermal_suite() -> TestResult {
             },
         )
         .await?;
-    assert!(criterion.finish::<CriteriaEvaluateResponse>().await?.passed);
+    let verdict = criterion.finish::<CriteriaEvaluateResponse>().await?.verdict()?;
+    let labels = verdict.checks.iter().filter_map(|judged| judged.check.as_ref()).map(|check| check.label.as_str()).collect::<Vec<_>>();
+    assert_eq!((verdict.passed, labels), (true, vec!["Peak Temperature", "Door Closed"]));
 
     // Cleanup Completes Before the Execution Store Is Released.
     let mut cleanup = process

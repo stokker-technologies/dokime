@@ -361,13 +361,21 @@ impl<'a> Subject<'a> {
             .filter(move |n| self.includes(n.scope.as_ref().and_then(|v| v.execution_id.as_deref())))
     }
 
-    pub fn steps(self, r: &Report<'a>) -> Vec<Vec<Quantity>> {
-        self.executions(r)
-            .iter()
-            .filter_map(|e| e.steps.as_ref())
-            .flat_map(|steps| cycle::step_rows(steps, None))
-            .map(|row| vec![row.label.into(), row.status.label().into(), row.duration.unwrap_or_default(), row.message.into()])
-            .collect()
+    /// The columns and rows of Steps & Criteria.
+    pub fn steps(self, r: &Report<'a>) -> (Vec<&'static str>, Vec<Vec<Quantity>>) {
+        let executions = self.executions(r);
+        let rows = executions.iter().filter_map(|e| e.steps.as_ref()).flat_map(|steps| cycle::step_rows(steps, None)).collect::<Vec<_>>();
+        let limited = cycle::limited(&rows);
+        let judged = if limited { &["Value", "Limits"][..] } else { &[] };
+        let rows = rows.into_iter().map(|row| {
+            let judged = limited.then_some([row.value, row.limits]).into_iter().flatten();
+            [row.label.into(), row.status.label().into()]
+                .into_iter()
+                .chain(judged)
+                .chain([row.duration.unwrap_or_default(), row.message.into()])
+                .collect()
+        });
+        ([&["Name", "Result"], judged, &["Duration", "Details"]].concat(), rows.collect())
     }
 
     pub fn includes(self, id: Option<&str>) -> bool {
@@ -629,7 +637,7 @@ pub fn table(rows: &[std::collections::BTreeMap<&str, Quantity>]) -> (Vec<String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dokime_protocol::model::{EvidenceScope, Prompt, PromptAction};
+    use dokime_protocol::model::{CriterionCheck, EvidenceScope, Prompt, PromptAction, Value};
     fn fixture() -> ReportCapture {
         let mut capture = ReportCapture::default();
         capture.report.get_or_insert_default().test_execution_id = Some("run".into());
@@ -857,6 +865,83 @@ mod tests {
                 _ => panic!(),
             }
         }
+    }
+
+    #[test]
+    fn checks_show_their_values_and_limits_without_contradicting_the_verdict() {
+        let check = |label: &str, value: Value, min: Option<Value>, max: Option<Value>, passed| JudgedCheck {
+            check: Some(CriterionCheck {
+                label: label.into(),
+                value: Some(value),
+                min,
+                max,
+                unit: "mV".into(),
+                ..Default::default()
+            }),
+            passed,
+        };
+        let shown = |judged: &JudgedCheck| {
+            let (value, limits) = cycle::judged(judged);
+            let text = |quantity: Quantity| quantity.spans().iter().map(|span| span.text.replace('\u{a0}', " ")).collect::<String>();
+            (text(value), text(limits))
+        };
+        let limit = |value: f64| Some(Value::from(value));
+        for (value, min, max, passed, text, limits) in [
+            (3.456, None, limit(20.), true, "3.46 mV", "≤ 20 mV"),
+            // A Value Rounded Onto Its Limit Shows the Digits That Tell Them Apart, Whichever Side It Fell On.
+            (20.0004, None, limit(20.), false, "20.0004 mV", "≤ 20 mV"),
+            (20.000_000_000_4, None, limit(20.), false, "20.0000000004 mV", "≤ 20 mV"),
+            (19.996, None, limit(19.996), true, "19.996 mV", "≤ 19.996 mV"),
+            (0.1 + 0.2, None, limit(0.3), false, "0.30000000000000004 mV", "≤ 0.3 mV"),
+            (0.3, None, limit(0.1 + 0.2), true, "0.30 mV", "≤ 0.3 mV"),
+            (1.000_04e-7, None, limit(1e-7), false, "1.00004e-7 mV", "≤ 1e-7 mV"),
+            (11.8, limit(11.8), limit(12.2), true, "11.80 mV", "11.8 to 12.2 mV"),
+            (f64::NAN, limit(5.), None, false, "Not a Number", "≥ 5 mV"),
+        ] {
+            assert_eq!(shown(&check("Ripple", value.into(), min, max, passed)), (text.into(), limits.into()), "{value}");
+        }
+        let version = CriterionCheck {
+            value: Some("1.4.2".into()),
+            equals: Some("1.4.2".into()),
+            ..Default::default()
+        };
+        assert_eq!(shown(&JudgedCheck { check: Some(version), passed: true }), ("1.4.2".into(), "= 1.4.2".into()));
+
+        // One Check Is Its Criterion's Row; Several Are Rows of Their Own Under It.
+        let ripple = check("Ripple", 3.5.into(), None, limit(20.), true);
+        let sag = check("Sag", 4.5.into(), None, limit(4.), false);
+        let criterion = |label: &str, ordinal, checks| ExecutionCriterion {
+            metadata: Some(Metadata {
+                label: label.into(),
+                ..Default::default()
+            }),
+            ordinal,
+            status: CriterionStatus::Failed as i32,
+            checks,
+            ..Default::default()
+        };
+        let mut steps = ExecutionsStepsResponse {
+            criteria: vec![criterion("Noise", 0, vec![ripple.clone()]), criterion("Supply", 1, vec![ripple, sag])],
+            ..Default::default()
+        };
+        let rows = cycle::step_rows(&steps, None);
+        let lines = rows
+            .iter()
+            .map(|row| (row.label.as_str(), row.status.label(), row.limits.to_string().replace('\u{a0}', " ")))
+            .collect::<Vec<_>>();
+        let of = |label, status, limits: &str| (label, status, limits.to_owned());
+        assert_eq!(
+            lines,
+            [
+                of("Noise", "Failed", "≤ 20 mV"),
+                of("Supply", "Failed", ""),
+                of("\u{a0}\u{a0}\u{a0}\u{a0}Ripple", "Passed", "≤ 20 mV"),
+                of("\u{a0}\u{a0}\u{a0}\u{a0}Sag", "Failed", "≤ 4 mV"),
+            ]
+        );
+        assert!(cycle::limited(&rows));
+        steps.criteria.iter_mut().for_each(|criterion| criterion.checks.clear());
+        assert!(!cycle::limited(&cycle::step_rows(&steps, None)));
     }
 
     #[test]

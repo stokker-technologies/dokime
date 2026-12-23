@@ -525,6 +525,28 @@ pub struct Criterion {
     pub operation: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CriterionCheck {
+    #[prost(string, tag = "1")]
+    pub label: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub value: ::core::option::Option<Value>,
+    #[prost(message, optional, tag = "3")]
+    pub min: ::core::option::Option<Value>,
+    #[prost(message, optional, tag = "4")]
+    pub max: ::core::option::Option<Value>,
+    #[prost(message, optional, tag = "5")]
+    pub equals: ::core::option::Option<Value>,
+    #[prost(string, tag = "6")]
+    pub unit: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CriterionChecks {
+    #[prost(message, repeated, tag = "1")]
+    pub checks: ::prost::alloc::vec::Vec<CriterionCheck>,
+}
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ExecutionProgressValue {
     #[prost(uint64, tag = "1")]

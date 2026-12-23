@@ -30,16 +30,18 @@ namespace Dokime.Plugins;
             "ZWN1dGlvbhIcCgljcml0ZXJpb24YAiABKAlSCWNyaXRlcmlvbhI2Cgl0ZXN0",
             "X2Nhc2UYAyABKAsyGS5kb2tpbWUubW9kZWwudjEuVGVzdENhc2VSCHRlc3RD",
             "YXNlEi8KBm9yaWdpbhgEIAEoCzIXLmRva2ltZS5tb2RlbC52MS5PcmlnaW5S",
-            "Bm9yaWdpbiIyChhDcml0ZXJpYUV2YWx1YXRlUmVzcG9uc2USFgoGcGFzc2Vk",
-            "GAEgASgIUgZwYXNzZWQybwoIQ3JpdGVyaWESYwoIRXZhbHVhdGUSKS5kb2tp",
-            "bWUucGx1Z2luLnYxLkNyaXRlcmlhRXZhbHVhdGVSZXF1ZXN0GiouZG9raW1l",
-            "LnBsdWdpbi52MS5Dcml0ZXJpYUV2YWx1YXRlUmVzcG9uc2UiAEIRqgIORG9r",
-            "aW1lLlBsdWdpbnNiBnByb3RvMw=="));
+            "Bm9yaWdpbiJ6ChhDcml0ZXJpYUV2YWx1YXRlUmVzcG9uc2USGAoGcGFzc2Vk",
+            "GAEgASgISABSBnBhc3NlZBI6CgZjaGVja3MYAiABKAsyIC5kb2tpbWUubW9k",
+            "ZWwudjEuQ3JpdGVyaW9uQ2hlY2tzSABSBmNoZWNrc0IICgZhbnN3ZXIybwoI",
+            "Q3JpdGVyaWESYwoIRXZhbHVhdGUSKS5kb2tpbWUucGx1Z2luLnYxLkNyaXRl",
+            "cmlhRXZhbHVhdGVSZXF1ZXN0GiouZG9raW1lLnBsdWdpbi52MS5Dcml0ZXJp",
+            "YUV2YWx1YXRlUmVzcG9uc2UiAEIRqgIORG9raW1lLlBsdWdpbnNiBnByb3Rv",
+            "Mw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.ExecutionReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plugins.CriteriaEvaluateRequest), global::Dokime.Plugins.CriteriaEvaluateRequest.Parser, new[]{ "Execution", "Criterion", "TestCase", "Origin" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plugins.CriteriaEvaluateResponse), global::Dokime.Plugins.CriteriaEvaluateResponse.Parser, new[]{ "Passed" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plugins.CriteriaEvaluateResponse), global::Dokime.Plugins.CriteriaEvaluateResponse.Parser, new[]{ "Passed", "Checks" }, new[]{ "Answer" }, null, null, null)
           }));
     }
     #endregion
@@ -408,7 +410,15 @@ namespace Dokime.Plugins;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public CriteriaEvaluateResponse(CriteriaEvaluateResponse other) : this() {
-      passed_ = other.passed_;
+      switch (other.AnswerCase) {
+        case AnswerOneofCase.Passed:
+          Passed = other.Passed;
+          break;
+        case AnswerOneofCase.Checks:
+          Checks = other.Checks.Clone();
+          break;
+      }
+
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -420,14 +430,61 @@ namespace Dokime.Plugins;
 
     /// <summary>Field number for the "passed" field.</summary>
     public const int PassedFieldNumber = 1;
-    private bool passed_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool Passed {
-      get { return passed_; }
+      get { return HasPassed ? (bool) answer_ : false; }
       set {
-        passed_ = value;
+        answer_ = value;
+        answerCase_ = AnswerOneofCase.Passed;
       }
+    }
+    /// <summary>Gets whether the "passed" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasPassed {
+      get { return answerCase_ == AnswerOneofCase.Passed; }
+    }
+    /// <summary> Clears the value of the oneof if it's currently set to "passed" </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearPassed() {
+      if (HasPassed) {
+        ClearAnswer();
+      }
+    }
+
+    /// <summary>Field number for the "checks" field.</summary>
+    public const int ChecksFieldNumber = 2;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.CriterionChecks Checks {
+      get { return answerCase_ == AnswerOneofCase.Checks ? (global::Dokime.CriterionChecks) answer_ : null; }
+      set {
+        answer_ = value;
+        answerCase_ = value == null ? AnswerOneofCase.None : AnswerOneofCase.Checks;
+      }
+    }
+
+    private object answer_;
+    /// <summary>Enum of possible cases for the "answer" oneof.</summary>
+    public enum AnswerOneofCase {
+      None = 0,
+      Passed = 1,
+      Checks = 2,
+    }
+    private AnswerOneofCase answerCase_ = AnswerOneofCase.None;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public AnswerOneofCase AnswerCase {
+      get { return answerCase_; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearAnswer() {
+      answerCase_ = AnswerOneofCase.None;
+      answer_ = null;
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -446,6 +503,8 @@ namespace Dokime.Plugins;
         return true;
       }
       if (Passed != other.Passed) return false;
+      if (!object.Equals(Checks, other.Checks)) return false;
+      if (AnswerCase != other.AnswerCase) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -453,7 +512,9 @@ namespace Dokime.Plugins;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (Passed != false) hash ^= Passed.GetHashCode();
+      if (HasPassed) hash ^= Passed.GetHashCode();
+      if (answerCase_ == AnswerOneofCase.Checks) hash ^= Checks.GetHashCode();
+      hash ^= (int) answerCase_;
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -472,9 +533,13 @@ namespace Dokime.Plugins;
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      if (Passed != false) {
+      if (HasPassed) {
         output.WriteRawTag(8);
         output.WriteBool(Passed);
+      }
+      if (answerCase_ == AnswerOneofCase.Checks) {
+        output.WriteRawTag(18);
+        output.WriteMessage(Checks);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
@@ -486,9 +551,13 @@ namespace Dokime.Plugins;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (Passed != false) {
+      if (HasPassed) {
         output.WriteRawTag(8);
         output.WriteBool(Passed);
+      }
+      if (answerCase_ == AnswerOneofCase.Checks) {
+        output.WriteRawTag(18);
+        output.WriteMessage(Checks);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
@@ -500,8 +569,11 @@ namespace Dokime.Plugins;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (Passed != false) {
+      if (HasPassed) {
         size += 1 + 1;
+      }
+      if (answerCase_ == AnswerOneofCase.Checks) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Checks);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -515,9 +587,18 @@ namespace Dokime.Plugins;
       if (other == null) {
         return;
       }
-      if (other.Passed != false) {
-        Passed = other.Passed;
+      switch (other.AnswerCase) {
+        case AnswerOneofCase.Passed:
+          Passed = other.Passed;
+          break;
+        case AnswerOneofCase.Checks:
+          if (Checks == null) {
+            Checks = new global::Dokime.CriterionChecks();
+          }
+          Checks.MergeFrom(other.Checks);
+          break;
       }
+
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -541,6 +622,15 @@ namespace Dokime.Plugins;
             Passed = input.ReadBool();
             break;
           }
+          case 18: {
+            global::Dokime.CriterionChecks subBuilder = new global::Dokime.CriterionChecks();
+            if (answerCase_ == AnswerOneofCase.Checks) {
+              subBuilder.MergeFrom(Checks);
+            }
+            input.ReadMessage(subBuilder);
+            Checks = subBuilder;
+            break;
+          }
         }
       }
     #endif
@@ -562,6 +652,15 @@ namespace Dokime.Plugins;
             break;
           case 8: {
             Passed = input.ReadBool();
+            break;
+          }
+          case 18: {
+            global::Dokime.CriterionChecks subBuilder = new global::Dokime.CriterionChecks();
+            if (answerCase_ == AnswerOneofCase.Checks) {
+              subBuilder.MergeFrom(Checks);
+            }
+            input.ReadMessage(subBuilder);
+            Checks = subBuilder;
             break;
           }
         }

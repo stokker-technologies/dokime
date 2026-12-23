@@ -24,7 +24,7 @@ use prost_types::Timestamp;
 // Local Imports
 use dokime::operations;
 use dokime::prelude::*;
-use dokime::templates::{Context, SampleTimes};
+use dokime::templates::{Check, Context, SampleTimes};
 use dokime::testing::{Answer, CaseParameters, Evaluated, Harness, Logged, Prompted};
 use dokime::{ExecutionProgressValue, PromptAction, Severity, Termination};
 
@@ -155,9 +155,17 @@ async fn soak(ctx: &Context) -> Result<()> {
     Ok(())
 }
 
-async fn held(ctx: &Context) -> Result<bool> {
+async fn held(ctx: &Context) -> Result<Vec<Check>> {
     let statistics = ctx.statistics(Temperature::celsius()).step(soak).read().await?;
-    Ok(statistics.count == 4 && statistics.mean == ctx.parameters::<Setpoint>()?.celsius)
+    let setpoint = ctx.parameters::<Setpoint>()?.celsius;
+    Ok(vec![
+        Check { equals: Some(4.into()), ..Check::new("Samples", statistics.count) },
+        Check {
+            max: Some(setpoint.into()),
+            unit: "°C".into(),
+            ..Check::new("Mean Temperature", statistics.mean)
+        },
+    ])
 }
 
 /* === Tests === */
@@ -167,13 +175,9 @@ async fn author_soaks_an_oven_without_a_host() -> Result<()> {
     // Run the Template In-Process; the Declared Prompt Takes Its First Non-Cancel Action.
     let report = Harness::new(plugin(), "oven.oven.soak").run().await?;
     assert!(report.passed(), "{report:?}");
-    assert_eq!(
-        report.criteria(),
-        [Evaluated {
-            criterion: "oven.oven.soak.held".into(),
-            passed: true
-        }]
-    );
+    let [Evaluated { criterion, passed: true, checks }] = report.criteria() else { panic!("{report:?}") };
+    assert_eq!(criterion, "oven.oven.soak.held");
+    assert_eq!(checks.iter().map(|judged| judged.passed).collect::<Vec<_>>(), [true, true]);
     assert_eq!(
         report.prompts(),
         [Prompted {

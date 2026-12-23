@@ -26,5 +26,7 @@ class CriteriaEvaluateRequest(_message.Message, metaclass=GeneratedProtocolMessa
 class CriteriaEvaluateResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     PASSED_FIELD_NUMBER: _ClassVar[int]
+    CHECKS_FIELD_NUMBER: _ClassVar[int]
     passed: bool
-    def __init__(self, passed: _Optional[bool] = ...) -> None: ...
+    checks: _execution_pb2.CriterionChecks
+    def __init__(self, passed: _Optional[bool] = ..., checks: _Optional[_Union[_execution_pb2.CriterionChecks, _Mapping]] = ...) -> None: ...

@@ -36,7 +36,11 @@ message CriteriaEvaluateRequest {
 
 // CriteriaEvaluateResponse for Criteria.Evaluate.
 message CriteriaEvaluateResponse {
-  bool passed = 1;
+  oneof answer {
+    bool passed = 1;
+    // The host judges each one; the criterion passes when they all do.
+    .dokime.model.v1.CriterionChecks checks = 2;
+  }
 }
 
 // === Resources === //

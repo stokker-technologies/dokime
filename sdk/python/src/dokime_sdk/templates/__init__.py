@@ -32,6 +32,7 @@ from . import _captures, _context, _documents, _observers, _plots
 
 Window = plugin.Window
 Case = _authoring.Case
+Check = _authoring.Check
 Criterion = _authoring.Criterion
 PromptDeclaration = _authoring.PromptDeclaration
 Record = _rows.Record

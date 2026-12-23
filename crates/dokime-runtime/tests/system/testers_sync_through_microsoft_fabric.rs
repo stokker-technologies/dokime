@@ -260,7 +260,7 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
                 let landed =
                     |table: &str| lake.files.get(&format!("{ZONE}/{table}/{execution}-{table}.parquet")).map(|file| file.visible.clone());
-                for table in ["executions", "cycles", "steps", "parameters", "criteria"] {
+                for table in ["executions", "cycles", "steps", "parameters", "criteria", "checks"] {
                     let file =
                         landed(table).ok_or_else(|| format!("Land the {table} Table: {:?}", lake.files.keys().collect::<Vec<_>>()))?;
                     assert!(file.starts_with(b"PAR1") && file.ends_with(b"PAR1"), "{table} lands as one whole Parquet file");
@@ -299,7 +299,7 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 let definition = &model.parts["model.bim"]["model"];
                 let tables = definition["tables"].as_array().ok_or("List the Model's Tables")?;
                 let names = tables.iter().filter_map(|table| table["name"].as_str()).collect::<Vec<_>>();
-                for table in ["executions", "cycles", "steps", "parameters", "criteria", "stream_execution_reading"] {
+                for table in ["executions", "cycles", "steps", "parameters", "criteria", "checks", "stream_execution_reading"] {
                     assert!(names.contains(&table), "the model holds {table}: {names:?}");
                 }
                 assert!(tables.iter().all(|table| table["partitions"][0]["mode"] == "directLake"), "every table reads from OneLake");
@@ -307,6 +307,7 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 assert!(source.contains(&format!("{origin}/Testing/Results.MountedRelationalDatabase\"")), "{source}");
                 let relationships = definition["relationships"].as_array().ok_or("Relate the Model's Tables")?;
                 assert!(relationships.iter().any(|r| r["fromTable"] == "criteria" && r["toTable"] == "executions"));
+                assert!(relationships.iter().any(|r| r["fromTable"] == "checks" && r["toTable"] == "executions"));
                 assert!(relationships.iter().any(|r| r["fromTable"] == "executions" && r["toTable"] == "cycles"));
                 assert!(!names.contains(&"reports"), "document layouts are no table to report on");
 

@@ -132,11 +132,17 @@ public sealed class CycleTestTemplate : TestTemplate<CycleParameters>
   }
 
   [Criterion("Temperature Within Limit")]
-  public async Task<bool> WithinLimit(Context context)
+  public async Task<Check[]> WithinLimit(Context context)
   {
     var statistics = await context.StatisticsAsync(Temperature.Field(row => row.Celsius), step: Hold);
     var record = await context.Records<Door>(step: Hold).LastAsync();
-    return statistics.Max <= Parameters.Limit && await context.Samples<RampProfile>().CountAsync() == 3 && record.Closed;
+    if (await context.Samples<RampProfile>().CountAsync() != 3)
+      throw new InvalidOperationException("Read the Ramp Profile: Expected Three Samples");
+    return
+    [
+      new Check("Peak Temperature", statistics.Max) { Max = Parameters.Limit, Unit = "°C" },
+      new Check("Door Closed", record.Closed) { EqualTo = true },
+    ];
   }
 
   public override Task CleanupAsync(Context context, CancellationToken cancellationToken = default) =>

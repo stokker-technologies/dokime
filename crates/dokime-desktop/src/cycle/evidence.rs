@@ -170,33 +170,28 @@ impl Evidence {
     }
 
     fn steps(rows: &[StepLine], cx: &App) -> CompactTable {
+        let column = |label: &str, width| Column { label: label.to_owned().into(), width };
+        let limited = rows.iter().any(|step| !step.limits.is_empty());
+        let judged = [column("Value", Width::Rems(8.)), column("Limits", Width::Rems(10.))];
         CompactTable {
             id: "steps".into(),
             selected: None,
-            columns: vec![
-                Column { label: "Step".into(), width: Width::Rest },
-                Column {
-                    label: "Status".into(),
-                    width: Width::Rems(8.),
-                },
-                Column {
-                    label: "Time".into(),
-                    width: Width::Rems(6.),
-                },
-                Column {
-                    label: "Message".into(),
-                    width: Width::Part(0.36),
-                },
-            ],
+            columns: [column("Step", Width::Rest), column("Status", Width::Rems(8.))]
+                .into_iter()
+                .chain(judged.into_iter().filter(|_| limited))
+                .chain([column("Time", Width::Rems(6.)), column("Message", Width::Part(if limited { 0.26 } else { 0.36 }))])
+                .collect(),
             rows: rows
                 .iter()
                 .map(|step| Row {
-                    cells: vec![
+                    cells: [
                         Cell::Text(step.label.clone().into()),
                         Cell::Element(components::status_pill(step.status, cx).into_any_element()),
-                        Cell::Value(step.duration.clone()),
-                        Cell::Text(step.message.clone().into()),
-                    ],
+                    ]
+                    .into_iter()
+                    .chain([&step.value, &step.limits].into_iter().filter(|_| limited).map(|judged| Cell::Value(judged.clone())))
+                    .chain([Cell::Value(step.duration.clone()), Cell::Text(step.message.clone().into())])
+                    .collect(),
                     open: None,
                 })
                 .collect(),

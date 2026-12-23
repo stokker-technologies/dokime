@@ -380,7 +380,16 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
         if (!request.TestCase.Criteria.Any(item => item.Metadata.Identifier == request.Criterion && item.Operation == operation))
           throw new ArgumentException($"{operation}: Criterion Does Not Match the Frozen Case");
         var context = await GetContextAsync(raw, template, request.TestCase);
-        return new CriteriaEvaluateResponse { Passed = await (Task<bool>)context.Case.Criteria[request.Criterion](context)! };
+        var answered = (Task)context.Case.Criteria[request.Criterion](context)!;
+        await answered;
+        // The Template Declared Which Answers Its Task Holds: a bool, a Check or Several.
+        return answered.GetType().GetProperty(nameof(Task<bool>.Result))!.GetValue(answered) switch
+        {
+          bool passed => new CriteriaEvaluateResponse { Passed = passed },
+          Check check => new CriteriaEvaluateResponse { Checks = new CriterionChecks { Checks = { check.ToWire() } } },
+          IEnumerable<Check> checks => new CriteriaEvaluateResponse { Checks = new CriterionChecks { Checks = { checks.Select(check => check.ToWire()) } } },
+          _ => throw new ArgumentException($"{operation}: Return a bool, a Check or a List of Checks")
+        };
       });
     }
     foreach (var prompt in template.Prompts)

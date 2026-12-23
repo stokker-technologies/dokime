@@ -11,6 +11,40 @@ namespace Dokime.Templates;
 /// <summary>A declared step or criterion, and the operation its method runs under.</summary>
 internal sealed record Member(string Identifier, string Label, MethodInfo Method, OperationPolicy? Policy, bool ReplaySafe, bool Repeatable = false);
 
+/// <summary>
+/// A value a criterion judged, as in <c>new Check("Ripple", ripple) { Max = 20, Unit = "mV" }</c> or
+/// <c>new Check("Firmware", version) { EqualTo = "1.4.2" }</c>. Limits are inclusive, numbers compare exactly, and a value that is
+/// not a number fails.
+/// </summary>
+public sealed record Check(string Label, object Value)
+{
+  public object? Min
+  {
+    get; init;
+  }
+  public object? Max
+  {
+    get; init;
+  }
+  public object? EqualTo
+  {
+    get; init;
+  }
+  public string Unit { get; init; } = "";
+
+  internal CriterionCheck ToWire()
+  {
+    var check = new CriterionCheck { Label = Label, Value = Scalars.Encode(Value), Unit = Unit };
+    if (Min is not null)
+      check.Min = Scalars.Encode(Min);
+    if (Max is not null)
+      check.Max = Scalars.Encode(Max);
+    if (EqualTo is not null)
+      check.Equals_ = Scalars.Encode(EqualTo);
+    return check;
+  }
+}
+
 /// <summary>A case as the host freezes it, with what runs each step and criterion by identifier.</summary>
 internal sealed record BoundCase(TestCase Message, IReadOnlyDictionary<string, Func<Context, object?>> Steps, IReadOnlyDictionary<string, Func<Context, object?>> Criteria);
 
@@ -119,12 +153,14 @@ internal sealed class Template
     {
       if (method.GetCustomAttribute<StepAttribute>() is { } step)
       {
-        ValidateHandler(method, typeof(Task));
+        ValidateHandler(method, "Task", method.ReturnType == typeof(Task));
         Steps.Add(new Member(Name(method.Name, step.Identifier), step.Label, method, step.Resolve(type)?.ToWire(), step.ReplaySafe, step.Repeatable));
       }
       if (method.GetCustomAttribute<CriterionAttribute>() is { } criterion)
       {
-        ValidateHandler(method, typeof(Task<bool>));
+        var answer = method.ReturnType.IsGenericType && method.ReturnType.GetGenericTypeDefinition() == typeof(Task<>) ? method.ReturnType.GenericTypeArguments[0] : null;
+        ValidateHandler(method, "Task<bool>, Task<Check> or Task<Check[]>",
+          answer is not null && (answer == typeof(bool) || answer == typeof(Check) || answer.IsAssignableTo(typeof(IEnumerable<Check>))));
         Criteria.Add(new Member(Name(method.Name, criterion.Identifier), criterion.Label, method, criterion.Resolve(type)?.ToWire(), criterion.ReplaySafe));
       }
     }
@@ -274,11 +310,11 @@ internal sealed class Template
       : arguments.TryGetValue(parameter.Name!, out var value) ? value : parameter.DefaultValue).ToArray(), null);
   }
 
-  private static void ValidateHandler(MethodInfo method, System.Type result)
+  private static void ValidateHandler(MethodInfo method, string expected, bool returns)
   {
     var parameters = method.GetParameters();
-    if (method.IsStatic || method.ReturnType != result || parameters.Length == 0 || parameters[0].ParameterType != typeof(Context))
-      throw new ArgumentException($"Declare Template Member {method.Name}: Use an Instance {(result == typeof(Task) ? "Task" : "Task<bool>")} Method Taking a Context First");
+    if (method.IsStatic || !returns || parameters.Length == 0 || parameters[0].ParameterType != typeof(Context))
+      throw new ArgumentException($"Declare Template Member {method.Name}: Use an Instance {expected} Method Taking a Context First");
   }
 }
 

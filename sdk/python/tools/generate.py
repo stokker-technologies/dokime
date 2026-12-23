@@ -84,6 +84,7 @@ PUBLIC_HOMES = {
             "CaptureResult",
             "CapturedArtifact",
             "Case",
+            "Check",
             "ColorScale",
             "Context",
             "Contour",

@@ -45,6 +45,7 @@ from ._authoring import (
     Observer,
     Suite,
     TraceabilityEntry,
+    _answer,
     _Template,
     bind_suite,
     suite_templates,
@@ -410,9 +411,7 @@ class Plugin:
                         raise ValueError(f"{kind.title()} Execution: Item Belongs to Another Operation")
                 result = await _logs.run(context, function, session.instance, context, **arguments) if function is not None else None
                 if kind == "criterion":
-                    if not isinstance(result, bool):
-                        raise TypeError("Evaluate Criterion: Handler Must Return bool")
-                    return CriteriaEvaluateResponse(passed=result)
+                    return _answer(result)
                 return response_type()
             finally:
                 if kind == "cleanup":

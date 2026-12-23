@@ -26,7 +26,7 @@ use std::time::Duration;
 use dokime::RetryPolicy;
 use dokime::documents::{Document, HeatStrip, Section, TimeSeries, Trace};
 use dokime::operations;
-use dokime::templates::{Case, Context, Materializer};
+use dokime::templates::{Case, Check, Context, Materializer};
 use dokime::{Classification, prelude::*};
 use dokime::{Severity, value::Kind};
 
@@ -140,6 +140,8 @@ fn main() -> Result<()> {
         replay_safe: true,
         ..Step::new("Measure", measure)
     };
+    let criterion =
+        if revised { Criterion::new("Own Measurements", nothing) } else { Criterion::new("Own Measurements", own_measurements) };
     let template = Template {
         label: "Execution Capture".into(),
         description: revision,
@@ -149,7 +151,7 @@ fn main() -> Result<()> {
         steps: vec![Step::with_arguments("Settle", settle, "declared"), measure.clone()],
         criteria: vec![Criterion {
             identifier: "own_measurements".into(),
-            ..Criterion::new("Own Measurements", own_measurements)
+            ..criterion
         }],
         materialize: Some(Materializer::new(move |parameters: Parameters| {
             if parameters.fail_attempts == u32::MAX {
@@ -234,7 +236,12 @@ async fn measure(ctx: &Context) -> Result<()> {
     Ok(())
 }
 
-async fn own_measurements(ctx: &Context) -> Result<bool> {
+// The Revised Plugin Judges Nothing, Which the Host Refuses.
+async fn nothing(_: &Context) -> Result<Vec<Check>> {
+    Ok(Vec::new())
+}
+
+async fn own_measurements(ctx: &Context) -> Result<Vec<Check>> {
     let stats = ctx.statistics(Reading::value()).step(measure).read().await?;
     let samples = ctx.samples(Reading::stream()).step(measure).count().await?;
     let attempt = ctx.records(Attempt::record()).step(measure).last_or_none().await?;
@@ -248,7 +255,24 @@ async fn own_measurements(ctx: &Context) -> Result<bool> {
         return Err(Error::Invalid(format!("Select Steps by Handler and Identifier: {settled:?}, {ambiguous}, {before}")));
     }
     let value = ctx.get::<Bench>()?.value;
-    Ok(stats.count == samples && (stats.min, stats.max) == (value, value) && attempt.is_some_and(|record| record.value == value))
+    Ok(vec![
+        Check {
+            equals: Some(samples.into()),
+            ..Check::new("Samples", stats.count)
+        },
+        Check {
+            min: Some(value.into()),
+            ..Check::new("Lowest Value", stats.min)
+        },
+        Check {
+            max: Some(value.into()),
+            ..Check::new("Highest Value", stats.max)
+        },
+        Check {
+            equals: Some(true.into()),
+            ..Check::new("Attempt Recorded", attempt.is_some_and(|record| record.value == value))
+        },
+    ])
 }
 
 async fn cleanup(ctx: &Context) -> Result<()> {

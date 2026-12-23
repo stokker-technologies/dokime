@@ -101,6 +101,21 @@ message Criterion {
   string operation = 2;
 }
 
+// One value a criterion judges, with the limits it must keep: `min` and `max`, both inclusive and at least one of them, or `equals`.
+message CriterionCheck {
+  string label = 1;
+  .dokime.model.v1.Value value = 2;
+  .dokime.model.v1.Value min = 3;
+  .dokime.model.v1.Value max = 4;
+  .dokime.model.v1.Value equals = 5;
+  string unit = 6;
+}
+
+// CriterionChecks value owned by this resource.
+message CriterionChecks {
+  repeated .dokime.model.v1.CriterionCheck checks = 1;
+}
+
 // ExecutionProgressValue value owned by this resource.
 message ExecutionProgressValue {
   uint64 completed = 1;

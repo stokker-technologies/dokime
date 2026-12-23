@@ -163,7 +163,13 @@ TEST_CASE("Steps Sharing a Method Keep Their Own Arguments and Evidence") {
   REQUIRE(sent == 200000);
   auto evaluate = run<CriteriaEvaluateRequest>(test_case);
   evaluate.set_criterion(test_case.criteria(0).metadata().identifier());
-  REQUIRE(host.invoke<CriteriaEvaluateResponse>(test_case.criteria(0).operation(), evaluate, "run").passed());
+  const auto answer = host.invoke<CriteriaEvaluateResponse>(test_case.criteria(0).operation(), evaluate, "run");
+  const auto &checks = answer.checks().checks();
+  REQUIRE(checks.size() == 4);
+  REQUIRE((checks[0].value().unsigned_integer() == 2 && checks[0].equals().integer() == 2 && !checks[0].has_max()));
+  REQUIRE((checks[1].label() == "Highest Energy" && checks[1].max().unsigned_integer() == UINT64_MAX && checks[1].unit() == "J"));
+  REQUIRE((checks[2].value().number() == 3.5 && checks[2].min().number() == 3.5));
+  REQUIRE((checks[3].value().text() == "4" && checks[3].equals().text() == "4"));
 
   // A Case the Template No Longer Builds Is Refused, as Are Steps It Cannot Run.
   test_case.mutable_steps()->RemoveLast();

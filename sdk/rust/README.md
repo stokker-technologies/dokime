@@ -287,6 +287,24 @@ A handler reads `ctx.parameters::<SweepParameters>()?`. The field's type gives t
 case per value, `client.cases().create::<LoadSweepTestTemplate>([SweepParameters { .. }])`, or
 passes `[()]` for the template's own defaults and sweeps.
 
+A criterion returns a `bool`, or what it judged as one `Check` or a `Vec<Check>`:
+
+```rust
+use dokime::templates::{Check, Context};
+
+async fn supply(ctx: &Context) -> Result<Vec<Check>> {
+    let voltage = ctx.statistics(Rail::voltage()).read().await?;
+    Ok(vec![
+        Check { min: Some(11.8.into()), unit: "V".into(), ..Check::new("Lowest Voltage", voltage.min) },
+        Check { equals: Some("1.4.2".into()), ..Check::new("Firmware", ctx.get::<Bench>()?.firmware.as_str()) },
+    ])
+}
+```
+
+Dokime judges each check and shows its value beside its limits in the app and the report; the
+criterion passes when every check does. Limits are inclusive, numbers compare exactly and a value that
+is not a number fails. An empty list, or a check without a limit, is an error, as is a criterion that returns an error.
+
 A case runs every declared step and criterion in order. When the parameters decide what runs,
 a `Materializer` returns the `Case`; whatever it leaves out stays as declared:
 

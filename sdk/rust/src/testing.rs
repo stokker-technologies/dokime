@@ -29,11 +29,12 @@ use prost_reflect::{DescriptorPool, DynamicMessage};
 use prost_types::{self, Timestamp};
 
 // Local Imports
+use crate::client::JudgedCheck;
 use crate::client::queries::Selector;
 use crate::columns;
 use crate::context::{Execution, Local, LocalHost, timestamp, timestamp_ns};
 use crate::operation::FutureResult;
-use crate::plugin::Window;
+use crate::plugin::{CriteriaEvaluateResponse, Window};
 use crate::rows::StreamType;
 use crate::stream::Sampler;
 use crate::template::{Names, Parts};
@@ -94,6 +95,8 @@ pub struct Report {
 pub struct Evaluated {
     pub criterion: String,
     pub passed: bool,
+    /// What it judged, each with its own verdict; none when it answered pass or fail alone.
+    pub checks: Vec<JudgedCheck>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -353,10 +356,13 @@ impl Harness {
         }
         if failure.is_none() {
             for criterion in &bound.criteria {
-                match criterion.handler.execute(&host.context("", 1)).await {
-                    Ok(passed) => evaluated.push(Evaluated {
+                let answer = criterion.handler.execute(&host.context("", 1)).await;
+                let verdict = answer.and_then(|answer| CriteriaEvaluateResponse { answer: Some(answer) }.verdict().map_err(Error::Invalid));
+                match verdict {
+                    Ok(verdict) => evaluated.push(Evaluated {
                         criterion: criterion.identifier.clone(),
-                        passed,
+                        passed: verdict.passed,
+                        checks: verdict.checks,
                     }),
                     Err(error) => {
                         failure = Some(error);

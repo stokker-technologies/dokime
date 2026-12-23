@@ -29,6 +29,7 @@ pub use crate::wire::plugin::SyncRenameResponse;
 pub use crate::wire::plugin::SyncWriteResponse;
 pub use crate::wire::plugin::TestCasesMaterializeResponse;
 pub use crate::wire::plugin::TraceabilityReadResponse;
+pub use crate::wire::plugin::criteria_evaluate_response;
 pub use harmos_protocol::host::InvocationsCancelResponse;
 pub use harmos_protocol::host::InvocationsGetResponse;
 pub use harmos_protocol::host::InvocationsWatchResponse;

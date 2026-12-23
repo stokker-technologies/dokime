@@ -18,13 +18,20 @@ use std::fmt;
 pub struct Span {
     pub text: String,
     pub unit: bool,
+    /// Every digit of `text` counts, so no view shortens it.
+    pub verbatim: bool,
     /// What a copy says where `text` is rounded.
     full: Option<String>,
 }
 
 impl Span {
     fn new(text: impl Into<String>, unit: bool) -> Self {
-        Self { text: text.into(), unit, full: None }
+        Self {
+            text: text.into(),
+            unit,
+            verbatim: false,
+            full: None,
+        }
     }
 }
 
@@ -59,6 +66,12 @@ impl Quantity {
             figure.full = Some(full);
         }
         quantity
+    }
+
+    /// The same quantity with every digit as it stands, for a value whose last digits decide something.
+    pub fn verbatim(mut self) -> Self {
+        self.0.iter_mut().for_each(|span| span.verbatim = true);
+        self
     }
 
     /// A declared value. A time reads in the units people use (`4 h`, not `14400 s`) when that

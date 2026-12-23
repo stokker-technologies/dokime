@@ -20,7 +20,7 @@ from datetime import timedelta
 # Third Party Imports
 from dokime_sdk import Plugin, Suite, operations
 from dokime_sdk.operations import OperationPolicy, Request, RetryPolicy, Setting, Settings, Visibility, operation
-from dokime_sdk.templates import Context, Observer, Parameter, Parameters, TestTemplate, Window, criterion, step
+from dokime_sdk.templates import Check, Context, Observer, Parameter, Parameters, TestTemplate, Window, criterion, step
 
 # isort: split
 
@@ -106,10 +106,13 @@ class ThermalCycleTestTemplate(TestTemplate):
     # A 1 kHz Stream Answers Each Host Window at Once.
 
     @criterion("Temperature Within Limit", identifier="within_limit")
-    async def within_limit(self, ctx: Context) -> bool:
+    async def within_limit(self, ctx: Context) -> list[Check]:
         stats = await ctx.statistics(Temperature.celsius, step=self.hold)
         door = await ctx.records(Door, step=self.hold).last()
-        return stats.max <= self.target_celsius and door.closed
+        return [
+            Check("Peak Temperature", stats.max, max=self.target_celsius, unit="°C"),
+            Check("Door Closed", door.closed, equals=True),
+        ]
 
     async def cleanup(self, ctx: Context) -> None:
         log.info("Cleaned Up")

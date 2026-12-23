@@ -353,7 +353,10 @@ internal static class Scalars
     long number => new() { Integer = number },
     ulong number => new() { UnsignedInteger = number },
     uint number => new() { UnsignedInteger = number },
+    float number => new() { Number = number },
     double number => new() { Number = number },
+    Int128 number => Encode(new Rational((System.Numerics.BigInteger)number, 1)),
+    UInt128 number => Encode(new Rational((System.Numerics.BigInteger)number, 1)),
     System.Collections.IEnumerable items => new() { List = new ValueList { Values = { items.Cast<object?>().Select(Encode) } } },
     _ => throw new ArgumentException("Set Parameter: Supply a Supported Scalar Value")
   };

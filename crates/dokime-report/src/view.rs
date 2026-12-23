@@ -162,7 +162,8 @@ fn page(r: Saved, index: usize) -> AnyView {
         let sections = s.sections(r);
         if sections.contains(&Section::StepsAndCriteria) {
             content.push(section("Steps & Criteria", "Step durations and evaluation results in execution order.", move || {
-                table(&["Name", "Result", "Duration", "Details"], s.steps(r))
+                let (columns, rows) = s.steps(r);
+                table(&columns, rows)
             }));
         }
         if executions.iter().any(|e| e.prompts.iter().any(|p| !p.prompts.is_empty())) {
@@ -222,6 +223,8 @@ pub fn quantity(value: &Quantity) -> AnyView {
     let spans = value.spans().iter().map(|span| {
         if span.unit {
             view! {<span class="unit">{span.text.clone()}</span>}.into_any()
+        } else if span.verbatim {
+            span.text.clone().into_any()
         } else {
             format::compact_decimal(&span.text).into_any()
         }

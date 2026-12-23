@@ -26,7 +26,7 @@ import dokime_sdk.templates
 
 # Local Imports
 from dokime_sdk import Lane, Plugin, Scalar, Suite
-from dokime_sdk._authoring import BoundCase
+from dokime_sdk._authoring import BoundCase, _answer
 from dokime_sdk._generated.proto.model.v1.metadata_pb2 import Metadata
 from dokime_sdk._generated.proto.model.v1.plots_pb2 import PLOT_KIND_HEAT_STRIP, REDUCTION_LAST
 from dokime_sdk.operations import Model, OperationPolicy, Request, RetryPolicy, Visibility, operation
@@ -513,6 +513,12 @@ class AuthoringStory(unittest.TestCase):
         self.assertEqual(operations["evaluate"].policy, policy._definition())
         self.assertTrue(operations["measure"].replay_safe)
         self.assertFalse(operations["evaluate"].replay_safe)
+
+    def test_a_check_is_never_a_truth_value_and_only_checks_are_listed(self) -> None:
+        ripple = dokime_sdk.templates.Check("Ripple", 3.5, max=20.0)
+        self.assertRaisesRegex(TypeError, "Return Several Checks as a List", bool, ripple)
+        for answer in (None, 1, [ripple, True]):
+            self.assertRaisesRegex(TypeError, "Return a bool, a Check or a List of Checks", _answer, answer)
 
     def test_document_declarations_bind_copies_in_each_template_home(self) -> None:
         class Temperature(Stream):

@@ -881,6 +881,7 @@ name = "dokime-protocol"
 version = "0.1.27"
 dependencies = [
  "harmos-protocol",
+ "num-bigint 0.4.8",
  "prost",
  "prost-reflect",
  "prost-types",

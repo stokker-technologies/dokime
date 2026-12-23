@@ -71,7 +71,7 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
             let stale = host.materialize(&entry, "execution.execution.capture", super::support::parameters(8.0, 0, true)).await?;
             let unevaluated = host.materialize(&entry, "execution.execution.capture", super::support::parameters(9.0, 0, false)).await?;
             let cycle = host.start_cycle(vec![stale.clone(), unevaluated], "").await?;
-            let cycle_identifier = cycle.identifier.clone();
+            let (cycle_identifier, cycle_executions) = (cycle.identifier.clone(), cycle.executions.clone());
             for execution in &cycle.executions {
                 let prompt = host.next_prompt(execution).await?;
                 super::support::answer(&host, execution, prompt)?;
@@ -170,6 +170,12 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
             assert_eq!(previous.test_case.as_ref().unwrap().steps.len(), 3);
             assert!(!result.executions[0].evidence.iter().any(|evidence| evidence.step == "execution.execution.capture.tail"));
 
+            // Its Criterion Judges Nothing, Which Is an Error, Not a Failed Limit
+            let failure = "criterion:execution.execution.capture.own_measurements:failure";
+            let failure = result.executions[0].evidence.iter().find(|evidence| evidence.kind == failure).ok_or("Refuse No Checks")?;
+            assert!(String::from_utf8_lossy(&failure.payload).contains("Criterion Own Measurements: Return at Least One Check"));
+            assert_eq!(result.executions[0].execution.termination, Termination::Failed as i32);
+
             // Refuse to Run an Edited Case, Which Its Materializer No Longer Builds
             let mut edited = result.executions[0].execution.origin.clone().unwrap();
             let Some(origin::Kind::PluginRun(run)) = edited.kind.as_mut() else { unreachable!() };
@@ -212,6 +218,15 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
                 row.outcome.as_ref().and_then(|outcome| outcome.attribution.as_ref()),
                 Some(execution_outcome::Attribution::Declared(_))
             )));
+
+            // Each Check Is Read Back With Its Limits and the Verdict the Host Gave It
+            let client =
+                Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?;
+            let judged = client.executions.steps(cycle_executions[0].clone()).await?.criteria.remove(0).checks;
+            let labels = judged.iter().filter_map(|judged| judged.check.as_ref()).map(|check| check.label.as_str()).collect::<Vec<_>>();
+            assert_eq!(labels, ["Samples", "Lowest Value", "Highest Value", "Attempt Recorded"]);
+            assert!(judged.iter().all(|judged| judged.passed));
+            assert_eq!(judged[1].check.as_ref().unwrap().min, Some(8.0.into()));
 
             for row in &page.executions {
                 let detail =
