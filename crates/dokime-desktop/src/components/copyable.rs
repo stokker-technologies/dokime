@@ -23,6 +23,8 @@ pub struct Copyable {
     pub id: ElementId,
     pub label: SharedString,
     pub value: SharedString,
+    /// The row's other values that a narrow column may cut off; hovering shows them in full too.
+    pub figures: Vec<SharedString>,
 }
 
 struct Said {
@@ -53,12 +55,7 @@ impl RenderOnce for Copyable {
             .items_center()
             .when(!reached, |icon| icon.invisible().group_hover(group.clone(), |icon| icon.visible()))
             .child(div().p_0p5().rounded(theme.radius).bg(theme.popover).child(Icon::new(IconName::Copy).xsmall()));
-        let full = [&self.label, &self.value]
-            .into_iter()
-            .filter(|text| text.chars().count() > LONG || text.contains('\n'))
-            .map(|text| text.as_ref())
-            .collect::<Vec<&str>>()
-            .join("\n");
+        let full = full(&self.label, &self.value, &self.figures);
         let value = self.value;
         self.row
             .test_support()
@@ -93,13 +90,25 @@ impl RenderOnce for Copyable {
     }
 }
 
+/// What hovering a row shows: every text of it that its columns may cut off.
+fn full(label: &SharedString, value: &SharedString, figures: &[SharedString]) -> String {
+    [label, value]
+        .into_iter()
+        .filter(|text| text.chars().count() > LONG || text.contains('\n'))
+        .chain(figures.iter().filter(|figure| figure.chars().count() <= LONG || *figure != value))
+        .map(|text| text.as_ref())
+        .collect::<Vec<&str>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::SHOWN;
+    use super::{SHOWN, full};
     use crate::{
-        components::{Cell, Column, CompactTable, Row, Width},
+        components::{Cell, Column, CompactTable, Row, Width, compact_table::figures},
         testing::{act, open},
     };
+    use dokime_presentation::quantity::Quantity;
     use gpui_kit::{App, ClipboardItem, Context, IntoElement, Render, TestAppContext, Window, test::TestWindowExt};
 
     const VALUE: &str = "A value that is much longer than the narrow column which cuts it off";
@@ -123,6 +132,14 @@ mod tests {
             }
             .render(cx)
         }
+    }
+
+    #[test]
+    fn hovering_shows_every_digit_of_a_figure_its_column_rounds_or_cuts() {
+        let cells =
+            [Cell::Text("Ripple".into()), Cell::Value(Quantity::new("0.1234567890123456", "V")), Cell::Value(Quantity::new("12.5", "V"))];
+        let shown = figures(&cells);
+        assert_eq!(full(&"Ripple".into(), &"12.5 V".into(), &shown), "0.1234567890123456 V");
     }
 
     #[gpui_kit::test]

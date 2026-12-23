@@ -568,6 +568,7 @@ impl Document {
                                         id: id.into(),
                                         label: row.label.into(),
                                         value: row.value.to_string().into(),
+                                        figures: vec![],
                                     }
                                 });
                                 let table = v_flex()

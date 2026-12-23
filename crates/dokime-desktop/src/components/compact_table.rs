@@ -16,6 +16,9 @@ use std::rc::Rc;
 
 use super::quantity;
 
+/// A value longer than this may be cut off in its column, so hovering its row shows it in full.
+const FIGURE: usize = 12;
+
 /// How wide a column is: in rems, so it follows the text size; as a part of the row; or the rest.
 #[derive(Clone, Copy)]
 pub enum Width {
@@ -74,6 +77,7 @@ impl CompactTable {
         let header = header_row(cx).children(self.columns.into_iter().map(|c| cell(c.width).child(c.label)));
         let rows = self.rows.into_iter().enumerate().map(|(index, row)| {
             let copied = value(&row.cells);
+            let figures = figures(&row.cells);
             let chosen = self.selected == Some(index);
             let mut line = body_row(cx)
                 .id(("row", index))
@@ -102,13 +106,19 @@ impl CompactTable {
                     .into_any_element(),
                 (None, Some((label, value))) => {
                     let id = ("row", index).into();
-                    super::Copyable { row: line, id, label, value }.into_any_element()
+                    super::Copyable { row: line, id, label, value, figures }.into_any_element()
                 }
                 (None, None) => line.test_support().into_any_element(),
             }
         });
         frame(cx).id(self.id).child(header).children(rows)
     }
+}
+
+/// The row's figures that a narrow column may cut off.
+pub(super) fn figures(cells: &[Cell]) -> Vec<SharedString> {
+    let figures = cells.iter().filter(|cell| matches!(cell, Cell::Value(_) | Cell::Marked(_))).map(Cell::text);
+    figures.filter(|figure| figure.chars().count() > FIGURE).collect()
 }
 
 /// What a click on a row copies: its last cell with text, named by its first.

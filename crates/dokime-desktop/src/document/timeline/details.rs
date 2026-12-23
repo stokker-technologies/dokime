@@ -273,6 +273,7 @@ impl Details {
                     .child(whole_quantity(value, cx).flex_1().test_text(text.clone())),
                 id: (*label).into(),
                 label: (*label).into(),
+                figures: vec![],
                 value: text,
             }
         }))
