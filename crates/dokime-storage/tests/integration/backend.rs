@@ -1423,7 +1423,7 @@ async fn a_growing_chunk_closes_before_a_heavy_message_outgrows_it() -> StoryRes
     // Three Messages of 3 MiB That Do Not Compress: Two Fit One Chunk, and the Third Starts the Next.
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::default(), Execution::default())?;
     let backend = &backends.primary;
     backend.create_session().await?;
     let schema = schema(backend.get_history())?;
