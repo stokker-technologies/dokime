@@ -33,8 +33,9 @@ from ._generated.proto.host.v1.files.uploads_pb2 import (
     UploadsPublishResponse,
 )
 from ._generated.proto.model.v1.evidence_pb2 import ArtifactScope
+from ._results import artifact
 from ._transport import call, invalid
-from ._values import Artifact, ArtifactState
+from ._values import Artifact
 
 # Type Checking Imports
 
@@ -83,18 +84,7 @@ async def publish_artifact(
         transport.content.artifacts.create(file, name, mime, scope=scope, caption=caption, request_id=f"{identity}/attach"),
         identity,
     )
-    value = reply.artifact
-    return Artifact(
-        value.artifact_id,
-        value.filename,
-        value.content_type,
-        value.size_bytes,
-        bytes.fromhex(value.sha256),
-        ArtifactState(value.state),
-        value.scope.cycle_id or None,
-        value.scope.execution_id or None,
-        value.caption,
-    )
+    return artifact(reply.artifact)
 
 
 async def upload(uploads: Uploads, source: BinaryIO, *, metadata: FileMetadata, request_id: str) -> FileReference:

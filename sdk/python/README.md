@@ -638,29 +638,36 @@ the SDK reports unsupported contracts explicitly.
 ## Saved Evidence
 
 `Evidence.open(path)` reads a saved cycle or execution `evidence.zip`, or the folder
-it was extracted to, without a host. Opening verifies every member against every
-manifest and names the member that differs.
+it was extracted to, without a host. A saved execution is read with the names a live one
+has: what a live execution awaits, as in `await run.outcome()`, is a plain attribute here.
 
 ```python
 from dokime_sdk import Evidence
 
 _, archive = await cycle.save("_output")
-evidence = Evidence.open(archive)
-for execution in evidence.executions:
-    print(execution.identifier, execution.record_types, execution.streams)
-    readings = execution.records("example.load_point", row_type=LoadPoint).read()
-    flag = execution.records("example.flag").last()  # {"value": True}
-    frame = execution.samples("example.level", fields=["value"]).to_polars()
+run = Evidence.open(archive).executions[0]
+print(run.outcome.status, run.parameters["limit"], run.artifacts, run.notes)
+for criterion in run.criteria:
+    print(criterion.label, criterion.status, [(check.label, check.value, check.passed) for check in criterion.checks])
+readings = run.records(LoadPoint).read()
+frame = run.samples(Rail, fields=[Rail.voltage]).to_polars()
+peak = run.statistics(Rail.voltage).max
 ```
 
-Record and stream names are the schemas the execution froze. A live execution's
-`record_types` and `streams` name the schemas it froze, as a saved one's do. A
-record's value is its JSON value; `row_type=` validates it into a record class. Rows are
-the same `RecordRow` and `SampleRow` values a live query returns, with each sample's
-value being its row as a dict. `to_polars()` reads the stream's Arrow file directly
-into the live frame's columns: `sequence`, a UTC `timestamp`, then the fields. Reading
-streams needs `pip install dokime-sdk[polars]`. A zipped stream is copied to a
-temporary file for each read, so extract the archive to read large streams repeatedly.
+`read()`, `count()`, `last()` and `to_polars()` read records and samples in both places.
+`read()` and `to_polars()` load everything selected into memory: pass `read(limit=...)`,
+`step="hold"` or, for samples, `between=(start, end)` to read less. A live execution also hands rows
+over in parts with `pages()` and as they arrive with `follow()`.
+
+A class finds its rows by the end of their saved name, so `LoadPoint` reads `psu.load_point`; when two
+plugins saved the same ending, name one as text. Without the plugin's code,
+`run.records("psu.load_point")` and `run.samples("psu.rail")` return each row as a dictionary, `record_types`
+and `streams` list the names, and `row_type=` turns such rows into a class.
+
+An artifact's `path` is its file inside the opened archive. Every figure of a saved result's
+`statistics` is exact, while the median and percentiles of a whole run that is still open are estimates.
+`evidence.verify()` hashes every file against the catalog and names one that differs. Samples need
+`pip install dokime-sdk[polars]`. An archive an older Dokime saved is refused: export it again from its host.
 
 ## Starter
 

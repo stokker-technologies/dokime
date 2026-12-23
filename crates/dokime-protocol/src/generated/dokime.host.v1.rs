@@ -2738,6 +2738,16 @@ pub struct ExecutionCriterion {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ArchivedResult {
+    #[prost(message, optional, tag = "1")]
+    pub outcome: ::core::option::Option<ExecutionOutcome>,
+    #[prost(message, repeated, tag = "2")]
+    pub parameters: ::prost::alloc::vec::Vec<MaterializedParameter>,
+    #[prost(message, repeated, tag = "3")]
+    pub criteria: ::prost::alloc::vec::Vec<ExecutionCriterion>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct JudgedCheck {
     #[prost(message, optional, tag = "1")]
     pub check: ::core::option::Option<super::super::model::v1::CriterionCheck>,

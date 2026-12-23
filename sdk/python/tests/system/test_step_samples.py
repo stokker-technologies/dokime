@@ -215,7 +215,7 @@ class StepSamplesStory(unittest.IsolatedAsyncioTestCase):
 
         # Without a Start, a Second Call Follows the First by One Interval Instead of Overlapping It.
         self.assertEqual((await execution.seal()).status, ResultStatus.PASSED)
-        sealed = await execution.samples(Waveform).collect()
+        sealed = await execution.samples(Waveform).read()
         self.assertEqual(len(sealed), 203)
         times = [row.timestamp_ns for row in sealed]
         self.assertEqual([at - times[0] for at in times[:3]], [0, 1_000_000, 2_000_000])

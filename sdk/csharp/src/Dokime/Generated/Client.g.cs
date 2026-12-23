@@ -1382,6 +1382,29 @@ internal sealed class EvidenceSamplesResource
       yield return response;
     }
   }
+  public async Task<ulong> Count(string execution, string stream, string step, CallOptions context = default)
+  {
+    var request = new global::Dokime.Clients.EvidenceResources.SamplesCountRequest
+    {
+      Execution = execution,
+      Stream = stream,
+      Step = step,
+    };
+    var method = new Method<global::Dokime.Clients.EvidenceResources.SamplesCountRequest, global::Dokime.Clients.EvidenceResources.SamplesCountResponse>(MethodType.Unary, "dokime.host.v1.evidence.Samples", "Count",
+        Marshallers.Create<global::Dokime.Clients.EvidenceResources.SamplesCountRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.EvidenceResources.SamplesCountRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Dokime.Clients.EvidenceResources.SamplesCountResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.EvidenceResources.SamplesCountResponse.Parser.ParseFrom(bytes)));
+    using var call = invoker.AsyncUnaryCall(method, null, context, request);
+    global::Dokime.Clients.EvidenceResources.SamplesCountResponse response;
+    try
+    {
+      response = await call.ResponseAsync;
+    }
+    catch (RpcException error)
+    {
+      throw new RpcException(new Status(error.StatusCode, "Call evidence.samples.count: " + error.Status.Detail), error.Trailers);
+    }
+    return response.Count;
+  }
 }
 internal sealed class EvidenceTraceabilityResource
 {

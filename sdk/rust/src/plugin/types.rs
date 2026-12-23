@@ -5,7 +5,6 @@ pub use crate::wire::host::PromptsCreateResponse;
 pub use crate::wire::host::evidence::LogsAppendResponse;
 pub use crate::wire::host::evidence::RecordsAppendResponse;
 pub use crate::wire::host::evidence::SamplesAppendResponse;
-pub use crate::wire::host::evidence::SamplesCountResponse;
 pub use crate::wire::host::evidence::TraceabilitySetResponse;
 pub use crate::wire::host::executions::ProgressSetResponse;
 pub use crate::wire::host::files::CapturesCopyResponse;

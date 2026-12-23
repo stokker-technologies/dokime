@@ -101,7 +101,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
                 timestamp={"seconds": 1, "nanos": index},
                 received_at={"seconds": 2, "nanos": index},
                 scope={"execution_id": "execution"},
-                values={"values": {"value": {"unsigned_integer": 2**64 - 1}, "drift": {"null": {}}}},
+                values={"values": {"value": {"unsigned_integer": 2**64 - 1}}},
                 payload=UInt64Value(value=2**64 - 1).SerializeToString(),
             )
 
@@ -227,7 +227,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await query.count(), 2)
         self.assertEqual(await query.last(), Raised(value=True))
         dynamic = await self.execution.records("flag").read()
-        self.assertEqual(dynamic[0].value.DESCRIPTOR.full_name, BoolValue.DESCRIPTOR.full_name)
+        self.assertEqual([row.value for row in dynamic], [{"value": False}, {"value": True}])
         self.changed_cut = True
         with self.assertRaises(OperationError):
             await self.execution.records("flag").read(limit=3)
@@ -243,18 +243,16 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(OperationError, f"The Frozen Fields of flag Differ From {row_type.__name__}'s"):
                 await self.execution.records("flag", row_type=row_type).read()
 
-    async def test_samples_preserve_nanoseconds_unsigned_values_and_refuse_truncation(self) -> None:
+    async def test_samples_preserve_nanoseconds_unsigned_values_and_read_every_page(self) -> None:
         query = self.execution.samples("counter", fields=["value"])
-        rows = await query.collect()
+        rows = await query.read()
         self.assertEqual([row.values["value"] for row in rows], [2**64 - 1, 2**64 - 1])
         self.assertEqual(rows[0].timestamp_ns, 1_000_000_001)
-        self.assertEqual(rows[0].value.DESCRIPTOR.full_name, UInt64Value.DESCRIPTOR.full_name)
-        with self.assertRaises(ValueError):
-            await query.collect(max_rows=1)
+        self.assertEqual(rows[0].value, {"value": 2**64 - 1})
+        self.assertEqual(await query.read(limit=1), rows[:1])
         frame = await query.to_polars()
         self.assertEqual(frame["value"].to_list(), [2**64 - 1, 2**64 - 1])
         self.assertEqual(str(frame["value"].dtype), "UInt64")
-        self.assertIsNone(frame["drift"].mean())
         self.assertEqual(frame["timestamp"].cast(int).to_list(), [1_000_000_001, 1_000_000_002])
 
     async def test_follow_reopens_without_repeats_until_a_pass_opened_after_close_ends(self) -> None:

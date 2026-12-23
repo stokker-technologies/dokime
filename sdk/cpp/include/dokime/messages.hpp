@@ -176,6 +176,7 @@ using ::dokime::detail::payloads::REDUCTION_MAX;
 using ::dokime::detail::payloads::REDUCTION_MEAN;
 using ::dokime::detail::payloads::REDUCTION_MIN;
 using ::dokime::detail::payloads::REDUCTION_UNSPECIFIED;
+using ::dokime::detail::payloads::SamplesCountResponse;
 using ::dokime::detail::payloads::Schema;
 using ::dokime::detail::payloads::Severity;
 using ::dokime::detail::payloads::SEVERITY_DEBUG;
@@ -322,6 +323,7 @@ using ::dokime::detail::payloads::client::host::SchemaField;
 }
 using ::dokime::detail::payloads::client::AbsoluteTimeFormat;
 using ::dokime::detail::payloads::client::AnnotationSelection;
+using ::dokime::detail::payloads::client::ArchivedResult;
 using ::dokime::detail::payloads::client::ArtifactsGetResponse;
 using ::dokime::detail::payloads::client::ArtifactsListResponse;
 using ::dokime::detail::payloads::client::ArtifactsMoveResponse;
@@ -775,6 +777,5 @@ using ::dokime::detail::payloads::plugin::ProgressSetResponse;
 using ::dokime::detail::payloads::plugin::PromptsCreateResponse;
 using ::dokime::detail::payloads::plugin::RecordsAppendResponse;
 using ::dokime::detail::payloads::plugin::SamplesAppendResponse;
-using ::dokime::detail::payloads::plugin::SamplesCountResponse;
 using ::dokime::detail::payloads::plugin::TraceabilitySetResponse;
 } // namespace dokime::plugin

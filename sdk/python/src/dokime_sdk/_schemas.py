@@ -17,7 +17,7 @@ from typing import Protocol
 
 # Third Party Imports
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
-from google.protobuf.message import DecodeError, Message
+from google.protobuf.message import Message
 from harmos import PageRequest, Position
 
 # Local Imports
@@ -90,7 +90,8 @@ class FrozenSchemaCache:
             self._sets[digest] = encoded
             return types
 
-    async def decode(self, client: SchemaClient, detail: ExecutionDetail, name: str, payload: bytes) -> Message:
+    async def message(self, client: SchemaClient, detail: ExecutionDetail, name: str) -> type[Message]:
+        """The Frozen Message of One Record Type or Stream."""
         types = await self.get(client, detail)
         digest = detail.schemas.digest
         if digest not in self._pools:
@@ -103,10 +104,7 @@ class FrozenSchemaCache:
             descriptor = self._pools[digest].FindMessageTypeByName(bindings[name])
         except KeyError as error:
             raise invalid("executions.schemas.get", f"Decode Evidence: Unknown Frozen Message {name}") from error
-        try:
-            return message_factory.GetMessageClass(descriptor).FromString(payload)
-        except DecodeError as error:
-            raise invalid("evidence.decode", "The Retained Payload Does Not Match Its Frozen Message") from error
+        return message_factory.GetMessageClass(descriptor)
 
 
 # === Public Functions === #

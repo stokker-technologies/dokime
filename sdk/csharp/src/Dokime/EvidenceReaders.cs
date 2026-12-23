@@ -50,20 +50,9 @@ public sealed class RecordsReader<T>
       page.PageToken = Paging.Token(tokens, reply.NextPageToken);
     } while (page.PageToken.Length > 0);
   }
-  public async Task<IReadOnlyList<RecordRow<T>>> ReadAsync(int limit = 0, CancellationToken cancellationToken = default)
-  {
-    if (limit == 0)
-      return (await PageAsync(new PageRequest(), cancellationToken)).Records.Select(Decode).ToArray();
-    _ = Paging.Page(limit);
-    var rows = new List<RecordRow<T>>();
-    await foreach (var page in PagesAsync(limit, cancellationToken))
-    {
-      rows.AddRange(page.Take(limit - rows.Count));
-      if (rows.Count == limit)
-        break;
-    }
-    return rows;
-  }
+  /// <summary>The Selected Rows in Order; Without a Limit, Every One Is Read Into Memory, and PagesAsync Reads Them in Parts.</summary>
+  public Task<IReadOnlyList<RecordRow<T>>> ReadAsync(int limit = 0, CancellationToken cancellationToken = default) =>
+    Paging.ReadAsync(PagesAsync(limit, cancellationToken), limit);
   public async Task<ulong> CountAsync(CancellationToken cancellationToken = default) =>
     (await PageAsync(new PageRequest { PageSize = 1 }, cancellationToken)).Count;
   public async Task<T> LastAsync(CancellationToken cancellationToken = default)
@@ -94,40 +83,55 @@ public sealed class SamplesReader<T>
       End = end is null ? null : Timestamp.FromDateTimeOffset(end.Value)
     };
   }
-  public async IAsyncEnumerable<IReadOnlyList<SampleRow<T>>> PagesAsync(int pageSize = 0, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+  private async Task<SamplesListResponse> PageAsync(PageRequest page, bool latest, CancellationToken cancellationToken)
   {
     await execution.PrepareAsync<T>(identifier, true, cancellationToken);
+    var reply = await execution.Client.Transport.Evidence.Samples.List(new EvidenceScope { ExecutionId = execution.Identifier }, [identifier], [],
+      fields, [], [], between, latest, at, page, execution.Client.Options(cancellationToken));
+    at = Paging.Cut(at, reply.ResolvedAt);
+    return reply;
+  }
+  private SampleRow<T> Decode(TelemetrySample raw)
+  {
+    if (raw.Stream != identifier || raw.Scope?.ExecutionId != execution.Identifier)
+      throw new InvalidDataException("Read Samples: Select Samples from the Bound Execution and Stream");
+    return new SampleRow<T>(raw.SampleId, raw.Sequence, EvidenceTime.Nanoseconds(raw.Timestamp), EvidenceTime.Nanoseconds(raw.ReceivedAt), raw.Stream,
+      raw.SchemaVersion, raw.Source, Payload<T>.Unpack(raw.Payload), raw.Values.Values.ToDictionary(item => item.Key, item => Scalars.Decode(item.Value)));
+  }
+  public async IAsyncEnumerable<IReadOnlyList<SampleRow<T>>> PagesAsync(int pageSize = 0, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+  {
     var page = Paging.Page(pageSize);
     HashSet<string> tokens = [];
     do
     {
-      var reply = await execution.Client.Transport.Evidence.Samples.List(new EvidenceScope { ExecutionId = execution.Identifier }, [identifier], [],
-        fields, [], [], between, false, at, page, execution.Client.Options(cancellationToken));
-      at = Paging.Cut(at, reply.ResolvedAt);
-      var rows = new List<SampleRow<T>>();
-      foreach (var raw in reply.Samples)
-      {
-        if (raw.Stream != identifier || raw.Scope?.ExecutionId != execution.Identifier)
-          throw new InvalidDataException("Read Samples: Select Samples from the Bound Execution and Stream");
-        rows.Add(new SampleRow<T>(raw.SampleId, raw.Sequence, EvidenceTime.Nanoseconds(raw.Timestamp), EvidenceTime.Nanoseconds(raw.ReceivedAt), raw.Stream,
-          raw.SchemaVersion, raw.Source, Payload<T>.Unpack(raw.Payload), raw.Values.Values.ToDictionary(item => item.Key, item => Scalars.Decode(item.Value))));
-      }
-      yield return rows;
+      var reply = await PageAsync(page, false, cancellationToken);
+      yield return reply.Samples.Select(Decode).ToArray();
       page.PageToken = Paging.Token(tokens, reply.NextPageToken);
     } while (page.PageToken.Length > 0);
   }
-  public async Task<IReadOnlyList<SampleRow<T>>> CollectAsync(int maxRows = 100_000, CancellationToken cancellationToken = default)
+  /// <summary>The Selected Samples in Order; Without a Limit, Every One Is Read Into Memory, and PagesAsync Reads Them in Parts.</summary>
+  public Task<IReadOnlyList<SampleRow<T>>> ReadAsync(int limit = 0, CancellationToken cancellationToken = default) =>
+    Paging.ReadAsync(PagesAsync(limit, cancellationToken), limit);
+  public async Task<ulong> CountAsync(CancellationToken cancellationToken = default)
   {
-    if (maxRows <= 0)
-      throw new ArgumentException("Read Samples: Supply a Positive Row Bound");
-    var rows = new List<SampleRow<T>>();
-    await foreach (var page in PagesAsync(cancellationToken: cancellationToken))
+    if (between.Start is null && between.End is null)
     {
-      rows.AddRange(page);
-      if (rows.Count > maxRows)
-        throw new InvalidOperationException("Read Samples: Narrow the Selection or Increase the Explicit Row Bound");
+      await execution.PrepareAsync<T>(identifier, true, cancellationToken);
+      return await execution.Client.Transport.Evidence.Samples.Count(execution.Identifier, identifier, "", execution.Client.Options(cancellationToken));
     }
-    return rows;
+    // The Host Counts a Whole Stream; a Time Window Is Counted From Its Pages.
+    var count = 0UL;
+    await foreach (var rows in PagesAsync(cancellationToken: cancellationToken))
+      count += (ulong)rows.Count;
+    return count;
+  }
+  /// <summary>The newest selected sample's row.</summary>
+  public async Task<T> LastAsync(CancellationToken cancellationToken = default)
+  {
+    var reply = await PageAsync(new PageRequest { PageSize = 1 }, true, cancellationToken);
+    if (reply.Samples.Count == 0)
+      throw new InvalidOperationException("Read Last Sample: Capture a Sample Before Reading It");
+    return Decode(reply.Samples[^1]).Value;
   }
 }
 

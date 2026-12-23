@@ -5,6 +5,7 @@ pub use crate::wire::host::AppearanceSnapshot;
 pub use crate::wire::host::ApplicationAppearance;
 pub use crate::wire::host::ApplicationSettings;
 pub use crate::wire::host::ArchiveScope;
+pub use crate::wire::host::ArchivedResult;
 pub use crate::wire::host::BackendAppearanceResponse;
 pub use crate::wire::host::BootstrapPaths;
 pub use crate::wire::host::CachedRefresh;

@@ -42,7 +42,7 @@ service Samples {
   }
   // Count the samples the calling execution saved of one stream, over the whole run or one step.
   rpc Count(.dokime.host.v1.evidence.SamplesCountRequest) returns (.dokime.host.v1.evidence.SamplesCountResponse) {
-    option (harmos.model.v1.callers) = PLUGINS;
+    option (harmos.model.v1.callers) = ALL;
   }
 }
 

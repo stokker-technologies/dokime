@@ -35,11 +35,17 @@ use crate::host::files::transfer::{NativeReader, Production};
 use crate::host::storage::administration;
 use crate::{
     Error, Result,
-    host::{Context, Host},
+    host::{
+        Context, Host,
+        executions::{parameters, steps},
+    },
 };
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, AnnotationSelection, annotation_owner_owner};
 use dokime_protocol::host::evidence_subject;
-use dokime_protocol::host::{CycleSummary, EvidenceArchiveRequest, EvidenceArchiveResponse, EvidenceSubject};
+use dokime_protocol::host::{
+    ArchivedResult, CycleSummary, EvidenceArchiveRequest, EvidenceArchiveResponse, EvidenceSubject, ExecutionParameterSet,
+};
+use dokime_protocol::model::origin;
 use dokime_storage::persisted::Scope;
 use dokime_storage::{ArchivedContent, ArchivedNativeFile, ExecutionState};
 
@@ -302,9 +308,21 @@ async fn content(context: &Context, execution: &str, at: Option<ReadCut>) -> Res
     let template_label =
         crate::host::execution_state::template_metadata(&snapshot)?.map(|(_, template)| template.label).filter(|label| !label.is_empty());
     let identity = context.host.identity();
+    let store = context.host.store();
+    let fixed = store.cut(execution)?;
+    let mut result = ArchivedResult {
+        outcome: fixed.execution.outcome.clone(),
+        ..Default::default()
+    };
+    // An Execution Another Program Imported Ran No Case, So It Has No Parameters or Criteria.
+    if let Some(origin::Kind::PluginRun(_)) = fixed.execution.origin.as_ref().and_then(|origin| origin.kind.as_ref()) {
+        result.parameters = parameters::response_at(&store, &fixed, ExecutionParameterSet::Inputs as i32)?.parameters;
+        result.criteria = steps::response_at(&store, &fixed)?.criteria;
+    }
     Ok(ArchivedContent {
         template_label,
         files,
+        result,
         host: identity.backend_id,
         ..Default::default()
     })

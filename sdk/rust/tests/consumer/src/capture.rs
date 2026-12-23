@@ -135,7 +135,7 @@ mod tests {
             identifier: "confirmed".into(),
             ..Criterion::new("Confirmed", async |ctx: &Context| {
                 let readings = ctx.records(Reading::record()).step(read);
-                let kept = readings.last().await?.value == 7 && readings.rows().await?.len() == 1;
+                let kept = readings.last().await?.value == 7 && readings.read().await?.len() == 1;
                 Ok(kept && ctx.records(Confirmation::record()).last().await?.accepted)
             })
         };

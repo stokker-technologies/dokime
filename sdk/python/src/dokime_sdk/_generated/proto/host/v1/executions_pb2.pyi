@@ -675,6 +675,17 @@ class ExecutionCriterion(_message.Message, metaclass=GeneratedProtocolMessageTyp
     def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., ordinal: _Optional[int] = ..., status: _Optional[_Union[CriterionStatus, str]] = ..., evaluated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., message: _Optional[str] = ..., checks: _Optional[_Iterable[_Union[JudgedCheck, _Mapping]]] = ..., classification: _Optional[_Union[_failure_pb2.Classification, str]] = ..., code: _Optional[str] = ...) -> None: ...
 
 @final
+class ArchivedResult(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    OUTCOME_FIELD_NUMBER: _ClassVar[int]
+    PARAMETERS_FIELD_NUMBER: _ClassVar[int]
+    CRITERIA_FIELD_NUMBER: _ClassVar[int]
+    outcome: ExecutionOutcome
+    parameters: _containers.RepeatedCompositeFieldContainer[MaterializedParameter]
+    criteria: _containers.RepeatedCompositeFieldContainer[ExecutionCriterion]
+    def __init__(self, outcome: _Optional[_Union[ExecutionOutcome, _Mapping]] = ..., parameters: _Optional[_Iterable[_Union[MaterializedParameter, _Mapping]]] = ..., criteria: _Optional[_Iterable[_Union[ExecutionCriterion, _Mapping]]] = ...) -> None: ...
+
+@final
 class JudgedCheck(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     CHECK_FIELD_NUMBER: _ClassVar[int]

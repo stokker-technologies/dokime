@@ -24,6 +24,7 @@ use prost::Message;
 
 // Local Imports
 use crate::{Result, Store};
+use dokime_protocol::host::ArchivedResult;
 use dokime_protocol::host::content::ArtifactsCreateRequest;
 use dokime_protocol::host::evidence::OperatorNote;
 use dokime_protocol::model::ArtifactMetadata;
@@ -50,6 +51,9 @@ pub struct ArchivedContent {
     pub notes: Vec<OperatorNote>,
 
     pub report: Option<ArchivedNativeFile>,
+
+    /// The Outcome, Parameters and Criteria as the Host Serves Them, So a Reader Never Judges Anything Itself.
+    pub result: ArchivedResult,
 
     /// The Exporting Host's Identity, Recorded as an Import's Provenance.
     pub host: String,

@@ -593,7 +593,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
         )
         execution = Execution._bind(Client._bind(cast(Any, host), "", 1.0), detail)
         peaks = await execution.records("coolant.peak", row_type=Peak).read()
-        readings = await execution.samples("coolant.coolant", row_type=Coolant).collect()
+        readings = await execution.samples("coolant.coolant", row_type=Coolant).read()
         self.assertEqual([item.value for item in (*peaks, *readings)], [Peak(celsius=81.5), expected])
 
 

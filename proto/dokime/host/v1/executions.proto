@@ -422,6 +422,13 @@ message ExecutionCriterion {
   string code = 8;
 }
 
+// What an execution's archive keeps of its result, as the host serves it, for readers without a host.
+message ArchivedResult {
+  .dokime.host.v1.ExecutionOutcome outcome = 1;
+  repeated .dokime.host.v1.MaterializedParameter parameters = 2;
+  repeated .dokime.host.v1.ExecutionCriterion criteria = 3;
+}
+
 // JudgedCheck value owned by this resource.
 message JudgedCheck {
   .dokime.model.v1.CriterionCheck check = 1;

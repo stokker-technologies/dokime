@@ -11,11 +11,11 @@
 # === Imports === #
 
 # Standard Library Imports
-import json
 import sqlite3
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime
 from hashlib import sha256
 from importlib.util import find_spec
 from pathlib import Path, PurePosixPath
@@ -25,9 +25,33 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast, overload
 from zipfile import BadZipFile, ZipFile
 
 # Third Party Imports
+from google.protobuf import message_factory
+from google.protobuf.descriptor_pb2 import FileDescriptorSet
+from google.protobuf.message import Message
+
 # Local Imports
-from ._rows import Record
-from ._values import RecordRow, SampleRow
+from ._evidence import bounds, field_names
+from ._expressions import Expression, FieldExpression
+from ._generated.proto.host.v1.evidence.notes_pb2 import OperatorNote
+from ._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendRequest
+from ._generated.proto.host.v1.executions_pb2 import ArchivedResult
+from ._generated.proto.model.v1.evidence_pb2 import ArtifactMetadata
+from ._results import (
+    artifact,
+    criteria,
+    decoder,
+    frame_columns,
+    match_fields,
+    note,
+    outcome,
+    parameters,
+    saved_name,
+    selected_fields,
+    stream_field,
+)
+from ._rows import Record, Stream
+from ._schemas import pool
+from ._values import Artifact, CriterionResult, Note, Outcome, RecordRow, SampleRow, Scalar, Statistics
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -39,7 +63,7 @@ if TYPE_CHECKING:
 
 # The Catalog at Every Archive's Root, and the Only Layout Version This Reader Opens.
 _CATALOG = "evidence.sqlite3"
-_FORMAT = 1
+_FORMAT = 2
 
 # Files Hash in Chunks, So Verifying a Multi-Gigabyte Stream Never Loads It Whole.
 _CHUNK_BYTES = 1 << 20
@@ -81,10 +105,10 @@ class Evidence:
             with _connect(catalog) as connection:
                 (format,) = connection.execute("SELECT format FROM archive").fetchone()
                 if format != _FORMAT:
-                    raise ValueError(f"Select an Archive in Catalog Format {_FORMAT}, Not {format}")
+                    raise ValueError(f"Export It Again From Its Host; This SDK Reads Catalog Format {_FORMAT}, Not {format}")
                 _members(root, connection)
-                rows = connection.execute("SELECT id,source FROM executions ORDER BY ordinal").fetchall()
-                executions = tuple(OfflineExecution(root, folder, identifier, source, connection) for identifier, source in rows)
+                rows = connection.execute("SELECT id,source,result,types FROM executions ORDER BY ordinal").fetchall()
+                executions = tuple(OfflineExecution(root, folder, connection, *row) for row in rows)
         except sqlite3.Error as error:
             raise ValueError(f"Open Evidence: Restore a Valid Catalog; {error}") from error
         except ValueError as error:
@@ -101,43 +125,138 @@ class Evidence:
 
 
 class OfflineExecution:
-    """One Saved Execution; Its Record Types and Streams Are the Schemas It Froze."""
+    """One Saved Execution, Read With the Names a Live One Has; What a Live One Awaits Is a Plain Attribute Here."""
 
     def __init__(
-        self, root: Path, folder: TemporaryDirectory[str] | None, identifier: str, source: str, connection: sqlite3.Connection
+        self,
+        root: Path,
+        folder: TemporaryDirectory[str] | None,
+        connection: sqlite3.Connection,
+        identifier: str,
+        source: str,
+        result: bytes,
+        types: bytes,
     ) -> None:
         self._root = root
         self._folder = folder
+        self._types = types
         self.identifier = identifier
         # Rows Belong to the Plugin That Ran the Execution, or to an Import, as the Host Serves Them.
         self._source = source
-        schemas = connection.execute("SELECT kind,name,version FROM schemas WHERE execution=? ORDER BY rowid", (identifier,)).fetchall()
-        self._records: dict[str, int] = {name: version for kind, name, version in schemas if kind == "record"}
-        self._streams: dict[str, int] = {name: version for kind, name, version in schemas if kind == "stream"}
-        files = connection.execute("SELECT stream,path FROM files WHERE execution=? AND role='telemetry'", (identifier,)).fetchall()
-        self._files: dict[str, str] = dict(files)
-        self.record_types = tuple(self._records)
-        self.streams = tuple(self._streams)
+        schemas = connection.execute(
+            "SELECT kind,name,version,message FROM schemas WHERE execution=? ORDER BY rowid", (identifier,)
+        ).fetchall()
+        self._schemas: dict[str, tuple[int, str]] = {name: (version, message) for _, name, version, message in schemas}
+        self.record_types = tuple(name for kind, name, *_ in schemas if kind == "record")
+        self.streams = tuple(name for kind, name, *_ in schemas if kind == "stream")
+        files = connection.execute(
+            "SELECT path,stream,metadata FROM files WHERE execution=? AND role IN ('telemetry','artifact') ORDER BY rowid", (identifier,)
+        ).fetchall()
+        self._files: dict[str, str] = {stream: path for path, stream, _ in files if stream is not None}
+        saved = ArchivedResult.FromString(result)
+        self.outcome: Outcome = outcome(saved.outcome)
+        self.parameters: dict[str, Scalar] = parameters(saved.parameters)
+        self.criteria: tuple[CriterionResult, ...] = criteria(saved.criteria)
+        self.artifacts: tuple[Artifact, ...] = tuple(
+            artifact(ArtifactMetadata.FromString(metadata), None if path is None else root / path)
+            for path, _, metadata in files
+            if metadata is not None
+        )
+        notes = connection.execute("SELECT note FROM notes WHERE execution=? ORDER BY rowid", (identifier,)).fetchall()
+        self.notes: tuple[Note, ...] = tuple(note(OperatorNote.FromString(value)) for (value,) in notes)
 
     @overload
-    def records(self, name: str, *, row_type: None = None) -> "OfflineRecords[Any]": ...
+    def records[T: Record](self, record: type[T], *, step: str | None = None) -> "OfflineRecords[T]": ...
 
     @overload
-    def records[R: Record](self, name: str, *, row_type: type[R]) -> "OfflineRecords[R]": ...
+    def records[T: Record](self, record: str, *, step: str | None = None, row_type: type[T]) -> "OfflineRecords[T]": ...
 
-    def records(self, name: str, *, row_type: type[Record] | None = None) -> "OfflineRecords[Any]":
-        if name not in self._records:
-            raise ValueError(f"Read Records: Select a Record Type This Execution Froze: {', '.join(self.record_types)}")
-        if row_type is not None and not (isinstance(row_type, type) and issubclass(row_type, Record)):
-            raise TypeError("Read Records: Supply a Record Class as row_type")
-        return OfflineRecords(self, name, row_type)
+    @overload
+    def records(self, record: str, *, step: str | None = None, row_type: None = None) -> "OfflineRecords[Any]": ...
 
-    def samples(self, stream: str, *, fields: Sequence[str] = ()) -> "OfflineSamples":
-        if stream not in self._streams:
-            raise ValueError(f"Read Samples: Select a Stream This Execution Froze: {', '.join(self.streams)}")
-        if find_spec("polars") is None:
-            raise ModuleNotFoundError("Read Samples: Install dokime-sdk[polars]", name="polars")
-        return OfflineSamples(self, stream, fields)
+    def records(
+        self, record: type[Record] | str, *, step: str | None = None, row_type: type[Record] | None = None
+    ) -> "OfflineRecords[Any]":
+        """Read a Record's Rows by Its Class, or by Its Saved Name, Which Returns Dictionaries Without row_type."""
+        name, row = self._select("Record", self.record_types, record, row_type)
+        return OfflineRecords(self, name, row, self._step(step))
+
+    @overload
+    def samples[T: Stream](
+        self,
+        stream: type[T],
+        *,
+        fields: Sequence[Expression] = (),
+        between: tuple[datetime | None, datetime | None] | None = None,
+        step: str | None = None,
+    ) -> "OfflineSamples[T]": ...
+
+    @overload
+    def samples[T: Stream](
+        self,
+        stream: str,
+        *,
+        fields: Sequence[str] = (),
+        between: tuple[datetime | None, datetime | None] | None = None,
+        step: str | None = None,
+        row_type: type[T],
+    ) -> "OfflineSamples[T]": ...
+
+    @overload
+    def samples(
+        self,
+        stream: str,
+        *,
+        fields: Sequence[str] = (),
+        between: tuple[datetime | None, datetime | None] | None = None,
+        step: str | None = None,
+        row_type: None = None,
+    ) -> "OfflineSamples[Any]": ...
+
+    def samples(
+        self,
+        stream: type[Stream] | str,
+        *,
+        fields: Sequence[Expression | str] = (),
+        between: tuple[datetime | None, datetime | None] | None = None,
+        step: str | None = None,
+        row_type: type[Stream] | None = None,
+    ) -> "OfflineSamples[Any]":
+        """Read a Stream's Samples by Its Class, or by Its Saved Name, Which Returns Dictionaries Without row_type."""
+        name, row = self._select("Stream", self.streams, stream, row_type)
+        if row is not None:
+            match_fields(name, self._message(name), row)
+        return OfflineSamples(self, name, row, tuple(field_names(fields)), between, self._step(step))
+
+    def statistics[N: (int, float)](
+        self, field: FieldExpression[N] | FieldExpression[N | None], *, step: str | None = None
+    ) -> Statistics[N]:
+        """Summarize One Stream Field, as in `run.statistics(Rail.voltage)`; Every Figure Is Exact, Unlike an Open Run's Percentiles."""
+        stream, name = stream_field(field)
+        samples = OfflineSamples[Any](self, saved_name("Stream", self.streams, stream), None, (), None, self._step(step))
+        return cast(Statistics[N], samples._statistics(name))
+
+    def _select[R: Record | Stream](
+        self, kind: str, names: Sequence[str], declaration: type[R] | str, row_type: type[R] | None
+    ) -> tuple[str, type[R] | None]:
+        if not isinstance(declaration, str):
+            if row_type is not None:
+                raise TypeError("Read Evidence: Pass row_type Only With a Saved Name; a Class Already Names Its Rows")
+            return saved_name(kind, names, declaration.identifier), declaration
+        if declaration not in names:
+            raise ValueError(f"Read {kind} {declaration}: Select One This Execution Declared: {', '.join(names) or 'None'}")
+        return declaration, row_type
+
+    def _message(self, name: str) -> type[Message]:
+        types = pool(FileDescriptorSet.FromString(self._types), "evidence.open")
+        return message_factory.GetMessageClass(types.FindMessageTypeByName(self._schemas[name][1]))
+
+    def _step(self, step: str | None) -> str:
+        """The Started Step a Name Selects, Written as the Case Names It or in Full."""
+        if step is None:
+            return ""
+        started = [name for (name,) in self._query("SELECT DISTINCT step FROM steps WHERE execution=?", (self.identifier,))]
+        return saved_name("Step", started, step)
 
     def _query(self, sql: str, parameters: tuple[Any, ...]) -> list[tuple[Any, ...]]:
         with _connect(self._root / _CATALOG) as connection:
@@ -147,118 +266,129 @@ class OfflineExecution:
 class OfflineRecords[T]:
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
-    def __init__(self, execution: OfflineExecution, name: str, row_type: type[Record] | None) -> None:
+    def __init__(self, execution: OfflineExecution, name: str, row_type: type[Record] | None, step: str) -> None:
         self._execution = execution
         self._name = name
-        self._row_type = row_type
+        self._decode = decoder(name, execution._message(name), row_type)
+        self._where = "FROM records WHERE execution=? AND record_type=?" + (" AND step=?" if step else "")
+        self._selected = (execution.identifier, name, step) if step else (execution.identifier, name)
 
     def read(self, *, limit: int = 0) -> list[RecordRow[T]]:
+        """The Selected Rows in Order; Without a Limit, Every One Is Read Into Memory."""
         if limit < 0:
             raise ValueError("Read Records: Supply a Nonnegative Limit")
         return self._rows("ORDER BY position" + (f" LIMIT {int(limit)}" if limit else ""))
 
     def count(self) -> int:
-        execution = self._execution
-        sql = "SELECT COUNT(*) FROM records WHERE execution=? AND record_type=?"
-        return int(execution._query(sql, (execution.identifier, self._name))[0][0])
+        return int(self._execution._query(f"SELECT COUNT(*) {self._where}", self._selected)[0][0])
 
     def last(self) -> T:
         rows = self._rows("ORDER BY position DESC LIMIT 1")
         if not rows:
-            raise ValueError("Read Records: Select a Record Type This Execution Captured")
+            raise ValueError("Read Records: The Selected Records Are Empty; Ask count() First")
         return rows[0].value
 
     def _rows(self, order: str) -> list[RecordRow[T]]:
         execution = self._execution
-        sql = f"SELECT position,source_ns,receipt_ns,value FROM records WHERE execution=? AND record_type=? {order}"
-        rows: list[RecordRow[T]] = []
-        for position, source_ns, receipt_ns, text in execution._query(sql, (execution.identifier, self._name)):
-            value = json.loads(text)
-            if self._row_type is not None:
-                try:
-                    value = self._row_type._holding(self._row_type._model.model_validate(value))
-                except ValueError as error:
-                    raise ValueError(f"Read Records: Supply a row_type Matching the Frozen {self._name} Fields; {error}") from error
-            rows.append(
-                RecordRow(
-                    f"{execution.identifier}:{position}",
-                    position,
-                    source_ns,
-                    receipt_ns,
-                    self._name,
-                    execution._records[self._name],
-                    execution._source,
-                    cast(T, value),
-                )
+        rows = execution._query(f"SELECT position,source_ns,receipt_ns,payload {self._where} {order}", self._selected)
+        return [
+            RecordRow(
+                f"{execution.identifier}:{position}",
+                position,
+                source_ns,
+                receipt_ns,
+                self._name,
+                execution._schemas[self._name][0],
+                execution._source,
+                cast(T, self._decode(RecordsAppendRequest.FromString(payload).payload)),
             )
-        return rows
+            for position, source_ns, receipt_ns, payload in rows
+        ]
 
 
-class OfflineSamples:
-    def __init__(self, execution: OfflineExecution, stream: str, fields: Sequence[str]) -> None:
+class OfflineSamples[T]:
+    __type_params__: ClassVar[tuple[TypeVar, ...]]
+
+    def __init__(
+        self,
+        execution: OfflineExecution,
+        stream: str,
+        row_type: type[Stream] | None,
+        fields: Sequence[str],
+        between: tuple[datetime | None, datetime | None] | None,
+        step: str,
+    ) -> None:
+        if find_spec("polars") is None:
+            raise ModuleNotFoundError("Read Samples: Install dokime-sdk[polars]", name="polars")
         self._execution = execution
         self._stream = stream
-        # A Dotted Field Selects Its Top-Level Row Field, as the Host Selects It.
-        self._fields = {field.split(".")[0] for field in fields}
+        self._row_type = row_type
+        self._fields = fields
+        self._start, self._end = bounds(between)
+        self._after, self._through = 0, None
+        if step:
+            sql = (
+                "SELECT MIN(CASE WHEN kind='step:start' THEN position END),MAX(CASE WHEN kind='step:end' THEN position END) "
+                "FROM evidence WHERE execution=? AND step=? AND kind IN ('step:start','step:end')"
+            )
+            ((self._after, self._through),) = execution._query(sql, (execution.identifier, step))
 
-    def read(self, *, limit: int = 0) -> list[SampleRow[Any]]:
+    def read(self, *, limit: int = 0) -> list[SampleRow[T]]:
+        """The Selected Samples in Order; Without a Limit, Every One Is Read Into Memory."""
         if limit < 0:
             raise ValueError("Read Samples: Supply a Nonnegative Limit")
         import polars
 
         storage = polars.col("_storage").struct
-
-        def columns(samples: polars.LazyFrame) -> polars.LazyFrame:
-            return (samples.head(limit) if limit else samples).select(
+        frame = self._scan(
+            lambda samples: (samples.head(limit) if limit else samples).select(
                 storage.field("position"),
                 storage.field("sequence"),
                 # Harmos Keeps One Source Time; a Saved Sample's Receipt Is Its Source Time.
                 storage.field("source_time").dt.epoch("ns").alias("source_ns"),
                 "payload",
             )
-
-        frame = self._scan(columns)
+        )
         if frame is None:
             return []
         execution = self._execution
-        names = self._names(frame.schema["payload"])
-        rows: list[SampleRow[Any]] = []
-        for row in frame.iter_rows(named=True):
-            value = row["payload"]
-            rows.append(
-                SampleRow(
-                    f"{execution.identifier}:{row['position']}",
-                    row["sequence"],
-                    row["source_ns"],
-                    row["source_ns"],
-                    self._stream,
-                    execution._streams[self._stream],
-                    execution._source,
-                    value,
-                    MappingProxyType({name: value[name] for name in names}),
-                )
+        names = selected_fields(self._stream, dict(cast(polars.Struct, frame.schema["payload"])), self._fields)
+        return [
+            SampleRow(
+                f"{execution.identifier}:{position}",
+                sequence,
+                source_ns,
+                source_ns,
+                self._stream,
+                execution._schemas[self._stream][0],
+                execution._source,
+                self._value(value),
+                MappingProxyType({name: value[name] for name in names}),
             )
-        return rows
+            for position, sequence, source_ns, value in frame.iter_rows()
+        ]
 
     def count(self) -> int:
         import polars
 
         frame = self._scan(lambda samples: samples.select(polars.len()))
-        return 0 if frame is None else frame.item()
+        return 0 if frame is None else int(frame.item())
 
-    def last(self) -> dict[str, Any]:
+    def last(self) -> T:
         frame = self._scan(lambda samples: samples.select("payload").tail(1))
         if frame is None or frame.is_empty():
-            raise ValueError("Read Samples: Select a Stream This Execution Sampled")
-        return frame.item(0, "payload")
+            raise ValueError("Read Samples: The Selected Samples Are Empty; Ask count() First")
+        return self._value(frame.item(0, "payload"))
 
     def to_polars(self) -> "polars.DataFrame":
+        """Every Selected Sample as a Data Frame in Memory, One Column per Field."""
         import polars
 
         timestamp = polars.Datetime("ns", "UTC")
 
         def columns(samples: polars.LazyFrame) -> polars.LazyFrame:
-            names = self._names(samples.collect_schema()["payload"])
+            declared = dict(cast(polars.Struct, samples.collect_schema()["payload"]))
+            names = selected_fields(self._stream, declared, self._fields)
             return samples.select(
                 polars.col("_storage").struct.field("sequence"),
                 polars.col("_storage").struct.field("source_time").cast(timestamp).alias("timestamp"),
@@ -267,25 +397,74 @@ class OfflineSamples:
 
         frame = self._scan(columns)
         if frame is None:
-            return polars.DataFrame([polars.Series("sequence", [], dtype=polars.UInt64), polars.Series("timestamp", [], dtype=timestamp)])
+            schema: dict[str, polars.DataType | type[polars.DataType]] = {"sequence": polars.UInt64, "timestamp": timestamp}
+            return polars.DataFrame(schema=schema | frame_columns(self._stream, self._execution._message(self._stream), self._fields))
         return frame
 
-    def _names(self, values: "polars.DataType") -> list[str]:
-        """The Selected Row Fields in Name Order, Like the Live Columns."""
-        declared = [field.name for field in cast("polars.Struct", values).fields]
-        unknown = sorted(self._fields.difference(declared))
-        if unknown:
-            raise ValueError(f"Read Samples: Select Fields {self._stream} Declares; It Has No {', '.join(unknown)}")
-        return sorted(name for name in declared if not self._fields or name in self._fields)
+    def _statistics(self, field: str) -> Statistics[Any]:
+        import polars
+
+        def column(samples: polars.LazyFrame) -> polars.LazyFrame:
+            value = polars.col("payload")
+            for part in field.split("."):
+                value = value.struct.field(part)
+            return samples.select(value.alias("value"))
+
+        frame = self._scan(column)
+        values = polars.Series("value", [], dtype=polars.Float64) if frame is None else frame["value"].drop_nulls()
+        if not values.dtype.is_numeric():
+            raise TypeError(f"Read Statistics: {self._stream}.{field} Holds {values.dtype}, So It Has None; Pass a Numeric Field")
+        # A Value That Is Not a Finite Number Is a Missing Measurement, as the Host Counts It.
+        values = values.filter(values.is_finite()) if values.dtype.is_float() else values
+        if values.is_empty():
+            raise ValueError(f"Read Statistics: {self._stream}.{field} Has No Values")
+        # A Whole Number's Total Stays Exact Past 64 Bits.
+        total = values.sum() if values.dtype.is_float() else values.cast(polars.Int128).sum()
+
+        def rank(quantile: float) -> float:
+            return cast(float, values.quantile(quantile, interpolation="linear"))
+
+        return Statistics(
+            count=len(values),
+            min=values.min(),
+            max=values.max(),
+            first=values[0],
+            last=values[-1],
+            sum=total,
+            mean=float(total / len(values)),
+            stddev=cast(float, values.std(ddof=0)),
+            median=rank(0.5),
+            p05=rank(0.05),
+            p95=rank(0.95),
+            p99=rank(0.99),
+        )
+
+    def _value(self, value: dict[str, Any]) -> T:
+        if self._row_type is None:
+            return cast(T, value)
+        # The Message a Live Read Decodes, So Dates, Durations and Nested Rows Come Back the Same.
+        return cast(T, self._row_type._decode(self._row_type._message()(**value)))
 
     def _scan(self, query: "Callable[[polars.LazyFrame], polars.LazyFrame]") -> "polars.DataFrame | None":
-        """Run One Query Over the Stream's Arrow File, Which the Catalog Names."""
+        """Run One Query Over the Selected Rows of the Stream's Arrow File, Which the Catalog Names."""
         import polars
 
         execution = self._execution
         # A Declared Stream the Execution Never Sampled Has No File.
         member = execution._files.get(self._stream)
-        return None if member is None else query(polars.scan_ipc(execution._root / member)).collect()
+        if member is None:
+            return None
+        samples = polars.scan_ipc(execution._root / member)
+        storage = polars.col("_storage").struct
+        if self._after:
+            samples = samples.filter(storage.field("position") > self._after)
+        if self._through is not None:
+            samples = samples.filter(storage.field("position") < self._through)
+        if self._start is not None:
+            samples = samples.filter(storage.field("source_time").dt.epoch("ns") >= self._start)
+        if self._end is not None:
+            samples = samples.filter(storage.field("source_time").dt.epoch("ns") <= self._end)
+        return query(samples).collect()
 
 
 # === Public Functions === #

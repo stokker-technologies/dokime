@@ -539,6 +539,15 @@ namespace dokime::host::evidence {
 using ::dokime::host::v1::evidence::Samples;
 }
 namespace dokime::host::evidence {
+using ::dokime::host::v1::evidence::SamplesCountRequest;
+}
+namespace dokime::host::evidence {
+using ::dokime::host::v1::evidence::SamplesCountResponse;
+}
+namespace dokime::host::evidence {
+using ::dokime::host::v1::evidence::Samples;
+}
+namespace dokime::host::evidence {
 using ::dokime::host::v1::evidence::TraceabilityGetRequest;
 }
 namespace dokime::host::evidence {

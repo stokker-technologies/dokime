@@ -159,6 +159,8 @@ use dokime_protocol::host::evidence::RecordsListRequest;
 use dokime_protocol::host::evidence::RecordsListResponse;
 use dokime_protocol::host::evidence::RecordsWatchRequest;
 use dokime_protocol::host::evidence::RecordsWatchResponse;
+use dokime_protocol::host::evidence::SamplesCountRequest;
+use dokime_protocol::host::evidence::SamplesCountResponse;
 use dokime_protocol::host::evidence::SamplesListRequest;
 use dokime_protocol::host::evidence::SamplesListResponse;
 use dokime_protocol::host::evidence::SamplesWatchRequest;
@@ -1231,6 +1233,20 @@ impl Clone for EvidenceSamplesWatchOptions {
             latest: self.latest,
             at: self.at.clone(),
             page: self.page.clone(),
+            context: CallOptions {
+                metadata: self.context.metadata.clone(),
+                timeout: self.context.timeout,
+            },
+        }
+    }
+}
+#[derive(Default)]
+pub struct EvidenceSamplesCountOptions {
+    pub context: CallOptions,
+}
+impl Clone for EvidenceSamplesCountOptions {
+    fn clone(&self) -> Self {
+        Self {
             context: CallOptions {
                 metadata: self.context.metadata.clone(),
                 timeout: self.context.timeout,
@@ -3515,6 +3531,32 @@ impl EvidenceSamples {
             .map_err(|error| action_error("evidence.samples.watch", error))?;
         let response = response.with_action("evidence.samples.watch");
         Ok(response)
+    }
+    pub async fn count(
+        &self, execution: impl Into<String>, stream: impl Into<String>, step: impl Into<String>,
+    ) -> Result<u64, tonic::Status> {
+        self.count_with(execution, stream, step, EvidenceSamplesCountOptions::default()).await
+    }
+    pub async fn count_with(
+        &self, execution: impl Into<String>, stream: impl Into<String>, step: impl Into<String>, options: EvidenceSamplesCountOptions,
+    ) -> Result<u64, tonic::Status> {
+        let value = SamplesCountRequest {
+            execution: execution.into(),
+            stream: stream.into(),
+            step: step.into(),
+        };
+        let request = options.context.request(value);
+        let response = self
+            .client
+            .unary::<SamplesCountRequest, SamplesCountResponse>(
+                PathAndQuery::from_static("/dokime.host.v1.evidence.Samples/Count"),
+                request,
+                SamplesCountResponse::default().descriptor(),
+            )
+            .await
+            .map_err(|error| action_error("evidence.samples.count", error))?;
+        let response = response.into_inner();
+        Ok(response.count)
     }
 }
 #[derive(Clone)]

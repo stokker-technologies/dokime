@@ -160,6 +160,8 @@ from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import (
     RecordsWatchResponse,
 )
 from dokime_sdk._generated.proto.host.v1.evidence.samples_pb2 import (
+    SamplesCountRequest,
+    SamplesCountResponse,
     SamplesListRequest,
     SamplesListResponse,
     SamplesWatchRequest,
@@ -962,6 +964,29 @@ class EvidenceSamplesResource:
             raise call_error("evidence.samples.watch", error) from error
         finally:
             call.cancel()
+
+    async def count(
+        self,
+        execution: str,
+        stream: str,
+        step: str,
+        *,
+        call_metadata: Metadata | None = None,
+        timeout: float | None = None,
+        credentials: CallCredentials | None = None,
+    ) -> int:
+        request = SamplesCountRequest(execution=execution, stream=stream, step=step)
+        response = await unary(
+            self._channel,
+            "/dokime.host.v1.evidence.Samples/Count",
+            request,
+            SamplesCountResponse,
+            metadata=call_metadata,
+            timeout=timeout,
+            credentials=credentials,
+            action="evidence.samples.count",
+        )
+        return response.count
 
 
 class EvidenceTraceabilityResource:

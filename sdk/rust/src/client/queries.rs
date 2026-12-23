@@ -38,11 +38,11 @@ use tonic::Status;
 // Local Imports
 use super::reconnect::Reconnect;
 use super::{
-    EvidenceRecordsListOptions, EvidenceRecordsWatchOptions, EvidenceSamplesListOptions, EvidenceSamplesWatchOptions, Execution,
-    ExecutionDetail, ExecutionState, FrozenSchemaCache, TelemetrySample, Watching,
+    EvidenceRecordsListOptions, EvidenceRecordsWatchOptions, EvidenceSamplesCountOptions, EvidenceSamplesListOptions,
+    EvidenceSamplesWatchOptions, Execution, ExecutionDetail, ExecutionState, FrozenSchemaCache, TelemetrySample, Watching,
 };
 use crate::template::SelectedStep;
-use crate::wire::host::evidence::{CapturedRecord, RecordsListResponse};
+use crate::wire::host::evidence::{CapturedRecord, RecordsListResponse, SamplesListResponse};
 use crate::wire::model::origin;
 use crate::{CapturedRecordSelection, Error, EvidenceScope, Named, PageRequest, ReadCut, Record, Result, Row, Stream, payload};
 
@@ -206,10 +206,6 @@ impl<T: Record> Records<T> {
         self
     }
 
-    pub async fn all(&self) -> Result<Vec<T>> {
-        Ok(self.rows().await?.into_iter().map(|row| row.value).collect())
-    }
-
     pub async fn count(&self) -> Result<u64> {
         let name = resolve(&self.execution.detail().await?, &self.selector)?;
         Ok(self.page(&name, None, PageRequest { page_size: 1, ..Default::default() }).await?.count)
@@ -222,7 +218,8 @@ impl<T: Record> Records<T> {
         decoder.decode(&record.payload)
     }
 
-    pub async fn rows(&self) -> Result<Vec<RecordRow<T>>> {
+    /// Every selected row, read into memory; `follow()` hands them over one at a time.
+    pub async fn read(&self) -> Result<Vec<RecordRow<T>>> {
         let decoder = Decoder::<T>::new(&self.execution, &self.selector).await?;
         let mut paging = Paging::default();
         let mut rows = Vec::new();
@@ -303,35 +300,33 @@ impl<T: Record> Records<T> {
 }
 
 impl<T: Stream> Samples<T> {
-    pub async fn all(&self) -> Result<Vec<T>> {
-        Ok(self.rows().await?.into_iter().map(|row| row.value).collect())
-    }
-
-    pub async fn rows(&self) -> Result<Vec<SampleRow<T>>> {
+    pub async fn count(&self) -> Result<u64> {
         let client = &self.execution.client;
         client.ensure_open()?;
+        let name = resolve(&self.execution.detail().await?, &self.selector)?;
+        let options = EvidenceSamplesCountOptions { context: client.context.clone() };
+        Ok(client.resources.evidence.samples.count_with(self.execution.identifier(), name, "", options).await?)
+    }
+
+    /// The newest captured sample's row.
+    pub async fn last(&self) -> Result<T> {
+        let decoder = Decoder::<T>::new(&self.execution, &self.selector).await?;
+        let page = PageRequest { page_size: 1, ..Default::default() };
+        let newest = self.page(&decoder.name, None, page, true).await?.samples.pop();
+        Ok(decoder.sample(newest.ok_or_else(|| Error::Invalid("Read Sample: Capture a Value Before Reading It".into()))?)?.value)
+    }
+
+    /// Every selected row, read into memory; `follow()` hands them over one at a time.
+    pub async fn read(&self) -> Result<Vec<SampleRow<T>>> {
         let mut paging = Paging::default();
         let mut rows = Vec::new();
         let decoder = Decoder::<T>::new(&self.execution, &self.selector).await?;
         loop {
-            let page = client
-                .resources
-                .evidence
-                .samples
-                .list_with(
-                    self.scope(),
-                    vec![decoder.name.clone()],
-                    EvidenceSamplesListOptions {
-                        at: paging.at.clone(),
-                        page: Some(PageRequest {
-                            page_token: paging.token.clone(),
-                            ..Default::default()
-                        }),
-                        context: client.context.clone(),
-                        ..Default::default()
-                    },
-                )
-                .await?;
+            let page = PageRequest {
+                page_token: paging.token.clone(),
+                ..Default::default()
+            };
+            let page = self.page(&decoder.name, paging.at.clone(), page, false).await?;
             for row in page.samples {
                 rows.push(decoder.sample(row)?);
             }
@@ -354,6 +349,19 @@ impl<T: Stream> Samples<T> {
             marker: PhantomData,
         };
         Follow::new(&self.execution, "evidence.samples.watch", SampleSource { samples, latest, decoder: None })
+    }
+
+    async fn page(&self, name: &str, at: Option<ReadCut>, page: PageRequest, latest: bool) -> Result<SamplesListResponse> {
+        let client = &self.execution.client;
+        client.ensure_open()?;
+        let options = EvidenceSamplesListOptions {
+            latest: Some(latest),
+            at,
+            page: Some(page),
+            context: client.context.clone(),
+            ..Default::default()
+        };
+        Ok(client.resources.evidence.samples.list_with(self.scope(), vec![name.to_owned()], options).await?)
     }
 
     fn scope(&self) -> EvidenceScope {

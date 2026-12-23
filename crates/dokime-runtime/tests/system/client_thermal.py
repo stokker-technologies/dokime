@@ -81,7 +81,7 @@ async def journey(phase: str, url: str, expected: Path) -> None:
         assert [record.value for record in records] == [Door(closed=True)]
         samples = await execution.samples(
             "thermal.temperature", row_type=Temperature
-        ).collect()
+        ).read()
         assert [sample.timestamp_ns for sample in samples] == [
             1_000_000_000,
             2_000_000_000,

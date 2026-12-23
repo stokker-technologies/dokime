@@ -63,8 +63,7 @@ async fn main() -> Result<()> {
     let records = execution.records::<Confirmation>("rust.confirmation");
     assert_eq!(records.count().await?, 1);
     assert!(records.last().await?.accepted);
-    assert_eq!(records.all().await?, [Confirmation { accepted: true }]);
-    let rows = records.rows().await?;
+    let rows = records.read().await?;
     assert_eq!(rows.len(), 1);
     assert!(rows[0].value.accepted);
     assert!(rows[0].timestamp.is_some());

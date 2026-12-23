@@ -79,6 +79,17 @@ class ResultStatus(IntEnum):
     BLOCKED = 4
 
 
+class CriterionStatus(IntEnum):
+    UNSPECIFIED = 0
+    PENDING = 1
+    PASSED = 2
+    FAILED = 3
+    ERRORED = 4
+    """The evaluation raised an error, so it neither passed nor failed."""
+    NOT_EVALUATED = 5
+    """The execution was sealed before the criterion was evaluated."""
+
+
 class ArtifactState(IntEnum):
     UNSPECIFIED = 0
     COMPLETE = 1
@@ -104,6 +115,31 @@ class Outcome:
 
 
 @dataclass(frozen=True)
+class CheckResult:
+    """One Value a Criterion Judged, With the Limits It Was Held To."""
+
+    label: str
+    value: "Scalar"
+    passed: bool
+    min: "Scalar" = None
+    max: "Scalar" = None
+    equals: "Scalar" = None
+    unit: str = ""
+
+
+@dataclass(frozen=True)
+class CriterionResult:
+    """A Criterion's Result; `checks` Is Empty When It Answered Pass or Fail Alone, and `message` Says Why It Has No Result."""
+
+    identifier: str
+    label: str
+    status: CriterionStatus
+    checks: tuple[CheckResult, ...] = ()
+    message: str = ""
+    evaluated_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class Progress:
     phase: str
     completed: int
@@ -124,6 +160,8 @@ class Note:
 
 @dataclass(frozen=True)
 class Artifact:
+    """An Attached File; `path` Is Where an Opened Archive Holds It, and None on a Live Execution."""
+
     identifier: str
     name: str
     mime: str
@@ -133,6 +171,7 @@ class Artifact:
     cycle: str | None
     execution: str | None
     caption: str = ""
+    path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -180,8 +219,8 @@ class PromptAnswer:
 class Statistics[T]:
     """One Field's Values Summarized; T Is the Field's Own Type, So a Whole Number Stays Exact at Any Size.
 
-    `median` and the percentiles are exact when a step is named; over a whole run that is still open they are
-    estimates within one histogram bin.
+    `median` and the percentiles are exact for a saved result, a sealed run or a named step; over a whole run that is
+    still open they are estimates within one histogram bin. The other figures are always exact.
     """
 
     __type_params__: ClassVar[tuple[TypeVar, ...]]

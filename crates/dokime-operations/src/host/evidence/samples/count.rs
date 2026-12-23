@@ -20,7 +20,8 @@
 // Third Party Imports
 
 // Local Imports
-use crate::{Resources, Result};
+use crate::Result;
+use crate::host::Context;
 use dokime_protocol::host::evidence::SamplesCountRequest;
 use dokime_protocol::host::evidence::SamplesCountResponse;
 
@@ -42,10 +43,12 @@ pub const ID: &str = "dokime.host.v1.evidence.Samples/Count";
 
 /* === Public Functions === */
 
-pub async fn handle(resources: &Resources, request: SamplesCountRequest) -> Result<SamplesCountResponse> {
-    let execution = if request.execution.is_empty() { &resources.execution } else { &request.execution };
-    resources.check_action_scope(execution, ID)?;
-    let store = &resources.store;
+pub async fn handle(context: &Context, request: SamplesCountRequest) -> Result<SamplesCountResponse> {
+    let execution = context.resolve_execution(Some(request.execution.as_str()).filter(|execution| !execution.is_empty()), ID)?;
+    if let Some(caller) = &context.caller {
+        caller.check_action_scope(execution, ID)?;
+    }
+    let store = context.host.store();
     let (after, through) = store.step_range(execution, &request.step, store.accepted_frontier(execution)?)?;
     Ok(SamplesCountResponse {
         count: store.sample_count(execution, &request.stream, after, through)?,
@@ -56,4 +59,4 @@ pub async fn handle(resources: &Resources, request: SamplesCountRequest) -> Resu
 
 /* === Tests === */
 
-crate::native::unary!(SamplesCountRequest, SamplesCountResponse, resources, "dokime.host.v1.evidence", "Samples", "Count");
+crate::native::unary!(SamplesCountRequest, SamplesCountResponse, context, "dokime.host.v1.evidence", "Samples", "Count");

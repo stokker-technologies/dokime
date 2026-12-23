@@ -196,8 +196,7 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((await execution.seal()).status, ResultStatus.PASSED, language)
                     confirmed = await execution.records(record.metadata.identifier).read()
                     self.assertEqual(len(confirmed), 1, language)
-                    (field,) = confirmed[0].value.DESCRIPTOR.fields
-                    self.assertTrue(getattr(confirmed[0].value, field.name), language)
+                    self.assertEqual(list(confirmed[0].value.values()), [True], language)
                     await cycle.seal()
                     if language == "rust":
                         # Read Frozen History Through the Rust Bound Client.

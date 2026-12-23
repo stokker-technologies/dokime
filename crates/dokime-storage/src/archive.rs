@@ -22,7 +22,7 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 
 // Third Party Imports
-use harmos_protocol::model::FileReference;
+use harmos_protocol::model::{Declarations, FileReference};
 use prost::Message;
 use prost_reflect::{DynamicMessage, MapKey, ReflectMessage, Value};
 use rayon::prelude::*;
@@ -44,7 +44,7 @@ use dokime_protocol::model::{CaptureGap, CaptureGapReason, Severity, origin};
 pub const CATALOG: &str = "evidence.sqlite3";
 
 /// The Catalog Layout's Version; Readers Refuse Any Other.
-pub const FORMAT: i64 = 1;
+pub const FORMAT: i64 = 2;
 
 /// Evidence Rows Read, Projected and Inserted per Page, So Export Memory Stays Flat Over Any Run Length.
 const PAGE: usize = 4096;
@@ -54,16 +54,16 @@ const SCHEMA: &str = "
 CREATE TABLE archive(format INTEGER NOT NULL, subject TEXT NOT NULL, identifier TEXT NOT NULL, cycle BLOB);
 CREATE TABLE executions(id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, directory TEXT NOT NULL, case_id TEXT NOT NULL,
   label TEXT NOT NULL, source TEXT NOT NULL, host TEXT NOT NULL, seal BLOB NOT NULL, sealed_at TEXT,
-  termination INTEGER NOT NULL, execution BLOB NOT NULL);
-CREATE TABLE schemas(execution TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL,
+  termination INTEGER NOT NULL, result BLOB NOT NULL, types BLOB NOT NULL, execution BLOB NOT NULL);
+CREATE TABLE schemas(execution TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, message TEXT NOT NULL,
   PRIMARY KEY(execution, kind, name));
 CREATE TABLE evidence(execution TEXT NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL, step TEXT NOT NULL,
   operation TEXT NOT NULL, attempt INTEGER NOT NULL, source_ns INTEGER NOT NULL, receipt_ns INTEGER NOT NULL,
   record_type TEXT, recorded_ns INTEGER, value TEXT, severity TEXT, detail TEXT, payload BLOB NOT NULL,
   PRIMARY KEY(execution, position)) WITHOUT ROWID;
 CREATE INDEX evidence_records ON evidence(execution, record_type, position) WHERE record_type IS NOT NULL;
-CREATE VIEW records AS SELECT execution, position, record_type, COALESCE(recorded_ns, source_ns) AS source_ns, receipt_ns, value
-  FROM evidence WHERE record_type IS NOT NULL;
+CREATE VIEW records AS SELECT execution, position, step, record_type, COALESCE(recorded_ns, source_ns) AS source_ns, receipt_ns,
+  value, payload FROM evidence WHERE record_type IS NOT NULL;
 CREATE VIEW logs AS SELECT execution, position, severity, detail AS message, source_ns FROM evidence WHERE kind = 'log';
 CREATE VIEW issues AS SELECT execution, position, kind, detail FROM evidence WHERE kind <> 'log' AND detail IS NOT NULL;
 CREATE VIEW steps AS SELECT execution, step, operation, attempt,
@@ -71,7 +71,7 @@ CREATE VIEW steps AS SELECT execution, step, operation, attempt,
   MAX(kind = 'step:failure') AS failed FROM evidence WHERE kind IN ('step:start', 'step:end', 'step:failure')
   GROUP BY execution, step, operation, attempt;
 CREATE TABLE files(path TEXT UNIQUE, execution TEXT, role TEXT NOT NULL, stream TEXT, media_type TEXT NOT NULL,
-  size INTEGER NOT NULL, sha256 BLOB NOT NULL, artifact BLOB, reference BLOB);
+  size INTEGER NOT NULL, sha256 BLOB NOT NULL, metadata BLOB, artifact BLOB, reference BLOB);
 CREATE TABLE notes(id TEXT PRIMARY KEY, execution TEXT, message TEXT NOT NULL, note BLOB NOT NULL);
 ";
 
@@ -134,7 +134,8 @@ impl Catalog {
     fn member(&self, member: Member<'_>) -> Result<()> {
         self.connection
             .prepare_cached(
-                "INSERT INTO files(path,execution,role,stream,media_type,size,sha256,artifact,reference) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                "INSERT INTO files(path,execution,role,stream,media_type,size,sha256,metadata,artifact,reference) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             )?
             .execute(params![
                 member.path,
@@ -144,6 +145,7 @@ impl Catalog {
                 member.media_type,
                 sql(member.size)?,
                 member.sha256,
+                member.artifact.and_then(|stored| stored.artifact.as_ref()).map(Message::encode_to_vec),
                 member.artifact.map(Message::encode_to_vec),
                 member.reference.map(Message::encode_to_vec),
             ])?;
@@ -241,7 +243,8 @@ impl Store {
             _ => "import".into(),
         };
         catalog.connection.execute(
-            "INSERT INTO executions(id,ordinal,directory,case_id,label,source,host,seal,sealed_at,termination,execution) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            "INSERT INTO executions(id,ordinal,directory,case_id,label,source,host,seal,sealed_at,termination,result,types,execution) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
             params![
                 execution,
                 ordinal as i64,
@@ -253,20 +256,22 @@ impl Store {
                 seal,
                 stored.sealed_at.as_ref().map(ToString::to_string),
                 stored.termination,
+                content.result.encode_to_vec(),
+                Declarations::decode(stored.catalog.as_slice())?.types.unwrap_or_default().encode_to_vec(),
                 payload
             ],
         )?;
         let schemas = crate::frozen_schemas(&stored.catalog)?;
         for record in &schemas.records {
             catalog.connection.execute(
-                "INSERT INTO schemas(execution,kind,name,version) VALUES (?1,'record',?2,?3)",
-                params![execution, record.record_type, record.schema_version],
+                "INSERT INTO schemas(execution,kind,name,version,message) VALUES (?1,'record',?2,?3,?4)",
+                params![execution, record.record_type, record.schema_version, record.message_name],
             )?;
         }
         for stream in &schemas.streams {
             catalog.connection.execute(
-                "INSERT INTO schemas(execution,kind,name,version) VALUES (?1,'stream',?2,?3)",
-                params![execution, stream.stream, stream.schema_version],
+                "INSERT INTO schemas(execution,kind,name,version,message) VALUES (?1,'stream',?2,?3,?4)",
+                params![execution, stream.stream, stream.schema_version, stream.message_name],
             )?;
         }
         self.write_evidence(execution, &stored, through, catalog)?;
@@ -387,7 +392,9 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
     let connection = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let format: Option<i64> = connection.query_row("SELECT format FROM archive", [], |row| row.get(0)).optional().ok().flatten();
     if format != Some(FORMAT) {
-        return Err(Error::Invalid(format!("Open Evidence: Select an Archive in Catalog Format {FORMAT}")));
+        return Err(Error::Invalid(format!(
+            "Open Evidence: Select an Archive in Catalog Format {FORMAT}; Export This One Again From Its Host"
+        )));
     }
     Ok(connection)
 }
@@ -695,7 +702,7 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use dokime_protocol::model::{Metadata, RecordContract, RecordContracts};
-    use harmos_protocol::model::{Declarations, Section};
+    use harmos_protocol::model::Section;
     use prost_types::FileDescriptorSet;
 
     fn fact(kind: &str, payload: Vec<u8>) -> Evidence {

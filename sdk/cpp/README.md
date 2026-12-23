@@ -441,8 +441,8 @@ closing or destroying either progress stream releases only observation. Explicit
 `stop()` and `cancel()` retain their host meanings. `seal()` returns the stable
 product outcome. Lookups preserve cycle/case bindings and refuse foreign cases.
 Finite resource lists and typed record/sample readers retain their first read cut.
-Record queries provide `read`, `pages`, `count` and `last`; sample queries provide
-`collect` and on-demand `pages`, with field and time selections. Frozen schema bindings are
+Record and sample queries provide `read`, `count`, `last` and on-demand `pages`; samples take field and time
+selections. `read()` without a limit loads every selected row into memory. Frozen schema bindings are
 verified and shared by the client.
 
 Cycle/execution notes and artifacts return product values. Evidence downloads

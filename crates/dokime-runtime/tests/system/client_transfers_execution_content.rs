@@ -77,6 +77,22 @@ use harmos_protocol::host::PluginValue;
 
 /* === Private Functions === */
 
+/// One Execution's Evidence Archive, Read Through the Native File Resource.
+async fn export(client: &Client, execution: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+    let subject = EvidenceSubject {
+        kind: Some(evidence_subject::Kind::Execution(execution.into())),
+    };
+    let archived = client.evidence.archive(subject).await?.file.unwrap();
+    let mut bytes = Vec::new();
+    while bytes.len() < archived.length as usize {
+        let page = client.files.read(archived.clone(), bytes.len() as u64, CONTENT_CHUNK_BYTES as u64).await?;
+        assert!(!page.data.is_empty());
+        bytes.extend(page.data);
+    }
+    assert_eq!(Sha256::digest(&bytes).as_slice(), archived.sha256);
+    Ok(bytes)
+}
+
 /* === Tests === */
 
 #[test]
@@ -105,21 +121,7 @@ fn native_archive_preserves_file_bytes_and_history() -> Result<(), Box<dyn Error
             let bytes = b"replacement\n".to_vec();
 
             // Read the Archive Through the Same Native File Resource
-            let archived = client
-                .evidence
-                .archive(EvidenceSubject {
-                    kind: Some(evidence_subject::Kind::Execution(execution.clone())),
-                })
-                .await?
-                .file
-                .unwrap();
-            let mut bytes_out = Vec::new();
-            while bytes_out.len() < archived.length as usize {
-                let page = client.files.read(archived.clone(), bytes_out.len() as u64, CONTENT_CHUNK_BYTES as u64).await?;
-                assert!(!page.data.is_empty());
-                bytes_out.extend(page.data);
-            }
-            assert_eq!(Sha256::digest(&bytes_out).as_slice(), archived.sha256);
+            let bytes_out = export(&client, &execution).await?;
             let mut archive = ZipArchive::new(Cursor::new(bytes_out.clone()))?;
             // Each File Sits Under Its Output Path, and the Catalog Lists It Once With Its Native Reference
             let (_directory, catalog) = super::support::catalog(&bytes_out)?;
@@ -181,6 +183,12 @@ fn native_archive_preserves_file_bytes_and_history() -> Result<(), Box<dyn Error
             );
             let file = client.content.artifacts.get(restored.artifact_id).await?.file.unwrap();
             assert_eq!(client.files.read(file, 0, 64).await?.data, b"replacement\n");
+
+            // Exporting the Imported Copy States the Same Outcome, Parameters and Criteria
+            let result =
+                |catalog: &rusqlite::Connection| catalog.query_row("SELECT result FROM executions", [], |row| row.get::<_, Vec<u8>>(0));
+            let (_again, copied) = super::support::catalog(&export(&client, &execution).await?)?;
+            assert_eq!(result(&copied)?, result(&catalog)?);
             process.close().await?;
             Ok::<_, Box<dyn Error>>(())
         })

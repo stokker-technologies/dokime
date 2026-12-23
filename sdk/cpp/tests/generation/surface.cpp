@@ -52,7 +52,7 @@ void bound_surface(dokime::Client &client, dokime::Execution &execution) {
   auto echo = client.operation(operation);
   const auto response = echo("request");
   const auto records = execution.records<Confirmation>().read();
-  const auto samples = execution.samples<Rail>("example.rail").collect();
+  const auto samples = execution.samples<Rail>("example.rail").read();
   (void)response;
   (void)records;
   (void)samples;
