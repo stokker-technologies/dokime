@@ -349,6 +349,8 @@ impl Panels {
                         _worker: worker,
                         _delivery: delivery,
                     });
+                    // Its panel now shows that it loads.
+                    cx.notify();
                 }
             });
         });
@@ -425,7 +427,8 @@ impl Panels {
             panel = panel.child(div().flex_1().min_h_0().child(view.clone()));
         }
         let label = card.and_then(|c| c.label.as_deref());
-        if view.is_none() || label.is_some() {
+        // One too far away to load shows nothing, as a spinner would redraw the window in every frame.
+        if card.is_some_and(|c| c.watch.is_some()) && (view.is_none() || label.is_some()) {
             panel = panel.child(placeholder(label, live, view.is_some(), cx));
         }
         let toolbar = Toolbar {
@@ -1260,6 +1263,83 @@ mod tests {
             tall.push(table_set);
         }
         assert!(tall[1] > tall[0] && tall[0] == tall[2], "{tall:?}");
+    }
+
+    /// A spinner draws the whole window in every frame, on screen or not.
+    #[gpui_kit::test]
+    fn a_plot_too_far_away_to_load_asks_for_no_frames(cx: &mut TestAppContext) {
+        use crate::document::tests::{act, open};
+        use dokime_plots::{TimeSeries, Trace};
+        use gpui_kit::{
+            InteractiveElement, ParentElement, ScrollDelta, StatefulInteractiveElement, Styled, Task,
+            base::Root,
+            component::v_flex,
+            div, point, px,
+            test::{TestSupportExt, TestWindowExt},
+        };
+
+        struct Report(Entity<Document>);
+        impl Render for Report {
+            fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                self.0.update(cx, |doc, cx| {
+                    doc.panels.track(w, cx, |definition, tx, _| {
+                        // The far one never gets an answer.
+                        if definition.request.unwrap().plot_id() == "Far" {
+                            return Task::ready(());
+                        }
+                        let trace = Trace {
+                            x: vec![0., 1.].into(),
+                            y: vec![1., 2.].into(),
+                            ..Default::default()
+                        };
+                        let plot = TimeSeries { y: vec![trace], ..Default::default() };
+                        tx.try_send(super::Frame {
+                            plot: Some(plot.into()),
+                            ..Default::default()
+                        })
+                        .unwrap();
+                        Task::ready(())
+                    });
+                    let mut panel = |name: &str| {
+                        let mut def = DocumentPlotDefinition::default();
+                        def.request.get_or_insert_default().plot_id = Some(name.into());
+                        doc.panels.panel(&def, Some((name, "")), None, false, cx).flex_shrink_0()
+                    };
+                    v_flex()
+                        .id("story")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .test_support()
+                        .child(panel("Near"))
+                        .child(div().h(px(6000.)).flex_shrink_0())
+                        .child(panel("Far"))
+                })
+            }
+        }
+        let (window, doc) = open(cx, String::new(), 420.);
+        window
+            .update(cx, |root, w, cx| {
+                let report = cx.new(|cx| {
+                    cx.observe(&doc, |_, _, cx| cx.notify()).detach();
+                    Report(doc.clone())
+                });
+                *root = Root::new(report, w, cx);
+                cx.notify();
+            })
+            .unwrap();
+        // Draws only what asks for it, and returns how much still does in the end.
+        let settle = |cx: &mut TestAppContext| {
+            let mut asked = 0;
+            for _ in 0..20 {
+                asked = cx.update_window(window.into(), |_, w, cx| w.simulate_next_frame(cx)).unwrap();
+                cx.run_until_parked();
+            }
+            asked
+        };
+        assert_eq!(settle(cx), 0);
+        doc.read_with(cx, |doc, _| assert!(doc.panels.cards["Near"].view.is_some() && doc.panels.cards["Far"].watch.is_none()));
+        act(window, cx, |w, cx| w.scroll("story", ScrollDelta::Pixels(point(px(0.), px(-6000.))), cx));
+        assert!(settle(cx) > 0, "a plot on screen shows that it loads");
     }
 
     #[gpui_kit::test]
