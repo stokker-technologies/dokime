@@ -78,7 +78,7 @@ fn settings() -> Vec<Parameter> {
     };
     vec![
         field("name", "Name", ValueType::Text, Some(Kind::Text(now)), true),
-        field("continue_automatically", "Continue Automatically", ValueType::Boolean, Some(Kind::Boolean(true)), false),
+        field("continue_automatically", "Continue Automatically", ValueType::Boolean, Some(Kind::Boolean(false)), false),
     ]
 }
 
@@ -144,7 +144,7 @@ impl Form {
             description: self.description.read(cx).value().trim().to_owned(),
             ..Default::default()
         };
-        let automatic = self.editor.raw(1, cx) != "false";
+        let automatic = self.editor.raw(1, cx) == "true";
         self.busy = true;
         self.error = None;
         cx.notify();
