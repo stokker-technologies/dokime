@@ -35,6 +35,29 @@ using std::vector;
 
 /* === Public Functions === */
 
+namespace dokime::detail {
+string frozen_step(const TestCase &test_case, const string &template_id, const string &step, const string &operation) {
+  const auto prefix = template_id + ".";
+  string found, choices, all;
+  size_t matches = 0;
+  for (const auto &item : test_case.steps()) {
+    const auto &identity = item.metadata().identifier();
+    const auto local = identity.starts_with(prefix) ? identity.substr(prefix.size()) : identity;
+    all += (all.empty() ? "" : ", ") + local;
+    if (operation.empty() ? step != local && step != identity : operation != item.operation())
+      continue;
+    choices += (choices.empty() ? "" : ", ") + local;
+    found = identity;
+    ++matches;
+  }
+  if (matches > 1)
+    throw invalid_argument("Select Step " + step + ": Several Steps Run It, So Name One by Its Identifier: " + choices);
+  if (matches == 0)
+    throw invalid_argument("Select Step " + step + ": Name a Step This Case Runs: " + (all.empty() ? "None" : all));
+  return found;
+}
+} // namespace dokime::detail
+
 namespace dokime::templates {
 Artifact Context::artifact(const string &name, const vector<std::uint8_t> &data, const string &mime) {
   const auto identity = dokime::detail::mutation_identity({});
@@ -165,6 +188,11 @@ string Context::resolve(const Declaration &declaration) const {
   if (found == bindings_->identifiers.end())
     throw invalid_argument("Resolve Declaration: Supply a Member of This Template");
   return found->second;
+}
+string Context::frozen_step(const string &step, const string &operation) const {
+  if (!bindings_)
+    throw invalid_argument("Select Step " + step + ": Call From a Template Operation");
+  return dokime::detail::frozen_step(test_case_, bindings_->template_id, step, operation);
 }
 string Context::ask(Prompt definition, string identity, string prompt_type) {
   HostPromptsCreateOptions options;

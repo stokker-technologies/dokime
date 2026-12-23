@@ -178,7 +178,8 @@ public:
   Note note(const std::string &text, std::optional<std::string> request_id = {});
   Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream",
                     std::optional<std::string> request_id = {});
-  /// The records of one type, as in `execution.records<Trip>()`; `record` names one `Trip::named(...)` returned or another plugin's.
+  /// The records of one type, as in `execution.records<Trip>()`; `record` names one `Trip::named(...)` returned or another plugin's, and
+  /// `step` keeps what one step of its case wrote, as in `"channel_2"`.
   template <class T> RecordsQuery<T> records(const std::optional<EvidenceName> &record = {}, const std::string &step = "");
   /// The samples of one stream, as in `execution.samples<Rail>()`; `stream` names one `Rail::named(...)` returned or another plugin's.
   template <class T>
@@ -194,6 +195,7 @@ private:
   template <class T> friend class SamplesQuery;
   explicit Execution(std::shared_ptr<detail::ExecutionState> state);
   std::string stored(const EvidenceName &name) const;
+  std::string frozen_step(const std::string &step) const;
   std::shared_ptr<detail::ExecutionState> state_;
 };
 class Executions {

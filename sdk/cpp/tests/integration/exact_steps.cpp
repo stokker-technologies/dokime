@@ -1,0 +1,138 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+/* === Imports === */
+
+// Standard Library Imports
+#include <map>
+#include <string>
+
+// Third Party Imports
+#include <catch2/catch_session.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+#include <google/protobuf/empty.pb.h>
+#include <grpc/event_engine/event_engine.h>
+
+// Local Imports
+#include "../support/plugin_host.hpp"
+#include "dokime/host/v1/evidence/records.pb.h"
+#include "dokime/plugin.hpp"
+#include "dokime/plugin/v1/criteria.pb.h"
+#include "dokime/plugin/v1/steps.pb.h"
+#include "dokime/plugin/v1/test_cases.pb.h"
+
+using Catch::Matchers::ContainsSubstring;
+using dokime::TestCase;
+using dokime::plugin::v1::CriteriaEvaluateRequest;
+using dokime::plugin::v1::CriteriaEvaluateResponse;
+using dokime::plugin::v1::StepsExecuteRequest;
+using dokime::plugin::v1::StepsExecuteResponse;
+using dokime::plugin::v1::TestCasesMaterializeRequest;
+using dokime::plugin::v1::TestCasesMaterializeResponse;
+using std::string;
+
+/* === Macros === */
+
+/* === Constants === */
+
+/* === Types === */
+
+/* === Classes === */
+
+/* === Templates === */
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+namespace {
+string address;
+
+TestCase materialize(PluginHost &host, const string &choice) {
+  TestCasesMaterializeRequest request;
+  request.set_template_("channels.sweep.channels");
+  (*request.mutable_parameters())["choice"].set_text(choice);
+  return host.invoke<TestCasesMaterializeResponse>("channels.sweep.channels.materialize", request).test_case();
+}
+template <class Request> Request run(const TestCase &test_case) {
+  Request request;
+  request.set_execution("run");
+  *request.mutable_test_case() = test_case;
+  auto *origin = request.mutable_origin()->mutable_plugin_run();
+  origin->set_plugin("channels");
+  origin->set_template_("channels.sweep.channels");
+  *origin->mutable_test_case() = test_case;
+  return request;
+}
+} // namespace
+
+/* === Entry Point === */
+
+TEST_CASE("Steps Sharing a Method Keep Their Own Arguments and Evidence") {
+  // Two Steps of the Case Run the One Declared Method.
+  PluginHost host(address);
+  host.describe();
+  auto test_case = materialize(host, "channels");
+  REQUIRE(test_case.steps_size() == 2);
+  REQUIRE(test_case.steps(0).metadata().identifier() == "channels.sweep.channels.channel_2");
+  REQUIRE(test_case.steps(1).metadata().label() == "Channel 4");
+  REQUIRE(test_case.steps(1).operation() == "channels.sweep.channels.measure");
+
+  // Each Runs With Its Own Argument, and the Criterion Reads One of Them.
+  std::map<string, string> stored;
+  string running;
+  host.child = [&](const harmos::plugin::v1::ChildRequest &child) -> string {
+    if (child.operation() == "harmos.plugin.v1.Time/Get") {
+      harmos::host::v1::TimeGetResponse response;
+      response.mutable_now()->set_seconds(123);
+      return response.SerializeAsString();
+    }
+    if (child.operation() == "dokime.host.v1.evidence.Records/Append") {
+      stored[running] = harmos::plugin::decode<dokime::host::v1::evidence::RecordsAppendRequest>(child.payload()).payload();
+      return dokime::host::v1::evidence::RecordsAppendResponse{}.SerializeAsString();
+    }
+    const auto request = harmos::plugin::decode<dokime::host::v1::evidence::RecordsListRequest>(child.payload());
+    dokime::host::v1::evidence::RecordsListResponse response;
+    response.mutable_last()->set_payload(stored.at(request.selection().scope().step_id()));
+    return response.SerializeAsString();
+  };
+  for (const auto &step : test_case.steps()) {
+    running = step.metadata().identifier();
+    auto request = run<StepsExecuteRequest>(test_case);
+    request.set_step(running);
+    host.invoke<StepsExecuteResponse>(step.operation(), request, "run");
+  }
+  REQUIRE(stored.at("channels.sweep.channels.channel_2") != stored.at("channels.sweep.channels.channel_4"));
+  auto evaluate = run<CriteriaEvaluateRequest>(test_case);
+  evaluate.set_criterion(test_case.criteria(0).metadata().identifier());
+  REQUIRE(host.invoke<CriteriaEvaluateResponse>(test_case.criteria(0).operation(), evaluate, "run").passed());
+
+  // A Case the Template No Longer Builds Is Refused, as Are Steps It Cannot Run.
+  test_case.mutable_steps()->RemoveLast();
+  auto stale = run<StepsExecuteRequest>(test_case);
+  stale.set_step(test_case.steps(0).metadata().identifier());
+  REQUIRE_THROWS_WITH(host.invoke<StepsExecuteResponse>(test_case.steps(0).operation(), stale, "run"),
+                      ContainsSubstring("Create the Case Again"));
+  for (const auto &[choice, refusal] :
+       std::map<string, string>{{"undeclared", "Materialize Step Other: Pass a Method the Template Declares"},
+                                {"missing", "Materialize Step Measure: Pass the Arguments Its Method Takes"},
+                                {"repeated", "Materialize Step Channel 2: Give It an identifier No Other"}})
+    REQUIRE_THROWS_WITH(materialize(host, choice), ContainsSubstring(refusal));
+  host.stop();
+}
+
+int main(int argc, char **argv) {
+  if (argc != 3)
+    return 2;
+  address = argv[1];
+  const auto result = Catch::Session{}.run(1, argv);
+  grpc_event_engine::experimental::ShutdownDefaultEventEngine();
+  return result;
+}

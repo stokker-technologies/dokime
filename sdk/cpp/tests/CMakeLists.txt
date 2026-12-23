@@ -57,3 +57,12 @@ add_test(NAME observers_sample
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/support/run_plugin.py"
     $<TARGET_FILE:dokime-observer-plugin> $<TARGET_FILE:dokime-observer-journey> managed)
 set_tests_properties(observers_sample PROPERTIES TIMEOUT 240)
+
+add_executable(dokime-steps-plugin support/steps_plugin.cpp)
+target_link_libraries(dokime-steps-plugin PRIVATE Dokime::Client)
+add_executable(dokime-steps-journey integration/exact_steps.cpp)
+target_link_libraries(dokime-steps-journey PRIVATE Dokime::Plugin Catch2::Catch2)
+add_test(NAME exact_steps
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/support/run_plugin.py"
+    $<TARGET_FILE:dokime-steps-plugin> $<TARGET_FILE:dokime-steps-journey> managed)
+set_tests_properties(exact_steps PROPERTIES TIMEOUT 240)

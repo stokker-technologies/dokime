@@ -294,39 +294,6 @@ PromptDeclaration::PromptDeclaration(string name, Prompt value, optional<string>
   if (!identifier && !this->value.metadata().identifier().empty())
     this->identifier = this->value.metadata().identifier();
 }
-Case::Case(shared_ptr<const detail::Bindings> bindings, const vector<Step> &steps, const vector<Criterion> &criteria)
-    : bindings_(move(bindings)), steps_(steps), criteria_(criteria) {}
-void Case::step(const Step &step, string label, optional<string> identifier) {
-  const auto declared = find_if(steps_.begin(), steps_.end(), [&](const Step &value) {
-    return value.key == step.key;
-  });
-  if (declared == steps_.end())
-    throw invalid_argument("Materialize Step: Declare the Handler on This Template Before Adding It");
-  const auto operation = bindings_->identifiers.at(step.key);
-  const auto identity = identifier ? build_identifier(step.name, identifier, bindings_->template_id) : operation;
-  for (const auto &existing : message.steps())
-    if (existing.metadata().identifier() == identity)
-      throw invalid_argument("Materialize Step: Supply Unique Local Instance Identifiers");
-  auto *value = message.add_steps();
-  *value->mutable_metadata() = metadata(identity, move(label));
-  value->set_operation(operation);
-  value->set_repeatable(declared->repeatable);
-}
-void Case::criterion(const Criterion &criterion, string label, optional<string> identifier) {
-  const auto declared = find_if(criteria_.begin(), criteria_.end(), [&](const Criterion &value) {
-    return value.key == criterion.key;
-  });
-  if (declared == criteria_.end())
-    throw invalid_argument("Materialize Criterion: Declare the Handler on This Template Before Adding It");
-  const auto operation = bindings_->identifiers.at(criterion.key);
-  const auto identity = identifier ? build_identifier(criterion.name, identifier, bindings_->template_id) : operation;
-  for (const auto &existing : message.criteria())
-    if (existing.metadata().identifier() == identity)
-      throw invalid_argument("Materialize Criterion: Supply Unique Local Instance Identifiers");
-  auto *value = message.add_criteria();
-  *value->mutable_metadata() = metadata(identity, move(label));
-  value->set_operation(operation);
-}
 } // namespace dokime::templates
 
 namespace dokime {
@@ -339,6 +306,108 @@ void declare(Operation<Q, R> &operation, const optional<operations::OperationPol
   if (policy)
     operation.policy(operations::detail::encode_policy(*policy));
 }
+// A Case as the Host Freezes It, With the Declaration Behind Each Member by Identifier.
+struct BoundCase {
+  TestCase message;
+  unordered_map<string, templates::Step> steps;
+  unordered_map<string, templates::Criterion> criteria;
+};
+// The Identifiers These Streams Are Stored Under, Once Each.
+vector<string> stored(const detail::PluginState &plugin, const vector<templates::StreamSource> &sources) {
+  vector<string> result;
+  for (const auto &source : sources) {
+    auto identity = source.identifier;
+    if (!source.label.empty()) {
+      const auto found = plugin.names.streams.find(source.identifier);
+      if (found == plugin.names.streams.end())
+        throw invalid_argument("Capture Stream " + source.label + ": Feed It From an Observer of This Plugin");
+      identity = found->second;
+    }
+    if (find(result.begin(), result.end(), identity) == result.end())
+      result.push_back(move(identity));
+  }
+  return result;
+}
+// The Members a Template Declares, Each Under the Operation It Registers, and What Picks a Case's From Them.
+struct Procedure {
+  shared_ptr<const templates::detail::Bindings> bindings;
+  shared_ptr<detail::PluginState> plugin;
+  vector<templates::Step> steps;
+  vector<templates::Criterion> criteria;
+  vector<string> streams;
+  function<templates::Case(const TestCase &)> materialize;
+
+  template <class Parameters> BoundCase bind(const Parameters &parameters) const {
+    BoundCase bound;
+    *bound.message.mutable_parameters() = parameters;
+    auto chosen = materialize ? materialize(bound.message) : templates::Case{};
+    for (const auto &stream : chosen.streams ? stored(*plugin, *chosen.streams) : streams) {
+      if (find(streams.begin(), streams.end(), stream) == streams.end())
+        throw invalid_argument("Materialize Stream " + stream + ": List It on the Template First");
+      bound.message.add_streams(stream);
+    }
+    for (auto &step : select("Step", chosen.steps, steps, bound.steps)) {
+      auto *value = bound.message.add_steps();
+      *value->mutable_metadata() = templates::metadata(move(step.identity), move(step.label));
+      value->set_operation(bindings->identifiers.at(step.declared->key));
+      value->set_repeatable(step.declared->repeatable);
+    }
+    for (auto &criterion : select("Criterion", chosen.criteria, criteria, bound.criteria)) {
+      auto *value = bound.message.add_criteria();
+      *value->mutable_metadata() = templates::metadata(move(criterion.identity), move(criterion.label));
+      value->set_operation(bindings->identifiers.at(criterion.declared->key));
+    }
+    return bound;
+  }
+  // Builds a Frozen Case Again to Run It, Refusing One the Template No Longer Builds.
+  BoundCase rebind(const TestCase &frozen) const {
+    auto bound = bind(frozen.parameters());
+    if (!MessageDifferencer::Equals(bound.message, frozen))
+      throw invalid_argument("Run " + bindings->template_id +
+                             ": Create the Case Again; Its materialize No Longer Builds the Same Case From These Parameters");
+    return bound;
+  }
+
+private:
+  template <class Member> struct Selected {
+    string identity;
+    string label;
+    const Member *declared;
+  };
+  template <class Member>
+  vector<Selected<Member>> select(const string &kind, const optional<vector<Member>> &chosen, const vector<Member> &declared,
+                                  unordered_map<string, Member> &bound) const {
+    vector<Selected<Member>> selected;
+    for (const auto &item : chosen ? *chosen : declared) {
+      const auto action = "Materialize " + kind + " " + item.label;
+      const auto source = find_if(declared.begin(), declared.end(), [&](const Member &value) {
+        return value.key == item.key;
+      });
+      if (source == declared.end())
+        throw invalid_argument(action + ": Pass a Method the Template Declares as a " + kind);
+      if (!item.complete)
+        throw invalid_argument(action + ": Pass the Arguments Its Method Takes, as in .arguments = {2}");
+      if (!runs_as(item, *source))
+        throw invalid_argument(action + ": State How It Runs on the Template's " + kind + ", Not on the Case's");
+      const auto identity = item.identifier ? templates::build_identifier(item.name, item.identifier, bindings->template_id)
+                                            : bindings->identifiers.at(item.key);
+      if (!bound.emplace(identity, item).second)
+        throw invalid_argument(action + ": Give It an identifier No Other " + kind + " of the Case Has, Not " + identity);
+      selected.push_back({identity, item.label, &*source});
+    }
+    return selected;
+  }
+  template <class Member> static bool runs_as(const Member &item, const Member &declared) {
+    if constexpr (requires { item.repeatable; })
+      if (item.repeatable && !declared.repeatable)
+        return false;
+    const auto encode = [](const optional<operations::OperationPolicy> &policy) {
+      return policy ? operations::detail::encode_policy(*policy) : harmos::OperationPolicy{};
+    };
+    return (!item.replay_safe || declared.replay_safe) &&
+           (!item.policy || MessageDifferencer::Equals(encode(item.policy), encode(declared.policy)));
+  }
+};
 } // namespace
 using templates::build_identifier;
 using templates::Declaration;
@@ -514,63 +583,52 @@ void Plugin::suite(Suite suite) {
     }
     const auto state = executions_;
     const auto plugin = plugin_;
-    TestCase test_case;
-    for (auto &step : value.members.steps) {
+    vector<templates::StreamSource> captured;
+    for (const auto &observer : value.members.observers)
+      captured.emplace_back(observer.stream_);
+    captured.insert(captured.end(), value.members.streams.begin(), value.members.streams.end());
+    const auto procedure = make_shared<const Procedure>(Procedure{bindings, plugin, move(value.members.steps), move(value.members.criteria),
+                                                                  stored(*plugin, captured), move(value.materialize)});
+    for (const auto &step : procedure->steps) {
       const auto operation_id = bindings->identifiers.at(step.key);
-      auto *declared = test_case.add_steps();
+      // Declare the Procedure on the Template So Catalogs Show It Before Materialization.
+      auto *declared = definition.add_steps();
       *declared->mutable_metadata() = metadata(operation_id, step.label);
       declared->set_operation(operation_id);
       declared->set_repeatable(step.repeatable);
-      const auto item = operation_id;
       Operation<StepsExecuteRequest, StepsExecuteResponse> operation(
           operation_id, VISIBILITY_PROTECTED,
-          [state, plugin, bindings, id, item, run = step.run](harmos::plugin::Context &transport, StepsExecuteRequest request) {
+          [state, plugin, procedure, id, item = operation_id](harmos::plugin::Context &transport, StepsExecuteRequest request) {
             bool matches = false;
             for (const auto &step : request.test_case().steps())
               matches = matches || (step.metadata().identifier() == request.step() && step.operation() == item);
             if (!matches)
               throw invalid_argument("Execute Step: Supply the Item Bound to This Operation");
-            auto ctx = execution_context(transport, request, id, state, bindings, "Execute Step", request.step(), plugin);
-            run(ctx);
+            auto ctx = execution_context(transport, request, id, state, procedure->bindings, "Execute Step", request.step(), plugin);
+            procedure->rebind(request.test_case()).steps.at(request.step()).run(ctx);
             return StepsExecuteResponse{};
           });
       declare(operation, step.policy, step.replay_safe);
       registrar.add(operation);
     }
-    for (auto &criterion : value.members.criteria) {
+    for (const auto &criterion : procedure->criteria) {
       const auto operation_id = bindings->identifiers.at(criterion.key);
-      auto *declared = test_case.add_criteria();
-      *declared->mutable_metadata() = metadata(operation_id, criterion.label);
-      declared->set_operation(operation_id);
-      const auto item = operation_id;
       Operation<CriteriaEvaluateRequest, CriteriaEvaluateResponse> evaluation(
           operation_id, VISIBILITY_PROTECTED,
-          [state, plugin, bindings, id, item, evaluate = criterion.evaluate](harmos::plugin::Context &transport,
-                                                                             CriteriaEvaluateRequest request) {
+          [state, plugin, procedure, id, item = operation_id](harmos::plugin::Context &transport, CriteriaEvaluateRequest request) {
             bool matches = false;
             for (const auto &criterion : request.test_case().criteria())
               matches = matches || (criterion.metadata().identifier() == request.criterion() && criterion.operation() == item);
             if (!matches)
               throw invalid_argument("Evaluate Criterion: Supply the Item Bound to This Operation");
-            auto ctx = execution_context(transport, request, id, state, bindings, "Evaluate Criterion", request.criterion(), plugin);
+            auto ctx =
+                execution_context(transport, request, id, state, procedure->bindings, "Evaluate Criterion", request.criterion(), plugin);
             CriteriaEvaluateResponse response;
-            response.set_passed(evaluate(ctx));
+            response.set_passed(procedure->rebind(request.test_case()).criteria.at(request.criterion()).evaluate(ctx));
             return response;
           });
       declare(evaluation, criterion.policy, criterion.replay_safe);
       registrar.add(evaluation);
-    }
-    for (const auto &observer : value.members.observers)
-      test_case.add_streams(plugin->names.streams.at(observer.stream_.identifier));
-    for (const auto &source : value.members.streams) {
-      if (source.label.empty()) {
-        test_case.add_streams(source.identifier);
-        continue;
-      }
-      const auto found = plugin->names.streams.find(source.identifier);
-      if (found == plugin->names.streams.end())
-        throw invalid_argument("Capture Stream " + source.label + ": Feed It From an Observer of This Plugin");
-      test_case.add_streams(found->second);
     }
     const auto bind_document = [&](const optional<documents::Document> &document,
                                    payloads::Document &(*target)(payloads::TestCaseTemplate &)) {
@@ -589,8 +647,7 @@ void Plugin::suite(Suite suite) {
     definition.set_materialize(build_identifier("materialize", {}, id));
     registrar.add(Operation<TestCasesMaterializeRequest, TestCasesMaterializeResponse>(
         build_identifier("materialize", {}, id), VISIBILITY_PROTECTED,
-        [id, test_case, bindings, steps = value.members.steps, criteria = value.members.criteria,
-         materialize = move(value.materialize)](harmos::plugin::Context &transport, TestCasesMaterializeRequest request) {
+        [id, procedure](harmos::plugin::Context &transport, TestCasesMaterializeRequest request) {
           try {
             transport.scope();
             throw invalid_argument("Materialize Test Case: Omit the Execution Scope");
@@ -600,23 +657,8 @@ void Plugin::suite(Suite suite) {
           }
           if (request.template_() != id)
             throw invalid_argument("Materialize Test Case: Supply the Bound Template Without an Execution Scope");
-          auto result = test_case;
-          *result.mutable_parameters() = request.parameters();
-          if (materialize) {
-            templates::Case custom(bindings, steps, criteria);
-            *custom.message.mutable_parameters() = request.parameters();
-            *custom.message.mutable_streams() = result.streams();
-            materialize(custom);
-            const auto &resolved = custom.message.parameters();
-            if (resolved.size() != request.parameters().size() || std::any_of(resolved.begin(), resolved.end(), [&](const auto &entry) {
-                  auto original = request.parameters().find(entry.first);
-                  return original == request.parameters().end() || !MessageDifferencer::Equals(entry.second, original->second);
-                }))
-              throw invalid_argument("Materialize Test Case: Preserve the Resolved Parameters");
-            result = move(custom.message);
-          }
           TestCasesMaterializeResponse response;
-          *response.mutable_test_case() = move(result);
+          *response.mutable_test_case() = procedure->bind(request.parameters()).message;
           return response;
         }));
     if (value.initialize || std::any_of(value.parameters.begin(), value.parameters.end(), [](const payloads::Parameter &item) {
@@ -650,8 +692,6 @@ void Plugin::suite(Suite suite) {
           state->close(request.execution());
           return ExecutionsCleanupResponse{};
         }));
-    // Declare the Procedure on the Template So Catalogs Show It Before Materialization.
-    *definition.mutable_steps() = test_case.steps();
     *declaration.add_templates() = move(definition);
   }
   *suites_.add_suites() = move(declaration);

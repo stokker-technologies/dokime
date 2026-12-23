@@ -226,7 +226,7 @@ private:
 
 namespace dokime {
 template <class T> RecordsQuery<T> Execution::records(const std::optional<EvidenceName> &record, const std::string &step) {
-  return RecordsQuery<T>(state_, stored(record ? *record : EvidenceName(T::record())), step);
+  return RecordsQuery<T>(state_, stored(record ? *record : EvidenceName(T::record())), step.empty() ? step : frozen_step(step));
 }
 
 template <class T>

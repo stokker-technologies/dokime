@@ -444,6 +444,10 @@ string Execution::stored(const EvidenceName &name) const {
     throw invalid_argument("Read Evidence: State the Stored Identifier of " + name.identifier + "; No Plugin Ran This Execution");
   return prefix + name.identifier;
 }
+string Execution::frozen_step(const string &step) const {
+  const auto &run = state_->detail.origin().plugin_run();
+  return detail::frozen_step(run.test_case(), run.template_(), step);
+}
 Case::Case(shared_ptr<detail::CaseState> state) : state_(move(state)) {}
 const string &Case::identifier() const {
   return state_->identifier;

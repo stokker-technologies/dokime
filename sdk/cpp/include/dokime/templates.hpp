@@ -14,6 +14,7 @@
 #include "dokime/observers.hpp"
 #include "dokime/templates/context.hpp"
 #include <stdexcept>
+#include <tuple>
 
 /* === Macros === */
 
@@ -36,69 +37,94 @@ namespace dokime::templates {
 ///       void sweep(Context &context);
 ///     };
 class TestTemplate {};
-// Names a Step's Identifier, Policy and Replay Safety; Retries Take Effect Only When It Is Replay Safe.
-struct StepOptions {
+namespace detail {
+/// What a method takes after its context; one that takes nothing more has them all.
+template <class... A> struct Arguments {
+  std::optional<std::tuple<A...>> values;
+  Arguments() {
+    if constexpr (sizeof...(A) == 0)
+      values.emplace();
+  }
+  Arguments(A... values)
+    requires(sizeof...(A) > 0)
+      : values(std::tuple<A...>(std::move(values)...)) {}
+};
+template <class R, class T, class... A> Arguments<std::decay_t<A>...> member_arguments(R (T::*)(Context &, A...));
+template <auto Method> struct Call {
+  using Stated = decltype(member_arguments(Method));
+  Stated arguments;
+  auto operator()(Context &context) const {
+    auto instance = context.instance<decltype(member_owner(Method))>();
+    return std::apply(
+        [&](const auto &...values) {
+          return ((*instance).*Method)(context, values...);
+        },
+        arguments.values.value());
+  }
+};
+} // namespace detail
+// Names a Step's Identifier, Policy and Replay Safety; Retries Take Effect Only When It Is Replay Safe. A Method That Takes More Than Its
+// Context Reads It From `.arguments`, as in `.arguments = {2}`, So Several Steps Share One Method.
+template <class A = detail::Arguments<>> struct StepOptions {
   std::optional<std::string> identifier{};
   std::optional<operations::OperationPolicy> policy{};
   bool replay_safe = false;
   bool repeatable = false;
+  A arguments{};
 };
 struct Step : Declaration {
   std::function<void(Context &)> run;
   std::optional<operations::OperationPolicy> policy{};
   bool replay_safe = false;
   bool repeatable = false;
-  Step(std::string name, std::string label, std::function<void(Context &)> run, StepOptions options = {})
+  // Whether Every Argument Its Method Takes Is Stated.
+  bool complete = true;
+  Step(std::string name, std::string label, std::function<void(Context &)> run, StepOptions<> options = {})
       : Declaration(std::move(name), std::move(label), std::move(options.identifier)), run(std::move(run)),
         policy(std::move(options.policy)), replay_safe(options.replay_safe), repeatable(options.repeatable) {}
-  template <auto Method> static Step method(std::string label, StepOptions options = {}) {
-    Step value(
-        detail::method_name<Method>(), std::move(label),
-        [](Context &context) {
-          auto instance = context.instance<decltype(detail::member_owner(Method))>();
-          ((*instance).*Method)(context);
-        },
-        std::move(options));
+  template <auto Method> static Step method(std::string label, StepOptions<typename detail::Call<Method>::Stated> options = {}) {
+    Step value(detail::method_name<Method>(), std::move(label), detail::Call<Method>{options.arguments},
+               {std::move(options.identifier), std::move(options.policy), options.replay_safe, options.repeatable});
+    value.complete = options.arguments.values.has_value();
     value.key = detail::Member<Method>::key;
     return value;
   }
 };
-// Names a Criterion's Identifier, Policy and Replay Safety.
-struct CriterionOptions {
+// Names a Criterion's Identifier, Policy and Replay Safety. A Method That Takes More Than Its
+// Context Reads It From `.arguments`, as in `.arguments = {2}`, So Several Criteria Share One Method.
+template <class A = detail::Arguments<>> struct CriterionOptions {
   std::optional<std::string> identifier{};
   std::optional<operations::OperationPolicy> policy{};
   bool replay_safe = false;
+  A arguments{};
 };
 struct Criterion : Declaration {
   std::function<bool(Context &)> evaluate;
   std::optional<operations::OperationPolicy> policy{};
   bool replay_safe = false;
-  Criterion(std::string name, std::string label, std::function<bool(Context &)> evaluate, CriterionOptions options = {})
+  // Whether Every Argument Its Method Takes Is Stated.
+  bool complete = true;
+  Criterion(std::string name, std::string label, std::function<bool(Context &)> evaluate, CriterionOptions<> options = {})
       : Declaration(std::move(name), std::move(label), std::move(options.identifier)), evaluate(std::move(evaluate)),
         policy(std::move(options.policy)), replay_safe(options.replay_safe) {}
-  template <auto Method> static Criterion method(std::string label, CriterionOptions options = {}) {
-    Criterion value(
-        detail::method_name<Method>(), std::move(label),
-        [](Context &context) {
-          auto instance = context.instance<decltype(detail::member_owner(Method))>();
-          return ((*instance).*Method)(context);
-        },
-        std::move(options));
+  template <auto Method> static Criterion method(std::string label, CriterionOptions<typename detail::Call<Method>::Stated> options = {}) {
+    Criterion value(detail::method_name<Method>(), std::move(label), detail::Call<Method>{options.arguments},
+                    {std::move(options.identifier), std::move(options.policy), options.replay_safe});
+    value.complete = options.arguments.values.has_value();
     value.key = detail::Member<Method>::key;
     return value;
   }
 };
-class Case {
-public:
-  Case(std::shared_ptr<const detail::Bindings> bindings, const std::vector<Step> &steps, const std::vector<Criterion> &criteria);
-  void step(const Step &step, std::string label, std::optional<std::string> identifier = {});
-  void criterion(const Criterion &criterion, std::string label, std::optional<std::string> identifier = {});
-  TestCase message;
-
-private:
-  std::shared_ptr<const detail::Bindings> bindings_;
-  std::vector<Step> steps_;
-  std::vector<Criterion> criteria_;
+/// What one case runs; a part left out stays as the template declares it. A template that picks it from its parameters returns it
+/// from `materialize`, which runs when the case is created and again when it runs:
+///
+///     Case materialize() {
+///       return {.steps = {{Step::method<&SweepTestTemplate::measure>("Channel 2", {.identifier = "channel_2", .arguments = {2}})}}};
+///     }
+struct Case {
+  std::optional<std::vector<Step>> steps{};
+  std::optional<std::vector<Criterion>> criteria{};
+  std::optional<std::vector<StreamSource>> streams{};
 };
 /// What a template composes, apart from its label.
 struct TemplateOptions {
@@ -121,7 +147,7 @@ struct Template : Declaration {
   std::vector<dokime::detail::payloads::Parameter> parameters;
   std::function<void(Context &)> initialize;
   std::function<void(Context &)> cleanup;
-  std::function<void(Case &)> materialize;
+  std::function<Case(const TestCase &)> materialize;
   Template(std::string name, std::string label = {}, std::optional<std::string> identifier = {})
       : Declaration(std::move(name), std::move(label), std::move(identifier)) {}
   template <class T> static Template from(std::string label = {}, TemplateOptions options = {}) {
@@ -130,13 +156,15 @@ struct Template : Declaration {
     value.type = typeid(T);
     value.members = std::move(options);
     value.parameters = ParametersCodec<typename detail::ParametersOf<T>::Type>::declare();
-    if constexpr (requires(T &instance, Case &test_case) { instance.materialize(test_case); })
-      value.materialize = [](Case &test_case) {
+    if constexpr (requires { &T::materialize; }) {
+      static_assert(requires(T &instance) { Case(instance.materialize()); }, "Declare Template: Return a Case From materialize()");
+      value.materialize = [](const TestCase &test_case) {
         T instance;
         if constexpr (detail::Parameterized<T>)
-          instance.parameters = ParametersCodec<decltype(T::parameters)>::read(test_case.message.parameters(), false);
-        instance.materialize(test_case);
+          instance.parameters = ParametersCodec<decltype(T::parameters)>::read(test_case.parameters(), false);
+        return Case(instance.materialize());
       };
+    }
     if constexpr (requires(T &instance, Context &context) { instance.initialize(context); })
       value.initialize = [](Context &context) {
         context.instance<T>()->initialize(context);

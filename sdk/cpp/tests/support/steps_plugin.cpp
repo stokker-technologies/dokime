@@ -1,0 +1,121 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+/* === Imports === */
+
+// Standard Library Imports
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+// Third Party Imports
+
+// Local Imports
+#include "dokime/plugin.hpp"
+
+using dokime::Plugin;
+using dokime::templates::Case;
+using dokime::templates::Context;
+using dokime::templates::Criterion;
+using dokime::templates::Field;
+using dokime::templates::Parameter;
+using dokime::templates::Record;
+using dokime::templates::Row;
+using dokime::templates::Step;
+using dokime::templates::Template;
+using dokime::templates::TestTemplate;
+using std::string;
+using std::vector;
+
+/* === Macros === */
+
+/* === Constants === */
+
+/* === Types === */
+
+struct Reading : Record<Reading> {
+  std::int64_t channel = 0;
+  static Row definition() {
+    return {.fields = {Field::of<&Reading::channel>("Channel")}};
+  }
+};
+struct ChannelsParameters {
+  string choice = "channels";
+  static vector<Parameter> definition() {
+    return {Parameter::of<&ChannelsParameters::choice>("Choice")};
+  }
+};
+
+/* === Classes === */
+
+class ChannelsTestTemplate : public TestTemplate {
+public:
+  ChannelsParameters parameters;
+
+  Case materialize() {
+    if (parameters.choice == "undeclared")
+      return {.steps = {{Step::method<&ChannelsTestTemplate::other>("Other")}}};
+    if (parameters.choice == "missing")
+      return {.steps = {{Step::method<&ChannelsTestTemplate::measure>("Measure")}}};
+    if (parameters.choice == "repeated")
+      return {.steps = {{channel(2), channel(2)}}};
+    return {.steps = {{channel(2), channel(4)}}};
+  }
+  void measure(Context &context, std::int64_t channel) {
+    context.record(Reading{.channel = channel});
+  }
+  void other(Context &) {}
+  bool read_back(Context &context) {
+    refused(
+        [&] {
+          context.records<Reading, &ChannelsTestTemplate::measure>();
+        },
+        "Select Step measure: Several Steps Run It, So Name One by Its Identifier: channel_2, channel_4");
+    refused(
+        [&] {
+          context.records<Reading>("channel_3");
+        },
+        "Select Step channel_3: Name a Step This Case Runs: channel_2, channel_4");
+    return context.records<Reading>("channel_4").last().channel == 4;
+  }
+  static Template definition() {
+    return Template::from<ChannelsTestTemplate>({}, {.steps = {Step::method<&ChannelsTestTemplate::measure>("Measure")},
+                                                     .criteria = {Criterion::method<&ChannelsTestTemplate::read_back>("Read Back")},
+                                                     .records = {Reading::record()}});
+  }
+
+private:
+  static Step channel(std::int64_t number) {
+    return Step::method<&ChannelsTestTemplate::measure>("Channel " + std::to_string(number),
+                                                        {.identifier = "channel_" + std::to_string(number), .arguments = {number}});
+  }
+  template <class F> static void refused(F read, const string &expected) {
+    try {
+      read();
+    } catch (const std::invalid_argument &error) {
+      if (error.what() == expected)
+        return;
+      throw;
+    }
+    throw std::runtime_error("Read Step: Expected a Refusal");
+  }
+};
+
+/* === Templates === */
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+/* === Entry Point === */
+
+int main() {
+  Plugin plugin("channels", "1.0.0", {.suites = {{"channels.sweep", {ChannelsTestTemplate::definition()}, "Sweep"}}});
+  plugin.serve();
+}
