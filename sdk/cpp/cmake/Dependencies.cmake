@@ -7,5 +7,5 @@ include(FetchContent)
 FetchContent_Declare(harmos
   URL https://github.com/stokker-technologies/harmos/archive/refs/tags/v0.1.42.tar.gz
   URL_HASH SHA256=1e307aa4a2cace2b1f35af14d112fb5dad70b771d1f176cd7b96c2592f4669a3
-  SOURCE_SUBDIR sdk/cpp DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  SOURCE_SUBDIR sdk/cpp DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
 FetchContent_MakeAvailable(harmos)
