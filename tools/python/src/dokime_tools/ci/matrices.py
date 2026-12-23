@@ -253,6 +253,7 @@ TESTS: tuple[dict[str, Any], ...] = (
         "archives": '["target/ci/build-product-python-{profile}-any.tar.zst","target/ci/build-cli-{profile}-{platform}.tar.zst","target/ci/build-tests-{profile}-{platform}.tar.zst"]',
         "language": "rust",
     },
+    # The C# and C++ Comparisons Run by Hand: Building Their Plugins Would Cost Every Test Build About a Minute or More.
     {
         "platform": "unix",
         "runner": "ubuntu-latest",
