@@ -24,6 +24,7 @@
   <a href="https://github.com/stokker-technologies/dokime/releases/latest"><b>Download</b></a> ·
   <a href="#test">Test</a> ·
   <a href="#automate">Automate</a> ·
+  <a href="#assistants">MCP</a> ·
   <a href="#any-language">SDKs</a> ·
   <a href="#install">Install</a> ·
   <a href="https://stokkertechnologies.ch/en/open-source/dokime">Website</a>
@@ -180,6 +181,28 @@ for execution in evidence.executions:
 ```
 
 Inside the ZIP: SQLite, Arrow and your files. Nothing proprietary.
+
+## Assistants
+
+Your AI assistant can run the bench too. The desktop app is an [MCP](https://modelcontextprotocol.io) server:
+
+```json
+{
+  "mcpServers": {
+    "dokime": {
+      "type": "http",
+      "url": "http://127.0.0.1:7338/mcp",
+      "headers": { "Authorization": "Bearer <key>" }
+    }
+  }
+}
+```
+
+**Settings > Assistants > Copy Setup** fills in the key. Then ask:
+
+> Run Thermal Soak at 60, 85 and 105 °C. Which one crossed the limit, and when?
+
+It plans cases, starts runs, answers prompts and reads samples on whichever host the app is connected to. Public plugin operations become tools as well. Secrets, installs, settings and deletions stay with you.
 
 ## Any Language
 
