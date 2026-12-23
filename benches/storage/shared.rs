@@ -68,7 +68,9 @@ impl WorkerOwner for Task {
 pub(super) fn workload(executor: &Runtime) {
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(root.path()).unwrap();
-    let catalog = ObjectCatalog::new().entry(ObjectDefinition::of::<workload::Sample>());
+    let catalog = ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<workload::Sample>()],
+    };
     let mut lease: Option<BackendLease> = None;
     let mut open = || {
         // A Restart Releases The Previous Owner's Lease Before The Store Opens Again.
@@ -89,7 +91,7 @@ pub(super) fn append(executor: &Runtime) {
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(root.path()).unwrap();
     executor.block_on(async {
-        let catalog = ObjectCatalog::new();
+        let catalog = ObjectCatalog::default();
         let clock = Execution::default();
         let (backends, _lease) = Backend::open_with_execution(&store, catalog.clone(), clock.clone()).unwrap();
         let storage = StorageManager::with_catalog_execution(catalog, backends, settings(), clock).unwrap();

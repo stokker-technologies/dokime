@@ -107,7 +107,9 @@ object!(Cycle, "dokime.cycle", ["cycle"], true);
 /* === Public Functions === */
 
 pub fn catalog() -> ObjectCatalog {
-    ObjectCatalog::new().entry(ObjectDefinition::of::<Cycle>())
+    ObjectCatalog {
+        entries: vec![ObjectDefinition::of::<Cycle>()],
+    }
 }
 
 /* === Private Functions === */

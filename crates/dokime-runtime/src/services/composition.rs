@@ -78,8 +78,8 @@ impl Lifecycle for Application {
     type Context = Startup<Self>;
     async fn prepare(settings: Option<ClientSettings>, setup: &mut Setup<Self>) -> result::Result<Self, Self::Error> {
         let settings = settings.ok_or_else(|| Error::Invalid("Compose Host: Supply Operation Settings".into()))?;
-        let registration = dokime_operations::native::registration(&settings).map_err(|source| Error::Invalid(source.to_string()))?;
-        setup.settings().with_registration(registration);
+        let catalog = dokime_operations::native::catalog(&settings).map_err(|source| Error::Invalid(source.to_string()))?;
+        setup.settings().catalog(catalog, Lane::default());
         Ok(Self)
     }
 }

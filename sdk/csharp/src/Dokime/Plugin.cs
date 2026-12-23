@@ -12,7 +12,9 @@ namespace Dokime.Plugins;
 /// <summary>Composed suites served through the exact-revision Harmos SDK.</summary>
 internal sealed partial class Plugin(Dokime.Plugin author, string identifier, string version, params SuiteBinding[] suites)
 {
-  private readonly Harmos.Plugins.Plugin transport = new(identifier, version);
+  private Harmos.Plugins.Plugin? transport;
+  private readonly List<Registration> catalogs = [];
+  private readonly List<Harmos.Plugins.Lane> lanes = [];
   private readonly ConcurrentDictionary<string, Lazy<Task<ExecutionResource>>> resources = new();
   private readonly RecordContracts records = new();
   private readonly Dictionary<string, RecordType> stored = new(StringComparer.Ordinal);
@@ -22,7 +24,6 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
   /// <summary>Host follows whose sampling period ended.</summary>
   internal System.Collections.Concurrent.ConcurrentStack<ulong> Retired { get; } = [];
   private readonly SecretsDeclarations secrets = new();
-  private bool built;
   private readonly Dictionary<System.Type, Dokime.Operations.Settings> settings = new();
   private Dictionary<System.Type, Dokime.Operations.Settings> snapshots = new();
   private readonly object activationGate = new();
@@ -101,17 +102,17 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     return suites;
   }
 
-  internal void Lane(Dokime.Lane lane) => transport.Lane(lane.Native);
+  internal void Lane(Dokime.Lane lane) => lanes.Add(lane.Native);
 
   public Plugin Setting(System.Type type)
   {
-    if (built || !typeof(Dokime.Operations.Settings).IsAssignableFrom(type) || settings.ContainsKey(type))
+    if (transport is not null || !typeof(Dokime.Operations.Settings).IsAssignableFrom(type) || settings.ContainsKey(type))
       throw new ArgumentException("Declare Settings: List Each Settings Class Once Before Building the Plugin");
     var value = (Dokime.Operations.Settings)(Activator.CreateInstance(type)
       ?? throw new ArgumentException("Declare Settings: Supply a Public Default Constructor"));
     settings.Add(type, value);
     // Each Declaration Joins the Library Settings Section, Not a Section of Its Own.
-    transport.Register(registrar =>
+    catalogs.Add(registrar =>
     {
       foreach (var declaration in value.Declarations.Select(setting => setting.ToWire()))
         registrar.Register(declaration.Name, declaration.Default, declaration.Title, declaration.Description, declaration.Minimum,
@@ -126,7 +127,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
 
   public Plugin Secret(Dokime.Operations.Secret secret)
   {
-    if (built)
+    if (transport is not null)
       throw new InvalidOperationException("Declare Secret: Plugin Is Already Built");
     ArgumentException.ThrowIfNullOrWhiteSpace(secret.Identifier);
     if (secrets.Secrets.Any(item => item.Metadata.Identifier == secret.Identifier))
@@ -142,29 +143,23 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
   public Plugin Operation<TRequest, TResponse>(Dokime.Operations.Operation<TRequest, TResponse> operation,
       Func<Dokime.Operations.Context, TRequest, Task<TResponse>> handler)
   {
-    if (built)
+    if (transport is not null)
       throw new InvalidOperationException("Declare Operation: Create the Plugin Before Serving It");
-    transport.Register(registrar => operation.Register(registrar, raw => new Dokime.Operations.Context(author, raw), handler));
-    return this;
-  }
-
-  public Plugin Requires<TRequest, TResponse>(Operation<TRequest, TResponse> operation)
-      where TRequest : IMessage<TRequest>, new() where TResponse : IMessage<TResponse>, new()
-  {
-    transport.Register(registrar => registrar.Register(operation));
+    catalogs.Add(registrar => operation.Register(registrar, raw => new Dokime.Operations.Context(author, raw), handler));
     return this;
   }
 
   /// <summary>Add instrument operations or requirements before serving.</summary>
-  internal Harmos.Plugins.Plugin Build()
+  internal Harmos.Plugins.Plugin Build() => transport ??= new(identifier, version, registrar =>
   {
-    if (built)
-      return transport;
-    transport.FailureMapper(error => author.Failure?.Invoke(error) ?? (error as PromptCancelledException)?.Failure);
-    transport.Register(Register);
-    built = true;
-    return transport;
-  }
+    foreach (var catalog in catalogs)
+      catalog(registrar);
+    Register(registrar);
+  })
+  {
+    Lanes = lanes,
+    FailureMapper = error => author.Failure?.Invoke(error) ?? (error as PromptCancelledException)?.Failure
+  };
 
   private void Register(Registrar registrar)
   {
@@ -182,7 +177,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
           && field.GetValue(null) is Dokime.Operations.IOperationReference reference)
           reference.Declare(registrar);
     foreach (var operation in System.Enum.GetValues<HostOperation>())
-      this.Requires(operation);
+      registrar.Register(operation);
     // Name Every Stream and Record First, So Any Document May Read What Another Template Declares.
     foreach (var template in Suites.SelectMany(suite => suite.Templates))
       Register(registrar, template);

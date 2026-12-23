@@ -257,8 +257,7 @@ public:
   Executions executions() const;
   Cycle cycle(const std::string &label, std::optional<std::string> request_id = {});
   template <class Q, class R> operations::BoundOperation<Q, R> operation(const operations::OperationValue<Q, R> &value) {
-    harmos::plugin::Plugin description("contract", "0.0.0");
-    description.add([&value](harmos::plugin::Registrar &registrar) {
+    const harmos::plugin::Plugin description("contract", "0.0.0", [&value](harmos::plugin::Registrar &registrar) {
       registrar.add(value.native({}));
     });
     const auto contract = description.declarations().operations(0);

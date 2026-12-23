@@ -93,7 +93,7 @@ pub trait SyncTables: Send + Sync + 'static {
 
 impl SyncStore {
     /// Register the Store's Operations, Callable Only by the Host, and Declare Them for Sync.
-    pub(crate) fn register(self, plugin_id: &str, shared: Executions, mut inner: plugin::Plugin) -> Result<plugin::Plugin> {
+    pub(crate) fn register(self, plugin_id: &str, shared: Executions, registrar: &mut plugin::Registrar<'_>) -> Result<()> {
         let action = |name: &str| authoring::plugin_member(plugin_id, &format!("sync.{name}"));
         let transport = SyncTransport {
             metadata: Some(Metadata {
@@ -110,95 +110,78 @@ impl SyncStore {
         };
         let files = self.files;
         let (store, executions, identifier) = (files.clone(), shared.clone(), transport.write.clone());
-        inner = inner.register(|registrar| {
-            registrar.register(operation::wire(
-                identifier,
-                Visibility::Protected,
-                async move |transport: &plugin::Context, Wire(request): Wire<SyncWriteRequest>| {
-                    store
-                        .write(
-                            &operations::Context::invocation(transport, &executions)?,
-                            &request.path,
-                            request.offset,
-                            request.data,
-                            request.finish,
-                        )
-                        .await?;
-                    Ok(Wire(SyncWriteResponse {}))
-                },
-            ))
-        })?;
+        registrar.register(operation::wire(
+            identifier,
+            Visibility::Protected,
+            async move |transport: &plugin::Context, Wire(request): Wire<SyncWriteRequest>| {
+                store
+                    .write(
+                        &operations::Context::invocation(transport, &executions)?,
+                        &request.path,
+                        request.offset,
+                        request.data,
+                        request.finish,
+                    )
+                    .await?;
+                Ok(Wire(SyncWriteResponse {}))
+            },
+        ))?;
         let (store, executions, identifier) = (files.clone(), shared.clone(), transport.read.clone());
-        inner = inner.register(|registrar| {
-            registrar.register(operation::wire(
-                identifier,
-                Visibility::Protected,
-                async move |transport: &plugin::Context, Wire(request): Wire<SyncReadRequest>| {
-                    Ok(Wire(SyncReadResponse {
-                        data: store
-                            .read(
-                                &operations::Context::invocation(transport, &executions)?,
-                                &request.path,
-                                request.offset,
-                                request.max_bytes,
-                            )
-                            .await?,
-                    }))
-                },
-            ))
-        })?;
+        registrar.register(operation::wire(
+            identifier,
+            Visibility::Protected,
+            async move |transport: &plugin::Context, Wire(request): Wire<SyncReadRequest>| {
+                Ok(Wire(SyncReadResponse {
+                    data: store
+                        .read(&operations::Context::invocation(transport, &executions)?, &request.path, request.offset, request.max_bytes)
+                        .await?,
+                }))
+            },
+        ))?;
         let (store, executions, identifier) = (files.clone(), shared.clone(), transport.list.clone());
-        inner = inner.register(|registrar| {
-            registrar.register(operation::wire(
-                identifier,
-                Visibility::Protected,
-                async move |transport: &plugin::Context, Wire(request): Wire<SyncListRequest>| {
-                    let page =
-                        store.list(&operations::Context::invocation(transport, &executions)?, &request.prefix, &request.page_token).await?;
-                    Ok(Wire(SyncListResponse {
-                        files: page.files,
-                        next_page_token: page.next_page_token,
-                    }))
-                },
-            ))
-        })?;
+        registrar.register(operation::wire(
+            identifier,
+            Visibility::Protected,
+            async move |transport: &plugin::Context, Wire(request): Wire<SyncListRequest>| {
+                let page =
+                    store.list(&operations::Context::invocation(transport, &executions)?, &request.prefix, &request.page_token).await?;
+                Ok(Wire(SyncListResponse {
+                    files: page.files,
+                    next_page_token: page.next_page_token,
+                }))
+            },
+        ))?;
         let (store, executions, identifier) = (files.clone(), shared.clone(), transport.rename.clone());
-        inner = inner.register(|registrar| {
-            registrar.register(operation::wire(
-                identifier,
-                Visibility::Protected,
-                async move |transport: &plugin::Context, Wire(request): Wire<SyncRenameRequest>| {
-                    store.rename(&operations::Context::invocation(transport, &executions)?, &request.from, &request.to).await?;
-                    Ok(Wire(SyncRenameResponse {}))
-                },
-            ))
-        })?;
+        registrar.register(operation::wire(
+            identifier,
+            Visibility::Protected,
+            async move |transport: &plugin::Context, Wire(request): Wire<SyncRenameRequest>| {
+                store.rename(&operations::Context::invocation(transport, &executions)?, &request.from, &request.to).await?;
+                Ok(Wire(SyncRenameResponse {}))
+            },
+        ))?;
         if let Some(tables) = self.tables {
             let (executions, identifier) = (shared.clone(), transport.publish.clone());
-            inner = inner.register(|registrar| {
-                registrar.register(operation::wire(
-                    identifier,
-                    Visibility::Protected,
-                    async move |transport: &plugin::Context, Wire(request): Wire<SyncPublishRequest>| {
-                        let context = operations::Context::invocation(transport, &executions)?;
-                        let kept = tables.publish(&context, &request.table, &request.keys, request.data, &request.name).await?;
-                        Ok(Wire(SyncPublishResponse { off: !kept }))
-                    },
-                ))
-            })?;
-        }
-        let (store, executions, identifier) = (files, shared, transport.delete.clone());
-        inner = inner.register(|registrar| {
             registrar.register(operation::wire(
                 identifier,
                 Visibility::Protected,
-                async move |transport: &plugin::Context, Wire(request): Wire<SyncDeleteRequest>| {
-                    store.delete(&operations::Context::invocation(transport, &executions)?, &request.path).await?;
-                    Ok(Wire(SyncDeleteResponse {}))
+                async move |transport: &plugin::Context, Wire(request): Wire<SyncPublishRequest>| {
+                    let context = operations::Context::invocation(transport, &executions)?;
+                    let kept = tables.publish(&context, &request.table, &request.keys, request.data, &request.name).await?;
+                    Ok(Wire(SyncPublishResponse { off: !kept }))
                 },
-            ))
-        })?;
-        inner.register(|registrar| registrar.register(plugin::Contribution(Wire(transport))))
+            ))?;
+        }
+        let (store, executions, identifier) = (files, shared, transport.delete.clone());
+        registrar.register(operation::wire(
+            identifier,
+            Visibility::Protected,
+            async move |transport: &plugin::Context, Wire(request): Wire<SyncDeleteRequest>| {
+                store.delete(&operations::Context::invocation(transport, &executions)?, &request.path).await?;
+                Ok(Wire(SyncDeleteResponse {}))
+            },
+        ))?;
+        registrar.register(plugin::Contribution(Wire(transport)))
     }
 }
 

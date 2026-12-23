@@ -102,7 +102,7 @@ impl ParameterType for File {
 
 /* === Public Functions === */
 
-pub(crate) fn register(inner: plugin::Plugin, identifier: &str, suites: &mut [Suite]) -> Result<plugin::Plugin> {
+pub(crate) fn register(registrar: &mut plugin::Registrar<'_>, identifier: &str, suites: &mut [Suite]) -> Result<()> {
     let mut assets = HashMap::new();
     for parameter in suites.iter_mut().flat_map(|s| &mut s.templates).flat_map(|t| &mut t.parameters) {
         if parameter.r#type != ValueType::File as i32 {
@@ -120,7 +120,7 @@ pub(crate) fn register(inner: plugin::Plugin, identifier: &str, suites: &mut [Su
         *input = value;
     }
     if assets.is_empty() {
-        return Ok(inner);
+        return Ok(());
     }
     let contribution = crate::wire::model::FilesContribution {
         read: authoring::plugin_member(identifier, "inputs.read"),
@@ -137,7 +137,8 @@ pub(crate) fn register(inner: plugin::Plugin, identifier: &str, suites: &mut [Su
             Ok(Wire(FilesReadResponse { data }))
         },
     );
-    inner.register(|r| r.register(read))?.register(|r| r.register(plugin::Contribution(Wire(contribution))))
+    registrar.register(read)?;
+    registrar.register(plugin::Contribution(Wire(contribution)))
 }
 
 pub(crate) async fn prepare(context: &Context) -> Result<()> {

@@ -177,12 +177,14 @@ impl StoredObject for Command {
 /* === Public Functions === */
 
 pub fn catalog() -> ObjectCatalog {
-    ObjectCatalog::new()
-        .entry(ObjectDefinition::of::<Administration>())
-        .entry(ObjectDefinition::of::<Case>())
-        .entry(ObjectDefinition::of::<Plan>())
-        .entry(ObjectDefinition::of::<Command>())
-        .extend(shapes::catalog())
+    let mut catalog = shapes::catalog();
+    catalog.entries.extend([
+        ObjectDefinition::of::<Administration>(),
+        ObjectDefinition::of::<Case>(),
+        ObjectDefinition::of::<Plan>(),
+        ObjectDefinition::of::<Command>(),
+    ]);
+    catalog
 }
 
 /* === Private Functions === */

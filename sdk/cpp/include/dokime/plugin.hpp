@@ -173,13 +173,13 @@ private:
              .second)
       throw std::invalid_argument("Declare Settings: List Each Class Once");
     const T defaults;
-    native_.add([declarations = defaults.declarations()](harmos::plugin::Registrar &registrar) {
+    catalogs_.push_back([declarations = defaults.declarations()](harmos::plugin::Registrar &registrar) {
       for (const auto &declaration : declarations)
         registrar.add(declaration);
     });
   }
   template <class Q, class R> void operation(const operations::OperationValue<Q, R> &operation) {
-    Registrar registrar(native_);
+    Registrar registrar(catalogs_);
     registrar.add(operation.native(plugin_));
   }
   friend class Plugins;
@@ -193,7 +193,7 @@ private:
   // Declares a Stream No Observer Feeds, Which the Steps of the Templates Listing It Write.
   void write(const templates::AnyStream &stream);
   std::string member(const std::string &local) const;
-  Plugin &context_operations();
+  void context_operations();
   Metadata metadata_;
   std::string version_;
   std::shared_ptr<detail::PluginState> plugin_;
@@ -204,7 +204,8 @@ private:
                                               std::shared_ptr<const templates::detail::Bindings> bindings, const std::string &action,
                                               std::string item, std::shared_ptr<detail::PluginState> plugin);
   harmos::plugin::Plugin compose() const;
-  harmos::plugin::Plugin native_;
+  std::vector<std::function<void(harmos::plugin::Registrar &)>> catalogs_;
+  harmos::plugin::PluginOptions options_;
   detail::payloads::Suites suites_;
   detail::payloads::RecordContracts records_;
   detail::payloads::StreamContracts streams_;

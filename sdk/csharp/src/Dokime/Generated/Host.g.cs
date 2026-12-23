@@ -11,14 +11,6 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 namespace Dokime.Plugins;
-internal sealed partial class Plugin
-{
-  internal Plugin RequiresLibrary(Harmos.Plugins.HostOperation operation)
-  {
-    transport.Register(ctx => ctx.Register(operation));
-    return this;
-  }
-}
 internal enum HostOperation
 {
   BackendEnvironment,
@@ -108,56 +100,59 @@ internal static class HostContracts
 }
 internal static class HostRequirements
 {
-  public static Plugin Requires(this Plugin plugin, HostOperation operation) => operation switch
+  public static void Register(this Registrar ctx, HostOperation operation)
   {
-    HostOperation.BackendEnvironment => plugin.Requires(HostContracts.BackendEnvironment),
-    HostOperation.ContentArtifactsCreate => plugin.Requires(HostContracts.ContentArtifactsCreate),
-    HostOperation.DocumentsAppendParts => plugin.Requires(HostContracts.DocumentsAppendParts),
-    HostOperation.EvidenceNotesCreate => plugin.Requires(HostContracts.EvidenceNotesCreate),
-    HostOperation.EvidenceLogsAppend => plugin.Requires(HostContracts.EvidenceLogsAppend),
-    HostOperation.EvidenceRecordsList => plugin.Requires(HostContracts.EvidenceRecordsList),
-    HostOperation.EvidenceRecordsAppend => plugin.Requires(HostContracts.EvidenceRecordsAppend),
-    HostOperation.EvidenceSamplesAppend => plugin.Requires(HostContracts.EvidenceSamplesAppend),
-    HostOperation.EvidenceSamplesCount => plugin.Requires(HostContracts.EvidenceSamplesCount),
-    HostOperation.EvidenceTraceabilityGet => plugin.Requires(HostContracts.EvidenceTraceabilityGet),
-    HostOperation.EvidenceTraceabilitySet => plugin.Requires(HostContracts.EvidenceTraceabilitySet),
-    HostOperation.EvidenceStatistics => plugin.Requires(HostContracts.EvidenceStatistics),
-    HostOperation.ExecutionsProgressGet => plugin.Requires(HostContracts.ExecutionsProgressGet),
-    HostOperation.ExecutionsProgressSet => plugin.Requires(HostContracts.ExecutionsProgressSet),
-    HostOperation.FilesCapturesCopy => plugin.Requires(HostContracts.FilesCapturesCopy),
-    HostOperation.FilesCapturesStream => plugin.Requires(HostContracts.FilesCapturesStream),
-    HostOperation.FilesCapturesMirror => plugin.Requires(HostContracts.FilesCapturesMirror),
-    HostOperation.FilesCapturesStop => plugin.Requires(HostContracts.FilesCapturesStop),
-    HostOperation.FilesFollowsOpen => plugin.Requires(HostContracts.FilesFollowsOpen),
-    HostOperation.FilesFollowsRead => plugin.Requires(HostContracts.FilesFollowsRead),
-    HostOperation.FilesFollowsClose => plugin.Requires(HostContracts.FilesFollowsClose),
-    HostOperation.FilesUploadsCreate => plugin.Requires(HostContracts.FilesUploadsCreate),
-    HostOperation.FilesUploadsGet => plugin.Requires(HostContracts.FilesUploadsGet),
-    HostOperation.FilesUploadsResume => plugin.Requires(HostContracts.FilesUploadsResume),
-    HostOperation.FilesUploadsAppend => plugin.Requires(HostContracts.FilesUploadsAppend),
-    HostOperation.FilesUploadsPublish => plugin.Requires(HostContracts.FilesUploadsPublish),
-    HostOperation.FilesUploadsDelete => plugin.Requires(HostContracts.FilesUploadsDelete),
-    HostOperation.FilesGet => plugin.Requires(HostContracts.FilesGet),
-    HostOperation.FilesRead => plugin.Requires(HostContracts.FilesRead),
-    HostOperation.FilesWatch => plugin.Requires(HostContracts.FilesWatch),
-    HostOperation.FilesDelete => plugin.Requires(HostContracts.FilesDelete),
-    HostOperation.PromptsCreate => plugin.Requires(HostContracts.PromptsCreate),
-    HostOperation.SecretsGet => plugin.Requires(HostContracts.SecretsGet),
-    HostOperation.SecretsSet => plugin.Requires(HostContracts.SecretsSet),
-    HostOperation.SecretsDelete => plugin.Requires(HostContracts.SecretsDelete),
-    HostOperation.InvocationsGet => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.InvocationsGet),
-    HostOperation.InvocationsCancel => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.InvocationsCancel),
-    HostOperation.InvocationsWatch => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.InvocationsWatch),
-    HostOperation.OperationsList => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.OperationsList),
-    HostOperation.OperationsGet => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.OperationsGet),
-    HostOperation.PluginsSettingsList => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.PluginsSettingsList),
-    HostOperation.PluginsStateGet => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.PluginsStateGet),
-    HostOperation.PluginsStatePut => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.PluginsStatePut),
-    HostOperation.SubscriptionsSubscribe => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.SubscriptionsSubscribe),
-    HostOperation.TimeGet => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.TimeGet),
-    HostOperation.TimeSleep => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.TimeSleep),
-    _ => throw new ArgumentOutOfRangeException(nameof(operation), "Declare Host Requirement: Unknown Operation")
-  };
+    switch (operation)
+    {
+      case HostOperation.BackendEnvironment: ctx.Register(HostContracts.BackendEnvironment); break;
+      case HostOperation.ContentArtifactsCreate: ctx.Register(HostContracts.ContentArtifactsCreate); break;
+      case HostOperation.DocumentsAppendParts: ctx.Register(HostContracts.DocumentsAppendParts); break;
+      case HostOperation.EvidenceNotesCreate: ctx.Register(HostContracts.EvidenceNotesCreate); break;
+      case HostOperation.EvidenceLogsAppend: ctx.Register(HostContracts.EvidenceLogsAppend); break;
+      case HostOperation.EvidenceRecordsList: ctx.Register(HostContracts.EvidenceRecordsList); break;
+      case HostOperation.EvidenceRecordsAppend: ctx.Register(HostContracts.EvidenceRecordsAppend); break;
+      case HostOperation.EvidenceSamplesAppend: ctx.Register(HostContracts.EvidenceSamplesAppend); break;
+      case HostOperation.EvidenceSamplesCount: ctx.Register(HostContracts.EvidenceSamplesCount); break;
+      case HostOperation.EvidenceTraceabilityGet: ctx.Register(HostContracts.EvidenceTraceabilityGet); break;
+      case HostOperation.EvidenceTraceabilitySet: ctx.Register(HostContracts.EvidenceTraceabilitySet); break;
+      case HostOperation.EvidenceStatistics: ctx.Register(HostContracts.EvidenceStatistics); break;
+      case HostOperation.ExecutionsProgressGet: ctx.Register(HostContracts.ExecutionsProgressGet); break;
+      case HostOperation.ExecutionsProgressSet: ctx.Register(HostContracts.ExecutionsProgressSet); break;
+      case HostOperation.FilesCapturesCopy: ctx.Register(HostContracts.FilesCapturesCopy); break;
+      case HostOperation.FilesCapturesStream: ctx.Register(HostContracts.FilesCapturesStream); break;
+      case HostOperation.FilesCapturesMirror: ctx.Register(HostContracts.FilesCapturesMirror); break;
+      case HostOperation.FilesCapturesStop: ctx.Register(HostContracts.FilesCapturesStop); break;
+      case HostOperation.FilesFollowsOpen: ctx.Register(HostContracts.FilesFollowsOpen); break;
+      case HostOperation.FilesFollowsRead: ctx.Register(HostContracts.FilesFollowsRead); break;
+      case HostOperation.FilesFollowsClose: ctx.Register(HostContracts.FilesFollowsClose); break;
+      case HostOperation.FilesUploadsCreate: ctx.Register(HostContracts.FilesUploadsCreate); break;
+      case HostOperation.FilesUploadsGet: ctx.Register(HostContracts.FilesUploadsGet); break;
+      case HostOperation.FilesUploadsResume: ctx.Register(HostContracts.FilesUploadsResume); break;
+      case HostOperation.FilesUploadsAppend: ctx.Register(HostContracts.FilesUploadsAppend); break;
+      case HostOperation.FilesUploadsPublish: ctx.Register(HostContracts.FilesUploadsPublish); break;
+      case HostOperation.FilesUploadsDelete: ctx.Register(HostContracts.FilesUploadsDelete); break;
+      case HostOperation.FilesGet: ctx.Register(HostContracts.FilesGet); break;
+      case HostOperation.FilesRead: ctx.Register(HostContracts.FilesRead); break;
+      case HostOperation.FilesWatch: ctx.Register(HostContracts.FilesWatch); break;
+      case HostOperation.FilesDelete: ctx.Register(HostContracts.FilesDelete); break;
+      case HostOperation.PromptsCreate: ctx.Register(HostContracts.PromptsCreate); break;
+      case HostOperation.SecretsGet: ctx.Register(HostContracts.SecretsGet); break;
+      case HostOperation.SecretsSet: ctx.Register(HostContracts.SecretsSet); break;
+      case HostOperation.SecretsDelete: ctx.Register(HostContracts.SecretsDelete); break;
+      case HostOperation.InvocationsGet: ctx.Register(Harmos.Plugins.HostOperation.InvocationsGet); break;
+      case HostOperation.InvocationsCancel: ctx.Register(Harmos.Plugins.HostOperation.InvocationsCancel); break;
+      case HostOperation.InvocationsWatch: ctx.Register(Harmos.Plugins.HostOperation.InvocationsWatch); break;
+      case HostOperation.OperationsList: ctx.Register(Harmos.Plugins.HostOperation.OperationsList); break;
+      case HostOperation.OperationsGet: ctx.Register(Harmos.Plugins.HostOperation.OperationsGet); break;
+      case HostOperation.PluginsSettingsList: ctx.Register(Harmos.Plugins.HostOperation.PluginsSettingsList); break;
+      case HostOperation.PluginsStateGet: ctx.Register(Harmos.Plugins.HostOperation.PluginsStateGet); break;
+      case HostOperation.PluginsStatePut: ctx.Register(Harmos.Plugins.HostOperation.PluginsStatePut); break;
+      case HostOperation.SubscriptionsSubscribe: ctx.Register(Harmos.Plugins.HostOperation.SubscriptionsSubscribe); break;
+      case HostOperation.TimeGet: ctx.Register(Harmos.Plugins.HostOperation.TimeGet); break;
+      case HostOperation.TimeSleep: ctx.Register(Harmos.Plugins.HostOperation.TimeSleep); break;
+      default: throw new ArgumentOutOfRangeException(nameof(operation), "Declare Host Requirement: Unknown Operation");
+    }
+  }
 }
 internal sealed class HostRoot(Context context)
 {

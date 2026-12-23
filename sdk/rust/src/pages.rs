@@ -92,7 +92,7 @@ impl PageSection {
 }
 
 impl Page {
-    pub(crate) fn register(self, plugin_id: &str, shared: Executions, mut inner: plugin::Plugin) -> Result<plugin::Plugin> {
+    pub(crate) fn register(self, plugin_id: &str, shared: Executions, registrar: &mut plugin::Registrar<'_>) -> Result<()> {
         let mut page = PluginPage::default();
         for (index, section) in self.sections.into_iter().enumerate() {
             let mut declared = PluginPageSection {
@@ -109,15 +109,13 @@ impl Page {
             if let Some(status) = section.status {
                 declared.status = authoring::plugin_member(plugin_id, &format!("page.{index}.status"));
                 let (executions, identifier) = (shared.clone(), declared.status.clone());
-                inner = inner.register(|registrar| {
-                    registrar.register(operation::wire(
-                        identifier,
-                        Visibility::Protected,
-                        async move |transport: &plugin::Context, Wire(_): Wire<PluginStatusRequest>| {
-                            Ok(Wire(status.status(&operations::Context::invocation(transport, &executions)?).await?))
-                        },
-                    ))
-                })?;
+                registrar.register(operation::wire(
+                    identifier,
+                    Visibility::Protected,
+                    async move |transport: &plugin::Context, Wire(_): Wire<PluginStatusRequest>| {
+                        Ok(Wire(status.status(&operations::Context::invocation(transport, &executions)?).await?))
+                    },
+                ))?;
             }
             for (number, action) in section.actions.into_iter().enumerate() {
                 let identifier = authoring::plugin_member(plugin_id, &format!("page.{index}.action.{number}"));
@@ -131,19 +129,17 @@ impl Page {
                     operation: identifier.clone(),
                 });
                 let (run, executions) = (action.run, shared.clone());
-                inner = inner.register(|registrar| {
-                    registrar.register(operation::wire(
-                        identifier,
-                        Visibility::Protected,
-                        async move |transport: &plugin::Context, Wire(_): Wire<PluginActionRequest>| {
-                            Ok(Wire(run.act(&operations::Context::invocation(transport, &executions)?).await?))
-                        },
-                    ))
-                })?;
+                registrar.register(operation::wire(
+                    identifier,
+                    Visibility::Protected,
+                    async move |transport: &plugin::Context, Wire(_): Wire<PluginActionRequest>| {
+                        Ok(Wire(run.act(&operations::Context::invocation(transport, &executions)?).await?))
+                    },
+                ))?;
             }
             page.sections.push(declared);
         }
-        inner.register(|registrar| registrar.register(plugin::Contribution(Wire(page))))
+        registrar.register(plugin::Contribution(Wire(page)))
     }
 }
 

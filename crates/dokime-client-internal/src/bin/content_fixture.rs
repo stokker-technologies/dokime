@@ -21,7 +21,7 @@ use std::net::TcpStream;
 use std::{collections::HashMap, env, fmt, result};
 
 // Third Party Imports
-use harmos::plugin::{Context, Contribution, Dependency, Operation, Plugin};
+use harmos::plugin::{Context, Contribution, Dependency, Operation, Plugin, Registrar};
 use harmos::{Error, Message, OperationRequest, Result, Visibility};
 use harmos_protocol::{model::FileMetadata, schema};
 use prost::{
@@ -132,7 +132,7 @@ fn main() -> Result<()> {
     }
 
     // Declare Three Protocol Fixtures Without an Authoring SDK.
-    let mut plugin = Plugin::new("content", "1.0.0").register(|registrar| {
+    let register = |registrar: &mut Registrar<'_>| {
         registrar.register(Dependency::<Wire<TraceabilityGetRequest>>::new())?;
         registrar.register(Dependency::<Wire<TraceabilitySetRequest>>::new())?;
         registrar.register(Dependency::<Wire<UploadsCreateRequest>>::new())?;
@@ -144,57 +144,55 @@ fn main() -> Result<()> {
         registrar.register(Dependency::<Wire<ProgressGetRequest>>::new())?;
         registrar.register(Dependency::<Wire<ProgressSetRequest>>::new())?;
         registrar.register(Dependency::<Wire<PromptsCreateRequest>>::new())?;
-        Ok(())
-    })?;
-    let mut templates = Vec::new();
-    for (name, label, step_label) in [
-        ("capture", "Capture Content", "Capture"),
-        ("progress", "Observe Progress", "Progress"),
-        ("traceability", "Observe Traceability", "Traceability"),
-    ] {
-        let identifier = format!("content.{name}");
-        let operation = format!("{identifier}.{name}");
-        let step = Step {
-            metadata: Some(Metadata {
-                identifier: operation.clone(),
-                label: step_label.into(),
+        let mut templates = Vec::new();
+        for (name, label, step_label) in [
+            ("capture", "Capture Content", "Capture"),
+            ("progress", "Observe Progress", "Progress"),
+            ("traceability", "Observe Traceability", "Traceability"),
+        ] {
+            let identifier = format!("content.{name}");
+            let operation = format!("{identifier}.{name}");
+            let step = Step {
+                metadata: Some(Metadata {
+                    identifier: operation.clone(),
+                    label: step_label.into(),
+                    ..Default::default()
+                }),
+                operation: operation.clone(),
                 ..Default::default()
-            }),
-            operation: operation.clone(),
-            ..Default::default()
-        };
-        let materialize = format!("{identifier}.materialize");
-        let metadata = Metadata {
-            identifier: identifier.clone(),
-            label: label.into(),
-            ..Default::default()
-        };
-        let case = TestCase {
-            steps: vec![step.clone()],
-            ..Default::default()
-        };
-        templates.push(TestCaseTemplate {
-            metadata: Some(metadata),
-            materialize: materialize.clone(),
-            steps: vec![step],
-            ..Default::default()
-        });
-        plugin = plugin.register(|registrar| {
-            registrar.register(
-                Operation::new(materialize, async move |ctx: &Context, Wire(request): Wire<TestCasesMaterializeRequest>| {
+            };
+            let materialize = format!("{identifier}.materialize");
+            let metadata = Metadata {
+                identifier: identifier.clone(),
+                label: label.into(),
+                ..Default::default()
+            };
+            let case = TestCase {
+                steps: vec![step.clone()],
+                ..Default::default()
+            };
+            templates.push(TestCaseTemplate {
+                metadata: Some(metadata),
+                materialize: materialize.clone(),
+                steps: vec![step],
+                ..Default::default()
+            });
+            registrar.register(Operation::new(
+                materialize,
+                Visibility::Protected,
+                async move |ctx: &Context, Wire(request): Wire<TestCasesMaterializeRequest>| {
                     if ctx.scope().is_ok() || request.template != identifier {
                         return Err(Error::Invalid("Materialize Fixture: Supply Its Template Without an Execution Scope".into()));
                     }
                     let mut case = case.clone();
                     case.parameters = request.parameters;
                     Ok(Wire(TestCasesMaterializeResponse { test_case: Some(case) }))
-                })
-                .visibility(Visibility::Protected),
-            )
-        })?;
-        plugin = plugin.register(|registrar| {
-            registrar.register(
-                Operation::new(operation.clone(), async move |ctx: &Context, Wire(request): Wire<StepsExecuteRequest>| {
+                },
+            ))?;
+            registrar.register(Operation::new(
+                operation.clone(),
+                Visibility::Protected,
+                async move |ctx: &Context, Wire(request): Wire<StepsExecuteRequest>| {
                     if ctx.scope()? != request.execution || request.step != operation {
                         return Err(Error::Invalid("Execute Fixture: Supply Its Step and Bound Execution Scope".into()));
                     }
@@ -205,12 +203,9 @@ fn main() -> Result<()> {
                         _ => unreachable!(),
                     }
                     Ok(Wire(StepsExecuteResponse {}))
-                })
-                .visibility(Visibility::Protected),
-            )
-        })?;
-    }
-    plugin = plugin.register(|registrar| {
+                },
+            ))?;
+        }
         let metadata = Metadata::new("content", "Content");
         registrar.register(Contribution(Wire(metadata.clone())))?;
         registrar.register(Contribution(Wire(Suites {
@@ -220,8 +215,11 @@ fn main() -> Result<()> {
                 ..Default::default()
             }],
         })))
-    })?;
-    let plugin = if env::args().any(|argument| argument == "--remote") { plugin.remote() } else { plugin };
+    };
+    let plugin = Plugin {
+        remote: env::args().any(|argument| argument == "--remote"),
+        ..Plugin::new("content", "1.0.0", register)?
+    };
     plugin.run()
 }
 

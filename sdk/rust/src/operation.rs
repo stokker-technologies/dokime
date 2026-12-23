@@ -97,16 +97,14 @@ impl Operation {
         }
     }
     pub(crate) fn registration(self) -> Result<Registration> {
-        Ok(Box::new(move |plugin, executions, _| {
-            let mut operation = (self.handler.0)(executions);
-            if !self.description.is_empty() {
-                operation = operation.description(self.description);
-            }
-            if let Some(lane) = &self.lane {
-                operation = operation.lane(lane);
-            }
-            operation = declared(operation, self.policy, self.replay_safe);
-            plugin.register(|registrar| registrar.register(operation))
+        Ok(Box::new(move |registrar, executions, _| {
+            registrar.register(plugin::Operation {
+                description: self.description,
+                lane: self.lane,
+                policy: self.policy.map(Into::into),
+                replay_safe: self.replay_safe,
+                ..(self.handler.0)(executions)
+            })
         }))
     }
 }
@@ -179,17 +177,7 @@ where
     R: Message,
     H: for<'a> AsyncFn(&'a plugin::Context, Q) -> Result<R> + Send + Sync + 'static,
 {
-    plugin::Operation::new(identifier, async move |context: &plugin::Context, request| handler(context, request).await)
-        .visibility(visibility)
-}
-
-// Apply an Author's Declared Policy and Replay Safety; the Host Validates Both When the Plugin Registers.
-pub(crate) fn declared(operation: plugin::Operation, policy: Option<OperationPolicy>, replay_safe: bool) -> plugin::Operation {
-    let operation = if replay_safe { operation.replay_safe() } else { operation };
-    match policy {
-        Some(policy) => operation.policy(policy.into()),
-        None => operation,
-    }
+    plugin::Operation::new(identifier, visibility, async move |context: &plugin::Context, request| handler(context, request).await)
 }
 
 /* === Private Functions === */

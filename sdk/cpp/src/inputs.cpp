@@ -156,7 +156,7 @@ string detail::media_type(const fs::path &path) {
   return "application/octet-stream";
 }
 
-void detail::register_inputs(Registrar &registrar, const string &identifier, payloads::Suites &suites) {
+void detail::register_inputs(harmos::plugin::Registrar &registrar, const string &identifier, payloads::Suites &suites) {
   std::map<string, fs::path> assets;
   for (auto &suite : *suites.mutable_suites())
     for (auto &item : *suite.mutable_templates())

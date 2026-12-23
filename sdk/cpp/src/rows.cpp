@@ -45,7 +45,7 @@ void list_every_member(const string &name, size_t members, size_t listed) {
                            " and Lists " + std::to_string(listed));
 }
 
-RowShape::RowShape(string type, Row declaration, size_t members, void (*declare)(harmos::plugin::Plugin &))
+RowShape::RowShape(string type, Row declaration, size_t members, void (*declare)(harmos::plugin::Registrar &))
     : name(move(type)), label(declaration.label.empty() ? build_label(name) : move(declaration.label)),
       identifier(build_identifier(name, move(declaration.identifier))), fields_(move(declaration.fields)), declare_(declare) {
   FileDescriptorProto file;
@@ -129,8 +129,8 @@ void RowShape::contracts(google::protobuf::RepeatedPtrField<dokime::detail::payl
     *target.Add() = field.contract_;
 }
 
-void RowShape::declare(harmos::plugin::Plugin &plugin) const {
-  declare_(plugin);
+void RowShape::declare(harmos::plugin::Registrar &registrar) const {
+  declare_(registrar);
 }
 
 unique_ptr<Message> RowShape::message(const void *value) const {

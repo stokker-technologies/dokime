@@ -137,18 +137,17 @@ class Plugin;
 class Client;
 class Registrar {
 public:
-  Registrar &add(templates::HostOperation operation);
-  template <class T> Registrar &add(const T &value) {
-    native_.add([&value](harmos::plugin::Registrar &registrar) {
+  void add(templates::HostOperation operation);
+  template <class T> void add(T value) {
+    catalogs_.push_back([value = std::move(value)](harmos::plugin::Registrar &registrar) {
       registrar.add(value);
     });
-    return *this;
   }
 
 private:
   friend class Plugin;
-  explicit Registrar(harmos::plugin::Plugin &native) : native_(native) {}
-  harmos::plugin::Plugin &native_;
+  explicit Registrar(std::vector<std::function<void(harmos::plugin::Registrar &)>> &catalogs) : catalogs_(catalogs) {}
+  std::vector<std::function<void(harmos::plugin::Registrar &)>> &catalogs_;
 };
 namespace detail {
 struct ResourceEntry {
@@ -343,15 +342,9 @@ private:
         Context context(transport, plugin);
         return templates::detail::pack<R>(run(context, templates::detail::unpack<Q>(request)));
       };
-    harmos::plugin::Operation<decltype(templates::detail::payload_message<Q>()), decltype(templates::detail::payload_message<R>())>
-        operation(identifier, static_cast<harmos::Visibility>(visibility), std::move(handler));
-    if (policy)
-      operation.policy(detail::encode_policy(*policy));
-    if (lane)
-      operation.lane(*lane);
-    if (replay_safe)
-      operation.replay_safe();
-    return operation;
+    return harmos::plugin::Operation<decltype(templates::detail::payload_message<Q>()), decltype(templates::detail::payload_message<R>())>(
+        identifier, static_cast<harmos::Visibility>(visibility), std::move(handler),
+        {.lane = lane, .policy = policy ? std::optional(detail::encode_policy(*policy)) : std::nullopt, .replay_safe = replay_safe});
   }
 };
 template <class Q, class R> class BoundOperation {
