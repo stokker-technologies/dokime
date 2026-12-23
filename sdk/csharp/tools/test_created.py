@@ -90,7 +90,8 @@ class CreatedProjectStory(unittest.IsolatedAsyncioTestCase):
         output, _ = await asyncio.wait_for(locating.communicate(), timeout)
         self.assertEqual(locating.returncode, 0, output.decode())
         dotnet = output.decode().strip()
-        environment["PATH"] = str(Path(dotnet).parent) + os.pathsep + environment.get("PATH", "")
+        # The Starter's Own Test Finds the Command as a User's Would.
+        environment["PATH"] = os.pathsep.join((str(Path(dotnet).parent), str(binary.parent), environment.get("PATH", "")))
         environment["DOTNET_ROOT"] = str(Path(dotnet).parent)
         process = await asyncio.create_subprocess_exec(
             str(binary),
@@ -128,7 +129,7 @@ class CreatedProjectStory(unittest.IsolatedAsyncioTestCase):
         output, _ = await asyncio.wait_for(process.communicate(), timeout)
         self.assertEqual(process.returncode, 0, output.decode())
 
-        # Trust the Authored Project and Run Its Host-Free Test.
+        # Trust the Authored Project and Run Its Tests.
         process = await asyncio.create_subprocess_exec(
             "mise",
             "trust",

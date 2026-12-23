@@ -26,8 +26,11 @@ use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{EnvFilter, prelude::*};
 
 // Local Imports
-use crate::{Result, error::Error, settings::Settings};
-use dokime_runtime::services::{self, Server};
+use crate::{Result, error::Error, settings::Settings, throwaway::ThrowawayRoot};
+use dokime_runtime::{
+    CredentialNamespace, HostSettings,
+    services::{self, Server},
+};
 
 /* === Constants === */
 
@@ -41,6 +44,9 @@ use dokime_runtime::services::{self, Server};
 pub(crate) struct Args {
     #[arg(long, help = "Storage Root; Defaults to the Configured Root")]
     storage: Option<PathBuf>,
+
+    #[arg(long, conflicts_with = "storage", help = "Serve an Empty Host on a Free Port From a Temporary Root, Deleted When It Stops")]
+    throwaway: bool,
 
     #[arg(long, help = "Use the Controlled Execution Clock for Deterministic Stories")]
     controlled_clock: bool,
@@ -61,23 +67,27 @@ pub(crate) struct Args {
 /* === Public Functions === */
 
 pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: Settings) -> Result<()> {
-    let storage =
-        args.storage.or(settings.storage.clone()).ok_or_else(|| Error::Invalid("Supply --storage PATH or Configure storage".into()))?;
-    let server = start(&storage, endpoint, args.controlled_clock, args.env_file.as_deref(), &settings, false).await?;
-    crate::output::line(format!("http://{}", server.endpoint()))?;
-    io::stdout().flush()?;
-    let (mut input, mut ignored) = (tokio::io::stdin(), tokio::io::sink());
-    tokio::select! {
-        result = tokio::signal::ctrl_c() => result?,
-        result = terminated() => result?,
-        result = tokio::io::copy(&mut input, &mut ignored), if args.stop_on_input_end => { result?; }
+    let mut host = settings.host(args.controlled_clock)?;
+    if args.throwaway {
+        let root = ThrowawayRoot::create()?;
+        let served = async {
+            host.credentials = CredentialNamespace::new(format!("file:{}", root.path().join("credentials").display()))?;
+            serve(&root.path().join("evidence"), Some("127.0.0.1:0".into()), host, &args, &settings).await
+        }
+        .await;
+        let removed = root.remove().await;
+        return served.and(removed);
     }
-    server.close().await?;
-    Ok(())
+    let storage = args
+        .storage
+        .clone()
+        .or(settings.storage.clone())
+        .ok_or_else(|| Error::Invalid("Supply --storage PATH or --throwaway, or Configure storage".into()))?;
+    serve(&storage, endpoint, host, &args, &settings).await
 }
 
 pub(crate) async fn start(
-    storage: &Path, endpoint: Option<String>, controlled_clock: bool, env_file: Option<&Path>, settings: &Settings, console: bool,
+    storage: &Path, endpoint: Option<String>, host: HostSettings, env_file: Option<&Path>, settings: &Settings, console: bool,
 ) -> Result<Server> {
     // Resolve Every Environment Read Before the Host Starts
     let environment = crate::environment::Environment::read(env_file)?;
@@ -91,7 +101,7 @@ pub(crate) async fn start(
     }
     let endpoint = endpoint.ok_or_else(|| Error::Invalid("Supply --endpoint HOST:PORT or Configure endpoint".into()))?;
     let endpoint = endpoint.strip_prefix("http://").unwrap_or(&endpoint).parse()?;
-    let server = Box::pin(services::serve(endpoint, storage, settings.host(controlled_clock)?, settings.services())).await?;
+    let server = Box::pin(services::serve(endpoint, storage, host, settings.services())).await?;
     let console = console.then(|| tracing_subscriber::fmt::layer().with_writer(io::stderr));
     let logging = tracing_subscriber::registry().with(filter).with(console).with(server.status().layer());
     if let Err(error) = tracing::subscriber::set_global_default(logging) {
@@ -102,6 +112,20 @@ pub(crate) async fn start(
 }
 
 /* === Private Functions === */
+
+async fn serve(storage: &Path, endpoint: Option<String>, host: HostSettings, args: &Args, settings: &Settings) -> Result<()> {
+    let server = start(storage, endpoint, host, args.env_file.as_deref(), settings, false).await?;
+    crate::output::line(format!("http://{}", server.endpoint()))?;
+    io::stdout().flush()?;
+    let (mut input, mut ignored) = (tokio::io::stdin(), tokio::io::sink());
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result?,
+        result = terminated() => result?,
+        result = tokio::io::copy(&mut input, &mut ignored), if args.stop_on_input_end => { result?; }
+    }
+    server.close().await?;
+    Ok(())
+}
 
 /// Resolves when a service manager or container asks the host to stop.
 async fn terminated() -> io::Result<()> {

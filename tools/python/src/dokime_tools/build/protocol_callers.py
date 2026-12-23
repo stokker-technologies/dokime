@@ -124,17 +124,17 @@ def check_public_surfaces(root: Path) -> None:
         if "__getattr__" in names or "__dir__" in names:
             findings.append(f"{relative}: Remove Dynamic Python Public Exports")
         if "__all__" in names:
-            findings.append(f"{relative}: Remove __all__; Declare the Three Public Homes Directly")
+            findings.append(f"{relative}: Remove __all__; Declare the Four Public Homes Directly")
         names = {name for name in names if not name.startswith("_")}
         if names != expected:
             findings.append(
                 f"{relative}: Python Public Inventory Missing {sorted(expected - names)}; Unexpected {sorted(names - expected)}"
             )
     for path in package.glob("*"):
-        if path.name.startswith("_") or path.name in {"operations.py", "templates", "py.typed", "LICENSE", "NOTICE"}:
+        if path.name.startswith("_") or path.name in {"operations.py", "testing.py", "templates", "py.typed", "LICENSE", "NOTICE"}:
             continue
         if path.suffix in {".py", ".pyi"} or (path.is_dir() and any(item.suffix in {".py", ".pyi"} for item in path.rglob("*"))):
-            findings.append(f"{path.relative_to(root)}: Remove the Fourth Python Public Home")
+            findings.append(f"{path.relative_to(root)}: Remove the Fifth Python Public Home")
     for path in sorted((root / "sdk/csharp/src/Dokime").rglob("*.cs")):
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r"^namespace .*\.V\d+\b", line):

@@ -65,6 +65,20 @@ struct Confirmation : dokime::templates::Record<Confirmation> {
     return {.label = "Confirmation", .fields = {dokime::templates::Field::of<&Confirmation::value>("Confirmed")}, .package = "example"};
   }
 };
+class CaptureTestTemplate : public dokime::templates::TestTemplate {
+public:
+  void confirm(dokime::templates::Context &) {}
+  static dokime::templates::Template definition() {
+    return dokime::templates::Template::from<CaptureTestTemplate>(
+        {}, {.steps = {dokime::templates::Step::method<&CaptureTestTemplate::confirm>("Confirm")}});
+  }
+};
+class CaptureSuite : public dokime::Suite {
+public:
+  static dokime::Suite definition() {
+    return dokime::Suite::from<CaptureSuite>({}, {.templates = {CaptureTestTemplate::definition()}});
+  }
+};
 struct Ready : dokime::templates::Stream<Ready> {
   bool value = false;
   static dokime::templates::Row definition() {
@@ -155,6 +169,7 @@ class ExecutionsService final : public dokime::host::v1::Executions::Service {
 public:
   std::atomic<int> starts = 0;
   std::atomic<int> stops = 0;
+  std::promise<void> stopped;
   bool wrong_case = false;
   bool refuse_start = false;
   dokime::host::v1::ExecutionDetail value;
@@ -194,24 +209,34 @@ public:
   }
   Status Stop(ServerContext *, const dokime::host::v1::ExecutionsStopRequest *,
               dokime::host::v1::ExecutionsStopResponse *response) override {
-    ++stops;
+    if (++stops == 1)
+      stopped.set_value();
     *response->mutable_execution() = value;
     return Status::OK;
   }
   Status Seal(ServerContext *, const dokime::host::v1::ExecutionsSealRequest *,
               dokime::host::v1::ExecutionsSealResponse *response) override {
     response->mutable_outcome()->mutable_evaluated()->set_status(dokime::host::v1::RESULT_STATUS_PASSED);
+    *value.mutable_summary()->mutable_outcome() = response->outcome();
     return Status::OK;
   }
 };
 class ProgressService final : public dokime::host::v1::executions::Progress::Service {
 public:
   bool terminal = true;
+  // The Next Watch Ends at the Host's Time Limit.
+  std::atomic<bool> limited = false;
+  // The Execution Ends Once This Is Ready, or at Once Without It.
+  std::shared_future<void> until;
   Status Watch(ServerContext *, const dokime::host::v1::executions::ProgressWatchRequest *,
                ServerWriter<dokime::host::v1::executions::ProgressWatchResponse> *writer) override {
     dokime::host::v1::executions::ProgressWatchResponse frame;
     frame.set_phase("Stepping");
     writer->Write(frame);
+    if (limited.exchange(false))
+      return {StatusCode::DEADLINE_EXCEEDED, "Watch Fixture: Reached Its Time Limit"};
+    if (until.valid())
+      until.wait();
     if (terminal) {
       frame.set_phase("Finished");
       frame.set_sealed(true);
@@ -304,8 +329,13 @@ public:
   }
 };
 class PromptsService final : public dokime::host::v1::Prompts::Service {
-  Status Watch(ServerContext *, const dokime::host::v1::PromptsWatchRequest *,
+public:
+  // The Next Watch Ends at the Host's Time Limit Before It Shows a Prompt.
+  std::atomic<bool> limited = false;
+  Status Watch(ServerContext *context, const dokime::host::v1::PromptsWatchRequest *,
                ServerWriter<dokime::host::v1::PromptsWatchResponse> *writer) override {
+    if (limited.exchange(false))
+      return {StatusCode::DEADLINE_EXCEEDED, "Watch Fixture: Reached Its Time Limit"};
     dokime::host::v1::PromptsWatchResponse frame;
     auto *prompt = frame.add_prompts()->mutable_prompt();
     prompt->set_prompt_id("question");
@@ -314,7 +344,9 @@ class PromptsService final : public dokime::host::v1::Prompts::Service {
     prompt->mutable_definition()->add_choices("Yes");
     writer->Write(frame);
     writer->Write(frame);
-    return Status::OK;
+    while (!context->IsCancelled())
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return Status::CANCELLED;
   }
 };
 class AnswersService final : public dokime::host::v1::prompts::Answers::Service {
@@ -586,6 +618,23 @@ TEST_CASE("The Client Answers Each Pending Prompt Once") {
   answered.get();
   client.close();
   REQUIRE(host.answers.count == 1);
+}
+TEST_CASE("One Call Runs a Template With Prepared Answers") {
+  Host host;
+  dokime::ConnectionSettings settings;
+  settings.remote = host.endpoint;
+  auto client = dokime::connect(settings);
+  client.plugins().register_plugin(dokime::Plugin("example", "1.0.0", {.suites = {CaptureSuite::definition()}}), "127.0.0.1:0");
+  host.progress.until = host.answers.answered.get_future().share();
+  host.progress.limited = host.prompts.limited = true;
+  auto run = client.run<CaptureTestTemplate>({.named = {{"Continue?", {.choice = "Yes"}}}});
+  REQUIRE(run.outcome().status == dokime::ResultStatus::Passed);
+  REQUIRE(host.answers.count == 1);
+  REQUIRE(host.executions.stops == 0);
+  host.progress.until = host.executions.stopped.get_future().share();
+  REQUIRE_THROWS_WITH(client.run<CaptureTestTemplate>(), "Answer Prompt Continue?: The Run Asked This Without a Prepared Answer; "
+                                                         "Add It to answers Under That Name");
+  REQUIRE(host.executions.stops == 1);
 }
 TEST_CASE("Bound Executions Refuse Foreign Cases and Incomplete Observation") {
   Host host;

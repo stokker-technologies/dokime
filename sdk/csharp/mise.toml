@@ -64,7 +64,7 @@ run = [
 description = "Test the C# Solution"
 usage = 'flag "--builders" help="Run Only the Builder Contracts"'
 run = [
-  '{% if not usage.builders %}"{{tools.dotnet.path}}/dotnet" test Dokime.slnx --configuration {{vars.configuration}} --no-build --no-restore --filter "Layer!=Conformance&Layer!=Starter"{% endif %}',
+  '{% if not usage.builders %}"{{tools.dotnet.path}}/dotnet" test Dokime.slnx --configuration {{vars.configuration}} --no-build --no-restore --filter "Layer!=Conformance&Layer!=Starter&Layer!=Host"{% endif %}',
   '"{{tools.dotnet.path}}/dotnet" ../../target/cs/bin/Builders/{{vars.configuration | lower}}/Builders.dll',
 ]
 
@@ -108,6 +108,11 @@ run = [{ task = "build:starter --project examples/Starter/Example.slnx" }]
 hide = true
 description = "Test the Packaged Starter"
 run = ['python tools/run_stories.py "{{tools.dotnet.path}}/dotnet" "Layer=Starter"']
+
+[tasks."test:host"]
+hide = true
+description = "Test One-Call Runs on a Throwaway Host From the Built Command"
+run = ['python tools/run_stories.py "{{tools.dotnet.path}}/dotnet" "Layer=Host"']
 
 [tasks."test:created"]
 hide = true

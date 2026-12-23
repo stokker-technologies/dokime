@@ -67,7 +67,7 @@ run = 'uv run --no-sync --project ../../tools/python python tools/generated.py'
 hide = true
 description = "Test the Starter Description Without a Host"
 dir = "examples/starter"
-run = 'uv run --no-sync --project ../../../../tools/python python -m unittest'
+run = 'uv run --no-sync --project ../../../../tools/python python -m unittest tests.test_plugin'
 
 [tasks.generate]
 description = "Generate Typed Python Protocol Packages"

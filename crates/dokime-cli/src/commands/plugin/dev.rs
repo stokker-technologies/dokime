@@ -86,7 +86,7 @@ pub(crate) async fn run(args: Args, mut settings: Settings) -> Result<()> {
                 let project = if input == DevelopmentInput::Project {
                     Some(super::project::prepare(&plugin).await?)
                 } else { None };
-                let started = super::super::server::start(root.path(), Some("127.0.0.1:0".into()), false, None, &settings, true).await?;
+                let started = super::super::server::start(root.path(), Some("127.0.0.1:0".into()), settings.host(false)?, None, &settings, true).await?;
                 let endpoint = format!("http://{}", started.endpoint());
                 server = Some(started);
                 match input {

@@ -55,6 +55,11 @@ internal sealed class FakeBackend : CallInvoker
   {
     get; set;
   }
+  /// <summary>Ends the next progress watch at the host's time limit, before the execution seals.</summary>
+  internal bool LimitWatch
+  {
+    get; set;
+  }
   internal bool ChangeBindingOnStart
   {
     get; set;
@@ -245,7 +250,9 @@ internal sealed class FakeBackend : CallInvoker
     {
       new() { Phase = "Running", Value = new ExecutionProgressValue() }
     };
-    if (!EndBeforeSeal)
+    var limited = LimitWatch;
+    LimitWatch = false;
+    if (!EndBeforeSeal && !limited)
       frames.Add(new ProgressWatchResponse
       {
         Phase = "Sealed",
@@ -254,10 +261,10 @@ internal sealed class FakeBackend : CallInvoker
         Outcome = new ExecutionOutcome { Evaluated = new EvaluatedOutcome { Status = ResultStatus.Passed } }
       });
     var values = frames.Select(frame => method.ResponseMarshaller.Deserializer(frame.ToByteArray())).ToArray();
-    return new(new Reader<TResponse>(values), Task.FromResult(new Grpc.Core.Metadata()), () => Grpc.Core.Status.DefaultSuccess, () => new Grpc.Core.Metadata(), () => { });
+    return new(new Reader<TResponse>(values, limited), Task.FromResult(new Grpc.Core.Metadata()), () => Grpc.Core.Status.DefaultSuccess, () => new Grpc.Core.Metadata(), () => { });
   }
 
-  private sealed class Reader<T>(IReadOnlyList<T> values) : IAsyncStreamReader<T>
+  private sealed class Reader<T>(IReadOnlyList<T> values, bool limited = false) : IAsyncStreamReader<T>
   {
     private int index = -1;
     public T Current => values[index];
@@ -265,7 +272,9 @@ internal sealed class FakeBackend : CallInvoker
     {
       cancellationToken.ThrowIfCancellationRequested();
       index++;
-      return Task.FromResult(index < values.Count);
+      return index == values.Count && limited
+        ? Task.FromException<bool>(new RpcException(new Grpc.Core.Status(StatusCode.DeadlineExceeded, "Watch Fixture: Reached Its Time Limit")))
+        : Task.FromResult(index < values.Count);
     }
   }
   public override TResponse BlockingUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request) => throw new NotSupportedException();

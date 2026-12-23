@@ -42,6 +42,7 @@ environment["DOKIME_CONFORMANCE_PLUGIN"] = str(
     root / f"../../target/cs/bin/Conformance/{configuration.lower()}/dokime-conformance-plugin{suffix}"
 )
 environment.setdefault("DOKIME_STARTER", str(root / f"examples/Starter/assets/plugin/Example.Plugin{suffix}"))
+environment.setdefault("DOKIME_TEST_CLI", str(root / f"../../target/debug/dokime{suffix}"))
 subprocess.run(
     [
         sys.argv[1],
@@ -55,6 +56,8 @@ subprocess.run(
         sys.argv[2],
         "--logger",
         "console;verbosity=normal",
+        "--",
+        "RunConfiguration.TreatNoTestsAsError=true",
     ],
     env=environment,
     check=True,

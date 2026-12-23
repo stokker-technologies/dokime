@@ -12,6 +12,7 @@
 // Standard Library Imports
 #include <algorithm>
 #include <set>
+#include <stop_token>
 
 // Third Party Imports
 #include <grpc/event_engine/event_engine.h>
@@ -287,7 +288,6 @@ void Client::close() {
   {
     lock_guard lock(state_->prompt_mutex);
     state_->prompt_handler = {};
-    state_->prompt_context.reset();
   }
   state_->bindings.clear();
   state_->registrations.clear();
@@ -298,6 +298,81 @@ void Client::close() {
   if (state_->prompt_failure)
     std::rethrow_exception(state_->prompt_failure);
 }
+namespace detail {
+using PromptHandler = std::function<PromptAnswer(const PromptQuestion &)>;
+/// Reads a watch's next frame and opens it again when the host ended it at its time limit; a reopened one replays the current state.
+template <class Frame, class Open> static std::optional<Frame> next_frame(std::optional<harmos::ClientStream<Frame>> &watch, Open open) {
+  while (true) {
+    if (!watch)
+      watch.emplace(open());
+    try {
+      return watch->next();
+    } catch (const OperationError &error) {
+      if (error.value.classification() != harmos::CLASSIFICATION_TIMED_OUT)
+        throw;
+      watch.reset();
+    }
+  }
+}
+/// Replies to the pending prompts of one execution, or of all without one, until the watch ends or `stop` cancels it; a question `select`
+/// gives no handler for stays pending.
+static void answer_prompts(const std::shared_ptr<ClientState> &state, const optional<string> &execution, const std::stop_token &stop,
+                           const std::function<PromptHandler(const PromptQuestion &)> &select) {
+  optional<std::stop_callback<std::function<void()>>> cancel;
+  const auto open = [&] {
+    client::PromptsWatchOptions options;
+    options.execution_id = execution;
+    options.context = state->context();
+    cancel.emplace(stop, [context = options.context] {
+      context->TryCancel();
+    });
+    return state->transport->prompts.watch("", true, options);
+  };
+  optional<harmos::ClientStream<client::PromptsWatchResponse>> watch;
+  std::set<string> answered;
+  while (const auto frame = next_frame(watch, open)) {
+    if (frame->has_resync_required())
+      throw OperationError(frame->resync_required());
+    for (const auto &view : frame->prompts()) {
+      const auto &prompt = view.prompt();
+      if (view.has_response() || answered.contains(prompt.prompt_id()))
+        continue;
+      const auto &asked = prompt.definition();
+      PromptQuestion question{.identifier = prompt.prompt_id(),
+                              .label = asked.metadata().label(),
+                              .text = asked.message(),
+                              .choices = {asked.choices().begin(), asked.choices().end()},
+                              .fields = {},
+                              .execution = prompt.scope().execution_id()};
+      const auto handler = select(question);
+      if (!handler)
+        continue;
+      for (const auto &item : asked.fields()) {
+        PromptField field{.name = item.metadata().identifier(),
+                          .label = item.metadata().label(),
+                          .unit = item.unit(),
+                          .value = {},
+                          .choices = {},
+                          .required = item.required()};
+        if (item.expression().has_literal())
+          field.value = decode_scalar(item.expression().literal());
+        for (const auto &choice : item.choices())
+          field.choices.push_back(decode_scalar(choice));
+        question.fields.push_back(move(field));
+      }
+      const auto answer = handler(question);
+      MapValue values;
+      for (const auto &[name, value] : answer.values)
+        (*values.mutable_values())[name] = encode_scalar(value);
+      client::PromptsAnswersCreateOptions responding;
+      responding.request_id = mutation_identity({});
+      responding.context = state->context();
+      state->transport->prompts.answers.create(prompt.prompt_id(), answer.choice, values, !answer.cancelled, responding);
+      answered.insert(prompt.prompt_id());
+    }
+  }
+}
+} // namespace detail
 void Client::on_prompt(std::function<PromptAnswer(const PromptQuestion &)> handler) {
   const auto state = state_;
   state->context();
@@ -306,57 +381,13 @@ void Client::on_prompt(std::function<PromptAnswer(const PromptQuestion &)> handl
     state->prompt_handler = move(handler);
     if (state->prompt_worker.joinable() || !state->prompt_handler)
       return;
-    state->prompt_context = state->context();
   }
   state->prompt_worker = std::jthread([state](std::stop_token stop) {
     try {
-      client::PromptsWatchOptions options;
-      options.context = state->prompt_context;
-      auto watch = state->transport->prompts.watch("", true, options);
-      std::set<string> answered;
-      while (const auto frame = watch.next()) {
-        if (frame->has_resync_required())
-          throw OperationError(frame->resync_required());
-        for (const auto &view : frame->prompts()) {
-          const auto &prompt = view.prompt();
-          std::function<PromptAnswer(const PromptQuestion &)> handler;
-          {
-            lock_guard lock(state->prompt_mutex);
-            handler = state->prompt_handler;
-          }
-          if (!handler || view.has_response() || answered.contains(prompt.prompt_id()))
-            continue;
-          const auto &asked = prompt.definition();
-          PromptQuestion question{.identifier = prompt.prompt_id(),
-                                  .label = asked.metadata().label(),
-                                  .text = asked.message(),
-                                  .choices = {asked.choices().begin(), asked.choices().end()},
-                                  .fields = {},
-                                  .execution = prompt.scope().execution_id()};
-          for (const auto &item : asked.fields()) {
-            PromptField field{.name = item.metadata().identifier(),
-                              .label = item.metadata().label(),
-                              .unit = item.unit(),
-                              .value = {},
-                              .choices = {},
-                              .required = item.required()};
-            if (item.expression().has_literal())
-              field.value = detail::decode_scalar(item.expression().literal());
-            for (const auto &choice : item.choices())
-              field.choices.push_back(detail::decode_scalar(choice));
-            question.fields.push_back(move(field));
-          }
-          const auto answer = handler(question);
-          MapValue values;
-          for (const auto &[name, value] : answer.values)
-            (*values.mutable_values())[name] = detail::encode_scalar(value);
-          client::PromptsAnswersCreateOptions responding;
-          responding.request_id = detail::mutation_identity({});
-          responding.context = state->context();
-          state->transport->prompts.answers.create(prompt.prompt_id(), answer.choice, values, !answer.cancelled, responding);
-          answered.insert(prompt.prompt_id());
-        }
-      }
+      detail::answer_prompts(state, {}, stop, [&state](const PromptQuestion &question) {
+        lock_guard lock(state->prompt_mutex);
+        return state->running.contains(question.execution) ? detail::PromptHandler{} : state->prompt_handler;
+      });
     } catch (const OperationError &error) {
       if (!stop.stop_requested() || error.value.classification() != harmos::CLASSIFICATION_CANCELLED)
         state->prompt_failure = std::current_exception();
@@ -364,6 +395,93 @@ void Client::on_prompt(std::function<PromptAnswer(const PromptQuestion &)> handl
       state->prompt_failure = std::current_exception();
     }
   });
+}
+Execution Client::run_one(const std::vector<Case> &cases, Answers answers) {
+  if (cases.size() != 1)
+    throw std::invalid_argument("Run Template: This Selection Makes " + std::to_string(cases.size()) +
+                                " Cases; Use run_all, Which Returns Every Execution");
+  return run_cases(cases, move(answers)).front();
+}
+std::vector<Execution> Client::run_cases(const std::vector<Case> &cases, Answers answers) {
+  const auto state = state_;
+  // Without Answers, a Handler Given to on_prompt Keeps Replying; Without One Either, a Prompt Stops the Run.
+  bool prepared = !answers.named.empty() || answers.otherwise;
+  if (!prepared) {
+    lock_guard lock(state->prompt_mutex);
+    prepared = !state->prompt_handler;
+  }
+  std::set<string> unasked;
+  for (const auto &[name, answer] : answers.named)
+    unasked.insert(name);
+  const auto answer = [&answers, &unasked](const PromptQuestion &question) {
+    for (const auto &name : {question.text, question.label})
+      if (const auto found = answers.named.find(name); found != answers.named.end()) {
+        unasked.erase(name);
+        return found->second;
+      }
+    if (answers.otherwise)
+      return answers.otherwise(question);
+    throw std::invalid_argument("Answer Prompt " + (question.text.empty() ? question.label : question.text) +
+                                ": The Run Asked This Without a Prepared Answer; Add It to answers Under That Name");
+  };
+  auto cycle = this->cycle(cases.empty() ? "" : cases.front().label());
+  std::vector<Execution> executions;
+  for (const auto &test_case : cases) {
+    auto execution = cycle.execution(test_case);
+    std::exception_ptr unanswered;
+    std::jthread asking;
+    if (prepared) {
+      {
+        lock_guard lock(state->prompt_mutex);
+        state->running.insert(execution.identifier());
+      }
+      asking = std::jthread([&](std::stop_token stop) {
+        try {
+          detail::answer_prompts(state, execution.identifier(), stop, [&answer](const PromptQuestion &) {
+            return answer;
+          });
+          throw runtime_error("Answer Prompts: Run Again; the Host Ended the Watch of Its Prompts");
+        } catch (...) {
+          if (stop.stop_requested())
+            return;
+          unanswered = std::current_exception();
+          // Nobody Can Answer Any More: End the Run Before Saying Why.
+          try {
+            execution.stop();
+          } catch (const OperationError &) {
+          }
+        }
+      });
+    }
+    std::exception_ptr failure;
+    try {
+      auto progress = execution.run();
+      while (progress.next())
+        ;
+      execution.seal();
+    } catch (...) {
+      failure = std::current_exception();
+    }
+    if (prepared) {
+      asking.request_stop();
+      asking.join();
+      lock_guard lock(state->prompt_mutex);
+      state->running.erase(execution.identifier());
+    }
+    if (unanswered)
+      std::rethrow_exception(unanswered);
+    if (failure)
+      std::rethrow_exception(failure);
+    executions.push_back(move(execution));
+  }
+  cycle.seal();
+  if (!unasked.empty()) {
+    string names;
+    for (const auto &name : unasked)
+      names += (names.empty() ? "" : ", ") + name;
+    throw std::invalid_argument("Answer Prompts: No Prompt Asked " + names + "; Name Each Answer After Its Prompt's Text or Label");
+  }
+  return executions;
 }
 Plugins Client::plugins() const {
   return Plugins(state_);
@@ -696,27 +814,29 @@ void Execution::stop(optional<string> request_id) {
   options.context = state_->client->context();
   state_->observe(state_->client->transport->executions.stop(identifier(), options).execution());
 }
+static Outcome read_outcome(const client::ExecutionOutcome &value) {
+  const auto known = [](auto status) {
+    if (status < 0 || status > static_cast<int>(ResultStatus::Blocked))
+      throw runtime_error("Read Outcome: Read a Known Result Status");
+    return static_cast<ResultStatus>(status);
+  };
+  if (value.has_not_evaluated())
+    return {ResultStatus::Pending, "not_evaluated", value.not_evaluated().reason(), value.not_evaluated().termination(), {}};
+  if (value.has_evaluated())
+    return {known(static_cast<int>(value.evaluated().status())), "evaluated", value.evaluated().reason(), {}, {}};
+  if (value.has_declared())
+    return {known(static_cast<int>(value.declared().status())), "declared", value.declared().reason(), {}, value.declared().importer()};
+  throw runtime_error("Read Outcome: Seal the Execution First");
+}
+Outcome Execution::outcome() {
+  refresh();
+  return read_outcome(state_->detail.summary().outcome());
+}
 Outcome Execution::seal(optional<string> request_id) {
   client::ExecutionsSealOptions options;
   options.request_id = detail::mutation_identity(move(request_id));
   options.context = state_->client->context();
-  const auto result = state_->client->transport->executions.seal(identifier(), options);
-  const auto &value = result.outcome();
-  if (value.has_not_evaluated())
-    return {ResultStatus::Pending, "not_evaluated", value.not_evaluated().reason(), value.not_evaluated().termination(), {}};
-  if (value.has_evaluated()) {
-    const auto status = static_cast<int>(value.evaluated().status());
-    if (status < 0 || status > static_cast<int>(ResultStatus::Blocked))
-      throw runtime_error("Seal Execution: Read a Known Result Status");
-    return {static_cast<ResultStatus>(status), "evaluated", value.evaluated().reason(), {}, {}};
-  }
-  if (value.has_declared()) {
-    const auto status = static_cast<int>(value.declared().status());
-    if (status < 0 || status > static_cast<int>(ResultStatus::Blocked))
-      throw runtime_error("Seal Execution: Read a Known Result Status");
-    return {static_cast<ResultStatus>(status), "declared", value.declared().reason(), {}, value.declared().importer()};
-  }
-  throw runtime_error("Seal Execution: Read the Host's Stable Outcome");
+  return read_outcome(state_->client->transport->executions.seal(identifier(), options).outcome());
 }
 ProgressStream Execution::watch() {
   auto state = std::make_unique<detail::ProgressState>();
@@ -747,12 +867,11 @@ optional<Progress> ProgressStream::next() try {
     execution->start(move(*state_->start));
     state_->start.reset();
   }
-  if (!state_->watch) {
+  const auto frame = detail::next_frame(state_->watch, [&execution] {
     client::ExecutionsProgressWatchOptions options;
     options.context = execution->client->context();
-    state_->watch.emplace(execution->client->transport->executions.progress.watch(execution->detail.summary().execution_id(), options));
-  }
-  const auto frame = state_->watch->next();
+    return execution->client->transport->executions.progress.watch(execution->detail.summary().execution_id(), options);
+  });
   if (!frame) {
     close();
     throw runtime_error("Watch Execution: Reconnect to Observe the Required Sealed State");

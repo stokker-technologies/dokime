@@ -17,6 +17,7 @@ mod environment;
 mod error;
 mod output;
 mod settings;
+mod throwaway;
 
 /* === Re-Exports === */
 

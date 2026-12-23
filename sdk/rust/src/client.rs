@@ -18,6 +18,7 @@ mod pairing;
 pub(crate) mod queries;
 mod reactions;
 mod reconnect;
+mod runs;
 #[allow(dead_code, reason = "The Workspace Client Compiles This Same Internal Schema Decoder")]
 mod schemas;
 #[rustfmt::skip]
@@ -44,6 +45,7 @@ pub use pairing::{PAIRING_BYTES, Pairing};
 pub use queries::{Follow, RecordRow, Records, SampleRow, Samples, Selector};
 pub use reactions::SampleReaction;
 pub(crate) use resources::*;
+pub use runs::{Answers, PromptAnswer, RunOptions};
 pub(crate) use types::*;
 
 pub(crate) use schemas::FrozenSchemaCache;

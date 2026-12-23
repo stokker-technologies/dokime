@@ -22,7 +22,7 @@ set `DOKIME_REMOTE` to the address of a running Dokime host or to an exported
 | `mise run dev` | Starts a disposable host with the plugin attached. |
 | `mise run run` | Registers the plugin with `DOKIME_REMOTE`, runs the capture suite and saves its evidence. |
 | `uv run python -m starter_project.plugin` | Serves only the plugin and prints its address. |
-| `mise run test` | Checks the plugin's description without a host. |
+| `mise run test` | Checks the plugin's description and runs its suite in a throwaway Dokime. |
 
 The client asks the operator a question: answer it in the desktop or with
 `dokime execution prompt answer`. While the suite runs it samples a temperature

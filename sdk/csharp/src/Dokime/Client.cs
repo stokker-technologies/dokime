@@ -7,12 +7,15 @@
  * ***
  */
 
+using System.Collections.Concurrent;
 using System.Net.Security;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 using Dokime.Clients;
 using Dokime.Clients.EvidenceResources;
+using Dokime.Templates;
 using Google.Protobuf;
 using Grpc.Core;
 using Grpc.Net.Client;
@@ -163,20 +166,61 @@ public sealed class Client : IAsyncDisposable
     _ = Options();
     promptHandler = handler;
     if (handler is not null)
-      promptTask ??= AnswerPromptsAsync(promptCancellation.Token);
+      promptTask ??= AnswerPromptsAsync(execution => Running.ContainsKey(execution) ? null : promptHandler, null, promptCancellation.Token);
   }
 
-  private async Task AnswerPromptsAsync(CancellationToken cancellationToken)
+  /// <summary>Runs one case to its seal in a cycle of its own, as in <c>RunAsync&lt;SweepTestTemplate&gt;(new SweepParameters { Nominal = 12.0 })</c>.</summary>
+  /// <remarks>A prompt without a prepared answer stops the run and throws; a template with several cases is refused, use <see cref="RunAllAsync{T}"/>.</remarks>
+  public async Task<Execution> RunAsync<T>(Parameters? parameters = null, Answers? answers = null, CancellationToken cancellationToken = default) where T : TestTemplate
+  {
+    var cases = await Cases.CreateAsync<T>(parameters is null ? null : [parameters], cancellationToken: cancellationToken);
+    return cases.Count == 1 ? (await Runs.RunAsync(this, cases, answers, cancellationToken))[0]
+      : throw new ArgumentException($"Run {typeof(T).Name}: This Selection Makes {cases.Count} Cases; Use RunAllAsync, Which Returns Every Execution");
+  }
+
+  /// <summary>Runs every case one after another in one cycle and returns their sealed executions in case order.</summary>
+  public async Task<IReadOnlyList<Execution>> RunAllAsync<T>(IReadOnlyList<Parameters>? cases = null, Answers? answers = null, CancellationToken cancellationToken = default) where T : TestTemplate =>
+    await Runs.RunAsync(this, await Cases.CreateAsync<T>(cases, cancellationToken: cancellationToken), answers, cancellationToken);
+
+  internal bool AnswersPrompts => promptHandler is not null;
+  /// <summary>The executions whose prompts a run answers itself, so the handler given to <see cref="OnPrompt"/> leaves them alone.</summary>
+  internal ConcurrentDictionary<string, bool> Running { get; } = new();
+
+  /// <summary>Reads a watch and opens it again when the host ends it at its time limit; a reopened one replays the current state.</summary>
+  internal static async IAsyncEnumerable<T> ReopenAsync<T>(Func<IAsyncEnumerable<T>> watch, [EnumeratorCancellation] CancellationToken cancellationToken)
+  {
+    var ended = false;
+    while (!ended)
+    {
+      await using var frames = watch().GetAsyncEnumerator(cancellationToken);
+      while (true)
+      {
+        try
+        {
+          ended = !await frames.MoveNextAsync();
+        }
+        catch (OperationException error) when (error.Failure.Classification == Classification.TimedOut)
+        {
+          break;
+        }
+        if (ended)
+          break;
+        yield return frames.Current;
+      }
+    }
+  }
+
+  internal async Task AnswerPromptsAsync(Func<string, Func<PromptQuestion, Task<PromptAnswer>>?> select, string? execution, CancellationToken cancellationToken)
   {
     HashSet<string> answered = [];
-    await foreach (var frame in Transport.Prompts.Watch("", true, context: Options(cancellationToken), cancellationToken: cancellationToken))
+    await foreach (var frame in ReopenAsync(() => Transport.Prompts.Watch("", true, executionId: execution, context: Options(cancellationToken), cancellationToken: cancellationToken), cancellationToken))
     {
       if (frame.ResyncRequired is not null)
         throw new InvalidDataException("Observe Prompts: Reconnect After Resynchronization");
       foreach (var view in frame.Prompts)
       {
         var prompt = view.Prompt;
-        var handler = promptHandler;
+        var handler = select(prompt.Scope.ExecutionId);
         if (handler is null || view.Response is not null || answered.Contains(prompt.PromptId))
           continue;
         var asked = prompt.Definition;
@@ -312,7 +356,10 @@ public sealed record PromptField(string Name, string Label, string Unit, object?
 /// <summary>A question with choices, or a form with fields.</summary>
 public sealed record PromptQuestion(string Identifier, string Label, string Text, IReadOnlyList<string> Choices, IReadOnlyList<PromptField> Fields, string Execution);
 /// <summary>The choice taken, a form's values by field name, or a cancellation. A field left out keeps its value.</summary>
-public sealed record PromptAnswer(string Choice = "", IReadOnlyDictionary<string, object?>? Values = null, bool Cancelled = false);
+public sealed record PromptAnswer(string Choice = "", IReadOnlyDictionary<string, object?>? Values = null, bool Cancelled = false)
+{
+  public static implicit operator PromptAnswer(string choice) => new(choice);
+}
 public sealed record Artifact(string Identifier, string Name, string Mime, ulong SizeBytes, byte[] Sha256, string? Cycle, string? Execution, string Caption = "")
 {
   internal static Artifact FromWire(ArtifactMetadata value) => new(value.ArtifactId, value.Filename, value.ContentType, value.SizeBytes,
