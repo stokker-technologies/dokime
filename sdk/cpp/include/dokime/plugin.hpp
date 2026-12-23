@@ -191,6 +191,8 @@ private:
   void capture(const templates::TemplateOptions &members);
   std::string feed(const templates::AnyStream &stream, std::type_index observer);
   void store(const templates::AnyRecord &record);
+  // Declares a Stream No Observer Feeds, Which the Steps of the Templates Listing It Write.
+  void write(const templates::AnyStream &stream);
   std::string member(const std::string &local) const;
   Plugin &context_operations();
   Metadata metadata_;

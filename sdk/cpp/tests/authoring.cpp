@@ -116,6 +116,12 @@ struct Unlabelled : Stream<Unlabelled> {
     return {.fields = {Field::of<&Unlabelled::value>(" ")}};
   }
 };
+struct Sweep : Stream<Sweep> {
+  std::vector<double> points;
+  static Row definition() {
+    return {.fields = {Field::of<&Sweep::points>("Points")}};
+  }
+};
 struct Twice : Record<Twice> {
   double value = 0;
   static Row definition() {
@@ -341,9 +347,16 @@ TEST_CASE("Observers Feed Plain Fields and Each Stream Once") {
                       "Declare Observer of outlet_temperature: Feed Each Stream From One Observer");
   REQUIRE_THROWS_WITH(Observer::from<OutletObserver>({.stream = Gauge::stream()}),
                       "Declare Observer of Gauge: Name a Stream of OutletTemperature");
-  REQUIRE_THROWS_WITH(declare({.streams = {OutletTemperature::stream()}}),
-                      "Capture Stream Unrelated Temperature Label: Feed It From an Observer of This Plugin");
   REQUIRE_THROWS_AS(declare({.observers = {Observer::from<GaugeObserver>()}}), invalid_argument);
+}
+
+TEST_CASE("Steps Write the Listed Streams Nothing Feeds") {
+  const auto second = Gauge::named("Second Gauge", "second_gauge");
+  REQUIRE_NOTHROW(declare({.streams = {OutletTemperature::stream(), Gauge::stream(), second, second, "other.stream"}}));
+  REQUIRE_THROWS_WITH(declare({.streams = {Gauge::stream(), OutletTemperature::named("Gauge", "gauge")}}),
+                      "Declare Stream bench.gauge: Share One Row Struct Across Templates");
+  REQUIRE_THROWS_WITH(declare({.streams = {Sweep::stream()}}), "Declare Stream sweep: Give points One Value per Row, Not a List");
+  REQUIRE_THROWS_WITH(declare({.streams = {Gauge::named(" ", "blank")}}), "Declare Stream blank: Give It a Label");
 }
 
 TEST_CASE("Parameters Take Their Types and Defaults From the Struct") {

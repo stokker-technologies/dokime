@@ -10,6 +10,8 @@
 /* === Imports === */
 
 // Standard Library Imports
+#include <chrono>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -28,6 +30,7 @@ using dokime::templates::Parameter;
 using dokime::templates::Record;
 using dokime::templates::Row;
 using dokime::templates::Step;
+using dokime::templates::Stream;
 using dokime::templates::Template;
 using dokime::templates::TestTemplate;
 using std::string;
@@ -43,6 +46,13 @@ struct Reading : Record<Reading> {
   std::int64_t channel = 0;
   static Row definition() {
     return {.fields = {Field::of<&Reading::channel>("Channel")}};
+  }
+};
+struct Waveform : Stream<Waveform> {
+  double voltage = 0;
+  std::optional<bool> clipped;
+  static Row definition() {
+    return {.fields = {Field::of<&Waveform::voltage>("Voltage", {.unit = "V"}), Field::of<&Waveform::clipped>("Clipped")}};
   }
 };
 struct ChannelsParameters {
@@ -69,6 +79,14 @@ public:
   }
   void measure(Context &context, std::int64_t channel) {
     context.record(Reading{.channel = channel});
+    context.sample(vector<Waveform>{});
+    vector<Waveform> waveform(200000);
+    for (std::size_t index = 0; index < waveform.size(); ++index) {
+      waveform[index].voltage = static_cast<double>(index);
+      if (index % 2 == 0)
+        waveform[index].clipped = false;
+    }
+    context.sample(waveform, {.interval = std::chrono::microseconds(1)});
   }
   void other(Context &) {}
   bool read_back(Context &context) {
@@ -87,7 +105,8 @@ public:
   static Template definition() {
     return Template::from<ChannelsTestTemplate>({}, {.steps = {Step::method<&ChannelsTestTemplate::measure>("Measure")},
                                                      .criteria = {Criterion::method<&ChannelsTestTemplate::read_back>("Read Back")},
-                                                     .records = {Reading::record()}});
+                                                     .records = {Reading::record()},
+                                                     .streams = {Waveform::stream()}});
   }
 
 private:

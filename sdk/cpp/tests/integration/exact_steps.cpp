@@ -12,6 +12,7 @@
 // Standard Library Imports
 #include <map>
 #include <string>
+#include <vector>
 
 // Third Party Imports
 #include <catch2/catch_session.hpp>
@@ -23,6 +24,7 @@
 // Local Imports
 #include "../support/plugin_host.hpp"
 #include "dokime/host/v1/evidence/records.pb.h"
+#include "dokime/host/v1/evidence/samples.pb.h"
 #include "dokime/plugin.hpp"
 #include "dokime/plugin/v1/criteria.pb.h"
 #include "dokime/plugin/v1/steps.pb.h"
@@ -87,6 +89,7 @@ TEST_CASE("Steps Sharing a Method Keep Their Own Arguments and Evidence") {
 
   // Each Runs With Its Own Argument, and the Criterion Reads One of Them.
   std::map<string, string> stored;
+  std::map<string, std::vector<dokime::host::v1::evidence::SamplesAppendRequest>> sampled;
   string running;
   host.child = [&](const harmos::plugin::v1::ChildRequest &child) -> string {
     if (child.operation() == "harmos.plugin.v1.Time/Get") {
@@ -97,6 +100,15 @@ TEST_CASE("Steps Sharing a Method Keep Their Own Arguments and Evidence") {
     if (child.operation() == "dokime.host.v1.evidence.Records/Append") {
       stored[running] = harmos::plugin::decode<dokime::host::v1::evidence::RecordsAppendRequest>(child.payload()).payload();
       return dokime::host::v1::evidence::RecordsAppendResponse{}.SerializeAsString();
+    }
+    if (child.operation() == "dokime.host.v1.evidence.Samples/Append") {
+      auto &parts = sampled[running];
+      parts.push_back(harmos::plugin::decode<dokime::host::v1::evidence::SamplesAppendRequest>(child.payload()));
+      dokime::host::v1::evidence::SamplesAppendResponse response;
+      response.mutable_start_at()->set_seconds(100);
+      if (parts.back().has_start_at())
+        *response.mutable_start_at() = parts.back().start_at();
+      return response.SerializeAsString();
     }
     const auto request = harmos::plugin::decode<dokime::host::v1::evidence::RecordsListRequest>(child.payload());
     dokime::host::v1::evidence::RecordsListResponse response;
@@ -110,6 +122,22 @@ TEST_CASE("Steps Sharing a Method Keep Their Own Arguments and Evidence") {
     host.invoke<StepsExecuteResponse>(step.operation(), request, "run");
   }
   REQUIRE(stored.at("channels.sweep.channels.channel_2") != stored.at("channels.sweep.channels.channel_4"));
+
+  // Each Also Wrote Its Waveform, in Messages of at Most 1 MiB That Follow Each Other and Count Down the Rows Left.
+  const auto &parts = sampled.at("channels.sweep.channels.channel_2");
+  REQUIRE(parts.size() > 1);
+  REQUIRE_FALSE(parts.front().has_start_at());
+  std::uint64_t sent = 0;
+  for (const auto &part : parts) {
+    REQUIRE(part.stream() == "channels.waveform");
+    REQUIRE(part.interval_ns() == 1000);
+    REQUIRE(part.remaining() == 200000 - sent);
+    REQUIRE(part.columns().size() <= 1024 * 1024);
+    if (sent > 0)
+      REQUIRE((part.start_at().seconds() == 100 && part.start_at().nanos() == static_cast<int>(sent * 1000)));
+    sent += part.count();
+  }
+  REQUIRE(sent == 200000);
   auto evaluate = run<CriteriaEvaluateRequest>(test_case);
   evaluate.set_criterion(test_case.criteria(0).metadata().identifier());
   REQUIRE(host.invoke<CriteriaEvaluateResponse>(test_case.criteria(0).operation(), evaluate, "run").passed());

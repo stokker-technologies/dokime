@@ -181,6 +181,37 @@ Statistics Context::statistics_of(const documents::Expression &field, const stri
   const auto &identity = known == plugin_->names.streams.end() ? stream.identifier() : known->second;
   return host().evidence.statistics(identity, {}, {}, {}, stream.field(), step).statistics();
 }
+void Context::append_samples(const AnyStream &stream, size_t count, const SampleTimes &times,
+                             const std::function<const void *(size_t)> &row) {
+  constexpr size_t part_bytes = 1024 * 1024;
+  const auto known = plugin_->names.streams.find(stream.identifier);
+  if (known == plugin_->names.streams.end())
+    throw invalid_argument("Sample Stream " + stream.label + ": List It in the Template's .streams");
+  if (times.interval.count() < 0)
+    throw invalid_argument("Sample Stream " + known->second + ": Give a Positive .interval Between Rows");
+  const auto encode = [&](size_t first, size_t size) {
+    const auto columns = stream.shape->columns();
+    for (size_t index = first; index < first + size; ++index)
+      stream.shape->append(*columns, row(index));
+    return columns->SerializeAsString();
+  };
+  auto start = times.start;
+  for (size_t first = 0, size = count; first < count; first += size) {
+    // A Part Stays Well Within the Host's Message Limit; Rows Above It Halve the Part Until It Fits.
+    size = std::min(size, count - first);
+    auto columns = encode(first, size);
+    while (columns.size() > part_bytes && size > 1) {
+      size = (size + 1) / 2;
+      columns = encode(first, size);
+    }
+    HostEvidenceSamplesAppendOptions options;
+    if (start)
+      options.start_at = dokime::detail::timestamp(*start);
+    const auto placed = host().evidence.samples.append(execution(), known->second, static_cast<uint64_t>(times.interval.count()), size,
+                                                       count - first, columns, move(options));
+    start = dokime::detail::instant(placed) + times.interval * static_cast<int64_t>(size);
+  }
+}
 string Context::resolve(const Declaration &declaration) const {
   if (!bindings_)
     throw invalid_argument("Resolve Declaration: Call From a Template Operation");

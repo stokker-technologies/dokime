@@ -15,6 +15,8 @@
 #include "dokime/operations.hpp"
 #include "dokime/parameters.hpp"
 #include "dokime/values.hpp"
+#include <chrono>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <typeindex>
@@ -39,6 +41,13 @@ std::string frozen_step(const TestCase &test_case, const std::string &template_i
 } // namespace dokime::detail
 
 namespace dokime::templates {
+/// When the rows of `context.sample` were taken.
+struct SampleTimes {
+  /// The time from one row to the next; only a single row does without it.
+  std::chrono::nanoseconds interval{};
+  /// The first row's time. Without it the last row lands now, or the first follows the stream's last sample if that is later.
+  std::optional<std::chrono::sys_time<std::chrono::nanoseconds>> start{};
+};
 struct Environment {
   std::uint32_t backend_pid;
   bool in_step;
@@ -101,6 +110,15 @@ public:
   std::string prompt(std::string text, std::vector<std::string> choices = {});
   std::string prompt(Prompt definition);
   std::string prompt(const PromptDeclaration &declaration);
+  /// Writes samples this step already holds to a stream its template lists and no observer feeds, as in
+  /// `context.sample(waveform, {.interval = 1us})`; `stream` names one `Waveform::named(...)` returned. A long call is sent in
+  /// parts; one that is cut short keeps the samples already accepted.
+  template <class T>
+  void sample(const std::vector<T> &rows, const SampleTimes &times = {}, const std::optional<StreamType<T>> &stream = {}) {
+    append_samples(stream.value_or(T::stream()), rows.size(), times, [&rows](std::size_t index) -> const void * {
+      return &rows[index];
+    });
+  }
   template <class T> class RecordsQuery {
   public:
     T last();
@@ -148,6 +166,8 @@ private:
   }
   std::string frozen_step(const std::string &step, const std::string &operation = {}) const;
   Statistics statistics_of(const documents::Expression &field, const std::string &step);
+  void append_samples(const AnyStream &stream, std::size_t count, const SampleTimes &times,
+                      const std::function<const void *(std::size_t)> &row);
   template <class T> std::shared_ptr<T> instance() {
     std::lock_guard lock(resources_->mutex);
     auto &instance = resources_->values[typeid(T)];
@@ -177,6 +197,7 @@ private:
   friend struct HostEvidenceLogsResource;
   friend struct HostEvidenceNotesResource;
   friend struct HostEvidenceRecordsResource;
+  friend struct HostEvidenceSamplesResource;
   friend struct HostEvidenceTraceabilityResource;
   friend struct HostExecutionsResource;
   friend struct HostExecutionsProgressResource;
