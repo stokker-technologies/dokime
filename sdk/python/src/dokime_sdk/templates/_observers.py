@@ -98,6 +98,8 @@ class TextObserver(_Follower):
     label: ClassVar[str] = ""
     patterns: ClassVar[Mapping[str, str]] = {}
     encoding: ClassVar[str] = "utf-8"
+    stream: ClassVar[type[LogHits]]
+    """The Hits It Samples: Read Them With `ctx.samples(DeviceLog.stream)`; a Class That Lists Streams of Its Own Samples None."""
     matches: ClassVar[type[LogMatch]]
     """The Matches This Observer Writes: Read Them With `ctx.records(DeviceLog.matches)`."""
     _compiled: ClassVar[tuple[tuple[str, re.Pattern[str]], ...]] = ()
@@ -114,8 +116,9 @@ class TextObserver(_Follower):
             cls.label = build_label(cls.__name__)
         cls.matches = LogMatch.named(f"{cls.label} Match", identifier=f"{cls.identifier}.match")
         cls.records = (cls.matches, *vars(cls).get("records", ()))
+        cls.stream = LogHits.named(cls.label, identifier=cls.identifier)
         if "streams" not in vars(cls):
-            cls.streams = (LogHits.named(cls.label, identifier=cls.identifier),)
+            cls.streams = (cls.stream,)
 
     @classmethod
     def _windowed(cls) -> bool:

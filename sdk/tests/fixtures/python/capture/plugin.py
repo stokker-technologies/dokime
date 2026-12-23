@@ -157,7 +157,7 @@ class Watch(DeviceTemplate):
     @step("Watch")
     async def watch(self, ctx: Context) -> None:
         # Each Observer's Follow Starts at Its File's End on Its First Sample, So the Device Writes Only After One.
-        while not (await ctx.samples(DeviceLogObserver.streams[0]).count() and await ctx.samples(Trace).count()):
+        while not (await ctx.samples(DeviceLogObserver.stream).count() and await ctx.samples(Trace).count()):
             await ctx.sleep(PAUSE)
         append(Path(self.parameters.root) / "device.log", b"ERROR 42\nINFO ready\n")
         append(Path(self.parameters.root) / "nested/trace.bin", bytes([3, 4, 5, 6]))
