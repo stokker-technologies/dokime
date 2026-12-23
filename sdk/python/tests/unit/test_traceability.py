@@ -14,6 +14,7 @@ from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
 # Local Imports
 import dokime_sdk.templates
+from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk import Plugin, Suite, TraceabilityEntry
 from dokime_sdk._generated.proto.host.v1.evidence.traceability_pb2 import TraceabilityGetResponse, TraceabilitySetResponse
 from dokime_sdk._generated.proto.model.v1.traceability_pb2 import TraceabilityContribution
@@ -78,7 +79,7 @@ class TraceabilityTests(IsolatedAsyncioTestCase):
         owner = MeasurePlugin()
         transport = plugin.Context(Request(scope="execution", attempt=1), owner.identifier, {})
         transport._call = AsyncMock(side_effect=[TraceabilityGetResponse(revision=b"one"), TraceabilitySetResponse()])
-        context = dokime_sdk.templates.Context(transport, owner, owner._suites[0].templates[0])
+        context = dokime_sdk.templates.Context(transport, owner, owner._suites[0].templates[0], TestCase())
         await context.traceability(TraceabilityEntry("Serial", "123", identifier="serial", source="reader", section="Instrument"))
         call = transport._call.await_args
         assert call is not None

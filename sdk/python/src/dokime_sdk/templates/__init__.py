@@ -31,9 +31,11 @@ from . import _captures, _context, _documents, _observers, _plots
 # === Public Exports === #
 
 Window = plugin.Window
-Materialization = _authoring.Materialization
+Case = _authoring.Case
+Criterion = _authoring.Criterion
 PromptDeclaration = _authoring.PromptDeclaration
 Record = _rows.Record
+Step = _authoring.Step
 Stream = _rows.Stream
 TestTemplate = _authoring.TestTemplate
 criterion = _authoring.criterion

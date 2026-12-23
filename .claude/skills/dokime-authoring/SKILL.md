@@ -253,6 +253,10 @@ or a `list`), and `| None` makes it optional. A list is one case's ordered input
 `sweep` expands cases. Every handler, a custom `@materialize` one included, reads
 `self.parameters`. Create cases with one value each:
 `await client.cases.create(LoadTestTemplate, [LoadParameters(load_ohm=80.0)])`.
+`@materialize` returns one `Case(steps=[...], criteria=[...], streams=...)`, and what it
+leaves out stays as declared. Steps sharing a handler each state an `identifier` and their
+`arguments`, as in `Step("Channel 2", self.measure, identifier="channel_2", arguments={"channel": 2})`;
+read one step's evidence with `step="channel_2"`, or `step=self.measure` when only one step runs it.
 Give every constructor its label first, then what it holds, then named options, as in
 `Secret("Remote API Token", identifier="api_token")`; durations are seconds or a `timedelta`.
 A template can declare one optional `execution_document` and one optional

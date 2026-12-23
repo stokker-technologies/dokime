@@ -23,6 +23,7 @@ from harmos._generated.proto.plugin.v1.invocation_pb2 import ChildResponse, Requ
 from harmos._generated.proto.plugin.v1.subscriptions_pb2 import SubscriptionsSubscribeRequest, SubscriptionsSubscribeResponse
 
 # Local Imports
+from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk import Gap, Plugin, StreamRow, Suite, templates
 from dokime_sdk._generated.host import HostOperation, host_requirement
 from dokime_sdk.operations import Context
@@ -106,7 +107,7 @@ class SubscriptionTests(IsolatedAsyncioTestCase):
         transport.scope.return_value = "execution"
         transport.subscribe = AsyncMock()
         context = Context(transport, owner)
-        template_context = templates.Context(transport, owner, owner._suites[0].templates[0])
+        template_context = templates.Context(transport, owner, owner._suites[0].templates[0], TestCase())
         for caller, declaration, identifier in (
             (context, Readings, "subscription.readings"),
             (template_context, Readings, "subscription.readings"),

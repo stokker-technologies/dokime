@@ -120,6 +120,31 @@ One parameters value is one case. Without any, `default` and `sweep` decide, and
 await client.cases.create(ConnectionTestTemplate, [ConnectionParameters(serial=serial) for serial in ("A1", "A2")])
 ```
 
+A case runs every declared step and criterion in order. When the parameters decide what runs,
+a `@materialize` method returns the `Case`; whatever it leaves out stays as declared:
+
+```python
+class ChannelsTestTemplate(TestTemplate):
+    parameters: ChannelsParameters
+    records = (Reading,)
+
+    @materialize
+    def channels(self) -> Case:
+        return Case(
+            steps=[
+                Step(f"Channel {channel}", self.measure, identifier=f"channel_{channel}", arguments={"channel": channel})
+                for channel in self.parameters.channels
+            ]
+        )
+
+    @step("Measure")
+    async def measure(self, ctx: Context, *, channel: int) -> None: ...
+```
+
+`step=` reads one step's evidence: `ctx.records(Reading, step=self.measure)` when a single
+step runs the handler, or `step="channel_2"` by identifier. A handler several steps run is
+refused, and the message lists their identifiers. On a client's execution, pass the identifier.
+
 ```python
 from dokime_sdk.templates import Document, Parameter, Parameters, Repeat, Section, TimeSeries, Traceability
 

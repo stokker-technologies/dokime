@@ -12,6 +12,7 @@ from harmos import plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
 import dokime_sdk.templates
+from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk import Plugin, Suite
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendResponse
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
@@ -85,7 +86,7 @@ class PluginRecordTests(IsolatedAsyncioTestCase):
     async def test_templates_write_only_the_records_they_list(self) -> None:
         owner = EventPlugin()
         transport = plugin.Context(Request(scope="execution", attempt=1), owner.identifier, {})
-        inspect = dokime_sdk.templates.Context(transport, owner, owner._suites[0].templates[1])
+        inspect = dokime_sdk.templates.Context(transport, owner, owner._suites[0].templates[1], TestCase())
         with self.assertRaisesRegex(ValueError, "List It.*on InspectTestTemplate"):
             await inspect.record(Event(value=1))
 

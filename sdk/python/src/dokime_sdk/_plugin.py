@@ -41,7 +41,7 @@ from dokime_sdk._generated.proto.model.v1.suites_pb2 import Suites
 
 from . import _inputs, _logs
 from ._authoring import (
-    Materialization,
+    BoundCase,
     Observer,
     Suite,
     TraceabilityEntry,
@@ -87,7 +87,7 @@ from .templates._observers import BinaryObserver, _Follower
 @dataclass
 class _Session:
     instance: Any
-    case: Materialization
+    case: BoundCase
     origin: bytes
 
 
@@ -390,13 +390,14 @@ class Plugin:
                     transport,
                     self,
                     template,
+                    request.test_case,
                     termination=request.termination if isinstance(request, ExecutionsCleanupRequest) else None,
                 )
                 if template.parameters is not None:
                     values = {name: decode(value) for name, value in request.test_case.parameters.items()}
                     session.instance.parameters = template.parameters._holding(await context._download(values))
                 function = handler or template._methods.get(kind)
-                arguments: dict[str, object] = {}
+                arguments: Mapping[str, object] = {}
                 if kind in ("step", "criterion"):
                     item_identity = getattr(request, kind)
                     function, arguments = session.case.bindings[kind, item_identity]
@@ -570,7 +571,7 @@ def _produces(member: object) -> bool:
     return isinstance(member, FunctionType) and hasattr(member, "__dokime_stream__")
 
 
-def _build(template: _Template, parameters: Mapping[str, Value]) -> Materialization:
+def _build(template: _Template, parameters: Mapping[str, Value]) -> BoundCase:
     """Materialize From the Host-Resolved Values; the Case Echoes Their Wire Form, Never a Re-Encoding."""
     case = template.build({key: decode(value) for key, value in parameters.items()})
     case.message.ClearField("parameters")

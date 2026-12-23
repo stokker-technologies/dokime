@@ -17,6 +17,7 @@ from harmos._generated.proto.host.v1.time_pb2 import TimeGetResponse
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
 # Local Imports
+from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
 from dokime_sdk import Plugin, Suite, _logs
 from dokime_sdk._generated.proto.host.v1.evidence.logs_pb2 import LogsAppendRequest, LogsAppendResponse
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendRequest, RecordsAppendResponse
@@ -78,7 +79,7 @@ class RecordingTransport(plugin.Context):
 class LoggingTests(IsolatedAsyncioTestCase):
     def context(self, transport: RecordingTransport) -> Context:
         owner = LogPlugin()
-        return Context(transport, owner, owner._suites[0].templates[0])
+        return Context(transport, owner, owner._suites[0].templates[0], TestCase())
 
     async def test_logs_flush_before_evidence_and_on_handler_return(self) -> None:
         transport = RecordingTransport()

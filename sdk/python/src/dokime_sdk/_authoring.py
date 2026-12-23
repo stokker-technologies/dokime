@@ -29,7 +29,6 @@ from dokime_sdk._generated.proto.model.v1.plots_pb2 import Plot
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import TestCaseTemplate
 
 # Local Imports
-from ._generated.proto.model.v1.execution_pb2 import Step as StepMessage
 from ._generated.proto.model.v1.prompts_pb2 import PROMPT_ARCHETYPE_CHOICE, Prompt
 from ._generated.proto.model.v1.suites_pb2 import Suite as SuiteMessage
 from ._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry as TraceabilityEntryMessage
@@ -93,6 +92,39 @@ class Observer:
 
 @dataclass(frozen=True)
 class Step:
+    """One Step of a Case, as in `Step("Channel 2", self.measure, identifier="channel_2", arguments={"channel": 2})`."""
+
+    label: str
+    handler: Callable[..., object]
+    _: KW_ONLY
+    identifier: str | None = None
+    """Its Name Within the Case; by Default the Handler's, So Steps Sharing a Handler Each State Their Own."""
+    arguments: Mapping[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Criterion:
+    """One Criterion of a Case, as in `Criterion("Channel 2", self.settled, identifier="channel_2", arguments={"channel": 2})`."""
+
+    label: str
+    handler: Callable[..., object]
+    _: KW_ONLY
+    identifier: str | None = None
+    arguments: Mapping[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Case:
+    """What One Parameters Value Runs, Returned by `@materialize`; Whatever It Leaves Out Stays as the Template Declares."""
+
+    _: KW_ONLY
+    steps: Sequence[Step] | None = None
+    criteria: Sequence[Criterion] | None = None
+    streams: Sequence[type[Stream]] | None = None
+
+
+@dataclass(frozen=True)
+class _DeclaredStep:
     label: str
     handler: Callable[..., object]
     identifier: str | None = None
@@ -102,7 +134,7 @@ class Step:
 
 
 @dataclass(frozen=True)
-class Criterion:
+class _DeclaredCriterion:
     label: str
     handler: Callable[..., object]
     identifier: str | None = None
@@ -143,8 +175,8 @@ class _Template:
     instance: type
     label: str = ""
     identifier: str | None = None
-    steps: Sequence[Step] = ()
-    criteria: Sequence[Criterion] = ()
+    steps: Sequence[_DeclaredStep] = ()
+    criteria: Sequence[_DeclaredCriterion] = ()
     parameters: type[Parameters] | None = field(init=False)
     observers: Sequence[type[Observer]] = ()
     streams: Sequence[type[Stream]] = ()
@@ -208,7 +240,7 @@ class _Template:
         bound._record_names = {record.identifier: identity for record, identity in records.items()}
         names: list[str] = []
         declarations: list[tuple[object, str, str | None]] = []
-        members: tuple[Step | Criterion, ...] = (*self.steps, *self.criteria)
+        members: tuple[_DeclaredStep | _DeclaredCriterion, ...] = (*self.steps, *self.criteria)
         for item in members:
             declarations.append((item.handler, getattr(item.handler, "__name__", ""), item.identifier))
         for name, member in self._methods.items():
@@ -303,24 +335,20 @@ class _Template:
             entry.repeatable = declared.repeatable
         return value
 
-    def build(self, parameters: Mapping[str, Scalar]) -> "Materialization":
-        case = Materialization(self, parameters)
+    def build(self, parameters: Mapping[str, Scalar]) -> "BoundCase":
+        case = Case()
         custom = next((method for method in self._methods.values() if getattr(method, "__dokime_materialize__", False)), None)
         if custom is not None:
             instance = self.instance()
             if self.parameters is not None:
                 instance.parameters = self.parameters._holding(parameters)
-            result = custom(instance, case)
-            if inspect.isawaitable(result):
-                if inspect.iscoroutine(result):
-                    result.close()
+            case = custom(instance)
+            if inspect.iscoroutine(case):
+                case.close()
                 raise TypeError("Materialize Test Case: Use a Synchronous, Pure Materializer")
-            return case
-        for value in self.steps:
-            case.step(value.label, value.handler, identifier=None)
-        for criterion in self.criteria:
-            case.criterion(criterion.label, criterion.handler, identifier=None)
-        return case
+            if not isinstance(case, Case):
+                raise TypeError(f"Materialize Test Case: Return a Case From {self.instance.__name__}.{custom.__name__}")
+        return BoundCase(self, case, parameters)
 
 
 class TestTemplate:
@@ -377,51 +405,48 @@ class _Suite:
         )
 
 
-class Materialization:
-    def __init__(self, template: _Template, parameters: Mapping[str, Scalar]) -> None:
-        self.template = template
+class BoundCase:
+    """A Case Under the Identifiers the Host Freezes, With the Handler and Arguments Behind Each Item."""
+
+    def __init__(self, template: _Template, case: Case, parameters: Mapping[str, Scalar]) -> None:
+        self._template = template
+        streams = template._streams if case.streams is None else case.streams
         self.message = TestCase(
             parameters={key: encode(value) for key, value in parameters.items()},
-            streams=list(template._streams.values()),
+            streams=[template.resolve(stream) for stream in dict.fromkeys(streams)],
         )
-        self.bindings: dict[tuple[str, str], tuple[Callable[..., object], dict[str, object]]] = {}
+        self.bindings: dict[tuple[str, str], tuple[Callable[..., object], Mapping[str, object]]] = {}
+        declared_steps = [Step(item.label, item.handler) for item in template.steps]
+        for step in declared_steps if case.steps is None else case.steps:
+            definition, identity, operation = self._bind("step", step, template.steps)
+            self.message.steps.add(
+                metadata={"identifier": identity, "label": step.label}, operation=operation, repeatable=definition.repeatable
+            )
+        declared_criteria = [Criterion(item.label, item.handler) for item in template.criteria]
+        for criterion in declared_criteria if case.criteria is None else case.criteria:
+            _, identity, operation = self._bind("criterion", criterion, template.criteria)
+            self.message.criteria.add(metadata={"identifier": identity, "label": criterion.label}, operation=operation)
 
-    @property
-    def streams(self) -> tuple[type[Stream], ...]:
-        """The Streams This Case Samples: All of Its Template's, Unless the Materializer Assigns Fewer."""
-        return tuple(stream for stream, identity in self.template._streams.items() if identity in self.message.streams)
-
-    @streams.setter
-    def streams(self, streams: Sequence[type[Stream]]) -> None:
-        selected = [self.template.resolve(stream) for stream in dict.fromkeys(streams)]
-        del self.message.streams[:]
-        self.message.streams.extend(selected)
-
-    def step(self, label: str, handler: Callable[..., object], *, identifier: str | None = None, **arguments: object) -> None:
-        self._add("step", label, handler, identifier, arguments)
-
-    def criterion(self, label: str, handler: Callable[..., object], *, identifier: str | None = None, **arguments: object) -> None:
-        self._add("criterion", label, handler, identifier, arguments)
-
-    def _add(self, kind: str, label: str, handler: Callable[..., object], identifier: str | None, arguments: dict[str, object]) -> None:
-        handler = getattr(handler, "__func__", handler)
-        definitions = self.template.steps if kind == "step" else self.template.criteria
-        definition = next((item for item in definitions if item.handler is handler), None)
+    def _bind[D: (_DeclaredStep, _DeclaredCriterion)](self, kind: str, item: Step | Criterion, declared: Sequence[D]) -> tuple[D, str, str]:
+        action = f"Materialize {kind.title()} {item.label}"
+        handler = getattr(item.handler, "__func__", item.handler)
+        definition = next((entry for entry in declared if entry.handler is handler), None)
         if definition is None:
-            raise ValueError(f"Materialize {kind.title()}: Declare the Handler on This Template Before Adding It")
+            raise ValueError(f"{action}: Pass a Method of {self._template.instance.__name__} Decorated With @{kind}")
+        try:
+            inspect.signature(handler).bind(None, None, **item.arguments)
+        except TypeError as error:
+            raise TypeError(f"{action}: Pass the Arguments Its Handler Takes; {error}") from error
+        operation = self._template.resolve(handler)
         identity = (
-            self.template.resolve(handler)
-            if identifier is None
-            else build_identifier(getattr(handler, "__name__", ""), identifier, prefix=self.template.identifier, root=self.template._root)
+            operation
+            if item.identifier is None
+            else build_identifier("", item.identifier, prefix=self._template.identifier, root=self._template._root)
         )
-        if not identity or (kind, identity) in self.bindings:
-            raise ValueError(f"Materialize {kind.title()}: Supply a Unique, Nonempty Local Identifier: {identity}")
-        operation = self.template.resolve(handler)
-        entries = self.message.steps if kind == "step" else self.message.criteria
-        value = entries.add(metadata={"identifier": identity, "label": label}, operation=operation)
-        if isinstance(definition, Step) and isinstance(value, StepMessage):
-            value.repeatable = definition.repeatable
-        self.bindings[kind, identity] = (handler, arguments)
+        if (kind, identity) in self.bindings:
+            raise ValueError(f"{action}: Give It an identifier No Other {kind.title()} of the Case Has, Not {identity}")
+        self.bindings[kind, identity] = (handler, dict(item.arguments))
+        return definition, identity, operation
 
 
 # === Public Functions === #
@@ -446,7 +471,7 @@ def step[**P, R](
         if not isinstance(handler, FunctionType):
             raise TypeError("Register Definition: Supply a Function")
         require_async(handler, f"Declare Step {handler.__name__}")
-        vars(handler)["__dokime_step__"] = Step(label, handler, identifier, repeatable, policy, replay_safe)
+        vars(handler)["__dokime_step__"] = _DeclaredStep(label, handler, identifier, repeatable, policy, replay_safe)
         return handler
 
     return decorate
@@ -459,7 +484,7 @@ def criterion[**P, R](
         if not isinstance(handler, FunctionType):
             raise TypeError("Register Definition: Supply a Function")
         require_async(handler, f"Declare Criterion {handler.__name__}")
-        vars(handler)["__dokime_criterion__"] = Criterion(label, handler, identifier, policy, replay_safe)
+        vars(handler)["__dokime_criterion__"] = _DeclaredCriterion(label, handler, identifier, policy, replay_safe)
         return handler
 
     return decorate
@@ -502,6 +527,22 @@ def _foreign(template: type, stream: type[Stream]) -> str:
             "Produce It With @stream, or State the Owning Plugin's Qualified Identifier"
         )
     return stream.identifier
+
+
+def frozen_step(case: TestCase, template: str, step: str, *, operation: str = "") -> str:
+    """The Step of a Frozen Case a Caller Names, by Its Identifier Within the Case or by the Operation of Its Handler."""
+    local = {item.metadata.identifier: item.metadata.identifier.removeprefix(f"{template}.") for item in case.steps}
+    found = [
+        item.metadata.identifier
+        for item in case.steps
+        if (item.operation == operation if operation else step in (item.metadata.identifier, local[item.metadata.identifier]))
+    ]
+    if len(found) == 1:
+        return found[0]
+    choices = ", ".join(local[identity] for identity in found or local) or "None"
+    if found:
+        raise ValueError(f"Select Step {step}: Several Steps Run It, So Name One by Its Identifier: {choices}")
+    raise ValueError(f"Select Step {step}: Name a Step This Case Runs: {choices}")
 
 
 def suite_templates(declaration: type[Suite]) -> tuple[_Template, ...]:
