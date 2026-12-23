@@ -56,7 +56,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
         let identity = value.status.as_ref().and_then(|status| status.identity.as_ref());
         let version = identity.map(|identity| identity.application_version.as_str()).unwrap_or_default();
         let build = value.build.clone().unwrap_or_default();
-        println!("{}", build_identity::version(version, &build.source_revision, &build.channel));
+        crate::output::line(build_identity::version(version, &build.source_revision, &build.channel))?;
     }
     crate::output::print(&value, args.json)
 }

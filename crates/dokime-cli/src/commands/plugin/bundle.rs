@@ -88,7 +88,7 @@ pub(crate) async fn run(args: Args, _endpoint: Option<String>, settings: Setting
     output.as_file().sync_all()?;
     inspect(output.path())?;
     output.persist_noclobber(&args.out)?;
-    println!("{}", args.out.display());
+    crate::output::line(args.out.display())?;
     Ok(())
 }
 

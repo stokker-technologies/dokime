@@ -23,7 +23,9 @@ use dokime::Pairing;
 use tonic::Status;
 
 // Local Imports
-use crate::{AccessListenerGetOptions, AccessListenerSetOptions, AccessPairingsCreateOptions, CallOptions, Client, StatusGetOptions};
+use crate::{
+    AccessListenerGetOptions, AccessListenerSetOptions, AccessPairingsCreateOptions, CallOptions, Client, ListenerValue, StatusGetOptions,
+};
 
 /* === Constants === */
 
@@ -73,6 +75,19 @@ pub async fn create_pairing(client: &Client, context: &CallOptions, label: Strin
     Ok((file, pairing.id))
 }
 
+/// Moves a Listener to `endpoint` and names its address in the certificate, so clients that dial that address can verify it.
+///
+/// A wildcard names no address of its own; its network names must be added separately.
+pub fn move_listener(value: &mut ListenerValue, endpoint: String) {
+    if let Ok(address) = endpoint.parse::<SocketAddr>() {
+        let name = address.ip().to_string();
+        if !address.ip().is_unspecified() && !value.certificate_names.contains(&name) {
+            value.certificate_names.push(name);
+        }
+    }
+    value.endpoint = endpoint;
+}
+
 /// Clients verify the pinned certificate against the host they dial, so only certificate names can pass TLS.
 /// A wildcard bind advertises each certificate name of its address family, network names before loopback ones.
 pub fn pairing_endpoints(bound: &str, certificate_names: &[String]) -> Result<Vec<String>, String> {
@@ -112,7 +127,23 @@ pub fn pairing_endpoints(bound: &str, certificate_names: &[String]) -> Result<Ve
 
 #[cfg(test)]
 mod tests {
-    use super::pairing_endpoints;
+    use super::{move_listener, pairing_endpoints};
+    use crate::ListenerValue;
+
+    #[test]
+    fn moved_listener_is_reachable_at_its_network_address() {
+        let mut value = ListenerValue {
+            enabled: true,
+            endpoint: "127.0.0.1:0".into(),
+            certificate_names: vec!["localhost".into(), "127.0.0.1".into()],
+        };
+        move_listener(&mut value, "192.168.1.20:8765".into());
+        assert_eq!(pairing_endpoints(&value.endpoint, &value.certificate_names).unwrap(), ["https://192.168.1.20:8765"]);
+
+        let names = value.certificate_names.clone();
+        move_listener(&mut value, "0.0.0.0:8765".into());
+        assert_eq!(value.certificate_names, names);
+    }
 
     #[test]
     fn wildcard_binds_advertise_certificate_names_network_first() {

@@ -123,7 +123,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
                 crate::output::print(types, true)?;
             } else {
                 let files = types.get_field_by_name("file").ok_or("Read Schemas: Include Descriptor Files")?;
-                println!("{name}\t{} Schema Files", files.as_list().map_or(0, |files| files.len()));
+                crate::output::line(format!("{name}\t{} Schema Files", files.as_list().map_or(0, |files| files.len())))?;
             }
         }
     }

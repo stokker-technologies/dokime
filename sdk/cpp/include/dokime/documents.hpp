@@ -142,7 +142,7 @@ struct Trace {
   std::optional<Expression> y;
   std::optional<Expression> z;
   std::optional<Expression> color;
-  ColorScale color_scale = COLOR_SCALE_THERMAL;
+  ColorScale color_scale = COLOR_SCALE_UNSPECIFIED;
   TraceAxis axis = TRACE_AXIS_LEFT;
 
   operator dokime::Trace() const {
@@ -150,8 +150,7 @@ struct Trace {
     detail::assign(message, &dokime::Trace::mutable_y, y);
     detail::assign(message, &dokime::Trace::mutable_z, z);
     detail::assign(message, &dokime::Trace::mutable_color, color);
-    if (color)
-      message.set_color_scale(color_scale);
+    message.set_color_scale(color_scale);
     message.set_axis(axis);
     return message;
   }

@@ -130,6 +130,10 @@ pub fn rows<'a>(cases: &'a [CaseSummary], executions: &'a [ExecutionSummary]) ->
     }
     rows
 }
+/// Whether a prompt action declines to answer, so the question's fields stay unchecked.
+pub fn withdraws(action: &str) -> bool {
+    matches!(action, "abort" | "cancel")
+}
 pub fn cases(count: u64) -> String {
     format!("{count} Case{}", if count == 1 { "" } else { "s" })
 }
@@ -154,6 +158,7 @@ pub fn sealed_case(status: CaseStatus) -> bool {
             | CaseStatus::Interrupted
             | CaseStatus::Skipped
             | CaseStatus::NotRun
+            | CaseStatus::Completed
     )
 }
 pub fn case_status(s: CaseStatus) -> Status {
@@ -169,6 +174,7 @@ pub fn case_status(s: CaseStatus) -> Status {
         Invalidated => Status::Invalidated,
         Stopped => Status::Stopped,
         Interrupted => Status::Interrupted,
+        Completed => Status::Completed,
         _ => Status::NotRun,
     }
 }

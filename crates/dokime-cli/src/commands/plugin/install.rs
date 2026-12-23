@@ -179,7 +179,7 @@ pub(crate) async fn attach(bundle: &Path, endpoint: Option<String>, settings: &S
         if json {
             output::print(&entry, true)?;
         } else {
-            println!("{}", super::list::summary(&entry));
+            crate::output::line(super::list::summary(&entry))?;
         }
     }
     Ok(())

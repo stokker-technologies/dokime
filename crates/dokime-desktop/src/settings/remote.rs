@@ -72,7 +72,7 @@ impl Settings {
             let host = host.clone();
             self.inline("Listener Address", endpoint.clone(), "", move |this, address, cx| {
                 let mut next = value.clone();
-                next.endpoint = address;
+                dokime_client_internal::move_listener(&mut next, address);
                 let (host, revision) = (host.clone(), revision.clone());
                 this.run(
                     async move {

@@ -256,12 +256,13 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
                     &super::run(&["--endpoint", &endpoint, "cycle", "create", "--cases", cases.to_str().unwrap(), "--json"]).await?,
                 )?;
                 let cycle_id = cycle["cycle"]["cycle_id"].as_str().ok_or("Start Cycle: Missing Cycle")?;
+                assert!(super::run(&["--endpoint", &endpoint, "cycle", "list"]).await?.contains(cycle_id));
                 let executions: Value = serde_json::from_str(
                     &super::run(&["--endpoint", &endpoint, "execution", "list", "--cycle", cycle_id, "--json"]).await?,
                 )?;
                 let execution = executions["executions"][0]["summary"]["execution_id"].as_str().ok_or("Start Cycle: Missing Execution")?;
                 super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", execution, "--json"]).await?;
-                super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", execution, "--action", "0", "--accepted"]).await?;
+                super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", execution, "--action", "0"]).await?;
                 super::run(&["--endpoint", &endpoint, "execution", "wait", execution]).await?;
                 let report = directory.path().join("rust.html");
                 if let Err(error) =
@@ -351,7 +352,7 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
                 )?;
                 let execution = executions["executions"][0]["summary"]["execution_id"].as_str().unwrap();
                 super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", execution, "--json"]).await?;
-                super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", execution, "--action", "0", "--accepted"]).await?;
+                super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", execution, "--action", "0"]).await?;
                 super::run(&["--endpoint", &endpoint, "execution", "wait", execution]).await?;
                 let report = directory.path().join("python.html");
                 if let Err(error) =

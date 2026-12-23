@@ -112,7 +112,7 @@ pub(crate) async fn save(
     }
     file.as_file().sync_all()?;
     file.persist_noclobber(out)?;
-    println!("{}", out.display());
+    crate::output::line(out.display())?;
     Ok(())
 }
 

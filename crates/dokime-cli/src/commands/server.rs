@@ -64,7 +64,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: Settings
     let storage =
         args.storage.or(settings.storage.clone()).ok_or_else(|| Error::Invalid("Supply --storage PATH or Configure storage".into()))?;
     let server = start(&storage, endpoint, args.controlled_clock, args.env_file.as_deref(), &settings, false).await?;
-    println!("http://{}", server.endpoint());
+    crate::output::line(format!("http://{}", server.endpoint()))?;
     io::stdout().flush()?;
     let (mut input, mut ignored) = (tokio::io::stdin(), tokio::io::sink());
     tokio::select! {

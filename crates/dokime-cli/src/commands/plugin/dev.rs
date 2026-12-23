@@ -112,8 +112,8 @@ pub(crate) async fn run(args: Args, mut settings: Settings) -> Result<()> {
                 }
             }
         };
-        println!("{endpoint}");
-        println!("Data Root: {}", root.path().display());
+        crate::output::line(&endpoint)?;
+        crate::output::line(format!("Data Root: {}", root.path().display()))?;
         let installs = env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows)).map(PathBuf::from);
         let search = env::var_os("PATH").unwrap_or_default();
         if let Some(executable) = desktop_executable(&env::current_exe()?, &search, installs.as_deref(), args.no_desktop) {

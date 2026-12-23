@@ -35,7 +35,7 @@ mod types {
 
 pub use ::harmos::{ClientSettings, client::CallOptions};
 pub use harmos_protocol::model::PageRequest;
-pub use pairing::{create_pairing, pairing_endpoints};
+pub use pairing::{create_pairing, move_listener, pairing_endpoints};
 pub use resources::*;
 pub use schemas::FrozenSchemaCache;
 pub use types::*;

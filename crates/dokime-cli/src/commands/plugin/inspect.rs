@@ -54,9 +54,13 @@ pub(crate) async fn run(args: Args, _endpoint: Option<String>, settings: crate::
     if let Some(path) = args.bundle {
         let manifest = super::bundle::inspect(&path)?;
         if args.json {
-            println!("{}", serde_json::to_string(&manifest)?);
+            crate::output::line(serde_json::to_string(&manifest)?)?;
         } else {
-            println!("{} {}", manifest["identity"]["name"].as_str().unwrap_or(""), manifest["identity"]["version"].as_str().unwrap_or(""));
+            crate::output::line(format!(
+                "{} {}",
+                manifest["identity"]["name"].as_str().unwrap_or(""),
+                manifest["identity"]["version"].as_str().unwrap_or("")
+            ))?;
         }
         return Ok(());
     }
@@ -66,7 +70,7 @@ pub(crate) async fn run(args: Args, _endpoint: Option<String>, settings: crate::
     if args.json {
         return crate::output::print(&description, true);
     }
-    println!("{}\t{}", description.id, description.version);
+    crate::output::line(format!("{}\t{}", description.id, description.version))?;
     Ok(())
 }
 
