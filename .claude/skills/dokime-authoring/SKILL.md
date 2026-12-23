@@ -31,7 +31,7 @@ Riccardo's blanket rule for every SDK and public API: composition, never nesting
 - Offer exactly one way to write each thing; never add a chained form beside the
   composed one.
 - Methods that derive a new value from an existing one, such as expression
-  transforms and arithmetic (`.mean()`, `.at("status")`, `voltage - voltage.median()`), are fine. Methods that fill
+  transforms and arithmetic (`.mean()`, `.at(Status)`, `voltage - voltage.median()`), are fine. Methods that fill
   in a value under construction are not.
 
 ```python
@@ -98,39 +98,71 @@ state, model clock and locks private behind top-level device interfaces; cleanup
 powers down and the execution's resource store releases the instance. A manual
 charger used by public operations may be plugin-lived and uses plugin stop cleanup.
 
-Compose values by value, with no authoring macros or plugin-local catalog
-shorthands. The SDK's protocol-backed values preserve typed lists, Cartesian
-sweeps and exact unsigned integers:
+Streams, records and parameters are structs with derives; everything else is a value
+composed by value, with no plugin-local catalog shorthands. Each field states its label
+and unit once and documents read them, so do not repeat either on a plot. The struct name
+gives the identifier; state `identifier` only to keep a stored name:
 
 ```rust
-use dokime::parameters::{Count, Number, Numbers, Sweep};
+#[derive(dokime::Stream)]
+#[dokime(package = "obc.streams")]
+struct Output {
+    #[dokime(label = "Output Voltage", unit = "V")]
+    voltage: f64,
+}
 
-let voltage = Number { unit: "V".into(), default: Some(230.0), min: Some(0.0), max: Some(300.0), ..Number::new("ac_voltage_v", "AC RMS Voltage") };
-let samples = Count { default: Some(100), ..Count::new("samples", "Samples") };
-let loads = Sweep { values: vec![80.0, 100.0], ..Sweep::new("load_ohm", "Load Resistance") };
-let ladder = Numbers { values: vec![100.0, 50.0], min_items: Some(1), max_items: Some(16), ..Numbers::new("steps", "Steps") };
+#[derive(dokime::Record)]
+#[dokime(package = "obc.records")]
+struct Fault {
+    #[dokime(label = "Fault Code")]
+    code: u64,
+}
+
+#[derive(dokime::Parameters)]
+struct LoadParameters {
+    #[dokime(label = "AC RMS Voltage", unit = "V", default = 230.0, min = 0.0, max = 300.0)]
+    ac_voltage_v: f64,
+    #[dokime(label = "Load Resistance", unit = "Ω", sweep = [80.0, 100.0])]
+    load_ohm: f64,
+}
+
+impl Schedule for OutputObserver {
+    const INTERVAL: Duration = Duration::from_millis(50);
+}
+impl Observer for OutputObserver {
+    type Streams = Output;
+
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<Output> {
+        Ok(Output { voltage: self.supply.voltage().await? })
+    }
+}
 ```
 
+`type Streams = (Output, Option<Fan>, Vec<Channel>)` feeds several streams from one read.
+Refer to fields as `Output::voltage()`, filter with `Fault::code().eq(3_u64)` and align with
+`Output::voltage().at(Fault::record(), Duration::from_millis(500))`.
+`Output::named("Channel 2", "channel_2")` declares the same fields again.
+
 Templates, steps, criteria, prompts, suites, plugins and operations are structs
-with public fields, filled with struct literals over a `new`/`of` default:
+with public fields, filled with struct literals over a `new`/`of` default. A template's
+`observers` bring their own streams and records; `streams` lists only other data:
 
 ```rust
 let template = Template {
-    id: "load".into(),
+    identifier: "load".into(),
     label: "Load Test".into(),
-    parameters: [voltage.into(), loads.into()].into_iter().collect::<TemplateParameters>(),
-    streams: vec![TemplateStream::observer::<Measurement>()],
-    records: vec![fault().into()],
+    parameters: TemplateParameters::of::<LoadParameters>(),
+    observers: vec![ObserverType::of::<OutputObserver>()],
+    records: vec![Fault::record().into()],
     initialize: Some(Handler::new(initialize)),
-    steps: vec![Step { id: "apply".into(), ..Step::new("Apply Load", apply) }],
+    steps: vec![Step { identifier: "apply".into(), ..Step::new("Apply Load", apply) }],
     criteria: vec![Criterion::new("Within Limit", within_limit)],
     execution_document: Some(document.clone().into()),
     cycle_document: Some(document.into()),
     ..Template::of::<()>()
 };
-let suite = Suite { id: "obc.load".into(), label: "Load".into(), templates: vec![template], ..Suite::of::<()>() };
+let suite = Suite { identifier: "obc.load".into(), label: "Load".into(), templates: vec![template], ..Suite::of::<()>() };
 Plugin {
-    streams: vec![PluginStream::observer::<Measurement>()],
     operations: operations::catalog(),
     suites: vec![suite],
     ..Plugin::of::<Obc>(env!("CARGO_PKG_VERSION"))
@@ -138,9 +170,10 @@ Plugin {
 .run()
 ```
 
-`TemplateParameters::of(defaults)` declares one parameter per field of a
-`#[derive(Parameters)]` struct. Test with `Harness { parameters, answers, start,
-..Harness::new(plugin, "obc.load.load") }.run()`. File captures take their interval
+Handlers read `ctx.parameters::<LoadParameters>()?` and write `ctx.record(Fault { code: 3 }).await?`.
+Create cases with one value each: `client.cases().create::<T>([LoadParameters { .. }])`, or `[()]`
+for the template's defaults. Test with `Harness { parameters: Case::of(LoadParameters { .. }),
+answers, start, ..Harness::new(plugin, "obc.load.load") }.run()`. File captures take their interval
 as an argument: `ctx.stream(source, "logs", Duration::from_secs(1))` or
 `Interval::Setting("capture_interval".into())`.
 
@@ -149,20 +182,18 @@ Documents are plain structs in `dokime::documents`, composed with struct literal
 ```rust
 use dokime::documents::{Document, Records, Section, TimeSeries, Trace, TraceAxis};
 
-let current = Trace { axis: TraceAxis::Right, ..Trace::from(current) };
+let current = Trace { axis: TraceAxis::Right, ..Trace::from(Output::current()) };
 let rails = TimeSeries {
     label: "Supply Rails".into(),
-    unit: "V".into(),
     columns: Some(6),
-    y: vec![voltage.into(), current],
+    y: vec![Output::voltage().into(), current],
     ..Default::default()
 };
 let supply = Section { cards: vec![rails.into(), Records::default().into()], ..Section::new("Supply") };
 let document = Document { sections: vec![supply], ..Document::new("Load Test") };
 ```
 
-Every parameter value converts into a canonical `Parameter`; `Flag` declares a boolean.
-IDs use `<plugin>.<suite>.<template>`; OBC deliberately has no aliases for retired
+Identifiers use `<plugin>.<suite>.<template>`; OBC deliberately has no aliases for retired
 suites. Single- and three-phase templates take resistance and reactance, test
 conversion efficiency and power factor, and share the Measurement sampler.
 Balanced three-phase readings expose per-phase RMS values and total input/DC power.
@@ -170,40 +201,60 @@ Benchmark templates isolate streams, plots, heavy observers and exact values.
 
 ## Python
 
-Import authoring values from `dokime_sdk.templates`. A template declares its inputs
-and evidence in three slots: `parameters` names one `Parameters` class, `streams`
-lists observer classes and qualified streams, and `records` lists the records its
-handlers write. Keep execution resources on the template instance and close them
-explicitly in cleanup. Keep unique evidence definitions with the owning template and
-share only definitions used by several templates.
+Import authoring values from `dokime_sdk.templates`. A stream or record is a class
+whose annotated `Field`s state each label and unit once; plots, tiles and tables read
+them, so do not repeat a label or unit there. The class name gives the identifier;
+state `identifier` only to keep a stored name. A template declares its inputs and
+evidence in slots: `parameters: LoadParameters` annotates its `Parameters` class, `observers` lists its
+observers, which bring their own streams and records, `records` lists the records its
+handlers write, and `streams` only streams no listed observer writes. Keep execution
+resources on the template instance and close them explicitly in cleanup. Keep unique
+evidence definitions with the owning template and share only definitions used by
+several templates.
 
 ```python
-from dokime_sdk.templates import Context, Parameter, Parameters, Record, TestTemplate, step
+from dokime_sdk.templates import Context, Field, Observer, Parameter, Parameters, Record, Stream, TestTemplate, step
 
-FAULT = Record(int, identifier="fault", label="Fault")
+
+class Output(Stream):
+    voltage: Field[float] = Field("Output Voltage", unit="V")
+
+
+class Fault(Record):
+    code: Field[int] = Field("Fault Code")
+
+
+class OutputObserver(Observer):
+    streams = (Output,)
+    interval = 0.05
+
+    async def sample(self, ctx) -> Output:
+        return Output(voltage=await self.supply.voltage())
 
 
 class LoadParameters(Parameters):
-    ac_voltage_v = Parameter.number("AC RMS Voltage", unit="V", default=230.0, min=0.0, max=300.0)
-    load_ohm = Parameter.sweep("Load Resistance", [80.0, 100.0], unit="Ω")
+    ac_voltage_v: Parameter[float] = Parameter("AC RMS Voltage", unit="V", default=230.0, min=0.0, max=300.0)
+    load_ohm: Parameter[float] = Parameter("Load Resistance", sweep=[80.0, 100.0], unit="Ω")
 
 
 class LoadTestTemplate(TestTemplate):
-    parameters = LoadParameters
-    streams = (Measurement,)
-    records = (FAULT,)
+    parameters: LoadParameters
+    observers = (OutputObserver,)
+    records = (Fault,)
 
     @step("Apply Load")
     async def apply(self, ctx: Context) -> None:
-        voltage = ctx.parameters(LoadParameters).ac_voltage_v
-        await ctx.record(FAULT, 0)
+        await self.source.apply(self.parameters.ac_voltage_v)
+        await ctx.record(Fault(code=0))
 ```
 
-`Parameter.unsigned_integer`, `flag` and `list` have the roles of Rust's `count`,
-`flag` and `numbers`; a list is one case's ordered input, while a sweep expands
-cases. A custom `@materialize` handler receives the same `Parameters` instance. List
-every template record in the plugin's `records` too. Plugin start refuses a
-`Parameter`, `Record`, `Stream` or observer class declared on the template body.
+The annotation states a parameter's type (`bool`, `int`, `UInt64`, `float`, `str`, `File`
+or a `list`), and `| None` makes it optional. A list is one case's ordered input, while a
+`sweep` expands cases. Every handler, a custom `@materialize` one included, reads
+`self.parameters`. Create cases with one value each:
+`await client.cases.create(LoadTestTemplate, [LoadParameters(load_ohm=80.0)])`.
+Give every constructor its label first, then what it holds, then named options, as in
+`Secret("Remote API Token", identifier="api_token")`; durations are seconds or a `timedelta`.
 A template can declare one optional `execution_document` and one optional
 `cycle_document`. Assign the same `Document` to both to reuse its sections.
 Documents compose `Trace`, the plot kinds (`TimeSeries`, `Xy`, `Contour`, ...),
@@ -226,52 +277,110 @@ Declare operation payloads as `Model` classes from `dokime_sdk.operations`: a
 handler annotates its `Request` class and returns that reply. Call the plugin's own
 operations typed, as in `await ctx.operation(Measure(channel=1))`; call operations
 other plugins serve by identifier with a dict, which returns a dict.
-Record, observer and stream rows take `Model` classes too; prefer them to hand-written
-protobuf messages. Queries and subscriptions return the declared row type.
+Refer to fields as `Output.voltage`; compare them to filter (`Fault.code == 3`) and align
+them with `Output.voltage.at(Fault, within=0.5)`. `Output.named("Channel 2",
+identifier="channel_2")` declares the same fields again. Queries and subscriptions
+return the declared class.
 Do not redirect Python environments or require context managers.
 
 ## C#
 
-Use the parameter records in `Dokime.Templates` and `Dokime.Documents`. Qualify names when they
-collide with generated service names. Document values are records with init
-properties that convert to canonical messages accepted by templates; no generated
-protocol source is hand-edited.
+Streams, records and parameters are classes whose properties state each label and unit once;
+documents read them, so do not repeat either on a plot. The class name gives the identifier;
+state `[Row(label, Identifier = ...)]` only to keep a stored name:
 
 ```csharp
-Parameter voltage = new Number("ac_voltage_v", "AC RMS Voltage") { Unit = "V", Default = 230.0, Minimum = 0.0, Maximum = 300.0 };
-Parameter loads = new Sweep("load_ohm", "Load Resistance", [80.0, 100.0]);
-var current = new Trace(supplyCurrent) { Axis = TraceAxis.Right };
-var rails = new TimeSeries { Label = "Supply Rails", Unit = "V", Columns = 6, Y = [supplyVoltage, current] };
+public sealed class Output : Dokime.Templates.Stream<Output>
+{
+  [Field("Output Voltage", Unit = "V")]
+  public double Voltage { get; init; }
+}
+
+public sealed class Fault : Record<Fault>
+{
+  [Field("Fault Code")]
+  public ulong Code { get; init; }
+}
+
+public sealed class OutputObserver : Observer<Output>
+{
+  public override TimeSpan Interval => TimeSpan.FromMilliseconds(50);
+  public override async Task<Output> SampleAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) =>
+    new() { Voltage = await supply.VoltageAsync() };
+}
+
+public sealed class LoadParameters : Parameters
+{
+  [Parameter("AC RMS Voltage", Unit = "V", Min = 0, Max = 300)]
+  public double AcVoltageV { get; init; } = 230.0;
+  [Parameter("Load Resistance", Unit = "Ω", Sweep = new[] { 80.0, 100.0 })]
+  public double LoadOhm { get; init; }
+}
+
+public sealed class LoadTestTemplate : TestTemplate<LoadParameters>
+{
+  public override IReadOnlyList<Observer> Observers => [new OutputObserver()];
+  public override IReadOnlyList<RecordType> Records => [typeof(Fault)];
+
+  [Step("Apply Load")]
+  public Task Apply(Context context) => context.RecordAsync(new Fault { Code = 0 });
+}
+```
+
+A property's initializer is its default, `required` means it has none and nullable makes it
+optional. Create cases with one value each: `client.Cases.CreateAsync<LoadTestTemplate>([new LoadParameters { ... }])`.
+Refer to fields as `Output.Field(row => row.Voltage)`, filter with `Fault.Field(row => row.Code) == 3` and align
+with `.At(typeof(Fault), TimeSpan.FromSeconds(0.5))`. `Output.Named("Channel 2", "channel_2")` declares the
+same fields again. Create observers inside the `Observers` property, since every sampling period opens its own;
+derive from `WindowObserver<T>` for fast streams. Documents are records with init properties, label first:
+
+```csharp
+var current = new Trace(Output.Field(row => row.Current)) { Axis = TraceAxis.Right };
+var rails = new TimeSeries("Supply Rails") { Columns = 6, Y = [Output.Field(row => row.Voltage), current] };
 var supply = new Section("Supply") { Cards = [rails, new Records()] };
 ```
 
-`Count`, `Flag` and `Numbers` (with `MinimumItems`/`MaximumItems`) preserve their
-Rust meanings. Use `ulong` for exact counters. A plugin lists everything it declares
-in overridden properties (`Suites`, `Operations`, `Lanes`, `Settings`, `Resources`,
-`Records`, `Secrets`); an operation joins a lane with `[Operation("id", Lane = "name")]`. Execution resources belong to template initialization/cleanup;
+Use `ulong` for exact counters. A plugin lists everything it declares in overridden properties
+(`Suites`, `Operations`, `Lanes`, `Settings`, `Resources`, `Secrets`); an operation joins a lane with
+`[Operation("id", Lane = "name")]`. Execution resources belong to template initialization and cleanup;
 plugin operations own only plugin-lived resources.
 
 ## C++
 
-Include `dokime/dokime.hpp`. Parameters live in `dokime::authoring`; document
-values are aggregates in `dokime::documents`, written with designated initializers
-and converted to canonical messages. Parameters (`Number`, `Count`, `Flag`, `Sweep`,
-`Numbers`) and `OperationValue` are aggregates too. A template lists its `steps`,
-`criteria`, `records` and observer `streams` in its fields, and a plugin takes a
-`PluginContents` aggregate (`suites`, `lanes`, `records`, `operations`, `settings`,
-`resources`, `secrets`, `failure`).
+Include `dokime/dokime.hpp`. A stream, record or parameters value is a struct whose
+`definition()` states each field's label and unit once; list every member in it, since a
+struct that leaves one out is refused. Rows, observers, parameters and templates live in
+`dokime::templates`; document values are aggregates in `dokime::documents`. A template
+lists its `steps`, `criteria`, `observers`, `records` and `prompts`, and `streams` only
+for streams none of its observers feed. A plugin takes a `PluginContents` aggregate
+(`suites`, `lanes`, `operations`, `settings`, `resources`, `secrets`, `failure`).
 Keep execution benches behind their device interface and explicit cleanup.
 
 ```cpp
-using dokime::authoring::Number, dokime::authoring::Sweep;
-const Number voltage{.id = "ac_voltage_v", .label = "AC RMS Voltage", .unit = "V", .default_value = 230.0, .min = 0.0, .max = 300.0};
-const Sweep loads{.id = "load_ohm", .label = "Load Resistance", .values = {80.0, 100.0}};
-const dokime::Plugin plugin("obc", "1.0.0", {.suites = {load}, .records = {fault}, .settings = {dokime::PluginSettings::of<Bench>()}});
+struct Supply : Stream<Supply> {
+  double voltage = 0;
+  double current = 0;
+  static Row definition() {
+    return {.label = "Supply",
+            .fields = {Field::of<&Supply::voltage>("Supply Voltage", {.unit = "V"}),
+                       Field::of<&Supply::current>("Supply Current", {.unit = "A"})}};
+  }
+};
+struct LoadParameters {
+  double voltage = 230.0;
+  double load = 80.0;
+  static std::vector<Parameter> definition() {
+    return {Parameter::of<&LoadParameters::voltage>("AC RMS Voltage", {.unit = "V", .min = 0.0, .max = 300.0}),
+            Parameter::of<&LoadParameters::load>("Load Resistance", {.unit = "Ω", .sweep = {80.0, 100.0}})};
+  }
+};
+const auto observer = Observer::from<SupplyObserver>({.interval = std::chrono::milliseconds(50), .records = {Fault::record()}});
+
 using namespace dokime::documents;
-const auto current = Trace{.y = supply_current, .axis = dokime::TRACE_AXIS_RIGHT};
-const TimeSeries rails{.label = "Supply Rails", .y = {Trace{.y = supply_voltage}, current}, .unit = "V", .columns = 6};
+const Trace current{.y = Supply::field(&Supply::current), .axis = dokime::TRACE_AXIS_RIGHT};
+const TimeSeries rails{
+    .label = "Supply Rails", .y = {Supply::field(&Supply::voltage), current}, .columns = 6, .markers = {Fault::record()}};
 const Section supply{.label = "Supply", .cards = {rails, Records{}}};
 ```
 
-`Count`, `Flag` and `Numbers` mirror the other SDKs. Use `std::uint64_t`
-for exact counters; avoid namespace/type renaming aliases.
+Use `std::uint64_t` for exact counters; avoid namespace/type renaming aliases.

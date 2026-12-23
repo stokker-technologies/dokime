@@ -20,8 +20,8 @@
 #include <grpc/event_engine/event_engine.h>
 
 using dokime::Origin;
-using dokime::RecordContracts;
-using dokime::Suites;
+using dokime::detail::payloads::RecordContracts;
+using dokime::detail::payloads::Suites;
 using dokime::plugin::v1::CriteriaEvaluateRequest;
 using dokime::plugin::v1::CriteriaEvaluateResponse;
 using dokime::plugin::v1::ExecutionsCleanupRequest;
@@ -58,7 +58,7 @@ string placement;
 
 /* === Entry Point === */
 
-TEST_CASE("Capture Prompts Records and Reads Plain Values Over the Carrier") {
+TEST_CASE("Capture Prompts, Records and Reads Declared Rows Over the Carrier") {
   // Connect to the Shared Example.
   PluginHost host(address);
   const auto description = host.describe();
@@ -72,7 +72,8 @@ TEST_CASE("Capture Prompts Records and Reads Plain Values Over the Carrier") {
       check(contracts.ParseFromString(section.payload()), "Records Did Not Decode");
   }
   check(contracts.records(0).metadata().identifier() == "starter_project.confirmation", "Record Was Not Qualified");
-  check(contracts.records(0).message() == BoolValue::descriptor()->full_name(), "Plain Record Contract Was Lost");
+  check(contracts.records(0).message() == "dokime.user.Confirmation" && contracts.records(0).fields(0).label() == "Confirmed",
+        "Record Contract Was Lost");
   const auto &binding = suites.suites(0).templates(0);
   check(binding.metadata().identifier() == "starter_project.capture.confirmation", "Explicit Template Identifier Changed");
 
@@ -149,9 +150,9 @@ TEST_CASE("Capture Prompts Records and Reads Plain Values Over the Carrier") {
   for (const bool yes : {true, false}) {
     answer = yes ? "0" : "1";
     host.invoke<StepsExecuteResponse>(test_case.steps(0).operation(), step, "execution");
-    check(harmos::plugin::decode<BoolValue>(saved).value() == yes, "Plain Bool Did Not Round Trip");
+    check(harmos::plugin::decode<BoolValue>(saved).value() == yes, "Record Did Not Keep Its Field");
     const auto verdict = host.invoke<CriteriaEvaluateResponse>(test_case.criteria(0).operation(), criterion, "execution");
-    check(verdict.passed() == yes, "Criterion Did Not Unwrap the Bool");
+    check(verdict.passed() == yes, "Criterion Did Not Read the Record");
   }
 
   // Refuse Empty Queries, Invalid Answers and a Widened Execution Scope.

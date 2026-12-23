@@ -55,6 +55,8 @@ pub struct PlotSelection {
     pub labels: BTreeMap<String, String>,
     /// Projected Keys Naming Another Stream's Field Unchanged, Which a Time Series Reads From That Stream Directly.
     pub direct: BTreeMap<String, FieldReference>,
+    /// What Each Projected Key Evaluates.
+    pub fields: BTreeMap<String, DataExpression>,
 }
 
 /* === Enums === */
@@ -212,6 +214,23 @@ impl Store {
                 _ => None,
             })
             .collect::<BTreeSet<_>>();
+        // A Label Names a Field of the Stream Itself Unless Several Traces Reduce That Field.
+        let mut own = BTreeMap::<&str, Vec<&str>>::new();
+        for expression in &request.y_expressions {
+            let input = match expression.kind.as_ref() {
+                Some(data_expression::Kind::Aggregate(aggregate)) => aggregate.input.as_deref().and_then(|input| input.kind.as_ref()),
+                kind => kind,
+            };
+            if let Some(data_expression::Kind::Stream(reference)) = input
+                && reference.identifier == request.stream
+            {
+                own.entry(&reference.field).or_default().push(&expression.label);
+            }
+        }
+        labels.extend(own.into_iter().filter_map(|(field, labels)| match labels[..] {
+            [label] if !label.is_empty() => Some((field.to_owned(), label.to_owned())),
+            _ => None,
+        }));
         let grid_bindings = selected.grid.iter_mut().flat_map(|grid| {
             grid.row
                 .iter_mut()
@@ -266,7 +285,7 @@ impl Store {
         let projection = Projection {
             cut: cut.clone(),
             stream: request.stream.clone(),
-            fields,
+            fields: fields.clone(),
             filters: request.filters.clone(),
             grouping,
             group: None,
@@ -279,6 +298,7 @@ impl Store {
             projected,
             labels,
             direct,
+            fields,
         })
     }
 }

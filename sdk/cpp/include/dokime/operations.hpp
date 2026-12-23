@@ -11,7 +11,8 @@
 
 /* === Imports === */
 
-#include "dokime/declarations.hpp"
+#include "dokime/rows.hpp"
+#include "harmos/harmos.hpp"
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -19,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <type_traits>
 #include <typeindex>
 #include <vector>
@@ -33,7 +35,8 @@
 
 namespace dokime::templates {
 enum class HostOperation;
-}
+class Observer;
+} // namespace dokime::templates
 
 namespace dokime::operations {
 class Context;
@@ -54,30 +57,36 @@ public:
   }
 
 protected:
-  template <class T>
-  T setting(std::string name, std::string title, T initial, std::optional<T> minimum = {}, std::optional<T> maximum = {},
-            std::string description = {}, std::vector<T> choices = {}, bool required = false) {
+  template <class T> struct SettingOptions {
+    std::string description{};
+    std::optional<T> minimum{};
+    std::optional<T> maximum{};
+    std::vector<T> choices{};
+    bool required = false;
+  };
+  /// Declares one setting and reads its saved value, as in `setting("Poll Interval", "poll_interval", 0.5s)`.
+  template <class T> T setting(std::string label, std::string identifier, T initial, SettingOptions<std::type_identity_t<T>> options = {}) {
     harmos::SettingDeclaration declaration;
-    declaration.set_name(name);
-    declaration.set_title(std::move(title));
-    declaration.set_description(std::move(description));
+    declaration.set_name(identifier);
+    declaration.set_title(std::move(label));
+    declaration.set_description(std::move(options.description));
     *declaration.mutable_default_() = encode(initial);
-    if (minimum)
-      *declaration.mutable_minimum() = encode(*minimum);
-    if (maximum)
-      *declaration.mutable_maximum() = encode(*maximum);
-    for (const auto &choice : choices)
+    if (options.minimum)
+      *declaration.mutable_minimum() = encode(*options.minimum);
+    if (options.maximum)
+      *declaration.mutable_maximum() = encode(*options.maximum);
+    for (const auto &choice : options.choices)
       *declaration.add_choices() = encode(choice);
-    declaration.set_required(required);
+    declaration.set_required(options.required);
     declarations_.push_back(std::move(declaration));
     if (!values_)
       return initial;
-    const auto saved = values_->values().find(name);
+    const auto saved = values_->values().find(identifier);
     if (saved == values_->values().end())
-      throw std::invalid_argument("Read Settings: Configure " + name + ", Then Retry the Plugin");
+      throw std::invalid_argument("Read Settings: Configure " + identifier + ", Then Retry the Plugin");
     const auto &value = saved->second;
     if (value.value_case() != encode(initial).value_case())
-      throw std::invalid_argument("Read Settings: Save the Declared Type for " + name + ", Then Retry the Plugin");
+      throw std::invalid_argument("Read Settings: Save the Declared Type for " + identifier + ", Then Retry the Plugin");
     if constexpr (std::is_same_v<T, bool>)
       return value.flag();
     else if constexpr (std::is_same_v<T, std::int64_t>)
@@ -143,10 +152,18 @@ struct ResourceEntry {
   std::mutex gate;
   std::shared_ptr<operations::Resource> value;
 };
+// The Names a Plugin Stores Its Streams and Records Under, by the Identifiers Their Structs State.
+struct StoredNames {
+  std::unordered_map<std::string, std::string> streams;
+  std::unordered_map<std::string, std::string> records;
+  // Renames What a Document Reads From This Plugin; Other Plugins' Streams and Records Keep Their Names.
+  void qualify(google::protobuf::Message &message) const;
+};
 struct PluginState {
   Plugin *plugin = nullptr;
   std::atomic_bool closed = false;
-  std::unordered_map<std::shared_ptr<const int>, std::string> records;
+  StoredNames names;
+  std::set<std::string> secrets;
   std::map<std::type_index, std::shared_ptr<ResourceEntry>> resources;
   std::mutex opened_gate;
   std::vector<std::shared_ptr<operations::Resource>> opened;
@@ -210,8 +227,17 @@ inline harmos::OperationPolicy encode_policy(const OperationPolicy &value) {
 } // namespace detail
 template <class Q, class R> struct OperationValue;
 template <class Q, class R> class BoundOperation;
+/// A credential the operator stores on the host, read with `context.secret`.
+struct Secret {
+  std::string label;
+  std::string identifier;
+  bool required = true;
+};
+
 class Context {
 public:
+  virtual ~Context() = default;
+  Context(const Context &) = default;
   template <class T = Plugin> T &plugin() const {
     if (!plugin_ || !plugin_->plugin)
       throw std::invalid_argument("Read Plugin State: Call From an Active Plugin Handler");
@@ -225,13 +251,14 @@ public:
   std::string cancelled() {
     return transport_.cancelled();
   }
-  std::string secret(const std::string &identifier);
-  template <class T> std::uint64_t record(const templates::Record<T> &record, const std::type_identity_t<T> &value) {
-    const auto found = plugin_->records.find(record.key);
-    if (found == plugin_->records.end())
-      throw std::invalid_argument("Write Plugin Record: Declare the Record on This Plugin");
-    const auto payload = templates::detail::pack<T>(value).SerializeAsString();
-    return append_record(found->second, payload);
+  /// The stored value of a secret this plugin lists.
+  std::string secret(const Secret &secret);
+  /// Writes a record a template or observer lists, as in `context.record(Trip{.reason = "Overheated"})`; `record` names one
+  /// `Trip::named(...)` returned. Outside an execution it reaches every execution capturing at that time.
+  template <class T>
+    requires std::derived_from<T, templates::Record<T>>
+  std::uint64_t record(const T &value, const std::optional<templates::RecordType<T>> &record = {}) {
+    return append_record(stored(record.value_or(T::record())), templates::detail::encode(value));
   }
   template <class T> std::shared_ptr<T> resource() {
     static_assert(std::is_base_of_v<Resource, T>, "Declare Resource: Derive From Resource");
@@ -268,6 +295,11 @@ public:
 
 protected:
   std::uint64_t append_record(const std::string &identity, const std::string &payload);
+  // The Execution Its Records Belong To; Operations and Observers Write to Every Execution Capturing at That Time.
+  virtual std::string scope() const {
+    return {};
+  }
+  std::string stored(const templates::AnyRecord &record) const;
   Context(harmos::plugin::Context &transport, std::shared_ptr<dokime::detail::PluginState> plugin)
       : transport_(transport), plugin_(std::move(plugin)) {}
   harmos::plugin::Context transport_;
@@ -275,6 +307,7 @@ protected:
 
 private:
   friend class dokime::Plugin;
+  friend class dokime::templates::Observer;
   friend struct dokime::detail::PluginState;
   template <class Q, class R> friend struct OperationValue;
   template <class Q, class R> friend class BoundOperation;
@@ -284,10 +317,10 @@ private:
 template <class Q, class R> struct OperationValue {
   std::string identifier;
   Visibility visibility = Visibility::Public;
-  std::function<R(Context &, Q)> handler;
-  std::optional<OperationPolicy> policy;
+  std::function<R(Context &, Q)> handler{};
+  std::optional<OperationPolicy> policy{};
   bool replay_safe = false;
-  std::optional<Lane> lane;
+  std::optional<Lane> lane{};
 
 private:
   friend class dokime::Plugin;

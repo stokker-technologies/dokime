@@ -50,7 +50,7 @@ async def rehearse(pairing: Path, template: str, answer: str | None, output: Pat
 
         # Run One Execution and Stream Its Progress Until It Seals.
         cycle = await client.cycle(label="Remote Rehearsal")
-        cases = await client.cases.materialize(selected.identifier, suite=selected.suite)
+        cases = await client.cases.create(selected.identifier, suite=selected.suite)
         execution = await cycle.execution(cases[0])
         async for progress in execution.run():
             print(f"Progress {progress.phase} {progress.completed}/{progress.total} {progress.label}")

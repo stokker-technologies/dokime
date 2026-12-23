@@ -25,15 +25,13 @@ use std::{env, f64::consts::TAU};
 // Third Party Imports
 
 // Local Imports
-use crate::IDENTIFIER;
 use dokime::documents::{BoxPlot, Document, Histogram, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::plugin::{
-    Criterion, Handler, Observer, PluginRecord, PluginStream, Record, Sampling, Step, Suite, Template, TemplateParameters, TemplateStream,
-    TextObserver, Window, WindowObserver,
+    Criterion, Handler, Observer, ObserverType, Schedule, Step, Suite, Template, TemplateParameters, TextObserver, Window, WindowObserver,
 };
 use dokime::templates::{Context, Source};
-use dokime::{DocumentFilter, Error, FieldReference, FilterOperator, Result, Severity, Value, value};
+use dokime::{Error, Named, Record, Result, Row, Severity};
 
 /* === Constants === */
 
@@ -57,42 +55,44 @@ const CONNECTION_INTERVAL: Duration = Duration::from_secs(15);
 /* === Structs === */
 
 #[derive(dokime::Parameters)]
-#[dokime(package = "obc")]
 struct SoakRun {
+    #[dokime(label = "Duration", unit = "s", default = 14_400.0, min = 0)]
     duration_s: f64,
+    #[dokime(label = "Log Rotation Period", unit = "s", default = 0.0, min = 0)]
     rotate_s: f64,
 }
 
-#[derive(dokime::Row)]
+#[derive(dokime::Stream)]
 #[dokime(package = "obc")]
-struct SoakReading {
-    value: f64,
+pub struct SoakReading {
+    #[dokime(label = "Simulated Signal")]
+    pub value: f64,
 }
 
-#[derive(dokime::Message)]
-#[dokime(package = "obc")]
-struct SoakReadingColumns {
-    value: Vec<f64>,
-}
-
-#[derive(dokime::Row)]
-#[dokime(package = "obc")]
-struct SoakDistance {
-    meters: f64,
+#[derive(dokime::Stream)]
+#[dokime(package = "obc", label = "Distance")]
+pub struct SoakDistance {
+    #[dokime(label = "Distance", unit = "m")]
+    pub meters: f64,
 }
 
 #[derive(dokime::Record)]
-#[dokime(package = "obc")]
+#[dokime(package = "obc", label = "Connection")]
 struct SoakConnection {
+    #[dokime(label = "Event")]
     event: String,
+    #[dokime(label = "Sequence")]
     sequence: u64,
 }
 
 #[derive(dokime::Record)]
-#[dokime(package = "obc")]
+#[dokime(package = "obc", label = "Link Status")]
 struct SoakStatus {
+    #[dokime(label = "State")]
     state: String,
+    #[dokime(label = "Log Lines")]
     lines: u64,
+    #[dokime(label = "Log Files")]
     files: u64,
 }
 
@@ -118,30 +118,30 @@ struct DeviceLog;
 
 /* === Implementations === */
 
-impl Sampling for Telemetry {
-    type Row = SoakReading;
-    const LABEL: Option<&'static str> = Some("Simulated Signal");
+impl Schedule for Telemetry {
     const INTERVAL: Duration = Duration::from_millis(1);
 }
 
 impl WindowObserver for Telemetry {
-    type Columns = SoakReadingColumns;
+    type Stream = SoakReading;
 
-    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<SoakReadingColumns> {
-        let value = (0..window.count).map(|offset| (TAU * (self.sample + offset) as f64 / 10_000.0).sin()).collect();
+    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<Vec<SoakReading>> {
+        let reading = |offset| SoakReading {
+            value: (TAU * (self.sample + offset) as f64 / 10_000.0).sin(),
+        };
+        let rows = (0..window.count).map(reading).collect();
         self.sample += window.count;
-        Ok(SoakReadingColumns { value })
+        Ok(rows)
     }
 }
 
-impl Sampling for DistanceObserver {
-    type Row = SoakDistance;
-    const IDENTIFIER: Option<&'static str> = Some("soak_distance");
-    const LABEL: Option<&'static str> = Some("Distance [m]");
+impl Schedule for DistanceObserver {
     const INTERVAL: Duration = Duration::from_millis(100);
 }
 
 impl Observer for DistanceObserver {
+    type Streams = SoakDistance;
+
     async fn sample(&mut self, _: &operations::Context) -> Result<SoakDistance> {
         // Between 0 and 100 m, So Repeated Runs Compare.
         self.step += 1;
@@ -152,14 +152,11 @@ impl Observer for DistanceObserver {
     }
 }
 
-impl Sampling for DeviceLog {
-    type Row = i64;
-    const IDENTIFIER: Option<&'static str> = Some("soak_device_log");
-    const LABEL: Option<&'static str> = Some("Device Log");
-    const INTERVAL: Duration = Duration::from_secs(1);
-}
+impl Schedule for DeviceLog {}
 
 impl TextObserver for DeviceLog {
+    const IDENTIFIER: Option<&'static str> = Some("soak_device_log");
+    const LABEL: Option<&'static str> = Some("Device Log");
     const PATTERNS: &'static [(&'static str, &'static str)] = &[("error", r"ERROR (?P<code>\d+)")];
 
     fn source(&self) -> Source {
@@ -177,51 +174,42 @@ pub fn logs() -> PathBuf {
     env::temp_dir().join("obc-soak")
 }
 
-/// Qualified Telemetry Stream Identifiers.
-pub fn channels() -> Vec<String> {
-    (0..CHANNELS).map(|index| format!("{IDENTIFIER}.soak_telemetry_{index}")).collect()
+/// The Telemetry Streams the Plugin Feeds.
+pub fn channels() -> impl Iterator<Item = Named<SoakReading>> {
+    (0..CHANNELS).map(|index| SoakReading::named(format!("Soak Telemetry {index}"), format!("soak_telemetry_{index}")))
 }
 
-/// The Soak Telemetry Channels the Plugin Serves; the Template Declares Its Own Observers.
-pub fn observers() -> impl Iterator<Item = PluginStream> {
-    channels()
-        .into_iter()
-        .enumerate()
-        .map(|(index, channel)| PluginStream::window_observer_as(channel, format!("Soak Telemetry {index}"), Telemetry::default))
-}
-
-/// The Soak Records the Plugin Declares.
-pub fn records() -> [PluginRecord; 2] {
-    [connection().into(), status().into()]
+/// The Soak Telemetry Channels the Plugin Serves; the Template Lists Its Own Observers.
+pub fn observers() -> impl Iterator<Item = ObserverType> {
+    channels().map(|channel| ObserverType::window_named(channel, Telemetry::default))
 }
 
 pub fn suite() -> Suite {
     let document = document();
     let template = Template {
-        id: TEMPLATE.into(),
+        identifier: TEMPLATE.into(),
         label: "Soak Run".into(),
         description: "Track a link for hours with high-rate telemetry, status records and growing device logs.".into(),
         tags: vec!["soak".into(), "telemetry".into()],
-        parameters: TemplateParameters::of(SoakRun { duration_s: 14_400.0, rotate_s: 0.0 }),
+        parameters: TemplateParameters::of::<SoakRun>(),
         initialize: Some(Handler::new(async |ctx: &Context| ctx.log(Severity::Info, "Soak Started").await)),
         steps: vec![Step {
-            id: "track".into(),
+            identifier: "track".into(),
             ..Step::new("Track", track)
         }],
         criteria: vec![Criterion {
-            id: "recorded".into(),
+            identifier: "recorded".into(),
             ..Criterion::new("Distance Recorded", recorded)
         }],
-        streams: [TemplateStream::observer::<DistanceObserver>(), TemplateStream::text_observer::<DeviceLog>()]
-            .into_iter()
-            .chain(channels().iter().map(TemplateStream::external))
-            .collect(),
+        observers: vec![ObserverType::of::<DistanceObserver>(), ObserverType::text::<DeviceLog>()],
+        streams: channels().map(Into::into).collect(),
+        records: vec![SoakConnection::record().into(), SoakStatus::record().into()],
         execution_document: Some(document.clone().into()),
         cycle_document: Some(document.into()),
         ..Template::of::<()>()
     };
     Suite {
-        id: SUITE.into(),
+        identifier: SUITE.into(),
         label: "OBC / Soak".into(),
         templates: vec![template],
         ..Suite::of::<()>()
@@ -230,77 +218,60 @@ pub fn suite() -> Suite {
 
 /// Live Plots Shaped Like a Tracking Document: Raw Series, Whole-Run Distributions and Distance at Each Connection Event.
 pub fn document() -> Document {
-    let distance = || dokime::DataExpression {
-        label: "Distance".into(),
-        ..FieldReference::new(DISTANCE).field("meters")
-    };
-    let at = |event: &str, label: &str, description: &str| {
-        let sampled = distance().at(CONNECTION);
-        let connection = DocumentFilter {
-            expression: Some(sampled.clone().detail("event")),
-            operator: FilterOperator::Eq as i32,
-            value: Some(Value {
-                kind: Some(value::Kind::Text(event.into())),
-            }),
-        };
-        Histogram {
-            label: label.into(),
-            id: format!("soak.{event}"),
-            description: description.into(),
-            y: vec![Trace::from(sampled)],
-            unit: "m".into(),
-            filters: vec![connection],
-            ..Default::default()
-        }
+    let at = |event: &str, label: &str, description: &str| Histogram {
+        label: label.into(),
+        identifier: format!("soak.{event}"),
+        description: description.into(),
+        y: vec![Trace::from(SoakDistance::meters().at(SoakConnection::record(), None))],
+        filters: vec![SoakConnection::event().eq(event)],
+        ..Default::default()
     };
     // One Stream per Plot, as Plots Joining Streams Re-Read the Joined Stream's History on Every Refresh.
+    let signal = channels().next().expect("Telemetry Channel");
     let telemetry = TimeSeries {
         label: "Simulated Signal".into(),
-        id: "soak.telemetry".into(),
+        identifier: "soak.telemetry".into(),
         description: "First external telemetry channel's raw value over time.".into(),
-        y: vec![Trace::from(FieldReference::new(channels().swap_remove(0)).field("value"))],
+        y: vec![Trace::from(signal.field(SoakReading::value()))],
         ..Default::default()
     };
     let distance_series = TimeSeries {
         label: "Distance".into(),
-        id: "soak.distance".into(),
+        identifier: "soak.distance".into(),
         description: "Tracked link distance over time.".into(),
-        y: vec![Trace::from(distance())],
-        unit: "m".into(),
+        y: vec![Trace::from(SoakDistance::meters())],
         ..Default::default()
     };
     let histogram = Histogram {
         label: "Distance Histogram".into(),
-        id: "soak.histogram".into(),
+        identifier: "soak.histogram".into(),
         description: "How often each link distance occurred over the whole run.".into(),
-        y: vec![Trace::from(distance())],
-        unit: "m".into(),
+        y: vec![Trace::from(SoakDistance::meters())],
         ..Default::default()
     };
     let spread = BoxPlot {
         label: "Distance Spread".into(),
-        id: "soak.box".into(),
+        identifier: "soak.box".into(),
         description: "Spread of the link distance over the whole run.".into(),
-        y: vec![Trace::from(distance())],
-        unit: "m".into(),
+        y: vec![Trace::from(SoakDistance::meters())],
         ..Default::default()
     };
     let records = Records {
-        id: "soak.records".into(),
+        identifier: "soak.records".into(),
         ..Default::default()
     };
     let live = Section {
-        id: "soak.live".into(),
+        identifier: "soak.live".into(),
         cards: vec![telemetry.into(), distance_series.into()],
         ..Section::new("Live Signals")
     };
     let distribution = Section {
-        id: "soak.distribution".into(),
+        identifier: "soak.distribution".into(),
         cards: vec![histogram.into(), spread.into()],
         ..Section::new("Distribution")
     };
     let connection = Section {
-        id: "soak.connection".into(),
+        identifier: "soak.connection".into(),
         cards: vec![
             at("connected", "Distance at Connection", "Link distance each time the link connected.").into(),
             at("disconnected", "Distance at Disconnection", "Link distance each time the link dropped.").into(),
@@ -309,21 +280,13 @@ pub fn document() -> Document {
         ..Section::new("Connection Events")
     };
     Document {
-        id: "soak.report".into(),
+        identifier: "soak.report".into(),
         sections: vec![live, distribution, connection],
         ..Document::new("Soak Report")
     }
 }
 
 /* === Private Functions === */
-
-fn connection() -> Record<SoakConnection> {
-    Record::new("soak_connection", "Connection")
-}
-
-fn status() -> Record<SoakStatus> {
-    Record::new("soak_status", "Link Status")
-}
 
 /// Write Device Logs and Status Files While Streaming and Mirroring Them, Recording Link Events, Until the Duration or a Stop.
 async fn track(ctx: &Context) -> Result<()> {
@@ -374,7 +337,7 @@ async fn track(ctx: &Context) -> Result<()> {
         if statused.elapsed() >= STATUS_INTERVAL {
             statused = Instant::now();
             let state = if sequence.is_multiple_of(2) { "tracking" } else { "searching" };
-            ctx.record(&status(), SoakStatus { state: state.into(), lines, files }).await?;
+            ctx.record(SoakStatus { state: state.into(), lines, files }).await?;
         }
         if mirrored.elapsed() >= MIRROR_INTERVAL {
             mirrored = Instant::now();
@@ -386,7 +349,7 @@ async fn track(ctx: &Context) -> Result<()> {
             connected = Instant::now();
             sequence += 1;
             let event = if sequence.is_multiple_of(2) { "connected" } else { "disconnected" };
-            ctx.record(&connection(), SoakConnection { event: event.into(), sequence }).await?;
+            ctx.record(SoakConnection { event: event.into(), sequence }).await?;
         }
         ctx.sleep(LINE_INTERVAL).await?;
     }
@@ -394,7 +357,7 @@ async fn track(ctx: &Context) -> Result<()> {
 }
 
 async fn recorded(ctx: &Context) -> Result<bool> {
-    let statistics = ctx.statistics("soak_distance", "meters").step(track).read().await?;
+    let statistics = ctx.statistics(SoakDistance::meters()).step(track).read().await?;
     Ok(statistics.is_some_and(|statistics| statistics.count > 0))
 }
 

@@ -18,20 +18,19 @@ from uuid import uuid4
 
 # Third Party Imports
 import harmos
-from google.protobuf.duration_pb2 import Duration
 from google.protobuf.message import Message
 from harmos import plugin
 
 # Local Imports
-from . import _logs
+from . import _logs, _values
 from ._generated.host import HostRoot
-from ._payloads import Model, Payload, Request, message_type, pack, unpack
+from ._payloads import Model, Request
+from ._rows import Record, Stream
 from ._transport import refused
 
 # Type Checking Imports
 if TYPE_CHECKING:
     from . import operations
-    from ._authoring import Record, Stream
     from ._plugin import Plugin
 
 # === Public Exports === #
@@ -53,7 +52,7 @@ class Context:
         self._host = HostRoot(self._calls)
         self.plugin = owner
         self.attempt = transport.attempt
-        self._stream_identities: Mapping[int, str] = owner._streams
+        self._stream_identities: Mapping[type[Stream], str] = owner._streams
 
     @overload
     async def operation[R: Model | None](self, operation: Request[R], /, *, policy: "operations.OperationPolicy | None" = None) -> R: ...
@@ -78,11 +77,8 @@ class Context:
         return await self._transport.operation(operation, policy=definition)
 
     async def sleep(self, duration: float | timedelta) -> None:
-        seconds = duration.total_seconds() if isinstance(duration, timedelta) else duration
-        nanoseconds = round(seconds * 1_000_000_000)
-        value = Duration(seconds=nanoseconds // 1_000_000_000, nanos=nanoseconds % 1_000_000_000)
         await _logs.flush()
-        await self._transport.sleep(value)
+        await self._transport.sleep(_values.duration(duration))
 
     async def now(self) -> datetime:
         await _logs.flush()
@@ -92,18 +88,19 @@ class Context:
         await _logs.flush()
         return await self._transport.cancelled()
 
-    async def subscribe[T: Payload](self, stream: "Stream[T]", *, max_item_bytes: int) -> "StreamSubscription[T]":
+    async def subscribe[T: Stream](self, stream: type[T], *, max_item_bytes: int) -> "StreamSubscription[T]":
+        """Follow a Stream This Plugin Writes, or Another Plugin's Whose Class States Its Qualified Identifier."""
         await _logs.flush()
-        identity = self._stream_identities.get(id(stream), stream.identifier)
-        if identity is None:
-            raise ValueError("Subscribe to Stream: Supply a Bound Stream Declaration or Its Explicit Identifier")
-        rows = await self._transport.subscribe(identity, message_type(stream.row), max_item_bytes=max_item_bytes)
-        return StreamSubscription(rows, stream.row)
+        identity = self._stream_identities.get(stream, stream.identifier)
+        if "." not in identity:
+            raise ValueError(f"Subscribe to Stream {stream.__name__}: State the Owning Plugin's Qualified Identifier on Its Class")
+        rows = await self._transport.subscribe(identity, stream._message(), max_item_bytes=max_item_bytes)
+        return StreamSubscription(rows, stream)
 
-    async def secret(self, identifier: str) -> str:
-        declaration = next((item for item in self.plugin._secrets if item.identifier == identifier), None)
-        if declaration is None:
-            raise ValueError("Read Secret: Select a Secret Declared on This Plugin")
+    async def secret(self, declaration: "operations.Secret") -> str:
+        """Read a Secret by Its Declaration, as in `ctx.secret(TOKEN)`."""
+        if declaration not in self.plugin._secrets:
+            raise ValueError("Read Secret: Pass a Secret the Plugin Lists in secrets")
         try:
             value = (await self._host.secrets.get(declaration.identifier)).secret
         except harmos.OperationError as error:
@@ -140,14 +137,17 @@ class Context:
                 self.plugin._resource_values[resource] = value
             return cast(T, self.plugin._resource_values[resource])
 
-    async def record[T: Payload](self, declaration: "Record[T]", payload: T, *, request_id: str | None = None) -> int:
-        identity = self.plugin._record_identities.get(id(declaration))
+    async def record(self, row: Record) -> int:
+        """Write One Record Now; Its Class Says Which."""
+        identity = self.plugin._records.get(type(row))
         if identity is None:
-            raise ValueError("Write Plugin Record: Declare the Record on This Plugin")
-        row = pack(declaration.row, payload)
+            raise ValueError(
+                f"Write Record {type(row).__name__} ({type(row).identifier}): List It in records on the Template or Observer That Writes It"
+            )
         at = await self._transport.now()
-        reply = await self._host.evidence.records.append("", identity, row.SerializeToString(), at, request_id=request_id or str(uuid4()))
-        return reply.ordinal
+        return (
+            await self._host.evidence.records.append("", identity, row._encode().SerializeToString(), at, request_id=str(uuid4()))
+        ).ordinal
 
     def settings[T: operations.Settings](self, settings: type[T]) -> T:
         value = self.plugin._settings_values.get(settings)
@@ -156,8 +156,8 @@ class Context:
         return cast(T, value)
 
 
-class StreamSubscription[T: Payload](AsyncIterator[StreamRow[T] | Gap]):
-    """Subscribed Rows Decoded to the Stream's Row Type, Like Record and Sample Queries."""
+class StreamSubscription[T: Stream](AsyncIterator[StreamRow[T] | Gap]):
+    """Subscribed Rows as Instances of the Stream's Class, Like Record and Sample Queries."""
 
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
@@ -169,7 +169,7 @@ class StreamSubscription[T: Payload](AsyncIterator[StreamRow[T] | Gap]):
         item = await anext(self._rows)
         if isinstance(item, Gap):
             return item
-        return StreamRow(unpack(self._row, item.value), item.source, item.received)
+        return StreamRow(self._row._decode(item.value), item.source, item.received)
 
     async def close(self) -> None:
         await self._rows.close()

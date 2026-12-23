@@ -29,7 +29,7 @@ from dokime_tools.test import policy
 
 # Third Party Imports
 from starter_project.plugin import ExamplePlugin
-from starter_project.plugin.suites.capture.confirmation import CONFIRMATION, ConfirmationTestTemplate
+from starter_project.plugin.suites.capture.confirmation import Confirmation, ConfirmationTestTemplate
 
 # Local Imports
 from dokime_sdk import Client, Evidence, PromptAnswer, PromptQuestion, ResultStatus
@@ -72,7 +72,7 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
 
         client.on_prompt(answer)
         cycle = await client.cycle(label="Starter Capture")
-        cases = await client.cases.materialize(ConfirmationTestTemplate)
+        cases = await client.cases.create(ConfirmationTestTemplate)
         self.assertEqual(len(cases), 1)
         execution = await cycle.execution(cases[0])
         sealed = False
@@ -81,7 +81,7 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(sealed)
         outcome = await execution.seal()
         self.assertEqual(outcome.status, ResultStatus.PASSED)
-        self.assertTrue(await execution.records(CONFIRMATION).last())
+        self.assertTrue((await execution.records(Confirmation).last()).confirmed)
         await cycle.seal()
 
         # Validate the Retained Evidence Archive Without Authored-Prose Assertions.

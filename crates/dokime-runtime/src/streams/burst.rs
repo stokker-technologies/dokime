@@ -57,7 +57,7 @@ use dokime_storage::{Execution, Store};
 
 /* === Structs === */
 
-#[derive(dokime::Row)]
+#[derive(dokime::Message)]
 #[dokime(package = "fixture")]
 struct Reading {
     value: u64,

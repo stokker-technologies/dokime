@@ -71,27 +71,23 @@ system_clock::time_point Context::now() {
   const auto value = transport_.now();
   return system_clock::time_point(duration_cast<system_clock::duration>(seconds(value.seconds()) + nanoseconds(value.nanos())));
 }
-string Context::secret(const string &identifier) {
-  bool declared = false;
-  const auto catalog = plugin().declarations();
-  for (const auto &section : catalog.sections()) {
-    if (section.type() != SecretsDeclarations::descriptor()->full_name())
-      continue;
-    SecretsDeclarations declarations;
-    if (!declarations.ParseFromString(section.payload()))
-      throw invalid_argument("Read Secret Declarations: Rebuild the Plugin Catalog");
-    for (const auto &secret : declarations.secrets())
-      declared = declared || secret.metadata().identifier() == identifier;
-  }
-  if (!declared)
-    throw invalid_argument("Read Secret: Declare the Secret Slot on This Plugin");
+string Context::secret(const Secret &secret) {
+  if (!plugin_->secrets.contains(secret.identifier))
+    throw invalid_argument("Read Secret " + secret.label + ": List It in the Plugin's Secrets");
   SecretsGetRequest request;
-  request.set_name(identifier);
+  request.set_name(secret.identifier);
   const Operation<SecretsGetRequest, SecretsGetResponse> operation("dokime.host.v1.Secrets/Get", VISIBILITY_PUBLIC);
   return transport_.operation(operation, request).get().secret();
 }
+string Context::stored(const templates::AnyRecord &record) const {
+  const auto found = plugin_->names.records.find(record.identifier);
+  if (found == plugin_->names.records.end())
+    throw invalid_argument("Find Record " + record.label + ": List It in the Records of a Template or Observer");
+  return found->second;
+}
 uint64_t Context::append_record(const string &identity, const string &payload) {
   RecordsAppendRequest request;
+  request.set_execution(scope());
   request.set_kind(identity);
   request.set_payload(payload);
   *request.mutable_source_at() = transport_.now();

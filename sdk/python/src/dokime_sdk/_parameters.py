@@ -12,12 +12,11 @@
 # === Imports === #
 
 # Standard Library Imports
-import builtins
+import inspect
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from types import MappingProxyType
-from typing import Any, ClassVar, Literal, TypeVar, cast, overload
+from types import MappingProxyType, NoneType
+from typing import Any, ClassVar, Self, TypeVar, cast, dataclass_transform, get_args, get_origin, get_type_hints, overload
 
 # Third Party Imports
 # Local Imports
@@ -42,236 +41,252 @@ from ._values import File, Scalar, encode
 
 # === Constants === #
 
-_SCALAR_KINDS: dict[type, ValueType] = {
-    bool: VALUE_TYPE_BOOLEAN,
-    int: VALUE_TYPE_INTEGER,
-    float: VALUE_TYPE_NUMBER,
-    str: VALUE_TYPE_TEXT,
-}
+_REQUIRED: Any = object()
 
 # === Types === #
+
+type UInt64 = int
+"""A Whole Number From 0 to 2**64 - 1."""
+
+_SCALAR_KINDS: dict[object, tuple[type, ValueType]] = {
+    bool: (bool, VALUE_TYPE_BOOLEAN),
+    int: (int, VALUE_TYPE_INTEGER),
+    UInt64: (int, VALUE_TYPE_UNSIGNED_INTEGER),
+    float: (float, VALUE_TYPE_NUMBER),
+    str: (str, VALUE_TYPE_TEXT),
+}
 
 # === Classes === #
 
 
-@dataclass(frozen=True)
 class Parameter[T]:
-    """A Typed Parameters Field; the Host Validates Its Values Before Creation."""
+    """One Parameter of a Template: Its Annotation States the Type, `| None` Makes It Optional.
+
+    `sweep` runs one case per value when cases are created without parameters. The host checks limits and choices.
+    """
 
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
-    _message: ParameterMessage
-    _type: type[T]
-    _asset: str | None = None
-
-    def __set_name__(self, owner: type, name: str) -> None:
-        if self._message.metadata.identifier and self._message.metadata.identifier != name:
-            raise ValueError("Declare Parameter: Use a Separate Declaration for Each Attribute")
-        self._message.metadata.identifier = name
-
-    @overload
-    def __get__(self, instance: None, owner: type, /) -> "Parameter[T]": ...
-
-    @overload
-    def __get__(self, instance: "Parameters", owner: type, /) -> T: ...
-
-    def __get__(self, instance: "Parameters | None", owner: type, /) -> "Parameter[T] | T":
-        if instance is None:
-            return self
-        return self._read(instance._values.get(self._message.metadata.identifier))
-
-    def __set__(self, instance: "Parameters", value: object) -> None:
-        raise AttributeError("Change Parameter: Supply Its Value When Materializing the Test Case")
-
-    @overload
-    @classmethod
-    def file(
-        cls, label: str, *, default: str | None = None, media_types: Sequence[str] = (), required: Literal[True] = True
-    ) -> "Parameter[File]": ...
-
-    @overload
-    @classmethod
-    def file(
-        cls, label: str, *, default: str | None = None, media_types: Sequence[str] = (), required: Literal[False]
-    ) -> "Parameter[File | None]": ...
-
-    @classmethod
-    def file(cls, label: str, *, default: str | None = None, media_types: Sequence[str] = (), required: bool = True) -> "Parameter[Any]":
-        message = ParameterMessage(metadata={"label": label}, type=VALUE_TYPE_FILE, required=required, media_types=media_types)
-        return Parameter(message, File, default)
-
-    @classmethod
-    def integer(
-        cls,
+    def __init__(
+        self,
         label: str,
         *,
-        default: int | None = None,
-        min: int | None = None,
-        max: int | None = None,
-        choices: Sequence[int] = (),
-        required: bool = True,
         unit: str = "",
-    ) -> "Parameter[int]":
-        return _declare(label, int, default, min, max, choices, required, unit)
-
-    @classmethod
-    def unsigned_integer(
-        cls,
-        label: str,
-        *,
-        default: int | None = None,
-        min: int | None = None,
-        max: int | None = None,
-        choices: Sequence[int] = (),
-        required: bool = True,
-        unit: str = "",
-    ) -> "Parameter[int]":
-        value = _declare(label, int, default, min, max, choices, required, unit)
-        value._message.type = VALUE_TYPE_UNSIGNED_INTEGER
-        value._message.ClearField("choices")
-        for choice in choices:
-            value._message.choices.add(unsigned_integer=choice)
-        if default is not None:
-            value._message.expression.literal.CopyFrom(Value(unsigned_integer=default))
-        return value
-
-    @classmethod
-    def number(
-        cls,
-        label: str,
-        *,
-        default: float | None = None,
+        default: T = _REQUIRED,
+        sweep: Sequence[T] = (),
+        choices: Sequence[T] = (),
         min: float | None = None,
         max: float | None = None,
-        choices: Sequence[float] = (),
-        required: bool = True,
-        unit: str = "",
-    ) -> "Parameter[float]":
-        return _declare(label, float, default, min, max, choices, required, unit)
-
-    @classmethod
-    def text(
-        cls,
-        label: str,
-        *,
-        default: str | None = None,
-        choices: Sequence[str] = (),
-        required: bool = True,
-    ) -> "Parameter[str]":
-        return _declare(label, str, default, None, None, choices, required, "")
-
-    @classmethod
-    def flag(cls, label: str, *, default: bool | None = None, required: bool = True) -> "Parameter[bool]":
-        return _declare(label, bool, default, None, None, (), required, "")
-
-    @classmethod
-    def list[E: bool | int | float | str](
-        cls,
-        label: str,
-        element: type[E],
-        *,
-        default: builtins.list[E] | None = None,
         min_items: int | None = None,
         max_items: int | None = None,
-        required: bool = True,
-    ) -> "Parameter[builtins.list[E]]":
-        if element not in _SCALAR_KINDS:
-            raise TypeError("Declare List Parameter: Supply bool, int, float or str as the Element Type")
-        if min_items is not None and min_items < 0 or max_items is not None and max_items < 0:
-            raise ValueError("Declare List Parameter: Supply Nonnegative Item Bounds")
+        media_types: Sequence[str] = (),
+    ) -> None:
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError("Declare Parameter: Give It a Label")
+        where = f"Declare Parameter {label}"
+        if any(bound is not None and not math.isfinite(bound) for bound in (min, max)):
+            raise ValueError(f"{where}: Supply Finite Bounds")
+        if min is not None and max is not None and min > max:
+            raise ValueError(f"{where}: Set min No Greater Than max")
+        if any(bound is not None and bound < 0 for bound in (min_items, max_items)):
+            raise ValueError(f"{where}: Supply Nonnegative Item Bounds")
         if min_items is not None and max_items is not None and min_items > max_items:
-            raise ValueError("Declare List Parameter: Set min_items No Greater Than max_items")
-        message = ParameterMessage(
-            metadata={"label": label},
-            type=VALUE_TYPE_LIST,
-            element_type=_SCALAR_KINDS[element],
-            required=required,
-            min_items=min_items,
-            max_items=max_items,
-        )
-        if default is not None:
-            if any(type(value) is not element for value in default):
-                raise TypeError("Declare List Parameter: Supply Default Values Matching the Element Type")
-            message.expression.literal.CopyFrom(encode(tuple(default)))
-        return Parameter(message, cast(type[builtins.list[E]], builtins.list))
+            raise ValueError(f"{where}: Set min_items No Greater Than max_items")
+        if default is not _REQUIRED and sweep:
+            raise ValueError(f"{where}: State a default or a sweep, Not Both")
+        self.label = label
+        self.unit = unit
+        self.default = default
+        self.sweep = tuple(sweep)
+        self.choices = tuple(choices)
+        self.min, self.max = min, max
+        self.min_items, self.max_items = min_items, max_items
+        self.media_types = tuple(media_types)
+        self.name = ""
+        self._kind: object = None
+        self._element: object = None
+        self._required = True
 
-    @classmethod
-    def sweep(cls, label: str, values: Sequence[float], *, unit: str = "") -> "Parameter[float]":
-        result = cls.number(label, unit=unit)
-        result._message.expression.array.values.extend(ParameterExpression(literal=encode(float(value))) for value in values)
-        result._message.expansion.cartesian = True
-        return result
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.name = name
+
+    @overload
+    def __get__(self, instance: None, owner: type) -> Self: ...
+
+    @overload
+    def __get__(self, instance: object, owner: type) -> T: ...
+
+    def __get__(self, instance: object | None, owner: type) -> Self | T:
+        if instance is None:
+            return self
+        values = cast(Parameters, instance)._values
+        if self.name in values:
+            return cast(T, values[self.name])
+        return cast(T, None) if self.default is _REQUIRED else self.default
+
+    def __set__(self, instance: object, value: T) -> None:
+        raise AttributeError(f"Set {type(instance).__name__}.{self.name}: Build a New {type(instance).__name__}; Its Values Never Change")
+
+    def _bind(self, annotation: object, where: str) -> None:
+        """Takes the Type From the Annotation, Then Checks the Values Stated Beside It."""
+        members = get_args(annotation)
+        if NoneType in members and get_origin(annotation) is not list:
+            self._required = False
+            (annotation,) = (member for member in members if member is not NoneType)
+        listed = get_origin(annotation) is list
+        self._kind, self._element = (list, get_args(annotation)[0]) if listed else (annotation, None)
+        if (self._element if listed else self._kind) not in (_SCALAR_KINDS if listed else {**_SCALAR_KINDS, File: None}):
+            raise TypeError(f"{where}: Annotate {self.name} With bool, int, UInt64, float, str, File or a List of One of the First Five")
+        given = (*(() if self.default is _REQUIRED else (self.default,)), *self.sweep, *self.choices)
+        for value in given:
+            self._checked(value, where)
+        if self.choices and self.default is not _REQUIRED and self.default is not None and self.default not in self.choices:
+            raise ValueError(f"{where}: Choose the Default of {self.name} From Its Choices")
+        if self.default is not _REQUIRED:
+            self.default = cast(T, self._checked(self.default, where))
+
+    def _checked(self, value: object, where: str) -> Scalar:
+        """The Value in This Parameter's Type; a Whole Number Is a Valid `float`, Nothing Else Converts."""
+        if value is None and not self._required:
+            return None
+        if self._kind is File and isinstance(value, File):
+            return value
+        if self._kind is list and isinstance(value, (list, tuple)):
+            return [self._scalar(self._element, item, where) for item in value]
+        if self._kind in _SCALAR_KINDS:
+            return self._scalar(self._kind, value, where)
+        raise self._mistyped(value, where)
+
+    def _scalar(self, kind: object, value: object, where: str) -> Scalar:
+        expected, _ = _SCALAR_KINDS[kind]
+        if expected is float and type(value) is int:
+            return float(value)
+        if type(value) is not expected or kind is UInt64 and not 0 <= cast(int, value) < 2**64:
+            raise self._mistyped(value, where)
+        if expected is float and not math.isfinite(cast(float, value)):
+            raise ValueError(f"{where}: Give {self.name} a Finite Number, Not {value}")
+        return cast(Scalar, value)
+
+    def _mistyped(self, value: object, where: str) -> TypeError:
+        kind = f"list of {_name(self._element)}" if self._kind is list else _name(self._kind)
+        return TypeError(f"{where}: Give {self.name} a Value of Type {kind}, Not {value!r}")
+
+    def _encoded(self, value: Scalar) -> Value:
+        if self._kind is UInt64 and value is not None:
+            return Value(unsigned_integer=cast(int, value))
+        return encode(value)
 
     def _definition(self) -> ParameterMessage:
-        if not self._message.metadata.identifier:
-            raise ValueError("Declare Parameter: Bind the Declaration to a Parameters Attribute")
-        message = ParameterMessage()
-        message.CopyFrom(self._message)
+        kinds: dict[object, ValueType] = {list: VALUE_TYPE_LIST, File: VALUE_TYPE_FILE}
+        message = ParameterMessage(
+            metadata={"identifier": self.name, "label": self.label},
+            type=kinds[self._kind] if self._kind in kinds else _SCALAR_KINDS[self._kind][1],
+            required=self._required,
+            unit=self.unit,
+            min=self.min,
+            max=self.max,
+            choices=[self._encoded(self._checked(value, self.label)) for value in self.choices],
+            min_items=self.min_items,
+            max_items=self.max_items,
+            media_types=self.media_types,
+        )
+        if self._element is not None:
+            message.element_type = _SCALAR_KINDS[self._element][1]
+        if self.sweep:
+            values = [ParameterExpression(literal=self._encoded(self._checked(value, self.label))) for value in self.sweep]
+            message.expression.array.values.extend(values)
+            message.expansion.cartesian = True
+        # A Declared Asset Gets Its Digest When the Plugin Registers It.
+        elif self.default is not _REQUIRED and self.default is not None and not isinstance(self.default, File):
+            message.expression.literal.CopyFrom(self._encoded(cast(Scalar, self.default)))
         return message
 
-    def _read(self, value: Scalar) -> T:
-        if self._type is File and value is None and not self._message.required:
-            return cast(T, None)
-        if not isinstance(value, self._type) or isinstance(value, bool) and self._type is int:
-            raise TypeError(f"Read Parameter: Supply a Host-Resolved {self._type.__name__} for {self._message.metadata.label}")
-        return cast(T, value)
 
-
+@dataclass_transform(kw_only_default=True, frozen_default=True, field_specifiers=(Parameter,))
 class Parameters:
-    """Typed Template Parameter Values Read From One Test Case."""
+    """A Template's Parameters, Declared Once: One Value Is One Case, as in `SweepParameters(loads=[0.0, 1.0], nominal=12.0)`."""
 
-    def __init__(self, values: Mapping[str, Scalar] = MappingProxyType({})) -> None:
-        self._values = dict(values)
+    __dataclass_transform__: ClassVar[dict[str, object]]
+    _parameters: ClassVar[Mapping[str, Parameter[Any]]] = MappingProxyType({})
+
+    def __init_subclass__(cls) -> None:
+        super().__init_subclass__()
+        where = f"Declare Parameters {cls.__name__}"
+        own = {name: value for name, value in vars(cls).items() if isinstance(value, Parameter)}
+        for name in inspect.get_annotations(cls):
+            if name not in own:
+                raise TypeError(f'{where}: Write {name} as {name}: Parameter[...] = Parameter("Label")')
+        hints = get_type_hints(cls) if own else {}
+        for name, value in own.items():
+            if name.startswith("_") or hasattr(Parameters, name):
+                raise ValueError(f"{where}: Rename the Parameter {name}; the Class Uses That Name")
+            if get_origin(hints.get(name)) is not Parameter:
+                raise TypeError(f'{where}: Annotate {name} With Its Type, as in {name}: Parameter[float] = Parameter("{value.label}")')
+            value._bind(get_args(hints[name])[0], where)
+        cls._parameters = MappingProxyType({**cls._parameters, **own})
+
+    def __init__(self, **values: Any) -> None:  # noqa: ANN401  # Type checkers read each parameter's own type.
+        where = f"Build {type(self).__name__}"
+        unknown = [name for name in values if name not in self._parameters]
+        if unknown:
+            raise TypeError(f"{where}: Remove {', '.join(unknown)}; Its Parameters Are {', '.join(self._parameters) or 'None'}")
+        missing = [name for name, item in self._parameters.items() if name not in values and item.default is _REQUIRED]
+        if missing:
+            raise TypeError(f"{where}: Give a Value for {', '.join(missing)}")
+        # Only Stated Values Travel; the Host Fills the Rest From the Registered Template.
+        checked = {name: self._parameters[name]._checked(value, where) for name, value in values.items()}
+        object.__setattr__(self, "_values", checked)
+
+    _values: Mapping[str, Scalar]
+
+    def __eq__(self, other: object) -> bool:
+        return type(self) is type(other) and all(getattr(self, name) == getattr(other, name) for name in self._parameters)
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({', '.join(f'{name}={getattr(self, name)!r}' for name in self._parameters)})"
 
     @classmethod
-    def _fields(cls) -> dict[str, Parameter[Any]]:
-        fields: dict[str, Parameter[Any]] = {}
-        for parent in reversed(cls.__mro__):
-            for name, value in vars(parent).items():
-                if isinstance(value, Parameter):
-                    fields[name] = value
-                else:
-                    fields.pop(name, None)
-        return fields
+    def _holding(cls, values: Mapping[str, Scalar]) -> Self:
+        """The Values the Host Resolved for One Case."""
+        self = object.__new__(cls)
+        object.__setattr__(self, "_values", dict(values))
+        return self
+
+    def _stated(self) -> dict[str, Value]:
+        return {name: self._parameters[name]._encoded(value) for name, value in self._values.items()}
 
 
 # === Public Functions === #
 
+
+def declared(template: type) -> type[Parameters] | None:
+    """The Parameters Class a Template's Body Annotates, as in `parameters: SweepParameters`."""
+    where = f"Declare Template {template.__name__}"
+    for owner in template.__mro__:
+        if "parameters" in vars(owner):
+            value = vars(owner)["parameters"]
+            name = value.__name__ if isinstance(value, type) else "SweepParameters"
+            raise TypeError(f"{where}: Write parameters: {name} as an Annotation Instead of Assigning It")
+        found = inspect.get_annotations(owner).get("parameters")
+        if isinstance(found, str):
+            try:
+                found = get_type_hints(owner)["parameters"]
+            except NameError as error:
+                raise TypeError(f"{where}: Import or Define {found} Before the Class, So parameters Resolves") from error
+        if found is not None:
+            if not (isinstance(found, type) and issubclass(found, Parameters)):
+                raise TypeError(f"{where}: Annotate parameters With a Parameters Class")
+            return found
+    return None
+
+
 # === Private Functions === #
 
 
-def _declare[T: bool | int | float | str](
-    label: str,
-    kind: type[T],
-    default: T | None,
-    minimum: float | None,
-    maximum: float | None,
-    choices: Sequence[T],
-    required: bool,
-    unit: str,
-) -> Parameter[T]:
-    for value in (default, *choices):
-        if value is not None and type(value) is not kind:
-            raise TypeError(f"Declare Parameter: Supply {kind.__name__} Values for {label}")
-    for bound in (minimum, maximum):
-        if bound is not None and not math.isfinite(bound):
-            raise ValueError("Declare Parameter: Supply Finite Bounds")
-    if minimum is not None and maximum is not None and minimum > maximum:
-        raise ValueError("Declare Parameter: Set min No Greater Than max")
-    if default is not None and choices and default not in choices:
-        raise ValueError("Declare Parameter: Choose a Default From the Declared Choices")
-    message = ParameterMessage(
-        metadata={"label": label},
-        type=_SCALAR_KINDS[kind],
-        required=required,
-        unit=unit,
-        min=minimum,
-        max=maximum,
-        choices=[encode(value) for value in choices],
-    )
-    if default is not None:
-        message.expression.literal.CopyFrom(encode(default))
-    return Parameter(message, kind)
+def _name(kind: object) -> str:
+    return str(getattr(kind, "__name__", kind))
 
 
 # === Entry Point === #

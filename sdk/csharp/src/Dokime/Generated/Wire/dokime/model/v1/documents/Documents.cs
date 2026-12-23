@@ -104,7 +104,7 @@ namespace Dokime;
 
   #region Messages
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Document : pb::IMessage<Document>
+  internal sealed partial class Document : pb::IMessage<Document>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -337,7 +337,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Section : pb::IMessage<Section>
+  internal sealed partial class Section : pb::IMessage<Section>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -679,7 +679,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class SectionRepeat : pb::IMessage<SectionRepeat>
+  internal sealed partial class SectionRepeat : pb::IMessage<SectionRepeat>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -969,7 +969,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Card : pb::IMessage<Card>
+  internal sealed partial class Card : pb::IMessage<Card>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -1597,7 +1597,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class CardLayout : pb::IMessage<CardLayout>
+  internal sealed partial class CardLayout : pb::IMessage<CardLayout>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -1869,7 +1869,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Layout : pb::IMessage<Layout>
+  internal sealed partial class Layout : pb::IMessage<Layout>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2084,7 +2084,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Table : pb::IMessage<Table>
+  internal sealed partial class Table : pb::IMessage<Table>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2271,7 +2271,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class TableRow : pb::IMessage<TableRow>
+  internal sealed partial class TableRow : pb::IMessage<TableRow>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2458,7 +2458,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Summary : pb::IMessage<Summary>
+  internal sealed partial class Summary : pb::IMessage<Summary>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2645,7 +2645,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class SummaryTile : pb::IMessage<SummaryTile>
+  internal sealed partial class SummaryTile : pb::IMessage<SummaryTile>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif

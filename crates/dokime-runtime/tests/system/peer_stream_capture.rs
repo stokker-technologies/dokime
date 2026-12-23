@@ -43,8 +43,8 @@ use tonic::{Request, Response, Status, Streaming, transport::Server};
 
 // Local Imports
 use super::support;
-use dokime::templates::{Step, Stream, Template, TemplateStream};
-use dokime::{Plugin, Suite, Termination, TestCase};
+use dokime::templates::{Producer, Step, Template, TemplateStream};
+use dokime::{Plugin, Row, Suite, Termination, TestCase};
 use dokime_protocol::{
     model::origin,
     plugin::{TestCasesMaterializeRequest, TestCasesMaterializeResponse},
@@ -59,9 +59,10 @@ use dokime_runtime::Host;
 
 /* === Structs === */
 
-#[derive(dokime::Row)]
+#[derive(dokime::Stream)]
 #[dokime(package = "peer_fixture")]
 struct Reading {
+    #[dokime(label = "Value")]
     value: f64,
 }
 
@@ -189,16 +190,16 @@ fn peer_stream_rows_decode_after_seal_and_bindings_release_after_cancellation() 
     support::run(Box::pin(async {
         // Declare Two Independent Fixture Plugins.
         let template = Template {
-            id: "check".into(),
+            identifier: "check".into(),
             label: "Check".into(),
             streams: vec![TemplateStream::external("peer_fixture.system")],
             steps: vec![Step::new("Wait", wait)],
             ..Template::of::<()>()
         };
         let caller = Plugin {
-            id: "capture_fixture".into(),
+            identifier: "capture_fixture".into(),
             suites: vec![Suite {
-                id: "capture_fixture.capture".into(),
+                identifier: "capture_fixture.capture".into(),
                 label: "Capture".into(),
                 templates: vec![template],
                 ..Suite::of::<()>()
@@ -207,10 +208,10 @@ fn peer_stream_rows_decode_after_seal_and_bindings_release_after_cancellation() 
         }
         .declarations()?;
         let peer = Plugin {
-            id: "peer_fixture".into(),
+            identifier: "peer_fixture".into(),
             streams: vec![
-                Stream::<Reading>::new("peer_fixture.system", "System").into(),
-                Stream::<Reading>::new("peer_fixture.unused", "Unused").into(),
+                Producer::new(Reading::named("System", "system"), async |_, _| Ok(())),
+                Producer::new(Reading::named("Unused", "unused"), async |_, _| Ok(())),
             ],
             ..Plugin::of::<()>("1.0.0")
         }

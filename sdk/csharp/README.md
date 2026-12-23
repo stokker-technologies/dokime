@@ -2,8 +2,7 @@
 
 Author Dokime plugins with `Dokime.Plugin` and drive a running Dokime host with
 `Dokime.Client` on .NET 10. The [starter](https://github.com/stokker-technologies/dokime/tree/dev/sdk/csharp/examples/Starter)
-holds a plugin, a client and description tests that run without a host. Its plugin
-owns the records its templates share.
+holds a plugin, a client and description tests that run without a host.
 
 ## Install
 
@@ -35,50 +34,111 @@ to customize them, and override `Description`, `Tags` and `Attributes` to add de
 The label cannot be blank.
 
 ```csharp
+using Dokime.Documents;
 using Dokime.Templates;
 
 public sealed class ExamplePlugin : Dokime.Plugin
 {
-  public static readonly Record<bool> Confirmation = new("confirmation", "Confirmation");
-  public override IReadOnlyList<IRecord> Records => [Confirmation];
-  public override IReadOnlyList<Type> Suites => [typeof(CaptureSuite)];
+  public override IReadOnlyList<Type> Suites => [typeof(PowerSuite)];
 }
 
-public sealed class CaptureSuite : Dokime.Suite
+public sealed class PowerSuite : Dokime.Suite
 {
-  public override IReadOnlyList<Type> Templates => [typeof(ConfirmationTestTemplate)];
+  public override IReadOnlyList<Type> Templates => [typeof(LoadTestTemplate)];
 }
 
-public sealed class ConfirmationTestTemplate : TestTemplate
+public sealed class Rail : Dokime.Templates.Stream<Rail>
 {
-  private static readonly Dokime.Documents.Section Confirmation = new("Confirmation") { Cards = [new Dokime.Documents.Records()] };
-  private static readonly Dokime.Document Report = new Dokime.Documents.Document("Confirmation Report") { Sections = [Confirmation] };
-  public override Dokime.Document ExecutionDocument => Report;
-  public override Dokime.Document CycleDocument => Report;
+  [Field("Output Voltage", Unit = "V")]
+  public double Voltage { get; init; }
+}
 
-  [Step("Confirm")]
-  public async Task Confirm(Context context)
+public sealed class LoadPoint : Record<LoadPoint>
+{
+  [Field("Load", Unit = "A")]
+  public double Load { get; init; }
+}
+
+public sealed class RailObserver : Observer<Rail>
+{
+  public override TimeSpan Interval => TimeSpan.FromMilliseconds(50);
+
+  public override Task<Rail> SampleAsync(Dokime.Operations.Context context, CancellationToken cancellationToken = default) =>
+    Task.FromResult(new Rail { Voltage = 11.98 });
+}
+
+public sealed class LoadParameters : Parameters
+{
+  [Parameter("Loads", Unit = "A")]
+  public IReadOnlyList<double> Loads { get; init; } = [0.0, 1.0];
+
+  [Parameter("Minimum Voltage", Unit = "V", Min = 0)]
+  public double Minimum { get; init; } = 11.4;
+}
+
+public sealed class LoadTestTemplate : TestTemplate<LoadParameters>
+{
+  private static readonly TimeSeries Voltage = new("Rail") { Y = [Rail.Field(row => row.Voltage)], Markers = [typeof(LoadPoint)] };
+  private static readonly Section Supply = new("Supply") { Cards = [Voltage, new Records()] };
+  private static readonly Document Report = new("Load Report") { Sections = [Supply] };
+
+  public override IReadOnlyList<Observer> Observers => [new RailObserver()];
+  public override IReadOnlyList<RecordType> Records => [typeof(LoadPoint)];
+  public override Document ExecutionDocument => Report;
+  public override Document CycleDocument => Report;
+
+  [Step("Sweep Load")]
+  public async Task Sweep(Context context)
   {
-    var answer = await context.PromptAsync("Continue?", choices: ["Yes", "No"]);
-    await context.RecordAsync(ExamplePlugin.Confirmation, answer == "Yes");
+    foreach (var load in Parameters.Loads)
+      await context.RecordAsync(new LoadPoint { Load = load });
   }
 
-  [Criterion("Confirmed")]
-  public Task<bool> Confirmed(Context context) =>
-    context.Records(ExamplePlugin.Confirmation, step: Confirm).LastAsync();
+  [Criterion("Voltage Within Limit")]
+  public async Task<bool> WithinLimit(Context context)
+  {
+    var voltage = await context.StatisticsAsync(Rail.Field(row => row.Voltage), step: Sweep);
+    return voltage.Min is double minimum && minimum >= Parameters.Minimum;
+  }
 }
+```
+
+The class is the stream, the record or the parameters. Its name gives the identifier,
+so `LoadPoint` is stored as `example.load_point`; `[Row("Load Point", Identifier = "point")]`
+states another label or identifier. Each field states its label and unit once, and plots,
+tiles and tables read them. A label on the plot itself wins.
+
+- **Several streams with the same fields**: `Rail.Named("Channel 2", "channel_2")` returns
+  a stream to pass to an observer, whose `Stream` property says which one it writes.
+- **Fields**: `double?` and other nullable properties may be left out, and lists hold
+  several values. A stream an observer samples takes neither.
+- **Expressions**: compare a field to filter, as in `Rail.Field(row => row.Voltage) > 12.0`, and
+  align it with a record with `.At(typeof(LoadPoint), TimeSpan.FromSeconds(0.5))`.
+- **Observers**: list them on the template in a property that creates each one. Every sampling
+  period gets a fresh instance, closed with `CloseAsync`. A template that lists an observer
+  captures its stream and may read its records. `Streams` lists only other data. For fast
+  streams derive from `WindowObserver<T>` and return a whole window of rows.
+- **Parameters**: a property's initializer is its default. A `required` property has none, and
+  a nullable one may be left out. `Sweep = new[] { 12.0, 24.0 }` expands into one case per value.
+  A file shipped with the plugin is `File.Shipped("assets/project.xml")`.
+
+Create one case per parameters value from a client:
+
+```csharp
+var cases = await client.Cases.CreateAsync<LoadTestTemplate>([new LoadParameters { Minimum = 11.4 }, new LoadParameters { Minimum = 11.8 }]);
 ```
 
 Each template can declare one optional document per scope. The execution document
 shows one run. The cycle document covers all runs of the template in the cycle,
 or just the selected case's runs. Plots draw a trace per run and summaries show
 a row per run. Reuse the same document for both scopes to share the layout.
-Use `await context.DocumentAsync(part, section: "confirmation")` to extend the execution document.
+Use `await context.DocumentAsync(part, section: "supply")` to extend the execution document.
 
 Plugin lifecycle overrides `InitializeAsync` and `FinalizeAsync` receive
 `Dokime.Operations.Context`. The SDK registers protected plugin initialize and
 finalize operations with empty payloads. Template lifecycle methods retain their
-execution context. Shared records are declared through the plugin's `Records`.
+execution context. Plugin operations and observers also write records with
+`context.RecordAsync`; outside an execution a record reaches every execution capturing then.
 
 ## Operations and Failures
 
@@ -94,7 +154,8 @@ Override the plugin's `Failure` property with a mapper returning an
 Declare ordinary operation methods with `[Dokime.Operations.Operation(...)]`
 and list their delegates in the plugin's `Operations`. Resources and settings
 are classes listed in `Resources` and `Settings`; handlers read them through
-`context.Resource<T>()` and `context.Settings<T>()`. The host enforces each
+`context.Resource<T>()` and `context.Settings<T>()`. A credential is a value, `new Secret("Remote API
+Token", "api_token")`, listed in `Secrets` and read with `context.SecretAsync(Token)`. The host enforces each
 setting declaration's required flag, choices and bounds.
 
 `NowAsync` and `SleepAsync` use the library clock. Generated product resources

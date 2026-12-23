@@ -16,6 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::time::Duration;
 
 // Third Party Imports
 
@@ -25,7 +26,7 @@ use dokime::ValueType;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{DataExpression, ExactNumber, FieldReference, FromValue, Setting, SettingKind, Value, encoding, value};
+use dokime::{DataExpression, Setting, SettingKind, encoding};
 
 /* === Constants === */
 
@@ -37,9 +38,32 @@ use dokime::{DataExpression, ExactNumber, FieldReference, FromValue, Setting, Se
 
 #[derive(dokime::Parameters)]
 struct Inputs {
+    #[dokime(label = "Limit", unit = "°C", default = 70.0)]
     limit: f64,
+    #[dokime(label = "Channels", default = [1, 3])]
     channels: Vec<u32>,
+    #[dokime(label = "Serial Number")]
     serial: Option<String>,
+}
+
+#[derive(dokime::Parameters)]
+struct Unbounded {
+    #[dokime(label = "Limit", default = f64::NAN)]
+    limit: f64,
+}
+
+#[derive(dokime::Stream)]
+#[dokime(package = "data")]
+struct Readings {
+    #[dokime(label = "Value")]
+    value: f64,
+}
+
+#[derive(dokime::Record)]
+#[dokime(package = "data")]
+struct Status {
+    #[dokime(label = "State")]
+    state: String,
 }
 
 #[derive(dokime::Message)]
@@ -62,9 +86,8 @@ struct Payload {
 
 #[test]
 fn telemetry_at_records_preserves_owned_operands_and_optional_tolerance() -> Result<()> {
-    let input = FieldReference::new("readings").field("value");
-    let sampled = input.at("status");
-    let bounded = sampled.clone().within_s(0.5);
+    let sampled = Readings::value().at(Status::record(), None);
+    let bounded = Readings::value().at(Status::record(), Duration::from_millis(500));
     let bytes = encoding::Message::encode_to_vec(&bounded);
     let decoded = <DataExpression as encoding::Message>::decode(bytes.as_slice()).map_err(|error| Error::Invalid(error.to_string()))?;
     assert_eq!(decoded.at_record().unwrap().record_type, "status");
@@ -77,25 +100,21 @@ fn telemetry_at_records_preserves_owned_operands_and_optional_tolerance() -> Res
 fn compose_typed_data_and_refuse_invalid_declarations_at_startup() -> Result<()> {
     // Define Parameters from Data and Compose a Suite by Value.
     let template = Template {
-        id: "case".into(),
+        identifier: "case".into(),
         label: "Data Case".into(),
-        parameters: TemplateParameters::of(Inputs {
-            limit: 70.0,
-            channels: vec![1, 3],
-            serial: None,
-        }),
+        parameters: TemplateParameters::of::<Inputs>(),
         ..Template::of::<()>()
     };
     let echo = Operation::new("data.echo", Visibility::Public, async |_: &operations::Context, request: Payload| Ok(request));
     let enabled = Setting {
-        name: "enabled".into(),
-        title: "Enabled".into(),
+        identifier: "enabled".into(),
+        label: "Enabled".into(),
         description: String::new(),
         kind: SettingKind::Flag { default: true },
         required: false,
     };
     let declarations = Plugin {
-        id: "data".into(),
+        identifier: "data".into(),
         operations: vec![echo],
         settings: vec![enabled],
         suites: vec![suite("data.data", "Data", vec![template])],
@@ -116,25 +135,13 @@ fn compose_typed_data_and_refuse_invalid_declarations_at_startup() -> Result<()>
     assert_eq!(decoded.bytes, [0, 255]);
     assert!(declarations.sections.iter().any(|section| section.r#type == "harmos.model.v1.SettingsDeclarations"));
 
-    // Retain Integer Precision and Rational Values Without Floating Conversion.
-    let exact = ExactNumber {
-        negative: true,
-        numerator: "1152921504606847975".into(),
-        denominator: "3".into(),
-    };
-    let value = Value {
-        kind: Some(value::Kind::Exact(exact.clone())),
-    };
-    assert_eq!(<ExactNumber as FromValue>::from_value(&value)?, exact);
-    assert!(<f64 as FromValue>::from_value(&value).is_err());
-
     // Reject Duplicate Step Identifiers Before Serving Any Request.
     let same = || Step {
-        id: "same".into(),
+        identifier: "same".into(),
         ..Step::new("Same", async |_: &Context| Ok(()))
     };
     let template = Template {
-        id: "duplicate".into(),
+        identifier: "duplicate".into(),
         label: "Duplicate".into(),
         steps: vec![same(), same()],
         ..Template::of::<()>()
@@ -143,20 +150,16 @@ fn compose_typed_data_and_refuse_invalid_declarations_at_startup() -> Result<()>
 
     // Reject Duplicate Templates Across Suites and Nonfinite Defaults.
     let case = || Template {
-        id: "case".into(),
+        identifier: "case".into(),
         label: "Case".into(),
         ..Template::of::<()>()
     };
     let first = || suite("data.first", "First", vec![case()]);
     assert!(plugin(vec![first(), first()]).declarations().is_err());
     let template = Template {
-        id: "invalid".into(),
+        identifier: "invalid".into(),
         label: "Invalid".into(),
-        parameters: TemplateParameters::of(Inputs {
-            limit: f64::NAN,
-            channels: Vec::new(),
-            serial: None,
-        }),
+        parameters: TemplateParameters::of::<Unbounded>(),
         ..Template::of::<()>()
     };
     assert!(plugin(vec![suite("data.data", "Data", vec![template])]).declarations().is_err());
@@ -165,7 +168,7 @@ fn compose_typed_data_and_refuse_invalid_declarations_at_startup() -> Result<()>
 
 fn suite(id: &str, label: &str, templates: Vec<Template>) -> Suite {
     Suite {
-        id: id.into(),
+        identifier: id.into(),
         label: label.into(),
         templates,
         ..Suite::of::<()>()
@@ -174,7 +177,7 @@ fn suite(id: &str, label: &str, templates: Vec<Template>) -> Suite {
 
 fn plugin(suites: Vec<Suite>) -> Plugin {
     Plugin {
-        id: "data".into(),
+        identifier: "data".into(),
         suites,
         ..Plugin::of::<()>("1.0.0")
     }

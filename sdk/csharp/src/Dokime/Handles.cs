@@ -22,24 +22,27 @@ public sealed class Cases
 {
   private readonly Client client;
   internal Cases(Client client) => this.client = client;
-  public async Task<IReadOnlyList<Case>> MaterializeAsync<T>(IReadOnlyDictionary<string, IReadOnlyList<object?>>? parameters = null,
-    string? plugin = null, string? suite = null,
-    string? requestId = null, CancellationToken cancellationToken = default) where T : TestTemplate, new()
+  /// <summary>Creates one case per parameters value, as in <c>CreateAsync&lt;SweepTestTemplate&gt;([new SweepParameters { Nominal = 12.0 }])</c>.</summary>
+  /// <remarks>Without values, the template's own defaults and sweeps decide its cases.</remarks>
+  public async Task<IReadOnlyList<Case>> CreateAsync<T>(IReadOnlyList<Parameters>? cases = null, string? plugin = null, string? suite = null,
+    string? requestId = null, CancellationToken cancellationToken = default) where T : TestTemplate
   {
     var matches = client.Plugins.Bindings.Where(binding => binding.Type == typeof(T)
       && (plugin is null || binding.Plugin == plugin) && (suite is null || binding.Suite == suite)).ToArray();
     if (matches.Length != 1)
-      throw new ArgumentException("Materialize Cases: Register One Unambiguous Plugin and Suite for This Template");
+      throw new ArgumentException("Create Cases: Register One Unambiguous Plugin and Suite for This Template");
+    if (cases is { Count: 0 })
+      throw new ArgumentException("Create Cases: Pass at Least One Parameters Value, or None for the Template's Defaults");
     var binding = matches[0];
-    var selection = new RegisteredSelection { SuiteId = binding.Suite, TemplateId = binding.Template };
-    foreach (var (key, values) in parameters ?? new Dictionary<string, IReadOnlyList<object?>>())
-    {
-      var value = new SelectionValues();
-      value.Values.Add(values.Select(Scalars.Encode));
-      selection.Parameters.Add(new RegisteredSelectionParametersEntry { Key = key, Value = value });
-    }
+    if (cases?.FirstOrDefault(value => value.GetType() != binding.Contract.ParametersType) is { } other)
+      throw new ArgumentException($"Create Cases: Pass {binding.Contract.ParametersType?.Name ?? "No Parameters"}, Not {other.GetType().Name}, for {typeof(T).Name}");
     var plan = new SelectionPlan();
-    plan.Selections.Add(selection);
+    foreach (var stated in cases?.Select(value => value.Write()) ?? [[]])
+    {
+      var selection = new RegisteredSelection { SuiteId = binding.Suite, TemplateId = binding.Template };
+      selection.Parameters.Add(stated.Select(item => new RegisteredSelectionParametersEntry { Key = item.Key, Value = new SelectionValues { Values = { item.Value } } }));
+      plan.Selections.Add(selection);
+    }
     var reply = await client.Transport.Cases.Create(plan, false, Client.Identity(requestId), client.Options(cancellationToken));
     return reply.Cases.Select(value => new Case(client, value.CaseId, value.Metadata?.Label ?? "", value.SuiteId, value.TemplateId)).ToArray();
   }
@@ -281,19 +284,18 @@ public sealed class Execution
     client.NoteAsync(Cycle.Identifier, Identifier, text, requestId, cancellationToken);
   public Task<Artifact> ArtifactAsync(string name, byte[] data, string mime = "application/octet-stream", string? requestId = null, CancellationToken cancellationToken = default) =>
     client.ArtifactAsync(new ArtifactScope { ExecutionId = Identifier }, name, data, mime, requestId, cancellationToken);
-  public RecordsReader<T> Records<T>(Record<T> declaration, string step = "") => new(this, Resolve(declaration), step);
-  public RecordsReader<T> Records<T>(string identifier, string step = "") => new(this, identifier, step);
-  public SamplesReader<T> Samples<T>(Dokime.Templates.Stream<T> declaration, IReadOnlyList<string>? fields = null,
-    DateTimeOffset? start = null, DateTimeOffset? end = null) => new(this, Resolve(declaration), fields, start, end);
-  public SamplesReader<T> Samples<T>(string identifier, IReadOnlyList<string>? fields = null, DateTimeOffset? start = null, DateTimeOffset? end = null) =>
-    new(this, identifier, fields, start, end);
+  /// <summary>The records of one class, as in <c>execution.Records&lt;LoadPoint&gt;()</c>; <paramref name="record"/> names another plugin's.</summary>
+  public RecordsReader<T> Records<T>(string? record = null, string step = "") => new(this, Resolve(names => names.Records, record, () => ((RecordType)typeof(T)).Identifier), step);
+  /// <summary>The samples of one stream, as in <c>execution.Samples&lt;Rail&gt;()</c>; <paramref name="stream"/> names another plugin's.</summary>
+  public SamplesReader<T> Samples<T>(string? stream = null, IReadOnlyList<string>? fields = null, DateTimeOffset? start = null, DateTimeOffset? end = null) =>
+    new(this, Resolve(names => names.Streams, stream, () => ((StreamType)typeof(T)).Identifier), fields, start, end);
 
-  private string Resolve(object declaration)
+  private string Resolve(Func<StoredNames, Dictionary<string, string>> select, string? stated, Func<string> declared)
   {
-    var bindings = client.Plugins.Bindings.Where(binding => binding.Template == Case.Template).ToArray();
-    if (bindings.Length != 1)
-      throw new ArgumentException("Read Evidence: Select a Declaration Bound to This Execution's Registered Template");
-    return bindings[0].Contract.Resolve(declaration);
+    var names = client.Plugins.Bindings.Where(binding => binding.Template == Case.Template).Select(binding => select(binding.Names)).ToArray();
+    var local = stated ?? declared();
+    return names.Length == 1 && names[0].TryGetValue(local, out var identity) ? identity : stated
+      ?? throw new ArgumentException($"Read Evidence: Register the Plugin That Declares {local}, or State Its Stored Identifier");
   }
 
   internal async Task PrepareAsync<T>(string identifier, bool stream, CancellationToken cancellationToken)
@@ -344,13 +346,14 @@ internal static class Scalars
     Rational rational => new() { Exact = rational.ToWire() },
     byte[] bytes => new() { Data = ByteString.CopyFrom(bytes) },
     DateTimeOffset at => new() { Datetime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(at) },
-    IReadOnlyList<object?> items => new() { List = new ValueList { Values = { items.Select(Encode) } } },
     bool flag => new() { Boolean = flag },
     string text => new() { Text = text },
     int number => new() { Integer = number },
     long number => new() { Integer = number },
     ulong number => new() { UnsignedInteger = number },
+    uint number => new() { UnsignedInteger = number },
     double number => new() { Number = number },
+    System.Collections.IEnumerable items => new() { List = new ValueList { Values = { items.Cast<object?>().Select(Encode) } } },
     _ => throw new ArgumentException("Set Parameter: Supply a Supported Scalar Value")
   };
   internal static object? Decode(Value value) => value.KindCase switch

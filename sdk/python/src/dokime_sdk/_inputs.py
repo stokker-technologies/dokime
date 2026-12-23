@@ -58,12 +58,12 @@ def register(
     for suite, definition in zip(suites, catalog.suites, strict=True):
         for template, declared in zip(suite.templates, definition.templates, strict=True):
             owner = template.parameters or Parameters
-            fields = owner._fields()
             for field in declared.parameters:
                 name = field.metadata.identifier
-                default = fields[name]._asset
-                if default is None:
+                stated = owner._parameters[name].default
+                if not isinstance(stated, File):
                     continue
+                default = stated._asset
                 try:
                     path = _asset(owner, default)
                     digest = _digest(path)

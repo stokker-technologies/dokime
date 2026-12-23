@@ -15,8 +15,6 @@ pub mod measurement;
 
 /* === Re-Exports === */
 
-pub use measurement::catalog;
-
 /* === Imports === */
 
 // Standard Library Imports

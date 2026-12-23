@@ -23,9 +23,22 @@ use std::env;
 // Local Imports
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{Metadata, SecretDeclaration, Setting, SettingKind};
+use dokime::{Secret, Setting, SettingKind};
 
 /* === Constants === */
+
+const PASSWORD: Secret = Secret {
+    default: Some("factory-password"),
+    ..Secret::new("Declared Secret", "example.ftp_password")
+};
+const USER: Secret = Secret {
+    default: Some("factory-user"),
+    ..Secret::new("Declared Secret", "example.ftp_user")
+};
+const OTHER: Secret = Secret::new("Declared Secret", "secrets.other");
+const OWNED: Secret = Secret::new("Declared Secret", "secrets.owned");
+/// A Text Setting's Identifier, Which No Plugin Declares as a Secret.
+const TEXT: Secret = Secret::new("Text Setting", "secrets.text");
 
 /* === Macros === */
 
@@ -34,15 +47,17 @@ use dokime::{Metadata, SecretDeclaration, Setting, SettingKind};
 /* === Structs === */
 
 #[derive(dokime::Parameters)]
-#[dokime(package = "secret_fixture")]
 struct Parameters {
+    #[dokime(label = "Secret Identifier")]
     identifier: String,
 }
 
 #[derive(dokime::Record)]
-#[dokime(package = "secret_fixture")]
+#[dokime(package = "secret_fixture", label = "Secret Read")]
 struct ReadResult {
+    #[dokime(label = "Value")]
     value: String,
+    #[dokime(label = "Refusal")]
     refusal: String,
 }
 
@@ -57,42 +72,31 @@ struct ReadResult {
 /* === Private Functions === */
 
 fn main() -> Result<()> {
-    let declared = |identifier: &str, default: Option<&str>| SecretDeclaration {
-        metadata: Some(Metadata {
-            identifier: identifier.into(),
-            label: "Declared Secret".into(),
-            ..Default::default()
-        }),
-        required: true,
-        default: default.map(Into::into),
-    };
     let (plugin, secrets) = if env::var_os("DOKIME_SECRET_FIXTURE_DEFAULTS").is_some() {
-        let secrets = vec![declared("example.ftp_password", Some("factory-password")), declared("example.ftp_user", Some("factory-user"))];
+        let secrets = vec![PASSWORD, USER];
         ("secret_defaults", secrets)
     } else if env::var_os("DOKIME_SECRET_FIXTURE_OWNER").is_some() {
-        ("secret_owner", vec![declared("secrets.other", None)])
+        ("secret_owner", vec![OTHER])
     } else {
-        ("secret_reader", vec![declared("secrets.owned", None)])
+        ("secret_reader", vec![OWNED])
     };
     let template = Template {
-        id: "read".into(),
+        identifier: "read".into(),
         label: "Read Secret".into(),
-        records: vec![Record::<ReadResult>::new("read_result", "Secret Read").into()],
-        parameters: TemplateParameters::of(Parameters {
-            identifier: secrets[0].metadata.as_ref().unwrap().identifier.clone(),
-        }),
+        records: vec![ReadResult::record().into()],
+        parameters: TemplateParameters::of::<Parameters>(),
         steps: vec![Step::new("Read Secret", read)],
         ..Template::of::<()>()
     };
     let suite = Suite {
-        id: format!("{plugin}.secrets"),
+        identifier: format!("{plugin}.secrets"),
         label: "Secret Reader".into(),
         templates: vec![template],
         ..Suite::of::<()>()
     };
     let text = Setting {
-        name: "secrets.text".into(),
-        title: "Text Setting".into(),
+        identifier: "secrets.text".into(),
+        label: "Text Setting".into(),
         description: String::new(),
         kind: SettingKind::Text {
             default: String::new(),
@@ -101,7 +105,7 @@ fn main() -> Result<()> {
         required: false,
     };
     Plugin {
-        id: plugin.into(),
+        identifier: plugin.into(),
         label: "Secrets".into(),
         secrets,
         settings: vec![text],
@@ -113,7 +117,11 @@ fn main() -> Result<()> {
 
 async fn read(ctx: &Context) -> Result<()> {
     let identifier = ctx.parameters::<Parameters>()?.identifier;
-    let result = match ctx.secret(&identifier).await {
+    let secret = [PASSWORD, USER, OTHER, OWNED, TEXT]
+        .into_iter()
+        .find(|secret| secret.identifier == identifier)
+        .ok_or_else(|| Error::Invalid(format!("Read Secret: Declare {identifier} in the Fixture")))?;
+    let result = match ctx.secret(&secret).await {
         Ok(secret) => ReadResult {
             value: String::from_utf8(secret).map_err(|error| Error::Invalid(error.to_string()))?,
             refusal: String::new(),
@@ -123,7 +131,7 @@ async fn read(ctx: &Context) -> Result<()> {
             refusal: error.to_string(),
         },
     };
-    ctx.record(&Record::new("read_result", "Secret Read"), result).await?;
+    ctx.record(result).await?;
     Ok(())
 }
 

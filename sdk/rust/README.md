@@ -25,7 +25,7 @@ dokime plugin dev .
 ```
 
 The starter is one Cargo package with a plugin binary and a client binary. The
-plugin owns its shared records, and the
+plugin stores its records under its own name, and the
 [Capture Suite](https://github.com/stokker-technologies/dokime/blob/dev/sdk/rust/examples/starter/src/plugin/suites/capture/confirmation.rs)
 owns its steps and criteria. `dokime::testing::Harness` runs a template under
 `cargo test` against an in-memory host with a controlled clock and no hardware.
@@ -33,19 +33,24 @@ owns its steps and criteria. `dokime::testing::Harness` runs a template under
 ## Author a Suite
 
 ```rust
-use dokime::{Plugin, Result, Suite};
-use dokime::templates::{Context, Criterion, Record, Step, Template};
+use dokime::{Plugin, Record, Result, Suite};
+use dokime::templates::{Context, Criterion, Step, Template};
+
+/// The Operator's Answer.
+#[derive(dokime::Record)]
+#[dokime(package = "example")]
+struct Confirmation {
+    #[dokime(label = "Accepted")]
+    accepted: bool,
+}
 
 struct CaptureSuite;
 struct ExamplePlugin;
 struct ConfirmationTestTemplate;
 impl ConfirmationTestTemplate {
-    fn confirmation() -> Record<bool> {
-        Record::of(Self::confirmation, "Confirmation")
-    }
     fn template() -> Template {
         Template {
-            records: vec![Self::confirmation().into()],
+            records: vec![Confirmation::record().into()],
             steps: vec![Step::new("Confirm", Self::confirm)],
             criteria: vec![Criterion::new("Confirmed", Self::confirmed)],
             ..Template::of::<Self>()
@@ -53,11 +58,11 @@ impl ConfirmationTestTemplate {
     }
     async fn confirm(ctx: &Context) -> Result<()> {
         let answer = ctx.prompt("Continue?", &["Yes", "No"]).await?;
-        ctx.record(&Self::confirmation(), answer == "Yes").await?;
+        ctx.record(Confirmation { accepted: answer == "Yes" }).await?;
         Ok(())
     }
     async fn confirmed(ctx: &Context) -> Result<bool> {
-        ctx.records(&Self::confirmation()).step(Self::confirm).last().await
+        Ok(ctx.records(Confirmation::record()).step(Self::confirm).last().await?.accepted)
     }
 }
 let suite = Suite { templates: vec![ConfirmationTestTemplate::template()], ..Suite::of::<CaptureSuite>() };
@@ -65,12 +70,12 @@ let plugin = Plugin { suites: vec![suite], ..Plugin::of::<ExamplePlugin>("0.1.0"
 ```
 
 This declares template `capture.confirmation`, step `capture.confirmation.confirm`,
-criterion `capture.confirmation.confirmed` and record `capture.confirmation.confirmation`.
+criterion `capture.confirmation.confirmed` and record `example.confirmation`.
 `Plugin::of::<T>`, `Suite::of::<T>()` and `Template::of::<T>()` derive identifiers and
 labels from marker names, removing `Plugin`, `Suite` and `TestTemplate` suffixes.
-Set `id` and `label` in the struct literal to override them. A plugin requires a
+Set `identifier` and `label` in the struct literal to override them. A plugin requires a
 nonblank label and can also declare `description`, `tags` and `attributes`.
-Steps and criteria use their function names. Anonymous handlers require an explicit `id`.
+Steps and criteria use their function names. Anonymous handlers require an explicit `identifier`.
 Every declaration is a struct with public fields, composed by value; data alone uses derives.
 
 Operation handlers receive `dokime::operations::Context`; template handlers receive
@@ -117,53 +122,149 @@ Registration sends the SDK version and uses the plugin identifier as its stable
 entry name. Closing the client stops its listener and retains the entry;
 `RegisteredPlugin::unregister()` removes it explicitly.
 
-## Observers
+## Streams and Records
 
-Observers are types, one per stream, as in Python. `Sampling` declares the row,
-identity and schedule; `Observer` then answers one sample per call, and
-`WindowObserver` answers each granted window with a `Columns` message that repeats
-every `Row` field.
+A stream or a record is a struct. Each field states its label and unit once, and plots, tiles,
+tables and reports read them from there:
 
 ```rust
 use std::time::Duration;
-use dokime::{Plugin, Result};
-use dokime::operations::Context;
-use dokime::plugin::{Observer, Sampling};
-use dokime::templates::Template;
+use dokime::documents::{TimeSeries, Trace};
+use dokime::{Record, Row, Stream};
 
-#[derive(Default)]
-struct TemperatureObserver;
-impl Sampling for TemperatureObserver {
-    type Row = f64;
-    const LABEL: Option<&'static str> = Some("Temperature [°C]");
-    const INTERVAL: Duration = Duration::from_millis(100);
+#[derive(dokime::Stream)]
+#[dokime(package = "example", label = "Output Rail")]
+struct Rail {
+    #[dokime(label = "Output Voltage", unit = "V")]
+    voltage: f64,
+    #[dokime(label = "Load Current", unit = "A")]
+    current: f64,
 }
-impl Observer for TemperatureObserver {
-    async fn sample(&mut self, _: &Context) -> Result<f64> {
-        Ok(21.5)
-    }
+
+#[derive(dokime::Record)]
+#[dokime(package = "example")]
+struct Trip {
+    #[dokime(label = "Reason")]
+    reason: String,
 }
-struct ExamplePlugin;
-let template = Template { id: "soak".into(), streams: vec![TemplateStream::observer::<TemperatureObserver>()], ..Template::of::<()>() };
-let plugin = Plugin { streams: vec![PluginStream::observer::<TemperatureObserver>()], ..Plugin::of::<ExamplePlugin>("0.1.0") };
+
+let rail = TimeSeries { y: vec![Rail::voltage().into(), Rail::current().into()], ..Default::default() };
+let second = Rail::named("Channel 2", "channel_2");
+let other = Trace::from(second.field(Rail::voltage()));
+let at_trip = Rail::voltage().at(Trip::record(), Duration::from_millis(500));
+let shorted = Trip::reason().eq("short circuit");
 ```
 
-Each sampling period starts a fresh instance from `Default` and calls `close` when
-sampling stops. Identifiers derive from the type name by the Python rule
-(`temperature_observer`); `IDENTIFIER`, `LABEL`, `INTERVAL`, `INTERVAL_SETTING` and
-`WINDOW_SETTING` override the defaults. A failed sample stays a hole in the stream, the
-execution gets a note when the observer fails and when it recovers, and sampling goes on;
-`const STRICT: bool = true` ends the execution at the first failed sample instead. Documents reference fields with
-`T::field("value")`. Many streams of one window observer type register with
-`PluginStream::window_observer_as(identifier, label, constructor)` and are selected with
-`TemplateStream::external(identifier)`. Observers sample with the operation context: `execution_id()` is
-empty for an unscoped demand and `get::<T>()` reads what the execution stored.
+The identifier is the struct name in snake case unless `identifier = "..."` states another, and
+never comes from a label. `Rail::voltage()` is an expression, so a mistyped field does not compile;
+a label or unit stated on a plot wins over the field's. `at` reads the value held when each record
+was written and leaves out one older than the tolerance (`None` accepts any age). `Rail::named(label,
+identifier)` declares the same fields as another stream. String identifiers remain for data
+another plugin owns.
+
+## Observers
+
+An observer's `Streams` type says what one sample answers: one struct, or a tuple for several
+streams read together. In a tuple, `Option<T>` answers a stream only sometimes and `Vec<T>`
+answers any number of rows. `Schedule` states when it samples and which records it writes.
+
+```rust
+use std::time::Duration;
+use dokime::{Plugin, Record, Result};
+use dokime::operations::Context;
+use dokime::plugin::{Observer, ObserverType, Schedule};
+use dokime::templates::{RecordType, Template};
+
+#[derive(dokime::Stream)]
+#[dokime(package = "example")]
+struct Rail {
+    #[dokime(label = "Output Voltage", unit = "V")]
+    voltage: f64,
+}
+#[derive(dokime::Stream)]
+#[dokime(package = "example")]
+struct Heatsink {
+    #[dokime(label = "Heatsink Temperature", unit = "°C")]
+    temperature: f64,
+}
+#[derive(dokime::Record)]
+#[dokime(package = "example")]
+struct Trip {
+    #[dokime(label = "Reason")]
+    reason: String,
+}
+
+#[derive(Default)]
+struct RailObserver;
+impl Schedule for RailObserver {
+    const INTERVAL: Duration = Duration::from_millis(50);
+
+    fn records() -> Vec<RecordType> {
+        vec![Trip::record().into()]
+    }
+}
+impl Observer for RailObserver {
+    type Streams = (Rail, Heatsink);
+
+    async fn sample(&mut self, _: &Context) -> Result<(Rail, Heatsink)> {
+        Ok((Rail { voltage: 12.0 }, Heatsink { temperature: 41.0 }))
+    }
+}
+let template = Template {
+    identifier: "soak".into(),
+    label: "Soak".into(),
+    observers: vec![ObserverType::of::<RailObserver>()],
+    ..Template::of::<()>()
+};
+```
+
+A template that lists an observer gets its streams and records without listing them again; its
+`streams` lists only other data: `TemplateStream::from(producer)` for a `Producer` publishing on
+its own, or `TemplateStream::external(identifier)` for another plugin's stream. List an observer in
+`Plugin { observers, .. }` when it samples outside a template.
+
+Each sampling period starts a fresh instance from `Default` and calls `close` when sampling stops.
+`INTERVAL_SETTING` names a plugin duration setting that gives the interval. A failed sample stays a
+hole in every stream, the execution gets a note when the observer fails and when it recovers, and
+sampling goes on; `const STRICT: bool = true` ends the execution at the first failed sample instead.
+`ObserverType::named(streams, create)` builds the observer itself and feeds named streams.
+Observers sample with the operation context: `execution_id()` is empty for an unscoped demand and
+`get::<T>()` reads what the execution stored.
+
+A `WindowObserver` feeds one fast stream: it answers each granted window at once with one row per
+sample, and is listed with `ObserverType::window::<T>()`.
+
+## Parameters
+
+A template's inputs are one struct:
+
+```rust
+use dokime::templates::{Template, TemplateParameters};
+
+#[derive(dokime::Parameters)]
+struct SweepParameters {
+    #[dokime(label = "Load Currents", unit = "A", default = [0.0, 1.0], max_items = 16)]
+    loads: Vec<f64>,
+    #[dokime(label = "Nominal Voltage", unit = "V", sweep = [12.0, 24.0], min = 0.0)]
+    nominal: f64,
+    #[dokime(label = "Operator Note")]
+    note: Option<String>,
+}
+struct LoadSweepTestTemplate;
+let template = Template { parameters: TemplateParameters::of::<SweepParameters>(), ..Template::of::<LoadSweepTestTemplate>() };
+```
+
+A handler reads `ctx.parameters::<SweepParameters>()?`. The field's type gives the parameter's, and
+`Option` makes it optional. A `Vec` is one case's ordered input, while `sweep` expands cases;
+`choices` limits the values and `#[dokime(flatten)]` includes a shared group. A client creates one
+case per value, `client.cases().create::<LoadSweepTestTemplate>([SweepParameters { .. }])`, or
+passes `[()]` for the template's own defaults and sweeps.
 
 ## Values and Operations
 
-Records and simple operations accept `bool`, `String`, `i64` and `f64`; the SDK
-encodes their well-known protobuf wrappers. Structured rows use `#[derive(Message)]`
-or `#[derive(dokime::Record)]` with `#[dokime(package = "example")]` when needed.
+Operations accept `bool`, `String`, `i64` and `f64`; the SDK encodes their well-known
+protobuf wrappers. Structured payloads use `#[derive(dokime::Message)]` with
+`#[dokime(package = "example")]`.
 
 ```rust
 use dokime::{Plugin, Result, Visibility};
@@ -176,8 +277,8 @@ let plugin = Plugin { operations: vec![echo], ..Plugin::of::<ExamplePlugin>("0.1
 
 Declare structured questions with `dokime::templates::Prompt` on the template and
 pass the declaration to `ctx.prompt(&question, &[])`. The short text call uses `<template>.question`. The call returns the chosen
-label and refuses rejected or unknown actions. `records(&declaration).last()`
-returns a typed value and refuses an empty result. `.step(handler)` or
+label and refuses rejected or unknown actions. `ctx.records(Trip::record()).last()`
+returns a typed value and refuses an empty result; `last_or_none()` accepts one. `.step(handler)` or
 `.step(&step_declaration)` selects one declared step.
 
 ## Operation Lanes
@@ -193,18 +294,20 @@ Resources open lazily once per activation and close in reverse opening order.
 `dokime::Error` and `Result<T>` are the library types. `Plugin { failure: Some(Arc::new(mapper)), .. }` maps
 application errors preserved by `Error::other(error)`; unmapped errors become Permanent
 with their text and operation identity. Read `error.action()` for the caller's next step.
-Declare shared records with `Plugin { records: vec![record.into()], .. }`; operation and template contexts
-both expose `record(&record, value).await?`. Observer records fan out on the host.
+The plugin stores each record type once under its own name, as in `example.trip`, however many
+templates and observers list it. Operation and template contexts both write with `record(value).await?`, or `record_as(&named, value).await?` for a named one. Observer records fan out on the host.
 
-## Collections and Durable Plugin State
+A secret is one value, declared and read alike:
 
-`PluginStream::from(collection)` registers the library `Collection` directly. Declare native
-member streams, publish through `CollectionOutput`, select an `interval_setting`,
-and acquire/release resources through `on_start`/`on_stop`. The host owns demand,
-windows and timestamps. Bind a collection invocation to shared author state with
-`operations::Context::from_collection`; never retain an earlier invocation.
-Collection sampling requires a product host; the in-process template harness
-refuses it rather than running another scheduler.
+```rust
+use dokime::Secret;
+
+const TOKEN: Secret = Secret { description: "Signs requests to the bench", ..Secret::new("Remote API Token", "api_token") };
+```
+
+List it in `Plugin { secrets: vec![TOKEN], .. }` and read it with `ctx.secret(&TOKEN)`.
+
+## Durable Plugin State
 
 Operation contexts expose `state()?`: call `get::<T>().await?` before
 `put(&value).await?` on the same handle. Put compares the observed revision;
@@ -248,24 +351,22 @@ async fn soak(ctx: &Context) -> Result<()> {
 
 A `TextObserver` follows its `source()` and matches each complete line against the named
 regular expressions in `PATTERNS`. Each hit writes `LogMatch { pattern, file, line, groups }`
-to the `<observer>.match` record, `T::matches()`, which `PluginStream::text_observer::<T>()` declares,
-with the named groups that took part. The sample row counts the hits. Lines decode as
+to the `<observer>.match` record, `T::matches()`, which `ObserverType::text::<T>()` declares,
+with the named groups that took part. The stream `T::stream()` counts the hits of each sample. Lines decode as
 UTF-8 with invalid bytes replaced. A trailing partial line waits for its newline until it
 holds 1 MiB, then is emitted as a line. Override `sample(&mut self, ctx, lines)` to handle
 the `Line { path, text }` values yourself. A `BinaryObserver` registered with
-`PluginStream::binary_observer::<T>()` instead hands its `sample(&mut self, ctx, data)` the new `Bytes`
+`ObserverType::binary::<T>()` instead hands its `sample(&mut self, ctx, data)` the new `Bytes`
 of its one file, a path without includes or `newest` with one include.
 
 ```rust
 use dokime::Plugin;
-use dokime::plugin::{PluginStream, Sampling, TextObserver};
+use dokime::plugin::{ObserverType, Schedule, TextObserver};
 use dokime::templates::Source;
 
 #[derive(Default)]
 struct DeviceLog;
-impl Sampling for DeviceLog {
-    type Row = i64;
-}
+impl Schedule for DeviceLog {}
 impl TextObserver for DeviceLog {
     const PATTERNS: &'static [(&'static str, &'static str)] = &[("fault", r"FAULT (?P<code>\w+)"), ("reboot", r"Booting")];
     fn source(&self) -> Source {
@@ -273,7 +374,7 @@ impl TextObserver for DeviceLog {
     }
 }
 struct DevicePlugin;
-let plugin = Plugin { streams: vec![PluginStream::text_observer::<DeviceLog>()], ..Plugin::of::<DevicePlugin>("0.1.0") };
+let plugin = Plugin { observers: vec![ObserverType::text::<DeviceLog>()], ..Plugin::of::<DevicePlugin>("0.1.0") };
 ```
 
 ### Limitations
@@ -291,14 +392,14 @@ Paged cycle and execution reads preserve the first durable cut and refuse change
 cuts or repeated continuation tokens. Case, cycle and execution handles support
 `refresh()` without creating another resource.
 
-`execution.records::<T>(identifier)` supports `all()`, `rows()`, `count()` and
-`last()`. `execution.samples::<T>(identifier)` supports `all()` and `rows()`.
+`execution.records(Trip::record())` supports `all()`, `rows()`, `count()` and
+`last()`. `execution.samples(Rail::stream())` supports `all()` and `rows()`.
 Rows preserve their acknowledged identity, ordinal and exact timestamp;
 sample rows also retain receipt time, stream and source.
 Readers verify the frozen descriptor digest and message binding before decoding
 payloads, and reject empty `last()` selections.
 
-`records(..)` and `samples(..)` take a frozen name or a declaration. `.follow()` yields
+Both take a frozen name as well, as in `records::<Trip>("other.trip")`. `.follow()` yields
 each captured row once, then each new row until the execution closes, reopening within
 `ConnectionSettings::reconnect_timeout` (10 minutes) without repeating a row.
 `execution.on_record(record, handler)` and `execution.on_sample(stream, handler)?.latest()`
@@ -318,14 +419,13 @@ Execution creation derives the same execution UUID from that identity.
 Template contexts also support `artifact()` and `artifact_with()`; they share the
 client's fenced upload implementation and attach only to the calling execution.
 Their `note()` and `note_with()` write on the calling execution, authored by the plugin's identifier.
-Context records, progress, logs, traceability and document mutations also
-accept operation-specific request identity options through `_with` methods.
+Contexts take no request identity: the SDK gives each of their calls its own.
 
 ## Starter
 
 The [Starter](https://github.com/stokker-technologies/dokime/tree/dev/sdk/rust/examples/starter/) is one Cargo package with a plugin binary and a
 [Client Flow](https://github.com/stokker-technologies/dokime/blob/dev/sdk/rust/examples/starter/src/bin/client.rs). The client connects through
-`DOKIME_REMOTE`, registers its owned listener, materializes the confirmation case,
+`DOKIME_REMOTE`, registers its owned listener, creates the confirmation case,
 runs it, seals the execution and cycle, saves a timestamped archive in `_output/`
 and closes the registration and listener.
 

@@ -486,7 +486,7 @@ fn kinds_plots() -> [(&'static str, PlotRequest); 3] {
     };
     let value = || FieldReference::new("telemetry.0").field("value");
     let odd = DocumentFilter {
-        expression: Some(value().at("reading").detail("value")),
+        expression: Some(value().at("reading", None).detail("value")),
         operator: FilterOperator::Ge as i32,
         value: Some(Value { kind: Some(value::Kind::Number(1.0)) }),
     };
@@ -499,7 +499,7 @@ fn kinds_plots() -> [(&'static str, PlotRequest); 3] {
         ..Default::default()
     };
     let at = Histogram {
-        y: vec![Trace::from(value().at("reading"))],
+        y: vec![Trace::from(value().at("reading", None))],
         filters: vec![odd],
         ..Default::default()
     };

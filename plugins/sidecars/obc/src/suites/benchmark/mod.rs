@@ -47,7 +47,7 @@ pub const SUITE: &str = "obc.benchmark";
 
 pub fn suite() -> Suite {
     Suite {
-        id: SUITE.into(),
+        identifier: SUITE.into(),
         label: "OBC / Benchmark".into(),
         templates: vec![streams::template(), plots::template(), observers::template(), exact_values::template()],
         ..Suite::of::<()>()

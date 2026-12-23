@@ -24,6 +24,7 @@ from zipfile import ZipFile
 
 # Third Party Imports
 from grpc.aio import insecure_channel, server
+from harmos._generated.proto.host.v1.plugins_pb2 import PLUGIN_STATE_READY, PluginPlacement, PluginRemote, PluginValue
 from harmos._generated.proto.plugin.v1.instance_pb2 import InstanceGetRequest, InstanceGetResponse
 from harmos._generated.proto.plugin.v1.launches_pb2 import (
     LaunchesAnnounceRequest,
@@ -41,7 +42,6 @@ from dokime_tools.process import spawn_flags
 from dokime_tools.test import policy
 
 from dokime_sdk import PromptAnswer, PromptQuestion, ResultStatus
-from dokime_sdk._generated.proto.host.v1.plugins_pb2 import PLUGIN_STATE_READY, PluginPlacement, PluginRemote, PluginValue
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import Suites
 
@@ -87,10 +87,7 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
         )
         dotnet = output.decode().strip()
         commands = {
-            "python": [
-                sys.executable,
-                str(root / "sdk/tests/fixtures/python/capture/plugin.py"),
-            ],
+            "python": [sys.executable, "-m", "starter_project.plugin"],
             "rust": [str(factory.fixture("rust", home="fixtures/cli"))],
             "csharp": [
                 dotnet,
@@ -149,7 +146,7 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await channel.close()
 
-                # Preserve Each Native Identity and the Shared Boolean Record Contract.
+                # Every Language Declares the Same Suite, Template and Record.
                 suites = Suites()
                 records = RecordContracts()
                 for section in response.declarations.sections:
@@ -157,14 +154,14 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                         suites.ParseFromString(section.payload)
                     if section.type == records.DESCRIPTOR.full_name:
                         records.ParseFromString(section.payload)
-                expected = "capture.confirmation"
-                templates = {template.metadata.identifier: suite for suite in suites.suites for template in suite.templates}
-                self.assertIn(expected, templates, language)
-                suite = templates[expected]
-                contracts = {record.metadata.identifier: record for record in records.records}
-                self.assertIn(f"{expected}.confirmation", contracts, language)
-                record = contracts[f"{expected}.confirmation"]
-                self.assertEqual(record.message, "google.protobuf.BoolValue", language)
+                (suite,) = suites.suites
+                (template,) = suite.templates
+                expected = template.metadata.identifier
+                self.assertTrue(expected.endswith("capture.confirmation"), language)
+                # The Operator's Answer Is the One Record, With the Label Its Field Declares.
+                (record,) = records.records
+                self.assertTrue(record.metadata.identifier.endswith(".confirmation"), language)
+                self.assertTrue(all(field.label for field in record.fields) and record.fields, language)
 
                 # Register the Fixture and Wait on Host Readiness.
                 created = await client._transport.plugins.create(
@@ -173,10 +170,10 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                     PluginValue(enabled=True),
                 )
                 try:
-                    watching = client._transport.plugins.watch(name=created.entry.name)
+                    watching = client._transport.plugins.watch(name=created.name)
                     try:
                         async for frame in watching:
-                            observed = await client._transport.plugins.get(created.entry.name)
+                            observed = await client._transport.plugins.get(created.name)
                             self.assertFalse(
                                 observed.entry.HasField("failure"),
                                 str(observed.entry.failure),
@@ -187,9 +184,8 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                         await watching.aclose()
 
                     # Run the Shared Operator Flow and Read Its Frozen Boolean Evidence.
-                    cases = await client.cases.materialize(
+                    cases = await client.cases.create(
                         expected,
-                        plugin=created.entry.name,
                         suite=suite.metadata.identifier,
                     )
                     self.assertEqual(len(cases), 1, language)
@@ -198,15 +194,10 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                     async for progress in execution.run():
                         pass
                     self.assertEqual((await execution.seal()).status, ResultStatus.PASSED, language)
-                    self.assertTrue(
-                        await execution.records(record.metadata.identifier, row_type=bool).last(),
-                        language,
-                    )
-                    self.assertEqual(
-                        await execution.records(record.metadata.identifier, row_type=bool).count(),
-                        1,
-                        language,
-                    )
+                    confirmed = await execution.records(record.metadata.identifier).read()
+                    self.assertEqual(len(confirmed), 1, language)
+                    (field,) = confirmed[0].value.DESCRIPTOR.fields
+                    self.assertTrue(getattr(confirmed[0].value, field.name), language)
                     await cycle.seal()
                     if language == "rust":
                         # Read Frozen History Through the Rust Bound Client.
@@ -237,8 +228,8 @@ class AuthoringEquivalence(unittest.IsolatedAsyncioTestCase):
                             temporary.cleanup()
                     print(f"Capture Host Story: {language}: Passed", flush=True)
                 finally:
-                    current = await client._transport.plugins.get(created.entry.name)
-                    await client._transport.plugins.delete(created.entry.name, current.entry.revision)
+                    current = await client._transport.plugins.get(created.name)
+                    await client._transport.plugins.delete(created.name, current.entry.revision)
             finally:
                 if process.returncode is None:
                     process.terminate()

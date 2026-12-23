@@ -1121,6 +1121,7 @@ async fn live_histograms_at_filtered_records_fold_new_records_into_what_one_read
                 ..Default::default()
             }),
             message: "fixture.Row".into(),
+            ..Default::default()
         }],
     };
     catalog.sections.push(Default::default());
@@ -1130,7 +1131,7 @@ async fn live_histograms_at_filtered_records_fold_new_records_into_what_one_read
     execution.catalog = catalog.encode_to_vec();
     store.create(&execution)?;
     store.open_stream("execution", "readings")?;
-    let sampled = FieldReference::new("readings").field("value").at("status");
+    let sampled = FieldReference::new("readings").field("value").at("status", None);
     let request = PlotRequest {
         x_expression: Some(sampled.clone()),
         filters: vec![PlotFilter {
@@ -1656,6 +1657,7 @@ async fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()
                     ..Default::default()
                 }),
                 message: "fixture.Marker".into(),
+                ..Default::default()
             })
             .collect(),
     };
@@ -1780,6 +1782,7 @@ async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<
                 ..Default::default()
             }),
             message: "fixture.Row".into(),
+            ..Default::default()
         }],
     };
     catalog.sections.push(Default::default());
@@ -1790,7 +1793,7 @@ async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<
     store.create(&execution)?;
     store.open_stream("execution", "readings")?;
 
-    let sampled = FieldReference::new("readings").field("value").at("status");
+    let sampled = FieldReference::new("readings").field("value").at("status", None);
     for (rows, source_ns, count) in [
         (vec![(1, None, None)], 2, 0),
         (vec![(3, Some(10), None), (4, None, Some(20))], 5, 1),
@@ -1832,7 +1835,7 @@ async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<
     }
 
     // Check Independent Fields and Ordinary Stream Attachments
-    for expression in [FieldReference::new("readings").field("other"), FieldReference::new("readings").field("other").at("status")] {
+    for expression in [FieldReference::new("readings").field("other"), FieldReference::new("readings").field("other").at("status", None)] {
         let filters = [PlotFilter {
             expression: Some(expression),
             operator: FilterOperator::Exists as i32,
@@ -1859,6 +1862,62 @@ async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn telemetry_at_records_leaves_out_samples_older_than_the_tolerance() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    let contracts = RecordContracts {
+        records: vec![RecordContract {
+            metadata: Some(Metadata {
+                identifier: "status".into(),
+                ..Default::default()
+            }),
+            message: "fixture.Row".into(),
+            ..Default::default()
+        }],
+    };
+    catalog.sections.push(Default::default());
+    let section = catalog.sections.last_mut().unwrap();
+    section.r#type = "dokime.model.v1.RecordContracts".into();
+    section.payload = contracts.encode_to_vec();
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    store.open_stream("execution", "readings")?;
+
+    // One Sample at 1 s; Records Before It, Soon After, Exactly at the Limit and One Nanosecond Past It.
+    let mut samples = fixture::samples(1);
+    samples[0].source_ns = 1_000_000_000;
+    store.append_samples("execution", &samples).await?;
+    for source_ns in [500_000_000, 1_200_000_000, 1_500_000_000, 1_500_000_001] {
+        store
+            .append(
+                "execution",
+                Evidence {
+                    kind: "record:status".into(),
+                    source_ns,
+                    payload: RecordsAppendRequest::default().encode_to_vec(),
+                    ..Default::default()
+                },
+            )
+            .await?;
+    }
+    let cut = store.cut("execution")?;
+    let held =
+        |milliseconds: Option<u64>| FieldReference::new("readings").field("value").at("status", milliseconds.map(Duration::from_millis));
+    for (expression, count) in [
+        (held(None), 3),
+        (held(Some(500)), 2),
+        (held(Some(0)), 0),
+        // Arithmetic and Every Plot of the Same Stream Keep Their Own Tolerance.
+        (held(Some(200)) - held(Some(500)), 1),
+    ] {
+        assert_eq!(store.document_value(&cut, &expression.count())?.kind, Some(value::Kind::Integer(count)));
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> Result<()> {
     let root = tempfile::tempdir()?;
     let (store, _attached) = Store::open_attached(root.path()).await?;
@@ -1871,6 +1930,7 @@ async fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> R
                 ..Default::default()
             }),
             message: "fixture.Row".into(),
+            ..Default::default()
         }],
     };
     catalog.sections.push(Default::default());
@@ -1914,7 +1974,7 @@ async fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> R
             )
             .await?;
     }
-    let expression = FieldReference::new("readings").field("value").at("status").sum();
+    let expression = FieldReference::new("readings").field("value").at("status", None).sum();
     let live = store.document_value(&store.cut("execution")?, &expression)?;
     assert_eq!(live.kind, Some(value::Kind::UnsignedInteger(2_499_997)));
     store.close_streams("execution")?;

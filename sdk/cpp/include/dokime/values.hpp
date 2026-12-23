@@ -69,13 +69,15 @@ struct Artifact {
   std::optional<std::string> execution;
 };
 namespace templates {
-class Context;
-class Case;
+class Parameter;
 } // namespace templates
 
 class File {
 public:
+  File() = default;
   explicit File(FileValue value) : value_(std::move(value)) {}
+  /// A file shipped with the plugin, by its path under `assets/`: a parameter's default.
+  static File shipped(std::string asset);
   static File uploaded(std::string name, ::harmos::FileReference reference);
   const std::string &name() const {
     return value_.name();
@@ -87,10 +89,9 @@ public:
   }
 
 private:
-  friend class templates::Context;
-  friend class templates::Case;
-  static std::optional<File> read(const TestCase &test_case, const std::string &identifier, bool execution);
+  friend class templates::Parameter;
   FileValue value_;
+  bool asset_ = false;
   bool execution_ = false;
 };
 
@@ -142,5 +143,7 @@ template <class T> struct SampleRow {
 
 namespace dokime::detail {
 google::protobuf::Timestamp timestamp(std::chrono::sys_time<std::chrono::nanoseconds> value);
+std::chrono::sys_time<std::chrono::nanoseconds> instant(const google::protobuf::Timestamp &value);
 Value encode_scalar(const Scalar &value);
+Scalar decode_scalar(const Value &value);
 } // namespace dokime::detail

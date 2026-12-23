@@ -22,7 +22,7 @@ from dokime_sdk._generated.proto.model.v1.expressions_pb2 import ArithmeticOpera
 from dokime_sdk.templates import (
     Contour,
     Document,
-    Filter,
+    Field,
     Grid,
     GridAxisEntry,
     GridChart,
@@ -30,12 +30,14 @@ from dokime_sdk.templates import (
     HeatStrip,
     Histogram,
     Layout,
+    Record,
     Records,
     ReferenceBand,
     ReferenceLine,
     Section,
     Stream,
     Summary,
+    Text,
     Tile,
     TimeSeries,
     Trace,
@@ -51,6 +53,19 @@ from dokime_sdk.templates import (
 # === Types === #
 
 # === Classes === #
+
+
+class Samples(Stream):
+    identifier = "example.samples"
+    cell: Field[float] = Field("Cell")
+    column: Field[float] = Field("Column")
+    facet: Field[float] = Field("Facet")
+    frame: Field[float] = Field("Frame")
+    row: Field[float] = Field("Row")
+    temperature: Field[float] = Field("Temperature")
+    value: Field[float] = Field("Value")
+    x: Field[float] = Field("X")
+    y: Field[float] = Field("Y")
 
 
 class DocumentStory(unittest.TestCase):
@@ -74,24 +89,22 @@ class DocumentStory(unittest.TestCase):
             cast(Any, voltage) + "1"
 
     def test_telemetry_at_record_histograms_roundtrip(self) -> None:
-        sampled = dokime_sdk.templates.field("readings", "value").at("status")
-        plots = [
-            Histogram(y=sampled, filters=[Filter(sampled.detail("event"), dokime_sdk.templates.FilterOperator.EQ, event)])
-            for event in ("disconnected", "connected")
-        ]
+        class LinkChange(Record):
+            event: Field[str] = Field("Event")
+
+        sampled = Samples.value.at(LinkChange)
+        plots = [Histogram(y=sampled, filters=[LinkChange.event == event]) for event in ("disconnected", "connected")]
         document = Document("Tracking", sections=[Section("Connection Events", cards=plots)]).message
         reopened = type(document).FromString(document.SerializeToString())
         for card, event in zip(reopened.sections[0].cards, ("disconnected", "connected"), strict=True):
-            self.assertEqual(card.plot.traces[0].y.transform.at.record_type, "status")
-            self.assertFalse(card.plot.traces[0].y.transform.at.HasField("within_s"))
-            self.assertEqual(card.plot.filters[0].expression.transform.input, sampled.message)
-            self.assertEqual(card.plot.filters[0].expression.transform.detail, "event")
+            self.assertEqual(card.plot.traces[0].y.transform.at.record_type, "link_change")
+            self.assertEqual(card.plot.filters[0].expression, LinkChange.event.message)
             self.assertEqual(card.plot.filters[0].value.text, event)
 
     def test_layouts_roundtrip_their_widths_spans_and_nesting(self) -> None:
         voltage = TimeSeries("Voltage", y=dokime_sdk.templates.field("readings", "value"), rows=2)
         summary = Summary(tiles=[Tile("Last", dokime_sdk.templates.field("readings", "value"))])
-        trio = Layout(widths=[1, 1, 1], cards=[Records(), Records("Notes", id="notes"), Records("Log", id="log")])
+        trio = Layout(widths=[1, 1, 1], cards=[Records(), Records("Notes", identifier="notes"), Records("Log", identifier="log")])
         supply = Layout(widths=[2, 1], cards=[voltage, summary, trio], columns=8)
         document = Document("Report", sections=[Section("Supply", cards=[supply])]).message
         reopened = type(document).FromString(document.SerializeToString())
@@ -109,7 +122,6 @@ class DocumentStory(unittest.TestCase):
         self.assertEqual([section.collapsed for section in reopened.sections], [False, True])
 
     def test_heat_strip_document_roundtrips_every_reducer(self) -> None:
-        samples = Stream("example.samples")
         for reduction in (
             dokime_sdk.templates.Reduction.LAST,
             dokime_sdk.templates.Reduction.MAX,
@@ -118,9 +130,9 @@ class DocumentStory(unittest.TestCase):
         ):
             plot = HeatStrip(
                 "Heat Strip",
-                y=samples.field("value"),
-                cells=samples.field("cell"),
-                facet=samples.field("facet"),
+                y=Samples.value,
+                cells=Samples.cell,
+                facet=Samples.facet,
                 reduction=reduction,
             )
             document = Document("Report", sections=[Section("Values", cards=[plot])]).message
@@ -138,27 +150,26 @@ class DocumentStory(unittest.TestCase):
 
     def test_compose_serialize_and_reopen(self) -> None:
         # Build A Contour And Playback Grid From A Declared Stream.
-        samples = Stream("example.samples")
-        reading = samples.field("temperature") * 2.0
+        reading = Samples.temperature * 2.0
         contour = Contour(
             "Temperature",
-            x=samples.field("x"),
-            y=Trace(samples.field("y"), z=reading),
+            x=Samples.x,
+            y=Trace(Samples.y, z=reading),
             reduction=dokime_sdk.templates.Reduction.MEAN,
             render=dokime_sdk.templates.ContourRender.BANDS,
             reference_lines=[ReferenceLine(reading.median(), label="Median")],
             reference_bands=[ReferenceBand(center=3.3, tolerance=0.1, label="Supply")],
         )
         playback = Grid(
-            row=samples.field("row"),
-            column=samples.field("column"),
-            frame=samples.field("frame"),
+            row=Samples.row,
+            column=Samples.column,
+            frame=Samples.frame,
             rows=[GridAxisEntry(key="sensor", label="Sensor")],
             columns=[GridAxisEntry(key="site", label="Site")],
-            highlights=[GridHighlight(row=samples.field("row"), column=samples.field("column"), label="Hot")],
+            highlights=[GridHighlight(row=Samples.row, column=Samples.column, label="Hot")],
         )
         grid = GridChart(
-            y=samples.field("value"),
+            y=Samples.value,
             grid=playback,
         )
         summary = Summary(tiles=[Tile("Maximum", reading.max())])
@@ -185,12 +196,32 @@ class DocumentStory(unittest.TestCase):
         self.assertRaises(TypeError, cast(Any, dokime_sdk.templates.TimeSeries), y=reading, hole=0.5)
 
     def test_plot_cards_roundtrip(self) -> None:
-        line = TimeSeries("Voltage", id="voltage", unit="V", columns=6, y=dokime_sdk.templates.field("samples", "voltage"))
-        section = Section("Values", cards=[line, Records(id="records")])
+        line = TimeSeries("Voltage", identifier="voltage", unit="V", columns=6, y=dokime_sdk.templates.field("samples", "voltage"))
+        section = Section("Values", cards=[line, Records(identifier="records")])
         line.message.traces.clear()
         card, records = section.message.cards
         self.assertEqual((card.metadata.identifier, len(card.plot.traces), card.layout.columns), ("voltage", 1, 6))
         self.assertEqual((records.metadata.identifier, records.WhichOneof("body")), ("records", "evidence"))
+
+    def test_values_compare_print_and_refuse_a_lone_part(self) -> None:
+        def section(unit: str) -> Section:
+            return Section("Values", cards=[TimeSeries("Voltage", y=[Samples.value], unit=unit), Text("Note", "Stable", columns=6)])
+
+        self.assertEqual(section("V"), section("V"))
+        self.assertNotEqual(section("V"), section("mV"))
+        self.assertNotEqual(Text("Note", "Stable"), Text("Note", "Stable", columns=6))
+        self.assertEqual(
+            repr(section("V")),
+            "Section('Values', cards=(TimeSeries('Voltage', y=(Expression(example.samples.value),), unit='V'), Text('Note', 'Stable', columns=6)))",
+        )
+        plot: Any = TimeSeries("Voltage", y=Samples.value)
+        for build, reason in (
+            (lambda: Section("Values", cards=plot), "Build Section: Pass a List of Cards"),
+            (lambda: Document("Report", sections=cast(Any, section("V"))), "Build Document: Pass a List of Sections"),
+            (lambda: Summary(tiles=cast(Any, Tile("Peak", Samples.value.max()))), "Build Summary: Pass a List of Tiles"),
+            (lambda: Section("Values", cards=[cast(Any, section("V"))]), "List Plot or Card Values in cards"),
+        ):
+            self.assertRaisesRegex(TypeError, reason, build)
 
 
 # === Public Functions === #

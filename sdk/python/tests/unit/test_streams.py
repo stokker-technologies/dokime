@@ -11,12 +11,21 @@
 # === Imports === #
 
 # Standard Library Imports
+import pickle
 import unittest
+from collections.abc import AsyncIterator
+from typing import Any, cast
+from unittest.mock import AsyncMock, patch
 
 # Third Party Imports
+from harmos import plugin
+from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
+
 # Local Imports
 from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Document, Section, Stream, TestTemplate, TimeSeries
+from dokime_sdk.operations import Context
+from dokime_sdk.templates import Context as TemplateContext
+from dokime_sdk.templates import Document, Field, Observer, Section, Stream, TestTemplate, TimeSeries, stream
 
 # Type Checking Imports
 
@@ -24,17 +33,24 @@ from dokime_sdk.templates import Document, Section, Stream, TestTemplate, TimeSe
 
 # === Constants === #
 
-SYSTEM = Stream("peer_fixture.system")
-LOCAL = Stream("capture_fixture.system")
 
 # === Types === #
 
 # === Classes === #
 
 
+class System(Stream):
+    identifier = "peer_fixture.system"
+    load: Field[float] = Field("System Load")
+
+
+Local = System.named("Local", identifier="capture_fixture.system")
+Produced = System.named("Produced", identifier="produced")
+
+
 class Check(TestTemplate):
-    streams = (SYSTEM, LOCAL, SYSTEM)
-    execution_document = Document("Evidence", sections=[Section("System", cards=[TimeSeries(y=SYSTEM.field("value"))])])
+    streams = (System, Local, System)
+    execution_document = Document("Evidence", sections=[Section("System", cards=[TimeSeries(y=System.load)])])
 
 
 class CaptureSuite(Suite):
@@ -50,29 +66,90 @@ class StreamsTests(unittest.TestCase):
     def test_streams_preserve_identifiers_and_documents_without_producers(self) -> None:
         plugin = CapturePlugin()
         template = plugin._suites[0].templates[0]
-        self.assertEqual(template.resolve(SYSTEM), "peer_fixture.system")
-        self.assertEqual(template.resolve(LOCAL), "capture_fixture.system")
+        self.assertEqual(template.resolve(System), "peer_fixture.system")
+        self.assertEqual(template.resolve(Local), "capture_fixture.system")
         self.assertEqual(list(template.build({}).message.streams), ["peer_fixture.system", "capture_fixture.system"])
         self.assertEqual(len(plugin.declarations().streams), 0)
         plot = template.definition().execution_document.sections[0].cards[0].plot
         self.assertEqual(plot.traces[0].y.stream.identifier, "peer_fixture.system")
-        self.assertEqual(plot.traces[0].y.stream.field, "value")
-        self.assertRaises(ValueError, template.resolve, Stream("unlisted.system"))
+        self.assertEqual(plot.traces[0].y.stream.field, "load")
+        self.assertRaises(ValueError, template.resolve, System.named("Unlisted", identifier="unlisted.system"))
 
     def test_streams_require_explicit_qualified_identifiers(self) -> None:
-        for identifier in (None, "", "system", "peer..system", "Peer.system"):
+        for identifier in ("", "peer..system", "Peer.system"):
+            self.assertRaises(ValueError, System.named, "Invalid", identifier=identifier)
 
-            class InvalidCheck(TestTemplate):
-                streams = (Stream(identifier),)
+        # A Local Name Belongs to a Stream This Plugin Writes, and Nothing Here Writes This One.
+        class InvalidCheck(TestTemplate):
+            streams = (System.named("Invalid", identifier="system"),)
 
-            class InvalidSuite(Suite):
-                templates = (InvalidCheck,)
+        class InvalidSuite(Suite):
+            templates = (InvalidCheck,)
 
-            class InvalidPlugin(Plugin):
-                version = "1.0.0"
-                suites = (InvalidSuite,)
+        class InvalidPlugin(Plugin):
+            version = "1.0.0"
+            suites = (InvalidSuite,)
 
-            self.assertRaises(ValueError, InvalidPlugin)
+        self.assertRaises(ValueError, InvalidPlugin)
+
+
+class RuntimeDocumentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_card_a_step_adds_reads_streams_by_their_stored_names(self) -> None:
+        class Producing(Plugin):
+            version = "1.0.0"
+            suites = (CaptureSuite,)
+            streams = (Produced,)
+
+            @stream(Produced)
+            async def produce(self, ctx: Context) -> AsyncIterator[System]:
+                yield Produced(load=1.0)
+
+        owner = Producing()
+        transport = plugin.Context(Request(scope="execution", attempt=1), owner.identifier, {})
+        context = TemplateContext(transport, owner, owner._suites[0].templates[0])
+        host = AsyncMock()
+        with patch.object(context, "_host", host):
+            await context.document(TimeSeries(y=Produced.load))
+        card = host.documents.append_parts.call_args.kwargs["card"]
+        self.assertEqual(card.plot.traces[0].y.stream.identifier, "producing.produced")
+
+
+class AlikeStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_row_of_the_wrong_named_class_says_which_one_to_build(self) -> None:
+        class Wrong(Observer):
+            streams = (Local,)
+
+            async def sample(self, ctx: Context) -> System:
+                return System(load=1.0)
+
+        class WrongPlugin(Plugin):
+            version = "1.0.0"
+            observers = (Wrong,)
+            streams = (Produced,)
+
+            @stream(Produced)
+            async def produce(self, ctx: Context) -> AsyncIterator[System]:
+                yield System(load=1.0)
+
+        owner = WrongPlugin()
+        reason = r'Stream "Local" \(capture_fixture.system\), Not of "System" \(peer_fixture.system\); Build the Row From the Class'
+        transport = plugin.Context(Request(attempt=1), owner.identifier, {})
+        definition, sample, _ = next(item for item in owner._plugin._registrations()[1] if item[0].id.endswith("capture_fixture.system"))
+        assert definition.on_start is not None
+        await definition.on_start(transport)
+        with self.assertRaisesRegex(TypeError, reason):
+            await cast(Any, sample)(transport)
+        with self.assertRaisesRegex(TypeError, reason):
+            Local._columns("capture_fixture.system", [System(load=1.0)], 1)
+        with self.assertRaisesRegex(TypeError, "Yield System of Stream"):
+            await owner._stream("produce", Produced)(owner, transport, AsyncMock())
+
+    def test_rows_survive_pickling_and_naming_twice_returns_one_class(self) -> None:
+        self.assertIs(System.named("Local", identifier="capture_fixture.system"), Local)
+        for row in (System(load=1.0), Local(load=2.0)):
+            restored = pickle.loads(pickle.dumps(row))
+            self.assertIs(type(restored), type(row))
+            self.assertEqual(restored, row)
 
 
 # === Public Functions === #

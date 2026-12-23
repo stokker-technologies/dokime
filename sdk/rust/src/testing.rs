@@ -29,11 +29,12 @@ use prost_reflect::{DescriptorPool, DynamicMessage};
 use prost_types::{self, Timestamp};
 
 // Local Imports
+use crate::client::queries::Selector;
 use crate::context::{Execution, Local, LocalHost};
 use crate::operation::FutureResult;
 use crate::plugin::Window;
 use crate::stream::Sampler;
-use crate::template::{Parts, TemplateParameters};
+use crate::template::{Names, Parts};
 use crate::wire::host::evidence::{
     CapturedRecord, LogsAppendRequest, LogsAppendResponse, RecordsAppendRequest, RecordsAppendResponse, RecordsListRequest,
     RecordsListResponse,
@@ -43,7 +44,7 @@ use crate::wire::host::{
     BackendEnvironmentRequest, BackendEnvironmentResponse, EvidenceStatisticsRequest, EvidenceStatisticsResponse, PromptsCreateRequest,
     PromptsCreateResponse, Statistics,
 };
-use crate::{Classification, Context, Error, ExecutionProgressValue, Origin, PluginRun, Result, Severity, Termination};
+use crate::{Classification, Context, Error, ExecutionProgressValue, Origin, Parameters, PluginRun, Result, Severity, Termination};
 use crate::{Value, origin, plugin::Plugin, value};
 use harmos_protocol::host::{TimeGetRequest, TimeGetResponse, TimeSleepRequest, TimeSleepResponse};
 
@@ -66,8 +67,8 @@ const CANCEL: &str = "cancel";
 pub struct Harness {
     pub plugin: Plugin,
     pub template: String,
-    /// Overrides for declared parameter defaults.
-    pub parameters: TemplateParameters,
+    /// The case's parameters, as in `Case::of(SweepParameters { .. })`; by default every parameter's declared default.
+    pub parameters: Case,
     pub answers: Vec<Answer>,
     pub start: Timestamp,
 }
@@ -112,10 +113,14 @@ pub struct Sample<T> {
     pub value: T,
 }
 
+/// The parameters of the one case a harness runs: `Case::of(SweepParameters { .. })`, or every default.
+#[derive(Default)]
+pub struct Case(HashMap<String, Value>);
+
 pub(crate) struct Selected {
     pub plugin: String,
     pub state: Arc<dyn Any + Send + Sync>,
-    pub records: Arc<HashMap<String, String>>,
+    pub names: Arc<Names>,
     pub template: Parts,
     pub prompts: Vec<crate::wire::model::Prompt>,
     pub requirements: Vec<&'static str>,
@@ -153,7 +158,7 @@ struct Sampled {
 
 struct Memory {
     plugin_state: Arc<dyn Any + Send + Sync>,
-    records: Arc<HashMap<String, String>>,
+    names: Arc<Names>,
     me: Weak<Memory>,
     execution: Arc<Execution>,
     requirements: Vec<&'static str>,
@@ -193,12 +198,20 @@ impl Answer {
     }
 }
 
+impl Case {
+    pub fn of(parameters: impl Parameters) -> Self {
+        let mut values = HashMap::new();
+        parameters.write(&mut values);
+        Self(values)
+    }
+}
+
 impl Harness {
     pub fn new(plugin: Plugin, template: impl Into<String>) -> Self {
         Self {
             plugin,
             template: template.into(),
-            parameters: TemplateParameters::default(),
+            parameters: Case::default(),
             answers: Vec::new(),
             start: Timestamp::default(),
         }
@@ -209,19 +222,13 @@ impl Harness {
         let Selected {
             plugin,
             state: plugin_state,
-            records,
+            names,
             template,
             prompts,
             requirements,
             samplers,
         } = self.plugin.assemble().into_testing(&self.template)?;
-        let mut overrides = HashMap::new();
-        for parameter in self.parameters.into_parameters()? {
-            let name = parameter.metadata.map(|metadata| metadata.identifier).unwrap_or_default();
-            let value =
-                literal(parameter.expression).ok_or_else(|| Error::Invalid(format!("Test Template: Give Parameter {name} a Value")))?;
-            overrides.insert(name, value);
-        }
+        let Case(overrides) = self.parameters;
         let answers = self
             .answers
             .into_iter()
@@ -244,7 +251,6 @@ impl Harness {
             steps,
             criteria,
             materialize,
-            registrations: _,
             producers: _,
         } = template;
         let identifier = definition.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default();
@@ -256,7 +262,7 @@ impl Harness {
             let value = match overrides.get(&name) {
                 Some(value) => value.clone(),
                 None => literal(parameter.expression.clone())
-                    .ok_or_else(|| Error::Invalid(format!("Test Template: Supply Parameter {name} With Harness::parameters")))?,
+                    .ok_or_else(|| Error::Invalid(format!("Test Template: Supply Parameter {name} With Case::of")))?,
             };
             resolved.insert(name, value);
         }
@@ -272,7 +278,7 @@ impl Harness {
         // Observers of the Case's Streams Sample From Their First Due Interval.
         let observers = samplers
             .into_iter()
-            .filter(|sampler| case.streams.contains(&sampler.stream))
+            .filter(|sampler| sampler.streams.iter().any(|stream| case.streams.contains(&stream.identifier)))
             .map(|sampler| {
                 let interval_ns = i64::try_from(sampler.interval.as_nanos()).unwrap_or(i64::MAX).max(1);
                 (sampler, interval_ns)
@@ -291,7 +297,7 @@ impl Harness {
         let sequences = vec![0; observers.len()];
         let host = Arc::new_cyclic(|me| Memory {
             plugin_state,
-            records,
+            names,
             me: me.clone(),
             execution: execution.clone(),
             requirements,
@@ -411,19 +417,22 @@ impl Report {
     pub fn criteria(&self) -> &[Evaluated] {
         &self.criteria
     }
-    pub fn records<T: crate::Payload>(&self, record_type: &str) -> Result<Vec<T>> {
-        self.records.iter().filter(|record| record.kind == record_type).map(|record| crate::payload::decode(&record.payload)).collect()
+    /// The records written under one declaration, as in `report.records(LoadPoint::record())`.
+    pub fn records<T: crate::Record>(&self, record: impl Selector<T>) -> Result<Vec<T>> {
+        let selector = record.selector();
+        let records = self.records.iter().filter(|record| selects(&selector, &record.kind));
+        records.map(|record| crate::payload::decode(&record.payload)).collect()
     }
-    pub fn samples<T: crate::Message>(&self, stream: &str) -> Result<Vec<Sample<T>>> {
-        self.samples
-            .iter()
-            .filter(|sample| sample.stream == stream)
+    /// The rows observers answered for one stream, as in `report.samples(Rail::stream())`.
+    pub fn samples<T: crate::Stream>(&self, stream: impl Selector<T>) -> Result<Vec<Sample<T>>> {
+        let selector = stream.selector();
+        let samples = self.samples.iter().filter(|sample| selects(&selector, &sample.stream));
+        samples
             .map(|sample| {
                 Ok(Sample {
                     step: sample.step.clone(),
                     at: timestamp(sample.at_ns),
-                    value: T::decode(sample.payload.as_slice())
-                        .map_err(|error| Error::Invalid(format!("Decode Sample {stream}: {error}")))?,
+                    value: crate::payload::decode(&sample.payload)?,
                 })
             })
             .collect()
@@ -470,7 +479,7 @@ impl Memory {
         let host: Arc<dyn LocalHost> = self.me.upgrade().expect("Testing Host Outlives Its Contexts");
         let local = Local { host, scope: EXECUTION.into(), attempt };
         let mut context = Context::local(local, self.execution.clone(), self.plugin_state.clone());
-        context.records = self.records.clone();
+        context.names = self.names.clone();
         context
     }
 
@@ -504,26 +513,21 @@ impl Memory {
                 count,
                 sequence,
             };
-            let rows = sampler.sample.rows(&self.invocation(1), &window).await?;
-            self.sampled(
-                &step,
-                rows.into_iter().enumerate().map(|(offset, payload)| {
-                    (sampler.stream.clone(), payload, first.saturating_add((offset as i64).saturating_mul(*period)))
-                }),
-            )?;
-        }
-        Ok(())
-    }
-
-    fn sampled(&self, step: &str, rows: impl Iterator<Item = (String, Vec<u8>, i64)>) -> Result<()> {
-        let mut state = self.state.lock().map_err(|_| poisoned())?;
-        for (stream, payload, at_ns) in rows {
-            state.samples.push(Sampled {
-                stream,
-                step: step.to_owned(),
-                payload,
-                at_ns,
-            });
+            let answers = sampler.sample.rows(&self.invocation(1), &window).await?;
+            let mut state = self.state.lock().map_err(|_| poisoned())?;
+            for answer in answers {
+                // A Template May Capture Only Some of the Streams Its Observer Feeds.
+                let stream = &sampler.streams[answer.stream].identifier;
+                if !self.execution.test_case.get().is_some_and(|case| case.streams.contains(stream)) {
+                    continue;
+                }
+                state.samples.push(Sampled {
+                    stream: stream.clone(),
+                    step: step.clone(),
+                    payload: answer.row,
+                    at_ns: first.saturating_add((answer.offset as i64).saturating_mul(*period)),
+                });
+            }
         }
         Ok(())
     }
@@ -724,21 +728,19 @@ impl Memory {
         if field.is_empty() || samples.is_empty() {
             return Ok(statistics);
         }
-        let (types, name) = self
-            .observers
-            .iter()
-            .find(|(sampler, _)| sampler.stream == stream)
-            .map(|(sampler, _)| (&sampler.types, &sampler.name))
-            .ok_or_else(|| Error::Invalid(format!("Testing Host: Observe Stream {stream} Before Reading Its Statistics")))?;
-        let pool = DescriptorPool::from_file_descriptor_set(types.clone()).map_err(|error| Error::Invalid(error.to_string()))?;
-        let descriptor = pool.get_message_by_name(name).ok_or_else(|| Error::Invalid(format!("Missing Descriptor {name}")))?;
+        let declared = self.observers.iter().flat_map(|(sampler, _)| &sampler.streams).find(|declared| declared.identifier == stream);
+        let declared =
+            declared.ok_or_else(|| Error::Invalid(format!("Testing Host: Observe Stream {stream} Before Reading Its Statistics")))?;
+        let pool = DescriptorPool::from_file_descriptor_set(declared.types.clone()).map_err(|error| Error::Invalid(error.to_string()))?;
+        let descriptor = pool
+            .get_message_by_name(&declared.message)
+            .ok_or_else(|| Error::Invalid(format!("Missing Descriptor {}", declared.message)))?;
         let member = descriptor.get_field_by_name(field).ok_or_else(|| Error::Invalid(format!("Statistics: Unknown Field {field}")))?;
         let mut values = Vec::new();
         for sample in samples {
             let message = DynamicMessage::decode(descriptor.clone(), sample.payload.as_slice()).map_err(decode)?;
             let value = message.get_field(&member);
-            let number = numeric(value.as_ref()).ok_or_else(|| Error::Invalid(format!("Statistics: Field {field} Is Not Numeric")))?;
-            values.push((number, crate::data::scalar(value.as_ref())?));
+            values.push(numeric(value.as_ref()).ok_or_else(|| Error::Invalid(format!("Statistics: Field {field} Is Not Numeric")))?);
         }
         let sum = values.iter().map(|(number, _)| number).sum::<f64>();
         let number = |number: f64| Value { kind: Some(value::Kind::Number(number)) };
@@ -769,6 +771,11 @@ fn literal(expression: Option<crate::ParameterExpression>) -> Option<Value> {
     }
 }
 
+/// Whether a Declaration's Local Name or a Full Name Selects a Stored One.
+fn selects(selector: &str, stored: &str) -> bool {
+    stored == selector || stored.strip_suffix(selector).is_some_and(|parent| parent.ends_with('.'))
+}
+
 fn scoped(execution: &str) -> Result<()> {
     if execution != EXECUTION {
         return Err(Error::Invalid(format!("Testing Host: Select the Calling Execution, Not {execution}")));
@@ -776,16 +783,18 @@ fn scoped(execution: &str) -> Result<()> {
     Ok(())
 }
 
-fn numeric(value: &prost_reflect::Value) -> Option<f64> {
-    match value {
-        prost_reflect::Value::F64(value) => Some(*value),
-        prost_reflect::Value::F32(value) => Some(f64::from(*value)),
-        prost_reflect::Value::I32(value) => Some(f64::from(*value)),
-        prost_reflect::Value::I64(value) => Some(*value as f64),
-        prost_reflect::Value::U32(value) => Some(f64::from(*value)),
-        prost_reflect::Value::U64(value) => Some(*value as f64),
-        _ => None,
-    }
+/// A Number for the Arithmetic Beside the Value as Its Field Holds It.
+fn numeric(value: &prost_reflect::Value) -> Option<(f64, Value)> {
+    let (number, kind) = match value {
+        prost_reflect::Value::F64(value) => (*value, value::Kind::Number(*value)),
+        prost_reflect::Value::F32(value) => (f64::from(*value), value::Kind::Number(f64::from(*value))),
+        prost_reflect::Value::I32(value) => (f64::from(*value), value::Kind::Integer(i64::from(*value))),
+        prost_reflect::Value::I64(value) => (*value as f64, value::Kind::Integer(*value)),
+        prost_reflect::Value::U32(value) => (f64::from(*value), value::Kind::UnsignedInteger(u64::from(*value))),
+        prost_reflect::Value::U64(value) => (*value as f64, value::Kind::UnsignedInteger(*value)),
+        _ => return None,
+    };
+    Some((number, Value { kind: Some(kind) }))
 }
 
 fn duration_ns(duration: prost_types::Duration) -> i64 {
@@ -827,7 +836,7 @@ mod tests {
             let observed = Arc::new(Mutex::new(Vec::new()));
             let cleanup_observed = observed.clone();
             let template = Template {
-                id: "partial".into(),
+                identifier: "partial".into(),
                 initialize: Some(Handler::new(async move |context: &Context| {
                     context.set(37_u32);
                     if cancelled {
@@ -836,7 +845,7 @@ mod tests {
                     Err(Error::Invalid("Initialize: Connect the Device".into()))
                 })),
                 steps: vec![Step {
-                    id: "unreachable".into(),
+                    identifier: "unreachable".into(),
                     ..Step::new("Unreachable", async |_: &Context| panic!("A Failed Initialization Cannot Run Steps"))
                 }],
                 cleanup: Some(Handler::new(async move |context: &Context| {
@@ -846,9 +855,9 @@ mod tests {
                 ..Template::of::<()>()
             };
             let plugin = Plugin {
-                id: "fixture".into(),
+                identifier: "fixture".into(),
                 suites: vec![Suite {
-                    id: "fixture.fixture".into(),
+                    identifier: "fixture.fixture".into(),
                     templates: vec![template],
                     ..Suite::of::<()>()
                 }],

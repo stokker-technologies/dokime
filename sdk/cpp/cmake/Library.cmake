@@ -140,8 +140,8 @@ if(MSVC)
 else()
   set(DOKIME_CXX_WARNINGS -Wall -Wextra -Werror)
 endif()
-add_library(dokime_plugin STATIC src/plugin.cpp src/context.cpp src/operations.cpp src/configuration.cpp src/transport.cpp
-  src/transfers.cpp src/inputs.cpp src/generated/host.cpp)
+add_library(dokime_plugin STATIC src/plugin.cpp src/context.cpp src/operations.cpp src/rows.cpp src/documents.cpp src/configuration.cpp
+  src/transport.cpp src/transfers.cpp src/inputs.cpp src/generated/host.cpp)
 add_library(Dokime::Plugin ALIAS dokime_plugin)
 set_target_properties(dokime_plugin PROPERTIES EXPORT_NAME Plugin)
 target_compile_features(dokime_plugin PUBLIC cxx_std_20)

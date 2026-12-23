@@ -45,7 +45,7 @@ pub const SUITE: &str = "obc.steady_state";
 
 pub fn suite() -> Suite {
     Suite {
-        id: SUITE.into(),
+        identifier: SUITE.into(),
         label: "OBC / Steady State".into(),
         templates: vec![single_phase::template(), three_phase::template()],
         ..Suite::of::<()>()

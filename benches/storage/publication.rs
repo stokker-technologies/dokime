@@ -59,28 +59,32 @@ const OPERATION_TIMEOUT: Duration = Duration::from_secs(30);
 
 /* === Structs === */
 
-#[derive(dokime::Row)]
-#[dokime(package = "storage.benchmark.v1")]
+#[derive(dokime::Stream)]
+#[dokime(package = "storage.benchmark.v1", identifier = "readings", label = "Readings")]
 struct Reading {
+    #[dokime(label = "Host Time")]
     timestamp: String,
+    #[dokime(label = "Value")]
     value: f64,
 }
 
-#[derive(dokime::Row)]
+#[derive(dokime::Stream)]
 #[dokime(package = "storage.benchmark.v1")]
 struct Pulse {
+    #[dokime(label = "Value")]
     value: f64,
 }
 
 #[derive(dokime::Record)]
 #[dokime(package = "storage.benchmark.v1")]
 struct Produced {
+    #[dokime(label = "Rows")]
     rows: u64,
 }
 
 #[derive(dokime::Parameters)]
-#[dokime(package = "storage.benchmark.v1")]
 struct Capture {
+    #[dokime(label = "Rows", default = 1024)]
     rows: u64,
 }
 
@@ -114,14 +118,13 @@ pub(super) struct Fixture {
 
 /* === Implementations === */
 
-impl Sampling for ReadingsObserver {
-    type Row = Reading;
-    const IDENTIFIER: Option<&'static str> = Some("readings");
-    const LABEL: Option<&'static str> = Some("Readings");
+impl Schedule for ReadingsObserver {
     const INTERVAL: Duration = Duration::from_millis(1);
 }
 
 impl Observer for ReadingsObserver {
+    type Streams = Reading;
+
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Reading> {
         let at = ctx.now().await?;
         Ok(Reading {
@@ -131,27 +134,29 @@ impl Observer for ReadingsObserver {
     }
 }
 
-impl Sampling for PulseObserver {
-    type Row = Pulse;
-    const IDENTIFIER: Option<&'static str> = Some("pulse");
-    const LABEL: Option<&'static str> = Some("Pulse");
+impl Schedule for PulseObserver {
     const INTERVAL: Duration = Duration::from_millis(1);
 }
 
 impl Observer for PulseObserver {
+    type Streams = Pulse;
+
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Pulse> {
         Ok(Pulse { value: observed(ctx)? as f64 })
     }
 }
 
-impl Sampling for SpectrumObserver {
-    type Row = Pulse;
-    const IDENTIFIER: Option<&'static str> = Some("spectrum");
-    const LABEL: Option<&'static str> = Some("Spectrum");
+impl Schedule for SpectrumObserver {
     const INTERVAL: Duration = Duration::from_secs(86_400);
 }
 
 impl Observer for SpectrumObserver {
+    type Streams = Pulse;
+
+    fn streams() -> Named<Pulse> {
+        Pulse::named("Spectrum", "spectrum")
+    }
+
     async fn sample(&mut self, _: &operations::Context) -> Result<Pulse> {
         Ok(Pulse { value: 0.0 })
     }
@@ -238,32 +243,32 @@ pub fn serve() -> Result<()> {
         }))
     };
     let template = Template {
-        id: "capture".into(),
+        identifier: "capture".into(),
         label: "Capture".into(),
-        records: vec![Record::<Produced>::new("produced", "Produced").into()],
+        records: vec![Produced::record().into()],
         prompts: prompts().into(),
-        parameters: TemplateParameters::of(Capture { rows: 1024 }),
+        parameters: TemplateParameters::of::<Capture>(),
         initialize: initialize(),
         steps: vec![Step::new("Capture", capture)],
-        streams: vec![TemplateStream::observer::<ReadingsObserver>()],
+        observers: vec![ObserverType::of::<ReadingsObserver>()],
         ..Template::of::<()>()
     };
     let export = Template {
-        id: "export".into(),
+        identifier: "export".into(),
         label: "Export".into(),
-        records: vec![Record::<Produced>::new("produced", "Produced").into()],
+        records: vec![Produced::record().into()],
         prompts: prompts().into(),
-        parameters: TemplateParameters::of(Capture { rows: 16384 }),
+        parameters: TemplateParameters::of::<Capture>(),
         initialize: initialize(),
         steps: vec![Step::new("Capture", capture)],
-        streams: vec![TemplateStream::observer::<PulseObserver>(), TemplateStream::observer::<SpectrumObserver>()],
+        observers: vec![ObserverType::of::<PulseObserver>(), ObserverType::of::<SpectrumObserver>()],
         ..Template::of::<()>()
     };
     Plugin {
-        id: "storage.benchmark".into(),
+        identifier: "storage.benchmark".into(),
         label: "Storage Benchmark".into(),
         suites: vec![Suite {
-            id: "storage.benchmark".into(),
+            identifier: "storage.benchmark".into(),
             label: "Storage Benchmark".into(),
             templates: vec![template, export],
             ..Suite::of::<()>()
@@ -467,7 +472,7 @@ async fn capture(context: &Context) -> Result<()> {
     // A Controlled Sleep Settles After Every Window Due by Its End.
     context.sleep(Duration::from_millis(rows.saturating_sub(observed.count.load(Ordering::SeqCst)))).await?;
     assert_eq!(observed.count.load(Ordering::SeqCst), rows, "Publish Runtime Samples: Retain the Requested Row Count");
-    context.record(&Record::<Produced>::new("produced", "Produced"), Produced { rows }).await?;
+    context.record(Produced { rows }).await?;
     context
         .prompt(
             Prompt {

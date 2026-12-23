@@ -281,15 +281,15 @@ async fn soak(options: Options) -> Result<bool> {
         Some(endpoint) => Some(sync::start(&client, &placement, &options.fabric_plugin, endpoint, &store).await?),
         None => None,
     };
-    let (cycle, execution, streams) = admit(&client, &options).await?;
+    let (cycle, execution, streams, document) = admit(&client, &options).await?;
     let scope = DocumentScope {
         cycle_id: cycle,
         execution_id: execution.clone(),
         ..Default::default()
     };
-    let live = requests(&execution, &soak::document().into(), Some(WINDOW_S));
-    let all = requests(&execution, &soak::document().into(), None);
-    let telemetry = soak::channels().swap_remove(0);
+    let live = requests(&execution, &document, Some(WINDOW_S));
+    let all = requests(&execution, &document, None);
+    let telemetry = format!("{}.soak_telemetry_0", plugin_obc::IDENTIFIER);
     let distance = soak::DISTANCE;
     println!("Soak | Execution {execution} | Streams {streams:?}");
 
@@ -788,8 +788,8 @@ async fn ready(client: &Client, mut entry: harmos_protocol::host::PluginEntry) -
     Ok(())
 }
 
-/// Plan and Admit One Run of the Soak Template, Returning Its Cycle, Execution and Frozen Streams.
-async fn admit(client: &Client, options: &Options) -> Result<(String, String, Vec<String>)> {
+/// Plan and Admit One Run of the Soak Template, Returning Its Cycle, Execution, Frozen Streams and Report Document.
+async fn admit(client: &Client, options: &Options) -> Result<(String, String, Vec<String>, dokime::Document)> {
     let number = |value: f64| SelectionValues {
         values: vec![Value { kind: Some(value::Kind::Number(value)) }],
     };
@@ -804,10 +804,15 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
         .await?
         .values
         .into_iter()
-        .find_map(|suite| suite.metadata.filter(|metadata| metadata.identifier == soak::SUITE))
+        .find(|suite| suite.metadata.as_ref().is_some_and(|metadata| metadata.identifier == soak::SUITE))
         .ok_or("Plan Soak: List the OBC Soak Suite")?;
+    let document = suite
+        .templates
+        .into_iter()
+        .find_map(|template| template.execution_document)
+        .ok_or("Plan Soak: Declare the Soak Template's Execution Document")?;
     let selection = RegisteredSelection {
-        suite_id: suite.identifier,
+        suite_id: soak::SUITE.into(),
         template_id: format!("{}.{}", soak::SUITE, soak::TEMPLATE),
         parameters: parameters
             .into_iter()
@@ -838,7 +843,7 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
         .into_iter()
         .find_map(|execution| execution.summary.map(|summary| summary.execution_id))
         .ok_or("Admit Soak: Return the Execution")?;
-    Ok((cycle, execution, streams))
+    Ok((cycle, execution, streams, document))
 }
 
 fn plugin_placement(endpoint: &str) -> harmos_protocol::host::plugin_placement::Kind {

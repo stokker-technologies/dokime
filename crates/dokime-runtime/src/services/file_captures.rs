@@ -612,16 +612,16 @@ fn sealing_stops_a_running_stream_after_its_final_pass() -> Proof {
         .await?;
         let gate = Arc::new(Gate::default());
         let template = Template {
-            id: "hold".into(),
+            identifier: "hold".into(),
             label: "Hold".into(),
             steps: vec![Step::new("Hold", hold)],
             ..Template::of::<()>()
         };
         let plugin = Plugin {
-            id: "capture_fixture".into(),
+            identifier: "capture_fixture".into(),
             state: State::new(gate.clone()),
             suites: vec![Suite {
-                id: "capture_fixture.suite".into(),
+                identifier: "capture_fixture.suite".into(),
                 label: "Capture".into(),
                 templates: vec![template],
                 ..Suite::of::<()>()
@@ -630,7 +630,7 @@ fn sealing_stops_a_running_stream_after_its_final_pass() -> Proof {
         };
         let registered = client.plugins().register(plugin).await?;
         let host = &server.host;
-        let cases = client.cases().materialize::<()>().await?;
+        let cases = client.cases().create::<()>([()]).await?;
         let cycle = client.cycle("Capture").await?;
         let execution = cycle.execution(&cases[0]).await?.identifier().to_owned();
         let run = host.start_execution(&execution, "").await?;

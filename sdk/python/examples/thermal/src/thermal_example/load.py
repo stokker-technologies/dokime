@@ -18,13 +18,12 @@
 # Third Party Imports
 from dokime_sdk import operations
 from dokime_sdk.templates import Context, Materialization, Observer, Parameter, Parameters, TestTemplate, Window, materialize, step
-from google.protobuf.message import Message
 
 # isort: split
 
 # Local Imports
 from thermal_example import sampling
-from thermal_example.models import Counter, CounterColumns
+from thermal_example.models import Counter
 
 # Type Checking Imports
 
@@ -38,38 +37,38 @@ from thermal_example.models import Counter, CounterColumns
 # === Classes === #
 
 
-CHANNELS = tuple(sampling.channel(f"channel_{index:03}") for index in range(128))
+CHANNELS = tuple(Counter.named(f"Channel {index:03}", identifier=f"channel_{index:03}") for index in range(128))
 
 
-class Burst(Observer[Message]):
-    row = Counter
-    columns = CounterColumns
-    interval_ms = 1
-    interval_setting = "load_interval"
+class Burst(Counter):
     label = "Single-Stream Ceiling"
 
-    def sample(self, ctx: operations.Context, window: Window) -> Message:
+
+class BurstObserver(Observer):
+    streams = (Burst,)
+    interval = 0.001
+    interval_setting = "load_interval"
+
+    async def sample(self, ctx: operations.Context, window: Window) -> dict[str, list[int]]:
         return sampling.counter(window)
 
 
 class ThermalLoadParameters(Parameters):
-    burst = Parameter.flag("Burst", default=False, required=False)
+    burst: Parameter[bool] = Parameter("Burst", default=False)
 
 
 class ThermalLoadTestTemplate(TestTemplate):
     identifier = "load"
     label = "Thermal Load"
-    parameters = ThermalLoadParameters
-    streams = (*CHANNELS, Burst)
+    parameters: ThermalLoadParameters
+    observers = (*(sampling.sampled(channel) for channel in CHANNELS), BurstObserver)
 
     async def initialize(self, ctx: Context) -> None:
         await ctx.progress(0, 1, label="Hold")
 
     @materialize
-    def select(self, case: Materialization, parameters: ThermalLoadParameters) -> None:
-        retained = [stream for stream in case.message.streams if stream.endswith(".burst") == parameters.burst]
-        del case.message.streams[:]
-        case.message.streams.extend(retained)
+    def select(self, case: Materialization) -> None:
+        case.streams = (Burst,) if self.parameters.burst else CHANNELS
         case.step("Hold", self.hold)
 
     @step("Hold", identifier="hold")

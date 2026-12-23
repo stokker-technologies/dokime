@@ -31,8 +31,8 @@ use crate::collectors::cpu::sampling::Sampler;
 use crate::domain::telemetry::{LoadFlopsControl, LoadPercentControl};
 use crate::settings::{self, CpuLoad};
 use dokime::operations::{Context, Operation};
-use dokime::plugin::{PluginStream, Producer, Publisher, Stream};
-use dokime::{Error, Result, Visibility};
+use dokime::plugin::{Producer, Publisher};
+use dokime::{Error, Result, Stream, Visibility};
 
 /* === Constants === */
 
@@ -64,16 +64,10 @@ pub struct LoadRead {}
 
 /* === Public Functions === */
 
-/// Declare the Load Control Stream and the Public CPU Load Operations.
-pub fn catalog() -> Result<(Vec<PluginStream>, Vec<Operation>)> {
-    let percent = Stream {
-        producer: Some(Producer::new(publish_percent)),
-        ..Stream::<LoadPercentControl>::new(LoadPercentControl::STREAM, LoadPercentControl::LABEL)
-    };
-    let flops = Stream {
-        producer: Some(Producer::new(publish_flops)),
-        ..Stream::<LoadFlopsControl>::new(LoadFlopsControl::STREAM, LoadFlopsControl::LABEL)
-    };
+/// The Load Control Streams and the Public CPU Load Operations.
+pub fn catalog() -> (Vec<Producer>, Vec<Operation>) {
+    let streams =
+        vec![Producer::new(LoadPercentControl::stream(), publish_percent), Producer::new(LoadFlopsControl::stream(), publish_flops)];
     let load = Operation {
         policy: Some(settings::policy(LOAD_BUDGET, Duration::ZERO)),
         description: "Report the Calibrated CPU Capacity, Current Utilization and Their Product.".into(),
@@ -84,7 +78,7 @@ pub fn catalog() -> Result<(Vec<PluginStream>, Vec<Operation>)> {
         description: "Hold a CPU Utilization or Throughput Target Until Cancelled, Publishing Each Controller Period.".into(),
         ..Operation::new(LOAD_HOLD, Visibility::Public, load_hold)
     };
-    Ok((vec![percent.into(), flops.into()], vec![load, load_hold]))
+    (streams, vec![load, load_hold])
 }
 
 /* === Private Functions === */

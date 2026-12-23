@@ -22,7 +22,6 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from harmos import plugin
 from harmos._generated.proto.host.v1.plugins.settings_pb2 import SettingsListRequest, SettingsListResponse
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
-from harmos.plugin import decode, message_class
 
 # Local Imports
 from dokime_sdk import Plugin, Suite
@@ -54,7 +53,6 @@ from dokime_sdk._generated.proto.host.v1.files.follows_pb2 import (
 )
 from dokime_sdk._generated.proto.model.v1 import files_pb2
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
-from dokime_sdk._payloads import pack
 from dokime_sdk.operations import Context as ObserverContext
 from dokime_sdk.templates import (
     BinaryObserver,
@@ -64,9 +62,11 @@ from dokime_sdk.templates import (
     CaptureGapReason,
     CaptureResult,
     Context,
+    Field,
     LogMatch,
-    Observer,
+    Record,
     Source,
+    Stream,
     TestTemplate,
     TextObserver,
     step,
@@ -172,13 +172,17 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
                 "burst": r"^x+$",
             }
 
-        class Frames(BinaryObserver[int]):
-            row = int
+        class FrameBytes(Stream):
+            identifier = "frames"
+            count: Field[int] = Field("Bytes")
+
+        class Frames(BinaryObserver):
+            streams = (FrameBytes,)
             source = Source.plugin("/dev/device", include=("*.bin",)).newest()
 
-            async def sample(self, ctx: ObserverContext, data: bytes) -> int:
+            async def sample(self, ctx: ObserverContext, data: bytes) -> FrameBytes:
                 seen.append(data)
-                return len(data)
+                return FrameBytes(count=len(data))
 
         class DevicePlugin(Plugin):
             version = "1.0.0"
@@ -205,7 +209,7 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
         definition, sample = streams["device.device_log"]
         transport, requests = _transport(follows.reply)
         await cast(Any, definition.on_start)(transport)
-        rows = [(await cast(Any, sample)(transport)).value for _ in reads]
+        rows = [(await cast(Any, sample)(transport)).hits for _ in reads]
         self.assertEqual(rows, [2, 2, 0, 1, 1])
         self.assertEqual(
             [(item.pattern, item.file, item.line, item.groups) for item in follows.matches],
@@ -234,7 +238,7 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
         definition, sample = streams["device.frames"]
         transport, _ = _transport(_Follows([[("frame.bin", b"\x01\x02\x03", None)]]).reply)
         await cast(Any, definition.on_start)(transport)
-        self.assertEqual((await cast(Any, sample)(transport)).value, 3)
+        self.assertEqual((await cast(Any, sample)(transport)).count, 3)
         self.assertEqual(seen, [b"\x01\x02\x03"])
         for several in (
             Source.plugin("/dev/device", include=("*.bin",)),
@@ -249,14 +253,11 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
             source = LOGS
             patterns = {"fault": r"FAULT"}
 
-        class Voltage(Observer[float]):
-            row = float
-
-            async def sample(self, ctx: ObserverContext) -> float:
-                return 1.0
+        class Voltage(Record):
+            volts: Field[float] = Field("Voltage", unit="V")
 
         class SoakTestTemplate(TestTemplate):
-            streams = (DeviceLog, Voltage)
+            observers = (DeviceLog,)
 
         class SoakSuite(Suite):
             templates = (SoakTestTemplate,)
@@ -265,22 +266,22 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
             version = "1.0.0"
             suites = (SoakSuite,)
 
-        match = LogMatch(pattern="fault", file="a.log", line="FAULT", groups={})
+        match = DeviceLog.matches(pattern="fault", file="a.log", line="FAULT", groups={})
 
         def reply(request: Message) -> Message:
             assert isinstance(request, RecordsListRequest)
             row = CapturedRecord(
-                record_type=request.record_type, scope={"execution_id": "execution"}, payload=pack(LogMatch, match).SerializeToString()
+                record_type=request.record_type, scope={"execution_id": "execution"}, payload=match._encode().SerializeToString()
             )
             return RecordsListResponse(last=row, count=1)
 
         author = SoakPlugin()
         transport, requests = _transport(reply, scope="execution")
-        ctx = Context(transport, author, {}, author._suites[0].templates[0])
-        self.assertEqual(await ctx.records(DeviceLog).last(), match)
+        ctx = Context(transport, author, author._suites[0].templates[0])
+        self.assertEqual(await ctx.records(DeviceLog.matches).last(), match)
         self.assertEqual([cast(Any, request).record_type for request in requests], ["soak.device_log.match"])
-        with self.assertRaisesRegex(TypeError, "Read Records: Select a Record or Text Observer"):
-            ctx.records(cast(Any, Voltage))
+        with self.assertRaisesRegex(ValueError, "Select Record Voltage: List It"):
+            ctx.records(Voltage)
 
 
 class _Follows:
@@ -301,7 +302,7 @@ class _Follows:
         if isinstance(request, FollowsCloseRequest):
             return FollowsCloseResponse()
         assert isinstance(request, RecordsAppendRequest)
-        self.matches.append(decode(LogMatch, message_class(LogMatch).FromString(request.payload)))
+        self.matches.append(LogMatch._decode(LogMatch._message().FromString(request.payload)))
         return RecordsAppendResponse(ordinal=len(self.matches))
 
 

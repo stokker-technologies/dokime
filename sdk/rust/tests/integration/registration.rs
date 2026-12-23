@@ -160,7 +160,7 @@ fn sdk_version() -> TestResult<String> {
 
 fn plugin() -> Plugin {
     Plugin {
-        id: "registered".into(),
+        identifier: "registered".into(),
         ..Plugin::of::<()>("1.0.0")
     }
 }

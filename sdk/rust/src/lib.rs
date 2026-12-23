@@ -22,12 +22,13 @@ mod wire {
 mod authoring;
 mod capture;
 pub mod client;
+mod columns;
 mod configuration;
 mod context;
-mod data;
 mod follow;
 mod inputs;
 pub mod operations;
+mod parameters;
 mod payload;
 pub mod templates;
 // The Generated Host Requests; `host` Is the Public Home of Host Types Whose Names a Library Type Shares.
@@ -40,8 +41,8 @@ pub mod pages;
 pub mod plugin;
 pub mod prelude;
 mod prompt;
-mod record;
 mod resource;
+mod rows;
 mod stream;
 mod suite;
 pub mod sync;
@@ -60,17 +61,15 @@ pub use client::{
 };
 pub use client::{PAIRING_BYTES, Pairing, RegisteredPlugin, ResultStatus};
 use context::Context;
-pub use data::FromValue;
-pub use dokime_derive::{Message, Parameters, Record, Row};
+pub use dokime_derive::{Message, Parameters, Record, Stream};
 pub use dokime_protocol::documents;
-pub use dokime_protocol::parameters;
 pub use exports::*;
-pub use operations::{OperationPolicy, RetryPolicy, Setting, SettingKind, SettingType};
+pub use operations::{OperationPolicy, RetryPolicy, Secret, Setting, SettingKind, SettingType};
+pub use parameters::{ParameterType, Parameters};
 pub use payload::Payload;
 
 pub use plugin::Plugin;
-use record::Record;
-use stream::Stream;
+pub use rows::{Named, Record, RecordType, Row, RowField, Stream};
 pub use suite::Suite;
 
 /* === Imports === */
@@ -114,6 +113,10 @@ pub mod encoding {
 
     pub mod contract {
         pub use ::harmos::Message;
+    }
+    /// What `derive(Parameters)` builds its declarations from.
+    pub mod parameters {
+        pub use crate::parameters::{combined, parameter, read, stated, swept};
     }
     pub use crate::message::Wire;
     pub use ::harmos::encoding::*;

@@ -26,18 +26,16 @@ use crate::device::Bench;
 use crate::prompts::inspection::{CHECK, inspect};
 use crate::records::charger::{self, Completed, Initialized, Started};
 use crate::settings;
-use crate::streams::measurement;
-use crate::suites::{self, attach, read_supply, sample_count, supply, timing};
+use crate::streams::measurement::{self, MeasurementObserver};
+use crate::suites::{self, SimulationParameters, SupplyParameters, attach, sample_count};
 use dokime::documents::Document;
-use dokime::parameters::Flag;
-use dokime::plugin::{Criterion, Handler, Record, Step, Template};
+use dokime::plugin::{Criterion, Handler, ObserverType, Step, Template, TemplateParameters};
 use dokime::templates::Context;
-use dokime::{Error, Result, Severity};
+use dokime::{Error, Record, Result, Severity};
 
 /* === Constants === */
 
 pub const TEMPLATE: &str = "obc.transient.startup";
-pub const CHECKPOINT: &str = "obc.transient.startup.checkpoint";
 
 // The Largest Reference Image the Evidence Step Attaches.
 const MOST_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
@@ -48,11 +46,32 @@ const MOST_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
 
 /* === Structs === */
 
-/// The Point at Which the Operator Inspected the Trace.
+/// The supply, the observation window and what the procedure attaches.
+#[derive(dokime::Parameters)]
+struct StartupParameters {
+    #[dokime(flatten)]
+    supply: SupplyParameters,
+    #[dokime(label = "Observation Duration", unit = "s", default = 0.02, min = 0.0001)]
+    duration_s: f64,
+    #[dokime(flatten)]
+    simulation: SimulationParameters,
+    #[dokime(label = "Attach Measurement Summary", default = true)]
+    emit_artifact: bool,
+    #[dokime(label = "Attach reference.png From the Image Directory", default = false)]
+    attach_reference: bool,
+    #[dokime(label = "Pace Samples in Real Time", default = false)]
+    realtime: bool,
+    #[dokime(label = "Observe Until Stopped", default = false)]
+    continuous: bool,
+}
+
+/// The point at which the operator inspected the trace.
 #[derive(dokime::Record)]
-#[dokime(package = "obc")]
+#[dokime(package = "obc", label = "Inspection Checkpoint")]
 pub struct Checkpoint {
+    #[dokime(label = "Sample")]
     pub sample_index: u64,
+    #[dokime(label = "Prompt")]
     pub prompt_type: String,
 }
 
@@ -72,59 +91,37 @@ struct Decision {
 
 /* === Public Functions === */
 
-pub fn checkpoint() -> Record<Checkpoint> {
-    Record::new("checkpoint", "Inspection Checkpoint")
-}
-
 pub fn template() -> Template {
-    let options = [
-        Flag {
-            default: Some(true),
-            ..Flag::new("emit_artifact", "Attach Measurement Summary")
-        },
-        Flag {
-            default: Some(false),
-            ..Flag::new("attach_reference", "Attach reference.png From the Image Directory")
-        },
-        Flag {
-            default: Some(false),
-            ..Flag::new("realtime", "Pace Samples in Real Time")
-        },
-        Flag {
-            default: Some(false),
-            ..Flag::new("continuous", "Observe Until Stopped")
-        },
-    ];
     Template {
-        id: "startup".into(),
+        identifier: "startup".into(),
         label: "Start-Up Sequence".into(),
         description: "Measure the AC start-up inrush, inspect the charger, then observe settling.".into(),
         tags: vec!["device".into(), "startup".into()],
-        parameters: supply().into_iter().chain(timing("Observation Duration", 0.02)).chain(options.map(Into::into)).collect(),
-        records: charger::catalog().into_iter().chain([checkpoint().into()]).collect(),
+        parameters: TemplateParameters::of::<StartupParameters>(),
+        records: charger::catalog().into_iter().chain([Checkpoint::record().into()]).collect(),
         prompts: crate::prompts::catalog().into(),
-        streams: vec![measurement::catalog()],
+        observers: vec![ObserverType::of::<MeasurementObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![
             Step {
-                id: "setup".into(),
+                identifier: "setup".into(),
                 ..Step::new("Initialize and Start Charger", setup)
             },
             Step {
-                id: "inrush".into(),
+                identifier: "inrush".into(),
                 ..Step::new("Measure Start-Up Inrush", inrush)
             },
             Step {
-                id: "inspection".into(),
+                identifier: "inspection".into(),
                 ..Step::new("Inspect Powered Charger", inspection)
             },
             Step {
-                id: "settle".into(),
+                identifier: "settle".into(),
                 ..Step::new("Observe Settling and Attach Evidence", settle)
             },
         ],
         criteria: vec![Criterion {
-            id: "acceptance".into(),
+            identifier: "acceptance".into(),
             description: "Passed once the trace is unfaulted and, for a bounded run, the operator accepted it.".into(),
             ..Criterion::new("Start-Up Trace and Operator Inspection", accepted)
         }],
@@ -142,33 +139,32 @@ pub fn document() -> Document {
 
 async fn initialize(ctx: &Context) -> Result<()> {
     // Open the Bench With the Model Advancing Per Sample or With the Host Clock
-    let realtime: bool = ctx.parameter("realtime")?;
-    let step_s = if realtime { None } else { Some(ctx.parameter("sample_interval_s")?) };
-    suites::open(ctx, read_supply(ctx)?, step_s).await?;
+    let parameters = ctx.parameters::<StartupParameters>()?;
+    let step_s = if parameters.realtime { None } else { Some(parameters.simulation.sample_interval_s) };
+    suites::open(ctx, parameters.supply.into(), step_s).await?;
     ctx.set(Mutex::new(Decision::default()));
     ctx.log(Severity::Info, "Charger Initialized").await
 }
 
 async fn setup(ctx: &Context) -> Result<()> {
-    let initialized = charger::initialized();
-    let started = charger::started();
-    ctx.record(&initialized, Initialized {}).await?;
+    ctx.record(Initialized {}).await?;
     // Energize the Supply at the Current Model Time
     let bench = ctx.get::<Bench>()?;
     let supply = bench.start()?;
-    let duration_s: f64 = ctx.parameter("duration_s")?;
+    let duration_s = ctx.parameters::<StartupParameters>()?.duration_s;
     let note = format!("Energized at {} V RMS Into {} Ω for {duration_s} s.", supply.voltage_rms_v, supply.load_ohm);
     ctx.log(Severity::Info, note.clone()).await?;
-    ctx.record(&started, Started { note }).await?;
+    ctx.record(Started { note }).await?;
     Ok(())
 }
 
 async fn inrush(ctx: &Context) -> Result<()> {
     let bench = ctx.get::<Bench>()?;
-    let total = bench.samples_for(ctx.parameter("duration_s")?)?;
+    let parameters = ctx.parameters::<StartupParameters>()?;
+    let total = bench.samples_for(parameters.duration_s)?;
     let checkpoint = (total / 2).max(1);
     bench.sequence(checkpoint, total);
-    if ctx.parameter::<bool>("continuous")? {
+    if parameters.continuous {
         // Observe Until a Host Stop Cancels the Step
         loop {
             suites::wait(ctx, &bench, total).await?;
@@ -182,13 +178,12 @@ async fn inrush(ctx: &Context) -> Result<()> {
 }
 
 async fn inspection(ctx: &Context) -> Result<()> {
-    let checkpoint = checkpoint();
     let produced = ctx.get::<Bench>()?.index();
-    let record = Checkpoint {
+    ctx.record(Checkpoint {
         sample_index: produced,
         prompt_type: CHECK.into(),
-    };
-    ctx.record(&checkpoint, record).await?;
+    })
+    .await?;
     // Ask for Operator Inspection
     let answer = inspect(ctx, CHECK, "Charger Status Indicator Steady").await?;
     ctx.log(Severity::Info, format!("Inspection Answered: {}", answer.action)).await?;
@@ -203,9 +198,9 @@ async fn inspection(ctx: &Context) -> Result<()> {
 }
 
 async fn settle(ctx: &Context) -> Result<()> {
-    let completed = charger::completed();
     let bench = ctx.get::<Bench>()?;
-    let total = bench.samples_for(ctx.parameter("duration_s")?)?;
+    let parameters = ctx.parameters::<StartupParameters>()?;
+    let total = bench.samples_for(parameters.duration_s)?;
     let (accepted, action, note) = {
         let decision = ctx.get::<Mutex<Decision>>()?;
         let decision = decision.lock().unwrap_or_else(PoisonError::into_inner);
@@ -220,14 +215,14 @@ async fn settle(ctx: &Context) -> Result<()> {
     let supply = bench.charger().supply;
     let unfaulted = bench.fault().is_none();
     let step_s = bench.step_s();
-    let record = Completed {
+    ctx.record(Completed {
         sample_count: produced,
         prompt_action: action.clone(),
         operator_note: note.clone(),
         accepted: accepted && unfaulted,
-    };
-    ctx.record(&completed, record).await?;
-    if ctx.parameter("emit_artifact")? {
+    })
+    .await?;
+    if parameters.emit_artifact {
         // Attach the Measurement Summary
         let summary = serde_json::json!({
             "supply": {
@@ -245,7 +240,7 @@ async fn settle(ctx: &Context) -> Result<()> {
         });
         attach(ctx, "startup-summary.json", "application/json", &serde_json::to_vec_pretty(&summary).unwrap_or_default()).await?;
     }
-    if ctx.parameter("attach_reference")? {
+    if parameters.attach_reference {
         // Attach the Installed Reference Image
         let path = settings::images_directory(ctx).await?.join("reference.png");
         let size = fs::metadata(&path)
@@ -263,16 +258,16 @@ async fn settle(ctx: &Context) -> Result<()> {
 async fn accepted(ctx: &Context) -> Result<bool> {
     let bench = ctx.get::<Bench>()?;
     let unfaulted = bench.fault().is_none();
-    if ctx.parameter("continuous")? {
-        return Ok(unfaulted && sample_count(ctx, measurement::SAMPLES).await? > 0);
+    let parameters = ctx.parameters::<StartupParameters>()?;
+    if parameters.continuous {
+        return Ok(unfaulted && sample_count(ctx).await? > 0);
     }
-    let completed = charger::completed();
-    let Some(completed) = charger::last(ctx, &completed).await? else {
+    let Some(completed) = ctx.records(Completed::record()).last_or_none().await? else {
         return Ok(false);
     };
     // Check / Number of Saved Rows and Operator Acceptance
-    let total = bench.samples_for(ctx.parameter("duration_s")?)?;
-    Ok(sample_count(ctx, measurement::SAMPLES).await? >= total && completed.accepted)
+    let total = bench.samples_for(parameters.duration_s)?;
+    Ok(sample_count(ctx).await? >= total && completed.accepted)
 }
 
 async fn cleanup(ctx: &Context) -> Result<()> {

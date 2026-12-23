@@ -39,7 +39,7 @@ use tokio::{
 // Local Imports
 use super::Execution;
 use super::queries::{Follow, RecordRow, SampleRow, Selector};
-use crate::{Error, Payload, Result};
+use crate::{Error, Record, Result, Stream};
 
 /* === Constants === */
 
@@ -98,7 +98,7 @@ impl Execution {
     /// Handle Every Row in Order Until the Execution Closes, Rows Written Late Included.
     pub fn on_record<T, H>(&self, record: impl Selector<T>, handler: H) -> Result<()>
     where
-        T: Payload + Send,
+        T: Record,
         H: AsyncFn(RecordRow<T>) -> Result<()> + Send + Sync + 'static,
     {
         let record = record.selector();
@@ -108,7 +108,7 @@ impl Execution {
     /// Handle Every Sample in Order Until the Execution Stops Running.
     pub fn on_sample<T, H>(&self, stream: impl Selector<T>, handler: H) -> Result<SampleReaction>
     where
-        T: Payload + Send,
+        T: Stream,
         H: AsyncFn(SampleRow<T>) -> Result<()> + Send + Sync + 'static,
     {
         let (stream, latest) = (stream.selector(), Arc::new(AtomicBool::new(false)));

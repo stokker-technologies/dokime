@@ -34,7 +34,7 @@ use dokime_protocol::host::evidence::CapturedRecord;
 use dokime_protocol::host::evidence::RecordsListRequest;
 use dokime_protocol::host::evidence::RecordsListResponse;
 use dokime_protocol::host::{Field, FieldType, Schema};
-use dokime_protocol::model::{EvidenceScope, RecordContracts};
+use dokime_protocol::model::{EvidenceScope, ExpressionSource, FieldReference};
 use dokime_storage::{Evidence, EvidenceOwner, ExecutionCut, Store};
 
 /* === Constants === */
@@ -281,22 +281,11 @@ fn metadata<'a>(
 }
 
 fn record_schema(reader: &Store, cut: &ExecutionCut, kind: &str) -> Result<Option<Schema>> {
+    let catalog = reader.frozen_catalog(&cut.execution.catalog)?;
     let (types, message) = if kind == "dokime.log" {
         (dokime_protocol::descriptor_pool().clone(), "dokime.host.v1.evidence.LogsAppendRequest".to_owned())
     } else {
-        let catalog = reader.frozen_catalog(&cut.execution.catalog)?;
-        let mut message = None;
-        for section in &catalog.declarations.sections {
-            if section.r#type != "dokime.model.v1.RecordContracts" {
-                continue;
-            }
-            for record in RecordContracts::decode(section.payload.as_slice())?.records {
-                if record.metadata.as_ref().is_some_and(|metadata| metadata.identifier == kind) {
-                    message = Some(record.message);
-                }
-            }
-        }
-        let Some(message) = message else {
+        let Some(message) = catalog.message(ExpressionSource::Record(kind)) else {
             return Ok(None);
         };
         let pool = catalog
@@ -305,7 +294,7 @@ fn record_schema(reader: &Store, cut: &ExecutionCut, kind: &str) -> Result<Optio
             .ok_or_else(|| Error::Invalid("List Records: Restore Its Frozen Record Descriptors".into()))?
             .as_ref()
             .map_err(|source| Error::Invalid(format!("List Records: Read the Frozen Schema: {source}")))?;
-        (pool.clone(), message)
+        (pool.clone(), message.to_owned())
     };
     let descriptor =
         types.get_message_by_name(&message).ok_or_else(|| Error::Invalid("List Records: Restore the Frozen Record Message".into()))?;
@@ -330,7 +319,7 @@ fn record_schema(reader: &Store, cut: &ExecutionCut, kind: &str) -> Result<Optio
                 id: field.name().into(),
                 value_type: value_type as i32,
                 nullable: field.supports_presence(),
-                unit: None,
+                unit: Some(catalog.unit(&FieldReference::new(kind).record(field.name()))).filter(|unit| !unit.is_empty()),
             }
         })
         .collect();

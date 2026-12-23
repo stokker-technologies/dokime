@@ -32,7 +32,7 @@ use uuid::Uuid;
 use crate::message::Wire;
 use crate::wire::model::{FileValue, Suite, Value, ValueType, parameter_expression, value};
 use crate::wire::plugin::{FilesReadRequest, FilesReadResponse};
-use crate::{Context, Error, FromValue, Result, authoring, operation};
+use crate::{Context, Error, ParameterType, Result, authoring, operation};
 
 /* === Constants === */
 
@@ -42,12 +42,13 @@ use crate::{Context, Error, FromValue, Result, authoring, operation};
 
 /* === Structs === */
 
-/// A File Parameter. Its Verified Local Copy Is Available in Execution Handlers.
+/// A file parameter. Its verified local copy is available in execution handlers.
 #[derive(Clone, Debug)]
 pub struct File {
     pub name: String,
     pub digest: String,
     path: Option<PathBuf>,
+    value: FileValue,
 }
 
 /* === Enums === */
@@ -57,27 +58,45 @@ pub struct File {
 /* === Implementations === */
 
 impl File {
+    /// A file packaged with the plugin, as in `default = "assets/project.xml"`.
+    #[doc(hidden)]
+    pub fn asset(path: &str) -> Self {
+        // The Digest and Size Follow When the Plugin Publishes Its Suites.
+        Self::from(FileValue { name: path.into(), ..Default::default() })
+    }
+
     pub fn path(&self) -> Result<&Path> {
         self.path.as_deref().ok_or_else(|| Error::Invalid("Read Input: Open Its Path in an Execution Handler After Materialization".into()))
     }
 }
 
-impl FromValue for File {
-    fn from_value(value: &Value) -> Result<Self> {
-        let Some(value::Kind::File(input)) = &value.kind else {
-            return Err(Error::Invalid("Read Parameter: Supply a File".into()));
-        };
-        Ok(Self {
-            name: input.name.clone(),
-            digest: hex(&input.sha256),
+/// A file already stored on the host, to give a case.
+impl From<FileValue> for File {
+    fn from(value: FileValue) -> Self {
+        Self {
+            name: value.name.clone(),
+            digest: hex(&value.sha256),
             path: None,
-        })
+            value,
+        }
     }
+}
 
-    fn from_parameter(value: Option<&Value>) -> Result<Self> {
-        let mut file = Self::from_value(value.ok_or_else(|| Error::Invalid("Read Input: Supply Its File".into()))?)?;
+impl ParameterType for File {
+    const TYPE: ValueType = ValueType::File;
+
+    fn read(value: Option<&Value>) -> Result<Self> {
+        let Some(value::Kind::File(input)) = value.and_then(|value| value.kind.as_ref()) else {
+            return Err(Error::Invalid("Supply a File".into()));
+        };
+        let mut file = Self::from(input.clone());
         file.path = Some(cache(&file)?);
         Ok(file)
+    }
+    fn write(self) -> Value {
+        Value {
+            kind: Some(value::Kind::File(self.value)),
+        }
     }
 }
 
@@ -124,7 +143,7 @@ pub(crate) fn register(inner: plugin::Plugin, identifier: &str, suites: &mut [Su
 pub(crate) async fn prepare(context: &Context) -> Result<()> {
     for value in context.test_case()?.parameters.values() {
         let Some(value::Kind::File(input)) = &value.kind else { continue };
-        let path = cache(&File::from_value(value)?)?;
+        let path = cache(&File::from(input.clone()))?;
         let reference = input
             .file
             .as_ref()
@@ -295,40 +314,41 @@ fn invalid(error: impl std::fmt::Display) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Plugin, Suite, parameters, templates::Template};
+    use crate::templates::{File, Template, TemplateParameters};
+    use crate::{Parameters, Plugin, Suite};
+
+    #[derive(dokime::Parameters)]
+    struct Project {
+        #[dokime(label = "Project File", default = "assets/../secret.xml", media_types = ["application/xml"])]
+        project: File,
+        #[dokime(label = "Overlay")]
+        overlay: Option<File>,
+    }
 
     #[test]
     fn file_parameters_require_a_distinct_assets_folder() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let source = root.join("src/inputs.rs");
         assert!(super::checked_asset(root, root, source).is_err());
-        let file = parameters::File::new("project", "Project");
-        assert!(file.required);
-        assert!(!dokime_protocol::model::Parameter::from(parameters::File { required: false, ..file }).required);
+        let declared = Project::declare();
+        assert!(declared[0].required && !declared[1].required);
+        assert_eq!(declared[0].media_types, ["application/xml"]);
         assert_eq!(super::media_type(std::path::Path::new("project.XML")), "application/xml");
     }
 
     #[test]
     fn file_parameters_reject_traversal_at_description() {
-        struct Projects;
-        let project = parameters::File {
-            id: "project".into(),
-            label: "Project File".into(),
-            default: Some("assets/../secret.xml".into()),
-            required: true,
-            media_types: vec!["application/xml".into()],
-        };
         let template = Template {
-            parameters: [project].into_iter().collect(),
-            ..Template::of::<Projects>()
+            parameters: TemplateParameters::of::<Project>(),
+            ..Template::of::<Project>()
         };
         let suite = Suite {
             templates: vec![template],
-            ..Suite::of::<Projects>()
+            ..Suite::of::<Project>()
         };
         let plugin = Plugin {
             suites: vec![suite],
-            ..Plugin::of::<Projects>("1.0.0")
+            ..Plugin::of::<Project>("1.0.0")
         };
         let error = plugin.declarations().unwrap_err().to_string();
         assert!(error.contains("project") && error.contains("assets/../secret.xml"), "{error}");

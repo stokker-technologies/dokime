@@ -15,15 +15,12 @@
 
 /* === Imports === */
 
-// Standard Library Imports
-use std::collections::HashMap;
-
 // Third Party Imports
 use sha2::{Digest, Sha256};
 use uuid::{Builder, Uuid};
 
 // Local Imports
-use crate::{Error, Result, Value};
+use crate::{Error, Result};
 
 /* === Constants === */
 
@@ -34,9 +31,8 @@ use crate::{Error, Result, Value};
 /* === Structs === */
 
 #[derive(Default)]
-pub struct CaseMaterializeOptions {
+pub struct CaseCreateOptions {
     pub request_id: Option<String>,
-    pub parameters: HashMap<String, Vec<Value>>,
 }
 
 #[derive(Default)]

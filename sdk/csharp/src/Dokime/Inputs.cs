@@ -20,6 +20,13 @@ namespace Dokime.Templates
     public string Digest => Convert.ToHexStringLower((Value.Sha256.IsEmpty && Value.File is not null ? Value.File.Sha256 : Value.Sha256).Span);
     public string Path => path ?? throw new InvalidOperationException("Read Input: Open Its Path in an Execution Handler After Materialization");
 
+    /// <summary>A parameter's default, shipped with the plugin, as in <c>File.Shipped("assets/project.xml")</c>.</summary>
+    public static File Shipped(string asset) => new(new FileValue { Name = asset }) { Asset = true };
+    internal bool Asset
+    {
+      get; private init;
+    }
+
     public static File Uploaded(string name, FileReference file) => new(new FileValue { Name = name, File = file });
 
     internal File(FileValue value, string? path = null)
@@ -28,21 +35,7 @@ namespace Dokime.Templates
       this.path = path;
     }
 
-    internal static File? Read(TestCase testCase, string identifier, bool execution)
-    {
-      if (!testCase.Parameters.TryGetValue(identifier, out var parameter))
-        return null;
-      var value = parameter.File ?? throw new ArgumentException($"Read Parameter {identifier}: Supply a File");
-      return new File(value, execution ? Plugins.Inputs.Cache(value) : null);
-    }
-  }
-}
-
-namespace Dokime
-{
-  public sealed partial class TestCase
-  {
-    public Templates.File? File(string identifier) => Templates.File.Read(this, identifier, execution: false);
+    internal static File Read(FileValue value, bool execution) => new(value, execution ? Plugins.Inputs.Cache(value) : null);
   }
 }
 

@@ -33,10 +33,19 @@ public sealed class CaptureSuite : Suite
   public override IReadOnlyList<Type> Templates => [typeof(ConfirmationTestTemplate)];
 }
 
+public sealed class Confirmation : Record<Confirmation>
+{
+  [Field("Accepted")]
+  public bool Accepted
+  {
+    get; init;
+  }
+}
+
 public sealed class ConfirmationTestTemplate : TestTemplate, IAsyncDisposable
 {
   private ExamplePlugin? plugin;
-  public static readonly Record<bool> Confirmation = new(label: "Confirmation");
+  public override IReadOnlyList<RecordType> Records => [typeof(Confirmation)];
 
   [Step("Confirm")]
   public async Task Confirm(Context context)
@@ -44,11 +53,11 @@ public sealed class ConfirmationTestTemplate : TestTemplate, IAsyncDisposable
     plugin = (ExamplePlugin)context.Plugin;
     plugin.Reads++;
     var answer = await context.PromptAsync("Continue?", ["Yes", "No"]);
-    await context.RecordAsync(Confirmation, answer == "Yes");
+    await context.RecordAsync(new Confirmation { Accepted = answer == "Yes" });
   }
 
   [Criterion("Confirmed")]
-  public Task<bool> Confirmed(Context context) => context.Records(Confirmation, step: Confirm).LastAsync();
+  public async Task<bool> Confirmed(Context context) => (await context.Records<Confirmation>(step: Confirm).LastAsync()).Accepted;
 
   public override Task CleanupAsync(Context context, CancellationToken cancellationToken = default)
   {

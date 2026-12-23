@@ -85,6 +85,71 @@ public:
       throw harmos::TransportError(status.error_code(), status.error_message());
     return harmos::plugin::decode<R>(payload);
   }
+  // One Stream's Sampling Call: Demand Opens and Closes a Sampling Period, and Each Window Is Answered in Full.
+  class Samples {
+  public:
+    Samples(PluginHost &host, const std::string &stream) : host_(host), stream_(stream), call_(host.stub_->Samples(&context_)) {
+      Request request;
+      request.mutable_open()->set_stream(stream);
+      request.mutable_open()->set_scope("execution");
+      call_->Write(request);
+    }
+    ~Samples() {
+      if (ended_)
+        return;
+      context_.TryCancel();
+      call_->Finish();
+    }
+    void demand(bool active) {
+      Request request;
+      request.mutable_demand();
+      if (active)
+        request.mutable_demand()->add_streams(stream_);
+      call_->Write(request);
+      if (!read().has_demand())
+        throw std::runtime_error("Change Sampling Demand: Expected Its Acknowledgement");
+    }
+    // Answers Child Calls With the Host's Handler Until the Window's Last Part, Whose Columns or Failure It Returns.
+    harmos::plugin::v1::SampleBatch window(std::uint64_t count) {
+      Request request;
+      auto &window = *request.mutable_window();
+      window.mutable_start()->set_seconds(1);
+      window.mutable_period()->set_nanos(1000000);
+      window.set_count(count);
+      window.set_sequence(sequence_);
+      sequence_ += count;
+      call_->Write(request);
+      for (;;) {
+        const auto response = read();
+        if (response.has_batch())
+          return response.batch();
+        if (response.has_child()) {
+          Request reply;
+          reply.mutable_child()->set_call(response.child().call());
+          reply.mutable_child()->set_payload(host_.child(response.child()));
+          call_->Write(reply);
+        }
+      }
+    }
+
+  private:
+    using Request = harmos::plugin::v1::InstanceSamplesRequest;
+    using Response = harmos::plugin::v1::InstanceSamplesResponse;
+    Response read() {
+      Response response;
+      if (call_->Read(&response))
+        return response;
+      ended_ = true;
+      const auto status = call_->Finish();
+      throw harmos::TransportError(status.error_code(), status.error_message());
+    }
+    PluginHost &host_;
+    std::string stream_;
+    std::uint64_t sequence_ = 1;
+    bool ended_ = false;
+    grpc::ClientContext context_;
+    std::unique_ptr<grpc::ClientReaderWriter<Request, Response>> call_;
+  };
   void stop() {
     grpc::ClientContext context;
     harmos::plugin::v1::InstanceStopResponse response;

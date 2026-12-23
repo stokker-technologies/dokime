@@ -78,7 +78,7 @@ class StopWaitStory(IsolatedAsyncioTestCase):
         owner = WaitPlugin()
         await host.client.plugins.register(owner)
         cycle = await host.client.cycle(label="Stop Waits")
-        cases = await host.client.cases.materialize(WaitTemplate)
+        cases = await host.client.cases.create(WaitTemplate)
         execution = await cycle.execution(cases[0])
         await execution.start()
         await owner.entered.wait()

@@ -43,7 +43,7 @@ from dokime_sdk._generated.proto.host.v1.executions_pb2 import ExecutionDetail
 from dokime_sdk._generated.proto.host.v1.files import uploads_pb2
 from dokime_sdk._generated.proto.host.v1.files.uploads_pb2_grpc import UploadsServicer, add_UploadsServicer_to_server
 from dokime_sdk.operations import OperationError
-from dokime_sdk.templates import Context, Document, Observer, Record, Section, Termination
+from dokime_sdk.templates import Context, Document, Field, Observer, Record, Section, Stream, Termination, Text
 from dokime_sdk.templates import TestTemplate as Template
 
 # Type Checking Imports
@@ -238,42 +238,43 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(artifact.execution)
 
     async def test_client_and_scoped_callers_share_publication_and_record_queries(self) -> None:
-        class CaptureTestTemplateVoltage(Observer[float]):
-            identifier = "voltage"
-            label = "Voltage"
-            row = float
+        class Voltage(Stream):
+            identifier = "capture.voltage"
+            volts: Field[float] = Field("Voltage", unit="V")
 
-            async def sample(self, ctx: operations.Context) -> float:
-                return 0.0
+        class VoltageObserver(Observer):
+            streams = (Voltage,)
 
-        flag = Record(bool, identifier="flag")
+            async def sample(self, ctx: operations.Context) -> Voltage:
+                return Voltage(volts=0.0)
+
+        class Flag(Record):
+            value: Field[bool] = Field("Flag")
 
         class CaptureTestTemplate(Template):
-            streams = (CaptureTestTemplateVoltage,)
-            records = (flag,)
+            observers = (VoltageObserver,)
+            records = (Flag,)
             execution_document = Document("Report")
 
         class CaptureSuite(Suite):
             templates = [CaptureTestTemplate]
 
         class CapturePlugin(Plugin):
-            observers = (CaptureTestTemplateVoltage,)
             version = "1.0.0"
             suites = [CaptureSuite]
-            records = (flag,)
 
         owner = CapturePlugin()
         channel = self.client._transport._owned_channel
         assert channel is not None
-        context = Context(ScopedCarrier(channel), owner, {}, owner._suites[0].templates[0])
+        context = Context(ScopedCarrier(channel), owner, owner._suites[0].templates[0])
         execution = Execution._bind(self.client, self.detail, self.cycle, Case._bind(self.client, "case", "", "", ""))
         client_artifact = await execution.artifact("trace.json", b"{}", request_id="same")
-        client_requests = list(self.requests)
+        client_requests = [type(request) for request in self.requests]
         self.bytes.clear()
         self.requests.clear()
         self.identities.clear()
-        scoped_artifact = await context.artifact("trace.json", b"{}", request_id="same")
-        self.assertEqual(self.requests, client_requests)
+        scoped_artifact = await context.artifact("trace.json", b"{}")
+        self.assertEqual([type(request) for request in self.requests], client_requests)
         self.assertEqual(client_artifact.mime, "application/json")
         self.assertEqual(scoped_artifact.mime, client_artifact.mime)
         self.assertEqual(scoped_artifact.sha256, client_artifact.sha256)
@@ -283,39 +284,36 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await context.artifact("trace.json", b"{}", mime="test/json")).mime, "test/json")
 
         self.requests.clear()
-        rows = await execution.records("capture.flag", row_type=bool).read(limit=2)
+        rows = await execution.records("capture.flag", row_type=Flag).read(limit=2)
         client_requests = list(self.requests)
         self.requests.clear()
-        query = context.records(flag)
+        query = context.records(Flag)
         self.assertEqual(await query.read(limit=2), rows)
         self.assertEqual(self.requests, client_requests)
-        self.assertEqual([row.value for row in rows], [False, True])
+        self.assertEqual([row.value for row in rows], [Flag(value=False), Flag(value=True)])
         self.assertEqual(await query.count(), 2)
-        self.assertTrue(await query.last())
+        self.assertEqual(await query.last(), Flag(value=True))
         self.assertIs(context.termination, None)
         self.requests.clear()
-        statistics = await context.statistics(CaptureTestTemplateVoltage)
+        statistics = await context.statistics(Voltage.volts)
         self.assertEqual(
             (statistics.count, statistics.min, statistics.max, statistics.mean, statistics.stddev), (3, 1, 2**64 - 1, Fraction(7, 3), 1.25)
         )
         self.assertIsNone(statistics.median)
         self.requests.clear()
         measured = Section("Measured")
-        await context.document(measured, section="results", request_id="part")
-        self.assertEqual(
-            self.requests,
-            [
-                documents_pb2.DocumentsAppendPartsRequest(
-                    execution="execution", section="results", subsection=measured.message, request_id="part"
-                )
-            ],
-        )
+        await context.document(measured, section="results")
+        remark = Text("Remark", "Stable")
+        await context.document(remark)
+        added = [request for request in self.requests if isinstance(request, documents_pb2.DocumentsAppendPartsRequest)]
+        self.assertEqual([(request.execution, request.section) for request in added], [("execution", "results"), ("execution", "")])
+        self.assertEqual((added[0].subsection, added[1].card), (measured.message, remark.card))
         self.requests.clear()
-        note = await context.note("Operator Note", request_id="note")
+        note = await context.note("Operator Note")
         assert isinstance(self.requests[0], notes_pb2.NotesCreateRequest)
-        self.assertEqual((self.requests[0].owner.owner.execution.execution_id, self.requests[0].request_id), ("execution", "note"))
+        self.assertEqual(self.requests[0].owner.owner.execution.execution_id, "execution")
         self.assertEqual((note.text, note.author, note.cycle, note.execution), ("Operator Note", "plugin", "cycle", "execution"))
-        cleanup = Context(ScopedCarrier(channel), owner, {}, owner._suites[0].templates[0], termination=Termination.STOPPED)
+        cleanup = Context(ScopedCarrier(channel), owner, owner._suites[0].templates[0], termination=Termination.STOPPED)
         self.assertIs(cleanup.termination, Termination.STOPPED)
 
     async def test_failed_upload_abandons_without_changing_the_request_identity(self) -> None:

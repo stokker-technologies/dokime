@@ -50,40 +50,36 @@ struct Echo {
 }
 
 #[derive(dokime::Parameters)]
-#[dokime(package = "thermal")]
 struct LoadParameters {
+    #[dokime(label = "Single Stream", default = false)]
     burst: bool,
 }
 
-#[derive(dokime::Row)]
-#[dokime(package = "thermal")]
+#[derive(dokime::Stream)]
+#[dokime(package = "thermal", label = "Temperature")]
 struct Temperature {
+    #[dokime(label = "Temperature", unit = "°C")]
     celsius: f64,
 }
 
 #[derive(dokime::Parameters)]
-#[dokime(package = "thermal")]
 struct Parameters {
+    #[dokime(label = "Temperature Limit", unit = "°C", default = 85.0)]
     limit: f64,
 }
 
 #[derive(dokime::Record)]
-#[dokime(package = "thermal")]
+#[dokime(package = "thermal", label = "Door Check")]
 struct Door {
+    #[dokime(label = "Closed")]
     closed: bool,
 }
 
-#[derive(dokime::Row)]
-#[dokime(package = "thermal")]
+#[derive(Clone, dokime::Stream)]
+#[dokime(package = "thermal", label = "Exact Counter")]
 struct Counter {
+    #[dokime(label = "Count")]
     value: u64,
-}
-
-// One Window of the Counter, One Value per Sample.
-#[derive(dokime::Message)]
-#[dokime(package = "thermal")]
-struct CounterColumns {
-    value: Vec<u64>,
 }
 
 struct Bench {
@@ -114,45 +110,42 @@ impl Default for TemperatureObserver {
     }
 }
 
-impl Sampling for TemperatureObserver {
-    type Row = Temperature;
-    const IDENTIFIER: Option<&'static str> = Some("temperature");
-    const LABEL: Option<&'static str> = Some("Temperature [°C]");
-}
+impl Schedule for TemperatureObserver {}
 
 impl Observer for TemperatureObserver {
+    type Streams = Temperature;
+
     async fn sample(&mut self, _: &operations::Context) -> Result<Temperature> {
         self.celsius += (84.0 - self.celsius) * 0.25;
         Ok(Temperature { celsius: self.celsius })
     }
 }
 
-impl Sampling for CounterObserver {
-    type Row = Counter;
-    const IDENTIFIER: Option<&'static str> = Some("counter");
-    const LABEL: Option<&'static str> = Some("Exact Counter");
+impl Schedule for CounterObserver {
     const INTERVAL: Duration = Duration::from_millis(1);
 }
 
 impl WindowObserver for CounterObserver {
-    type Columns = CounterColumns;
+    type Stream = Counter;
 
-    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<CounterColumns> {
+    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<Vec<Counter>> {
         counter(window)
     }
 }
 
-impl Sampling for Burst {
-    type Row = Counter;
-    const LABEL: Option<&'static str> = Some("Single-Stream Ceiling");
+impl Schedule for Burst {
     const INTERVAL: Duration = Duration::from_millis(1);
     const INTERVAL_SETTING: &'static str = "load_interval";
 }
 
 impl WindowObserver for Burst {
-    type Columns = CounterColumns;
+    type Stream = Counter;
 
-    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<CounterColumns> {
+    fn stream() -> Named<Counter> {
+        Counter::named("Single-Stream Ceiling", "burst")
+    }
+
+    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<Vec<Counter>> {
         counter(window)
     }
 }
@@ -164,27 +157,26 @@ impl WindowObserver for Burst {
 fn main() -> Result<()> {
     let temperature = TimeSeries {
         label: "Temperature".into(),
-        id: "thermal.temperature.plot".into(),
-        y: vec![Trace::from(TemperatureObserver::field("celsius"))],
-        unit: "°C".into(),
+        identifier: "thermal.temperature.plot".into(),
+        y: vec![Trace::from(Temperature::celsius())],
         ..Default::default()
     };
     let records = Records {
-        id: "thermal.records".into(),
+        identifier: "thermal.records".into(),
         ..Default::default()
     };
     let evidence = Section {
-        id: "thermal.evidence".into(),
+        identifier: "thermal.evidence".into(),
         cards: vec![temperature.into(), records.into()],
         ..Section::new("Evidence")
     };
     let report = Document {
-        id: "thermal.report".into(),
+        identifier: "thermal.report".into(),
         sections: vec![evidence],
         ..Document::new("Thermal Report")
     };
     let ramp = Step {
-        id: "ramp".into(),
+        identifier: "ramp".into(),
         policy: Some(OperationPolicy {
             retries: Some(RetryPolicy {
                 total_attempts: 3,
@@ -198,33 +190,34 @@ fn main() -> Result<()> {
     };
     let template = Template {
         label: "Thermal Cycle".into(),
-        parameters: TemplateParameters::of(Parameters { limit: 85.0 }),
+        parameters: TemplateParameters::of::<Parameters>(),
         initialize: Some(Handler::new(initialize)),
         steps: vec![
             ramp,
             Step {
-                id: "hold".into(),
+                identifier: "hold".into(),
                 ..Step::new("Hold", hold)
             },
         ],
         criteria: vec![Criterion {
-            id: "within_limit".into(),
+            identifier: "within_limit".into(),
             ..Criterion::new("Temperature Within Limit", within_limit)
         }],
         cleanup: Some(Handler::new(cleanup)),
-        streams: vec![TemplateStream::observer::<TemperatureObserver>(), TemplateStream::window_observer::<CounterObserver>()],
+        observers: vec![ObserverType::of::<TemperatureObserver>(), ObserverType::window::<CounterObserver>()],
+        records: vec![Door::record().into()],
         execution_document: Some(report.into()),
         ..Template::of::<CycleTestTemplate>()
     };
     let channels = (0..128).map(|index| {
-        TemplateStream::window_observer_as(format!("channel_{index:03}"), format!("Channel {index:03}"), CounterObserver::default)
+        ObserverType::window_named(Counter::named(format!("Channel {index:03}"), format!("channel_{index:03}")), CounterObserver::default)
     });
     let load = Template {
         label: "Thermal Load".into(),
-        parameters: TemplateParameters::of(LoadParameters { burst: false }),
+        parameters: TemplateParameters::of::<LoadParameters>(),
         initialize: Some(Handler::new(async |ctx: &Context| ctx.progress(0, 1, "Hold").await)),
         steps: vec![Step {
-            id: "hold".into(),
+            identifier: "hold".into(),
             ..Step::new("Hold", load_hold)
         }],
         materialize: Some(Arc::new(|mut case, parameters| {
@@ -232,12 +225,12 @@ fn main() -> Result<()> {
             case.streams.retain(|stream| stream.ends_with(".burst") == burst);
             Ok(case)
         })),
-        streams: channels.chain([TemplateStream::window_observer::<Burst>()]).collect(),
+        observers: channels.chain([ObserverType::window::<Burst>()]).collect(),
         ..Template::of::<LoadTestTemplate>()
     };
     let load_interval = Setting {
-        name: "load_interval".into(),
-        title: "Load Interval".into(),
+        identifier: "load_interval".into(),
+        label: "Load Interval".into(),
         description: String::new(),
         kind: SettingKind::Duration {
             default: Duration::from_millis(1),
@@ -248,12 +241,11 @@ fn main() -> Result<()> {
         required: false,
     };
     let suite = Suite {
-        id: "thermal.thermal".into(),
+        identifier: "thermal.thermal".into(),
         templates: vec![template, load],
         ..Suite::of::<ThermalSuite>()
     };
     let plugin = Plugin {
-        records: vec![Record::<Door>::new("door", "Door Check").into()],
         operations: vec![Operation::new("thermal.echo", Visibility::Public, echo)],
         settings: vec![load_interval],
         suites: vec![suite],
@@ -284,26 +276,24 @@ async fn ramp(ctx: &Context) -> Result<()> {
 
 async fn hold(ctx: &Context) -> Result<()> {
     let answer = ctx.prompt("Is the Door Closed?", &["Yes", "No"]).await?;
-    ctx.record(&Record::<Door>::new("door", "Door Check"), Door { closed: answer == "Yes" }).await?;
+    ctx.record(Door { closed: answer == "Yes" }).await?;
     ctx.sleep(Duration::from_millis(2500)).await?;
     ctx.progress(2, 2, "Hold").await
 }
 
-fn counter(window: &Window) -> Result<CounterColumns> {
+fn counter(window: &Window) -> Result<Vec<Counter>> {
     let samples = usize::try_from(window.count).map_err(|_| Error::Invalid("Read Counter: Shorten the Window".into()))?;
-    Ok(CounterColumns {
-        value: vec![1_152_921_504_606_847_975; samples],
-    })
+    Ok(vec![Counter { value: 1_152_921_504_606_847_975 }; samples])
 }
 
 async fn within_limit(ctx: &Context) -> Result<bool> {
     let stats = ctx
-        .statistics("temperature", "celsius")
+        .statistics(Temperature::celsius())
         .step(hold)
         .read()
         .await?
         .ok_or_else(|| Error::Invalid("Read Statistics: Missing Payload".into()))?;
-    let closed = ctx.records(&Record::<Door>::new("door", "Door Check")).step(hold).last_or_none().await?.is_some_and(|door| door.closed);
+    let closed = ctx.records(Door::record()).step(hold).last_or_none().await?.is_some_and(|door| door.closed);
     Ok(stats.count > 0
         && matches!(stats.max.as_ref().and_then(|value| value.kind.as_ref()), Some(value::Kind::Number(value)) if *value <= ctx.get::<Bench>()?.limit)
         && closed)

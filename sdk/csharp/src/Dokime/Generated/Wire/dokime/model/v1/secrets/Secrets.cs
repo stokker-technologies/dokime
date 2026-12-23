@@ -44,7 +44,7 @@ namespace Dokime;
   }
   #region Messages
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class SecretsDeclarations : pb::IMessage<SecretsDeclarations>
+  internal sealed partial class SecretsDeclarations : pb::IMessage<SecretsDeclarations>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -231,7 +231,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class SecretDeclaration : pb::IMessage<SecretDeclaration>
+  internal sealed partial class SecretDeclaration : pb::IMessage<SecretDeclaration>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif

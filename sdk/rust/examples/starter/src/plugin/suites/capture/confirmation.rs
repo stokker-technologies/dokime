@@ -20,11 +20,11 @@
 // Third Party Imports
 
 // Local Imports
-use crate::plugin;
-use crate::plugin::temperature::Temperature;
-use dokime::Result;
-use dokime::documents::{Document, Records, Section};
-use dokime::templates::{Context, Criterion, Step, Template, TemplateStream};
+use crate::plugin::temperature::{Temperature, TemperatureObserver};
+use dokime::documents::{Document, Records, Section, TimeSeries};
+use dokime::plugin::{Criterion, ObserverType, Step, Template};
+use dokime::templates::Context;
+use dokime::{Record, Result};
 
 /* === Constants === */
 
@@ -33,6 +33,14 @@ use dokime::templates::{Context, Criterion, Step, Template, TemplateStream};
 /* === Type Aliases === */
 
 /* === Structs === */
+
+/// The Operator's Answer.
+#[derive(dokime::Record)]
+#[dokime(package = "starter_project")]
+pub struct Confirmation {
+    #[dokime(label = "Accepted")]
+    pub accepted: bool,
+}
 
 pub struct ConfirmationTestTemplate;
 
@@ -44,9 +52,13 @@ pub struct ConfirmationTestTemplate;
 
 impl ConfirmationTestTemplate {
     pub fn template() -> Template {
+        let temperature = TimeSeries {
+            y: vec![Temperature::celsius().into()],
+            ..Default::default()
+        };
         let records = Records::default();
         let section = Section {
-            cards: vec![records.into()],
+            cards: vec![temperature.into(), records.into()],
             ..Section::new("Confirmation")
         };
         let report = Document {
@@ -56,7 +68,8 @@ impl ConfirmationTestTemplate {
         Template {
             execution_document: Some(report.clone().into()),
             cycle_document: Some(report.into()),
-            streams: vec![TemplateStream::observer::<Temperature>()],
+            records: vec![Confirmation::record().into()],
+            observers: vec![ObserverType::of::<TemperatureObserver>()],
             steps: vec![Step::new("Confirm", Self::confirm)],
             criteria: vec![Criterion::new("Confirmed", Self::confirmed)],
             ..Template::of::<Self>()
@@ -64,11 +77,11 @@ impl ConfirmationTestTemplate {
     }
     async fn confirm(ctx: &Context) -> Result<()> {
         let answer = ctx.prompt("Continue?", &["Yes", "No"]).await?;
-        ctx.record(&plugin::confirmation(), answer == "Yes").await?;
+        ctx.record(Confirmation { accepted: answer == "Yes" }).await?;
         Ok(())
     }
     async fn confirmed(ctx: &Context) -> Result<bool> {
-        ctx.records(&plugin::confirmation()).step(Self::confirm).last().await
+        Ok(ctx.records(Confirmation::record()).step(Self::confirm).last().await?.accepted)
     }
 }
 

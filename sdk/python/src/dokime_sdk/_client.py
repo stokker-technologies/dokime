@@ -16,7 +16,7 @@ import inspect
 import logging
 import signal
 import threading
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Generator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -26,7 +26,7 @@ from os import PathLike, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from types import FrameType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 # Third Party Imports
@@ -46,6 +46,7 @@ import dokime_sdk._generated.client
 
 from ._authoring import _Template
 from ._evidence import RecordsQuery, SamplesQuery
+from ._expressions import Expression
 from ._generated.host import HostRoot
 from ._generated.proto.host.v1.cases_pb2 import RegisteredSelection, SelectionPlan
 from ._generated.proto.host.v1.cycles_pb2 import (
@@ -70,8 +71,9 @@ from ._generated.proto.host.v1.executions_pb2 import (
 from ._generated.proto.host.v1.reports_pb2 import ReportSubject
 from ._generated.proto.model.v1.evidence_pb2 import ArtifactScope
 from ._generated.proto.model.v1.metadata_pb2 import Metadata
-from ._generated.proto.model.v1.scalar_pb2 import MapValue
-from ._payloads import Payload
+from ._generated.proto.model.v1.scalar_pb2 import MapValue, Value
+from ._parameters import Parameters, declared
+from ._rows import Record, Stream
 from ._schemas import FrozenSchemaCache, pool
 from ._transfers import download, publish_artifact
 from ._transport import call, chain, invalid, refused, reopen, settle, transport_error
@@ -94,7 +96,7 @@ from ._values import (
 
 # Type Checking Imports
 if TYPE_CHECKING:
-    from ._authoring import Record, Stream, TestTemplate
+    from ._authoring import TestTemplate
     from ._plugin import Plugin
 
 # === Public Exports === #
@@ -508,44 +510,78 @@ class Cases:
     def __init__(self, client: Client) -> None:
         self._client = client
 
-    async def materialize(
+    @overload
+    async def create(
         self,
-        template: "type[TestTemplate] | str",
+        template: "type[TestTemplate]",
+        parameters: Iterable[Parameters] | None = None,
         *,
         plugin: str | None = None,
         suite: str | None = None,
-        parameters: Mapping[str, Sequence[Scalar]] | None = None,
+        request_id: str | None = None,
+    ) -> list["Case"]: ...
+
+    @overload
+    async def create(
+        self,
+        template: str,
+        parameters: Iterable[Mapping[str, Scalar]] | None = None,
+        *,
+        suite: str,
+        request_id: str | None = None,
+    ) -> list["Case"]: ...
+
+    async def create(
+        self,
+        template: "type[TestTemplate] | str",
+        parameters: Iterable[Parameters] | Iterable[Mapping[str, Scalar]] | None = None,
+        *,
+        plugin: str | None = None,
+        suite: str | None = None,
         request_id: str | None = None,
     ) -> list["Case"]:
+        """Create One Case per Parameters Value; Without Any, the Template's Defaults and Sweeps Decide.
+
+        A template selected by identifier takes a dictionary of values per case instead.
+        """
         if isinstance(template, str):
             if not suite:
-                raise ValueError("Materialize Cases: Supply the Suite Identity for a String Template")
-            selected = template
+                raise ValueError("Create Cases: Supply the Suite Identity for a Template Selected by Identifier")
+            selected, kind = template, None
         else:
+            kind = declared(template)
             bindings = [
                 item
                 for item in self._client.plugins._bindings.get(template, [])
                 if (plugin is None or item[0] == plugin) and (suite is None or item[1] == suite)
             ]
             if len(bindings) != 1:
-                raise ValueError("Materialize Cases: Register One Unambiguous Plugin/ Suite Binding for This Template")
+                raise ValueError("Create Cases: Register One Unambiguous Plugin/ Suite Binding for This Template")
             plugin, suite, selected = bindings[0]
-        # A Bare Text Is a Sequence of Its Letters, Which No Caller Means.
-        for key, values in (parameters or {}).items():
-            if isinstance(values, (str, bytes)):
-                raise TypeError(f"Materialize Cases: Pass a List of Values for {key}, Such as [{values!r}]")
-        selection = RegisteredSelection(
-            suite_id=suite,
-            template_id=selected,
-            parameters=[
-                {"key": key, "value": {"values": [encode(value) for value in values]}} for key, values in (parameters or {}).items()
-            ],
-        )
+        expected = "Dictionaries" if isinstance(template, str) else f"{kind.__name__} Values" if kind else "Parameters"
+        if isinstance(parameters, (Parameters, Mapping, str, bytes)):
+            raise TypeError(f"Create Cases: Pass a List of {expected}, One per Case")
+        stated: list[Mapping[str, Value]] = [{}] if parameters is None else []
+        for value in parameters or ():
+            if isinstance(value, Parameters) and type(value) is kind:
+                stated.append(value._stated())
+            elif isinstance(value, Mapping) and isinstance(template, str):
+                stated.append({name: encode(item) for name, item in value.items()})
+            else:
+                raise TypeError(f"Create Cases: Pass a List of {expected}, Not {value!r}")
+        if not stated:
+            raise ValueError("Create Cases: Pass at Least One Case, or Leave parameters Out for the Defaults")
+        selections = [
+            RegisteredSelection(
+                suite_id=suite,
+                template_id=selected,
+                parameters=[{"key": name, "value": {"values": [value]}} for name, value in values.items()],
+            )
+            for values in stated
+        ]
         identity = _identity(request_id)
         reply = await call(
-            "cases.create",
-            self._client._transport.cases.create(SelectionPlan(selections=[selection]), False, request_id=identity),
-            identity,
+            "cases.create", self._client._transport.cases.create(SelectionPlan(selections=selections), False, request_id=identity), identity
         )
         return [Case._bind(self._client, item.case_id, item.metadata.label, item.suite_id, item.template_id) for item in reply.cases]
 
@@ -933,36 +969,106 @@ class Execution:
             self._client._transport, ArtifactScope(execution_id=self.identifier), name, data, mime=mime, request_id=request_id
         )
 
-    def records[T: Payload](self, declaration: "Record[T] | str", *, step: str = "", row_type: type[T] | None = None) -> "RecordsQuery[T]":
-        return RecordsQuery._for_execution(self, declaration, step=step, row_type=row_type)
+    @overload
+    def records[T: Record](self, record: type[T], *, step: str = "") -> "RecordsQuery[T]": ...
 
-    def on_record[T: Payload](
-        self, record: "Record[T] | str", handler: Callable[[RecordRow[T]], Awaitable[None] | None], *, row_type: type[T] | None = None
+    @overload
+    def records[T: Record](self, record: str, *, step: str = "", row_type: type[T]) -> "RecordsQuery[T]": ...
+
+    @overload
+    def records(self, record: str, *, step: str = "", row_type: None = None) -> "RecordsQuery[Any]": ...
+
+    def records(self, record: "type[Record] | str", *, step: str = "", row_type: "type[Record] | None" = None) -> "RecordsQuery[Any]":
+        """Read a Record's Rows by Its Class, or by an Identifier Known Only at Run Time, Which row_type Types."""
+        return RecordsQuery._for_execution(self, record, step=step, row_type=row_type)
+
+    @overload
+    def on_record[T: Record](self, record: type[T], handler: Callable[[RecordRow[T]], Awaitable[None] | None]) -> None: ...
+
+    @overload
+    def on_record[T: Record](
+        self, record: str, handler: Callable[[RecordRow[T]], Awaitable[None] | None], *, row_type: type[T]
+    ) -> None: ...
+
+    @overload
+    def on_record(self, record: str, handler: Callable[[RecordRow[Any]], Awaitable[None] | None], *, row_type: None = None) -> None: ...
+
+    def on_record(
+        self,
+        record: "type[Record] | str",
+        handler: Callable[[RecordRow[Any]], Awaitable[None] | None],
+        *,
+        row_type: "type[Record] | None" = None,
     ) -> None:
-        """Handle Every Row in Order Until the Execution Closes, Rows Written Late Included; row_type Types Rows Selected by Name."""
-        query = self.records(record, row_type=row_type)
+        """Handle Every Row in Order Until the Execution Closes, Rows Written Late Included."""
+        query: RecordsQuery[Any] = RecordsQuery._for_execution(self, record, row_type=row_type)
         self._reactions.add(_Reaction(handler, query.follow))
 
-    def on_sample[T: Payload](
+    @overload
+    def on_sample[T: Stream](
+        self, stream: type[T], handler: Callable[[SampleRow[T]], Awaitable[None] | None], *, latest: bool = False
+    ) -> None: ...
+
+    @overload
+    def on_sample[T: Stream](
+        self, stream: str, handler: Callable[[SampleRow[T]], Awaitable[None] | None], *, latest: bool = False, row_type: type[T]
+    ) -> None: ...
+
+    @overload
+    def on_sample(
+        self, stream: str, handler: Callable[[SampleRow[Any]], Awaitable[None] | None], *, latest: bool = False, row_type: None = None
+    ) -> None: ...
+
+    def on_sample(
         self,
-        stream: "Stream | str",
-        handler: Callable[[SampleRow[T]], Awaitable[None] | None],
+        stream: "type[Stream] | str",
+        handler: Callable[[SampleRow[Any]], Awaitable[None] | None],
         *,
         latest: bool = False,
-        row_type: type[T] | None = None,
+        row_type: "type[Stream] | None" = None,
     ) -> None:
         """Handle Every Sample in Order Until the Execution Stops Running; with latest, the Newest Each Time the Handler Is Free."""
-        query = self.samples(stream, row_type=row_type)
+        query: SamplesQuery[Any] = SamplesQuery(self, stream, row_type=row_type)
         self._reactions.add(_Reaction(handler, lambda: query._follow(latest=latest), latest))
 
-    def samples[T: Payload](
+    @overload
+    def samples[T: Stream](
         self,
-        stream: "Stream | str",
+        stream: type[T],
+        *,
+        fields: Sequence[Expression] = (),
+        between: tuple[datetime | None, datetime | None] | None = None,
+    ) -> "SamplesQuery[T]": ...
+
+    @overload
+    def samples[T: Stream](
+        self,
+        stream: str,
         *,
         fields: Sequence[str] = (),
         between: tuple[datetime | None, datetime | None] | None = None,
-        row_type: type[T] | None = None,
-    ) -> "SamplesQuery[T]":
+        row_type: type[T],
+    ) -> "SamplesQuery[T]": ...
+
+    @overload
+    def samples(
+        self,
+        stream: str,
+        *,
+        fields: Sequence[str] = (),
+        between: tuple[datetime | None, datetime | None] | None = None,
+        row_type: None = None,
+    ) -> "SamplesQuery[Any]": ...
+
+    def samples(
+        self,
+        stream: "type[Stream] | str",
+        *,
+        fields: Sequence[Expression | str] = (),
+        between: tuple[datetime | None, datetime | None] | None = None,
+        row_type: "type[Stream] | None" = None,
+    ) -> "SamplesQuery[Any]":
+        """Read a Stream's Samples by Its Class, or by an Identifier Known Only at Run Time, Which row_type Types."""
         return SamplesQuery(self, stream, fields=fields, between=between, row_type=row_type)
 
 

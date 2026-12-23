@@ -20,15 +20,14 @@ from datetime import timedelta
 # Third Party Imports
 from dokime_sdk import Plugin, Suite, operations
 from dokime_sdk.operations import OperationPolicy, Request, RetryPolicy, Setting, Settings, Visibility, operation
-from dokime_sdk.templates import Context, Observer, Parameter, Parameters, Record, TestTemplate, Window, criterion, step
-from google.protobuf.message import Message
+from dokime_sdk.templates import Context, Observer, Parameter, Parameters, TestTemplate, Window, criterion, step
 
 # isort: split
 
 # Local Imports
 from thermal_example import sampling
 from thermal_example.load import ThermalLoadTestTemplate
-from thermal_example.models import Counter, CounterColumns, Door, Temperature
+from thermal_example.models import Counter, Door, Temperature
 
 # Type Checking Imports
 
@@ -38,7 +37,6 @@ from thermal_example.models import Counter, CounterColumns, Door, Temperature
 
 log = logging.getLogger(__name__)
 
-DOOR = Record(Door, label="Door Check", identifier="door")
 
 # === Types === #
 
@@ -50,45 +48,40 @@ class Echo(Request["Echo"], package="thermal"):
     value: bytes
 
 
-class CounterObserver(Observer[Message]):
-    identifier = "counter"
-    label = "Exact Counter"
-    row = Counter
-    columns = CounterColumns
-    interval_ms = 1
+class CounterObserver(Observer):
+    streams = (Counter,)
+    interval = 0.001
 
-    def sample(self, ctx: operations.Context, window: Window) -> Message:
+    async def sample(self, ctx: operations.Context, window: Window) -> dict[str, list[int]]:
         return sampling.counter(window)
 
 
-class TemperatureObserver(Observer[Temperature]):
-    identifier = "temperature"
-    label = "Temperature [°C]"
-    row = Temperature
-    interval_ms = 1000
+class TemperatureObserver(Observer):
+    streams = (Temperature,)
+    interval = 1.0
 
     def __init__(self) -> None:
         self.temperature_celsius = 23.0
 
-    def sample(self, ctx: operations.Context) -> Temperature:
+    async def sample(self, ctx: operations.Context) -> Temperature:
         # Approach the Chamber Target on Each Granted Sample.
         self.temperature_celsius += (84.0 - self.temperature_celsius) * 0.25
         return Temperature(celsius=self.temperature_celsius)
 
 
 class ThermalCycleParameters(Parameters):
-    limit = Parameter.number("Limit", default=85.0, required=False)
+    limit: Parameter[float] = Parameter("Limit", default=85.0)
 
 
 class ThermalCycleTestTemplate(TestTemplate):
     identifier = "cycle"
     label = "Thermal Cycle"
-    parameters = ThermalCycleParameters
-    streams = (TemperatureObserver, CounterObserver)
-    records = (DOOR,)
+    parameters: ThermalCycleParameters
+    observers = (TemperatureObserver, CounterObserver)
+    records = (Door,)
 
     async def initialize(self, ctx: Context) -> None:
-        self.target_celsius = ctx.parameters(ThermalCycleParameters).limit
+        self.target_celsius = self.parameters.limit
         log.info("Initialized")
 
     @step(
@@ -103,7 +96,7 @@ class ThermalCycleTestTemplate(TestTemplate):
     @step("Hold", identifier="hold")
     async def hold(self, ctx: Context) -> None:
         answer = await ctx.prompt("Is the Door Closed?", choices=["Yes", "No"])
-        await ctx.record(DOOR, Door(closed=answer == "Yes"))
+        await ctx.record(Door(closed=answer == "Yes"))
         await ctx.sleep(2.5)
         await ctx.progress(2, 2, label="Hold")
 
@@ -111,8 +104,8 @@ class ThermalCycleTestTemplate(TestTemplate):
 
     @criterion("Temperature Within Limit", identifier="within_limit")
     async def within_limit(self, ctx: Context) -> bool:
-        stats = await ctx.statistics(TemperatureObserver, "celsius", step=self.hold)
-        door = await ctx.records(DOOR, step=self.hold).last()
+        stats = await ctx.statistics(Temperature.celsius, step=self.hold)
+        door = await ctx.records(Door, step=self.hold).last()
         maximum = stats.max
         return stats.count > 0 and isinstance(maximum, (int, float)) and maximum <= self.target_celsius and door.closed
 

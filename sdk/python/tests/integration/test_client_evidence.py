@@ -19,8 +19,7 @@ from hashlib import sha256
 from unittest.mock import patch
 
 # Third Party Imports
-from google.protobuf import descriptor_pool, message_factory
-from google.protobuf.descriptor_pb2 import FileDescriptorProto, FileDescriptorSet
+from google.protobuf.descriptor_pb2 import FileDescriptorSet
 from google.protobuf.wrappers_pb2 import BoolValue, UInt64Value
 from grpc import StatusCode
 from grpc.aio import ServicerContext, server
@@ -39,6 +38,7 @@ from dokime_sdk._generated.proto.host.v1.executions_pb2_grpc import ExecutionsSe
 from dokime_sdk._transport import _BACKOFF_FIRST_S
 from dokime_sdk._values import Outcome, RecordRow, ResultStatus, SampleRow
 from dokime_sdk.operations import OperationError
+from dokime_sdk.templates import Field, Record
 
 # Type Checking Imports
 
@@ -49,6 +49,10 @@ from dokime_sdk.operations import OperationError
 # === Types === #
 
 # === Classes === #
+
+
+class Raised(Record):
+    value: Field[bool] = Field("Flag")
 
 
 class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
@@ -213,32 +217,31 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
 
     async def test_records_decode_frozen_schema_and_retain_the_first_evidence_cut(self) -> None:
         self.assertEqual((self.execution.record_types, self.execution.streams), (("flag",), ("counter",)))
-        rows = await self.execution.records("flag", row_type=bool).read(limit=2)
-        self.assertEqual([row.value for row in rows], [False, True])
+        rows = await self.execution.records("flag", row_type=Raised).read(limit=2)
+        self.assertEqual([row.value for row in rows], [Raised(value=False), Raised(value=True)])
         self.assertEqual([row.timestamp_ns for row in rows], [1_000_000_001, 1_000_000_002])
         self.assertEqual(self.trace, ["Get", "Schemas", "Records", "Records"])
         self.assertEqual(self.tokens[0][1], b"")
         self.assertNotEqual(self.tokens[1][1], b"")
-        query = self.execution.records("flag", row_type=bool)
+        query = self.execution.records("flag", row_type=Raised)
         self.assertEqual(await query.count(), 2)
-        self.assertTrue(await query.last())
+        self.assertEqual(await query.last(), Raised(value=True))
         dynamic = await self.execution.records("flag").read()
         self.assertEqual(dynamic[0].value.DESCRIPTOR.full_name, BoolValue.DESCRIPTOR.full_name)
         self.changed_cut = True
         with self.assertRaises(OperationError):
             await self.execution.records("flag").read(limit=3)
-        with self.assertRaises(OperationError):
-            await self.execution.records("flag", row_type=int).read()
 
-    async def test_declared_row_type_must_match_the_frozen_fields_not_only_the_name(self) -> None:
-        definition = FileDescriptorProto(name="foreign.proto", package="google.protobuf", syntax="proto3")
-        row = definition.message_type.add(name="BoolValue")
-        row.field.add(name="value", number=1, type=9, label=1)
-        pool = descriptor_pool.DescriptorPool()
-        pool.Add(definition)
-        foreign = message_factory.GetMessageClass(pool.FindMessageTypeByName("google.protobuf.BoolValue"))
-        with self.assertRaises(OperationError):
-            await self.execution.records("flag", row_type=foreign).read()
+    async def test_a_row_type_matches_the_frozen_fields_whatever_their_message_is_called(self) -> None:
+        class Mistyped(Record):
+            value: Field[str] = Field("Flag")
+
+        class Renamed(Record):
+            flag: Field[bool] = Field("Flag")
+
+        for row_type in (Mistyped, Renamed):
+            with self.assertRaisesRegex(OperationError, f"The Frozen Fields of flag Differ From {row_type.__name__}'s"):
+                await self.execution.records("flag", row_type=row_type).read()
 
     async def test_samples_preserve_nanoseconds_unsigned_values_and_refuse_truncation(self) -> None:
         query = self.execution.samples("counter", fields=["value"])
@@ -255,7 +258,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(frame["timestamp"].cast(int).to_list(), [1_000_000_001, 1_000_000_002])
 
     async def test_follow_reopens_without_repeats_until_a_pass_opened_after_close_ends(self) -> None:
-        rows = [row async for row in self.execution.records("flag", row_type=bool).follow()]
+        rows = [row async for row in self.execution.records("flag", row_type=Raised).follow()]
         self.assertEqual([row.sequence for row in rows], [1, 2, 3, 4, 5])
         self.assertEqual(self.trace.count("Watch"), 4)
 
@@ -270,7 +273,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
 
         # The Connection Drops Before the First Refresh and Inside Three Watch Passes
         self.drops = ["Get", "Watch", "Watch", "Watch"]
-        rows = [row async for row in execution.records("flag", row_type=bool).follow()]
+        rows = [row async for row in execution.records("flag", row_type=Raised).follow()]
         self.assertEqual([row.sequence for row in rows], [1, 2, 3, 4, 5])
         self.assertEqual(self.drops, [])
         self.assertGreater(self.clock, window)
@@ -279,7 +282,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.unreachable = True
         started = self.clock
         with self.assertRaises(OperationError) as raised:
-            [row async for row in execution.records("flag", row_type=bool).follow()]
+            [row async for row in execution.records("flag", row_type=Raised).follow()]
         self.assertAlmostEqual(self.clock - started, window)
         self.assertEqual(raised.exception.value.classification, CLASSIFICATION_TRANSIENT)
 
@@ -289,7 +292,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.drops = ["Get"]
         started = self.clock
         with self.assertRaises(OperationError) as raised:
-            [row async for row in execution.records("flag", row_type=bool).follow()]
+            [row async for row in execution.records("flag", row_type=Raised).follow()]
         self.assertEqual(self.clock, started)
         self.assertEqual(raised.exception.value.operation, "executions.get")
 
@@ -299,15 +302,15 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
 
         # A Plain Function Runs on One Worker Thread and Receives Rows Selected by Name as Their Row Type; Its Failure Is
         # Logged and the Rows After It Still Arrive.
-        def flag(row: RecordRow[bool]) -> None:
-            handled.append((row.sequence, row.value, threading.get_ident()))
+        def flag(row: RecordRow[Raised]) -> None:
+            handled.append((row.sequence, row.value.value, threading.get_ident()))
             if row.sequence == 2:
                 raise ValueError("Flag Two Is Refused")
 
         async def counter(row: SampleRow) -> None:
             samples.append(row.sequence)
 
-        self.execution.on_record("flag", flag, row_type=bool)
+        self.execution.on_record("flag", flag, row_type=Raised)
         self.execution.on_sample("counter", counter)
         self.assertEqual([progress.phase async for progress in self.execution.watch()], ["Sealed"])
         with self.assertLogs("dokime_sdk", "ERROR") as logged:
@@ -327,7 +330,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
 
         # Every Refresh Fails, So Both Follows End Before Their First Row; seal() Logs Both Once and Returns.
         self.failure, self.unreachable = StatusCode.INTERNAL, True
-        self.execution.on_record("flag", lambda row: None, row_type=bool)
+        self.execution.on_record("flag", lambda row: None, row_type=Raised)
         self.execution.on_sample("counter", lambda row: None)
         with self.assertLogs("dokime_sdk", "ERROR") as logged:
             [progress async for progress in self.execution.watch()]
@@ -335,12 +338,12 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.assertIn("2 Handler Failures, the First: Follow for Handler", logged.output[-1])
 
         # A Handler Cancelled From Within Stops the Worker; seal() Returns Without Waiting for the Rows Left Behind.
-        async def stopping(row: RecordRow[bool]) -> None:
+        async def stopping(row: RecordRow[Raised]) -> None:
             raise asyncio.CancelledError
 
         self.unreachable = False
         execution = await self.client.executions.get("execution")
-        execution.on_record("flag", stopping, row_type=bool)
+        execution.on_record("flag", stopping, row_type=Raised)
         with self.assertLogs("dokime_sdk", "ERROR") as logged:
             [progress async for progress in execution.watch()]
             self.assertEqual(await execution.seal(), passed)

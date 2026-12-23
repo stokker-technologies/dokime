@@ -70,20 +70,20 @@ pub struct Host {
 /// Compose the Plugin-Wide Streams, Observers, Operations and Settings of Every Area.
 pub fn plugin() -> Result<Plugin> {
     let host = Arc::new(Host::default());
-    let (load, load_operations) = streams::cpu::catalog()?;
-    let streams = [
-        streams::system::catalog(host.clone())?,
-        streams::network::catalog(host.clone())?,
-        load,
-        streams::wifi::catalog(host.clone())?,
-        streams::bluetooth::catalog(host.clone())?,
+    let (load, load_operations) = streams::cpu::catalog();
+    let observers = [
+        streams::system::catalog(&host),
+        streams::network::catalog(&host),
+        streams::wifi::catalog(&host),
+        streams::bluetooth::catalog(&host),
     ];
     let operations = [load_operations, controls::catalog()?, adapters::catalog()?, power::catalog()?];
     Ok(Plugin {
-        id: IDENTIFIER.into(),
+        identifier: IDENTIFIER.into(),
         initialize: Some(Lifecycle::new(initialize)),
         settings: settings::catalog(),
-        streams: streams.into_iter().flatten().collect(),
+        observers: observers.into_iter().flatten().collect(),
+        streams: load,
         operations: operations.into_iter().flatten().collect(),
         state: State::new(host),
         traceability: Some(traceability::contribution()),

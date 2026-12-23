@@ -38,7 +38,7 @@ pub use handles::{
     RegisteredPlugin,
 };
 pub use mutations::{
-    ArtifactCreateOptions, CaseMaterializeOptions, CycleCreateOptions, CycleSealOptions, ExecutionCreateOptions, ExecutionSealOptions,
+    ArtifactCreateOptions, CaseCreateOptions, CycleCreateOptions, CycleSealOptions, ExecutionCreateOptions, ExecutionSealOptions,
     ExecutionStartOptions, ExecutionStopOptions, NoteCreateOptions,
 };
 pub use pairing::{PAIRING_BYTES, Pairing};

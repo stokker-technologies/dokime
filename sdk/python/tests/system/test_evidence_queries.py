@@ -28,7 +28,7 @@ from harmos._generated.proto.model.v1.setting_pb2 import SettingValues
 # Local Imports
 from dokime_sdk import Client, Plugin, ResultStatus, Suite, operations
 from dokime_sdk.operations import OperationError, Setting, Settings
-from dokime_sdk.templates import Context, Observer, Record, TestTemplate, criterion, step
+from dokime_sdk.templates import Context, Field, Observer, Record, Stream, TestTemplate, criterion, step
 
 # Type Checking Imports
 
@@ -37,23 +37,27 @@ from dokime_sdk.templates import Context, Observer, Record, TestTemplate, criter
 # === Constants === #
 
 REPOSITORY = Path(__file__).resolve().parents[4]
-FLAG = Record(bool, label="Captured Flag", identifier="flag")
 
 # === Types === #
 
 # === Classes === #
 
 
+class Flag(Record):
+    label = "Captured Flag"
+    value: Field[bool] = Field("Flag")
+
+
 class CaptureTestTemplate(TestTemplate):
-    records = (FLAG,)
+    records = (Flag,)
 
     @step("Capture")
     async def capture(self, ctx: Context) -> None:
-        await ctx.record(FLAG, True)
+        await ctx.record(Flag(value=True))
 
     @criterion("Captured")
     async def captured(self, ctx: Context) -> bool:
-        return await ctx.records(FLAG).last()
+        return (await ctx.records(Flag).last()).value
 
 
 class CaptureSuite(Suite):
@@ -63,7 +67,6 @@ class CaptureSuite(Suite):
 class CapturePlugin(Plugin):
     version = "1.0.0"
     suites = (CaptureSuite,)
-    records = (FLAG,)
 
 
 class Host(Protocol):
@@ -131,24 +134,25 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
             sample_count: int = Setting.integer("Sample Count", default=0, min=0, max=10, description="Samples per Capture")
 
         written = asyncio.Event()
-        flag = Record(bool, identifier="flag")
 
-        class ObserverTestTemplateReading(Observer[float]):
-            identifier = "reading"
-            label = "Reading"
-            row = float
-            interval_ms = 10
+        class Reading(Stream):
+            value: Field[float] = Field("Reading")
 
-            async def sample(self, ctx: operations.Context) -> float:
+        class ReadingObserver(Observer):
+            streams = (Reading,)
+            records = (Flag,)
+            interval = 0.01
+
+            async def sample(self, ctx: operations.Context) -> Reading:
                 try:
                     saved = ctx.settings(ObserverSettings)
-                    await ctx.record(flag, saved.sample_count == 0)
-                    return 2.5
+                    await ctx.record(Flag(value=saved.sample_count == 0))
+                    return Reading(value=2.5)
                 finally:
                     written.set()
 
         class ObserverTestTemplate(TestTemplate):
-            streams = (ObserverTestTemplateReading,)
+            observers = (ReadingObserver,)
 
             def __init__(self) -> None:
                 pass
@@ -160,7 +164,7 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
 
             @criterion("Captured")
             async def captured(self, ctx: Context) -> bool:
-                return await ctx.records(flag).last()
+                return (await ctx.records(Flag).last()).value
 
         class ObserverSuite(Suite):
             templates = (ObserverTestTemplate,)
@@ -168,16 +172,14 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
         class ObserverPlugin(Plugin):
             version = "1.0.0"
             suites = (ObserverSuite,)
-            records = (flag,)
             settings = (ObserverSettings,)
-            observers = (ObserverTestTemplateReading,)
 
         # Start the Product Host and Bind the Observer's Execution Scope.
         host = await _start(self)
         client = host.client
         await client.plugins.register(ObserverPlugin())
         cycle = await client.cycle(label="Observer Children")
-        cases = await client.cases.materialize(ObserverTestTemplate)
+        cases = await client.cases.create(ObserverTestTemplate)
         execution = await cycle.execution(cases[0])
 
         # Admit Observer Child Writes and Read Their Frozen Records.
@@ -185,7 +187,7 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
             pass
         outcome = await execution.seal()
         self.assertEqual(outcome.status, ResultStatus.PASSED, outcome)
-        self.assertTrue(await execution.records(flag).last())
+        self.assertEqual(await execution.records(Flag).last(), Flag(value=True))
         await cycle.seal()
 
     async def test_bound_lookup_frozen_records_and_retained_archives(self) -> None:
@@ -193,7 +195,7 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
         client = host.client
         await client.plugins.register(CapturePlugin())
         cycle = await client.cycle(label="Evidence Queries")
-        cases = await client.cases.materialize(CaptureTestTemplate)
+        cases = await client.cases.create(CaptureTestTemplate)
         execution = await cycle.execution(cases[0])
         async for progress in execution.run():
             pass
@@ -203,8 +205,8 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([value.identifier for value in found], [execution.identifier])
         reopened = await client.executions.get(execution.identifier)
         self.assertEqual(reopened.cycle.identifier, cycle.identifier)
-        self.assertTrue(await reopened.records(FLAG).last())
-        self.assertEqual(await reopened.records(FLAG).count(), 1)
+        self.assertEqual(await reopened.records(Flag).last(), Flag(value=True))
+        self.assertEqual(await reopened.records(Flag).count(), 1)
         await cycle.seal()
         first = await cycle.evidence()
         self.assertEqual(first, await cycle.evidence())
@@ -219,39 +221,41 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
         following = asyncio.Event()
         delivered = asyncio.Event()
 
-        class FollowLevel(Observer[float]):
-            identifier = "level"
-            label = "Level"
-            row = float
-            interval_ms = 10
+        class Level(Stream):
+            value: Field[float] = Field("Level")
+
+        class LevelObserver(Observer):
+            streams = (Level,)
+            interval = 0.01
 
             def __init__(self) -> None:
                 self.level = 0.0
 
-            def sample(self, ctx: operations.Context) -> float:
+            async def sample(self, ctx: operations.Context) -> Level:
                 # Count Only Samples Taken After the Client Started Following.
                 if following.is_set():
                     self.level += 1.0
-                return self.level
+                return Level(value=self.level)
 
-        event = Record(int, label="Event", identifier="event")
+        class Event(Record):
+            value: Field[int] = Field("Event")
 
         class FollowTestTemplate(TestTemplate):
-            streams = (FollowLevel,)
-            records = (event,)
+            observers = (LevelObserver,)
+            records = (Event,)
 
             @step("Follow")
             async def follow(self, ctx: Context) -> None:
                 await ctx.sleep(1.0)
-                await ctx.record(event, 1)
+                await ctx.record(Event(value=1))
                 await following.wait()
                 await ctx.sleep(1.0)
-                await ctx.record(event, 2)
+                await ctx.record(Event(value=2))
                 await delivered.wait()
 
             @criterion("Received")
             async def received(self, ctx: Context) -> bool:
-                return await ctx.records(event).last() == 2
+                return await ctx.records(Event).last() == Event(value=2)
 
         class FollowSuite(Suite):
             templates = (FollowTestTemplate,)
@@ -260,45 +264,43 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
             identifier = "follow"
             version = "1.0.0"
             suites = (FollowSuite,)
-            records = (event,)
-            observers = (FollowLevel,)
 
         # Both Followers Have Yielded Earlier Rows Before the Step Publishes More.
         host = await _start(self)
         client = host.client
         await client.plugins.register(FollowPlugin())
         cycle = await client.cycle(label="Live Follow")
-        cases = await client.cases.materialize(FollowTestTemplate)
+        cases = await client.cases.create(FollowTestTemplate)
         execution = await cycle.execution(cases[0])
         await execution.start()
-        records = execution.records(event).follow()
-        levels = execution.samples("follow.level", row_type=float).follow()
+        records = execution.records(Event).follow()
+        levels = execution.samples(Level).follow()
         first = await anext(records)
-        self.assertEqual(first.value, 1)
+        self.assertEqual(first.value, Event(value=1))
         followed = [await anext(levels)]
-        self.assertEqual(followed[0].value, 0.0)
+        self.assertEqual(followed[0].value.value, 0.0)
         following.set()
 
         # The Step Waits Until the Client Received Its Mid-Run Record and Later Samples.
         second = await anext(records)
-        self.assertEqual(second.value, 2)
+        self.assertEqual(second.value, Event(value=2))
         self.assertGreater(second.sequence, first.sequence)
-        while followed[-1].value < 1.0:
+        while followed[-1].value.value < 1.0:
             followed.append(await anext(levels))
-        self.assertGreaterEqual(await execution.samples("follow.level", row_type=float).last(), followed[-1].value)
+        self.assertGreaterEqual((await execution.samples(Level).last()).value, followed[-1].value.value)
         delivered.set()
 
         # Both Followers End When the Execution Closes, Matching Its Frozen Rows.
         self.assertEqual([row async for row in records], [])
         followed.extend([row async for row in levels])
         self.assertEqual((await execution.seal()).status, ResultStatus.PASSED)
-        frozen = await execution.samples("follow.level", row_type=float).collect()
+        frozen = await execution.samples(Level).collect()
         self.assertEqual([row.sequence for row in followed], [row.sequence for row in frozen])
-        self.assertEqual(await execution.samples("follow.level", row_type=float).last(), frozen[-1].value)
-        sealed = [row.sequence async for row in execution.records(event).follow()]
+        self.assertEqual(await execution.samples(Level).last(), frozen[-1].value)
+        sealed = [row.sequence async for row in execution.records(Event).follow()]
         self.assertEqual(sealed, [first.sequence, second.sequence])
         with self.assertRaises(OperationError):
-            await execution.samples("follow.level", between=(datetime(2100, 1, 1, tzinfo=UTC), None), row_type=float).last()
+            await execution.samples(Level, between=(datetime(2100, 1, 1, tzinfo=UTC), None)).last()
         await cycle.seal()
 
 

@@ -82,6 +82,7 @@ struct TemperatureColumns {
 #[derive(dokime::Record)]
 #[dokime(package = "thermal")]
 struct Door {
+    #[dokime(label = "Closed")]
     closed: bool,
 }
 

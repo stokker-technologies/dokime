@@ -48,3 +48,12 @@ add_test(NAME failed_initialization
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/support/run_plugin.py"
     $<TARGET_FILE:dokime-lifecycle-plugin> $<TARGET_FILE:dokime-lifecycle-journey> managed)
 set_tests_properties(failed_initialization PROPERTIES TIMEOUT 240)
+
+add_executable(dokime-observer-plugin support/observer_plugin.cpp)
+target_link_libraries(dokime-observer-plugin PRIVATE Dokime::Client)
+add_executable(dokime-observer-journey integration/observers_sample.cpp)
+target_link_libraries(dokime-observer-journey PRIVATE Dokime::Plugin Catch2::Catch2)
+add_test(NAME observers_sample
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/support/run_plugin.py"
+    $<TARGET_FILE:dokime-observer-plugin> $<TARGET_FILE:dokime-observer-journey> managed)
+set_tests_properties(observers_sample PROPERTIES TIMEOUT 240)

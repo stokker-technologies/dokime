@@ -127,7 +127,7 @@ namespace Dokime;
 
   #region Messages
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Parameter : pb::IMessage<Parameter>
+  internal sealed partial class Parameter : pb::IMessage<Parameter>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -910,7 +910,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class ParameterExpansion : pb::IMessage<ParameterExpansion>
+  internal sealed partial class ParameterExpansion : pb::IMessage<ParameterExpansion>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -1260,7 +1260,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class ParameterExpression : pb::IMessage<ParameterExpression>
+  internal sealed partial class ParameterExpression : pb::IMessage<ParameterExpression>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -1926,7 +1926,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class ParameterExpressions : pb::IMessage<ParameterExpressions>
+  internal sealed partial class ParameterExpressions : pb::IMessage<ParameterExpressions>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2113,7 +2113,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class IntegerRange : pb::IMessage<IntegerRange>
+  internal sealed partial class IntegerRange : pb::IMessage<IntegerRange>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2385,7 +2385,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class NumberRange : pb::IMessage<NumberRange>
+  internal sealed partial class NumberRange : pb::IMessage<NumberRange>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2657,7 +2657,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class LinearSpace : pb::IMessage<LinearSpace>
+  internal sealed partial class LinearSpace : pb::IMessage<LinearSpace>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -2929,7 +2929,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class DynamicDefault : pb::IMessage<DynamicDefault>
+  internal sealed partial class DynamicDefault : pb::IMessage<DynamicDefault>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -3173,7 +3173,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class ParameterUnary : pb::IMessage<ParameterUnary>
+  internal sealed partial class ParameterUnary : pb::IMessage<ParameterUnary>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -3417,7 +3417,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class ParameterBinary : pb::IMessage<ParameterBinary>
+  internal sealed partial class ParameterBinary : pb::IMessage<ParameterBinary>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif

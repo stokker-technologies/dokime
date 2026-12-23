@@ -40,10 +40,8 @@ use super::{
     EvidenceRecordsListOptions, EvidenceRecordsWatchOptions, EvidenceSamplesListOptions, EvidenceSamplesWatchOptions, Execution,
     ExecutionDetail, ExecutionState, FrozenSchemaCache, TelemetrySample, Watching,
 };
-use crate::record::Record;
-use crate::stream::Stream;
 use crate::wire::host::evidence::{CapturedRecord, RecordsListResponse};
-use crate::{CapturedRecordSelection, Error, EvidenceScope, PageRequest, Payload, ReadCut, Result, payload};
+use crate::{CapturedRecordSelection, Error, EvidenceScope, Named, PageRequest, ReadCut, Record, Result, Row, Stream, payload};
 
 /* === Constants === */
 
@@ -74,14 +72,14 @@ pub struct SampleRow<T> {
     pub value: T,
 }
 
-pub struct Records<T: Payload> {
+pub struct Records<T: Record> {
     execution: Execution,
     selector: String,
     step: String,
     marker: PhantomData<fn() -> T>,
 }
 
-pub struct Samples<T: Payload> {
+pub struct Samples<T: Stream> {
     execution: Execution,
     selector: String,
     marker: PhantomData<fn() -> T>,
@@ -100,18 +98,18 @@ pub struct Follow<R> {
     reconnect: Reconnect,
 }
 
-struct RecordSource<T: Payload> {
+struct RecordSource<T: Record> {
     records: Records<T>,
     decoder: Option<Arc<Decoder<T>>>,
 }
 
-struct SampleSource<T: Payload> {
+struct SampleSource<T: Stream> {
     samples: Samples<T>,
     latest: Arc<AtomicBool>,
     decoder: Option<Arc<Decoder<T>>>,
 }
 
-struct Decoder<T: Payload> {
+struct Decoder<T: Row> {
     name: String,
     descriptor: MessageDescriptor,
     marker: PhantomData<fn() -> T>,
@@ -129,7 +127,7 @@ pub(crate) struct Paging {
 
 /* === Traits === */
 
-/// A Record or Stream, Selected by Its Frozen Name or by Its Declaration.
+/// A Record or Stream, Selected by Its Declaration, as in `LoadPoint::record()`, or by a Name Decided at Run Time.
 pub trait Selector<T> {
     fn selector(self) -> String;
 }
@@ -142,7 +140,7 @@ trait Source<R>: Send {
 /* === Implementations === */
 
 impl Execution {
-    pub fn records<T: Payload>(&self, record: impl Selector<T>) -> Records<T> {
+    pub fn records<T: Record>(&self, record: impl Selector<T>) -> Records<T> {
         Records {
             execution: self.clone(),
             selector: record.selector(),
@@ -151,7 +149,7 @@ impl Execution {
         }
     }
 
-    pub fn samples<T: Payload>(&self, stream: impl Selector<T>) -> Samples<T> {
+    pub fn samples<T: Stream>(&self, stream: impl Selector<T>) -> Samples<T> {
         Samples {
             execution: self.clone(),
             selector: stream.selector(),
@@ -172,13 +170,7 @@ impl<T> Selector<T> for String {
     }
 }
 
-impl<T: Payload> Selector<T> for &Record<T> {
-    fn selector(self) -> String {
-        self.identifier().into()
-    }
-}
-
-impl<T: crate::Message> Selector<T> for &Stream<T> {
+impl<T: Row> Selector<T> for Named<T> {
     fn selector(self) -> String {
         self.identifier().into()
     }
@@ -201,7 +193,7 @@ impl Paging {
     }
 }
 
-impl<T: Payload> Records<T> {
+impl<T: Record> Records<T> {
     pub fn step(mut self, step: impl Into<String>) -> Self {
         self.step = step.into();
         self
@@ -248,10 +240,7 @@ impl<T: Payload> Records<T> {
         Ok(rows)
     }
 
-    pub fn follow(&self) -> Follow<RecordRow<T>>
-    where
-        T: Send,
-    {
+    pub fn follow(&self) -> Follow<RecordRow<T>> {
         let records = Records {
             execution: self.execution.clone(),
             selector: self.selector.clone(),
@@ -293,7 +282,7 @@ impl<T: Payload> Records<T> {
     }
 }
 
-impl<T: Payload> Samples<T> {
+impl<T: Stream> Samples<T> {
     pub async fn all(&self) -> Result<Vec<T>> {
         Ok(self.rows().await?.into_iter().map(|row| row.value).collect())
     }
@@ -333,18 +322,12 @@ impl<T: Payload> Samples<T> {
         Ok(rows)
     }
 
-    pub fn follow(&self) -> Follow<SampleRow<T>>
-    where
-        T: Send,
-    {
+    pub fn follow(&self) -> Follow<SampleRow<T>> {
         self.follow_with(Arc::default())
     }
 
     // With latest, Every Pass Reads Only the Newest Sample Beyond the Previous One.
-    pub(super) fn follow_with(&self, latest: Arc<AtomicBool>) -> Follow<SampleRow<T>>
-    where
-        T: Send,
-    {
+    pub(super) fn follow_with(&self, latest: Arc<AtomicBool>) -> Follow<SampleRow<T>> {
         let samples = Samples {
             execution: self.execution.clone(),
             selector: self.selector.clone(),
@@ -430,7 +413,7 @@ impl<R: Send + 'static> Follow<R> {
     }
 }
 
-impl<T: Payload + Send> Source<RecordRow<T>> for RecordSource<T> {
+impl<T: Record> Source<RecordRow<T>> for RecordSource<T> {
     fn open(&mut self, after: Option<u64>) -> Opening<'_, RecordRow<T>> {
         Box::pin(async move {
             let decoder = match &self.decoder {
@@ -462,7 +445,7 @@ impl<T: Payload + Send> Source<RecordRow<T>> for RecordSource<T> {
     }
 }
 
-impl<T: Payload + Send> Source<SampleRow<T>> for SampleSource<T> {
+impl<T: Stream> Source<SampleRow<T>> for SampleSource<T> {
     fn open(&mut self, after: Option<u64>) -> Opening<'_, SampleRow<T>> {
         Box::pin(async move {
             let decoder = match &self.decoder {
@@ -498,7 +481,7 @@ impl<T: Payload + Send> Source<SampleRow<T>> for SampleSource<T> {
     }
 }
 
-impl<T: Payload> Decoder<T> {
+impl<T: Row> Decoder<T> {
     async fn new(execution: &Execution, selector: &str) -> Result<Self> {
         let detail = execution.detail().await?;
         let name = resolve(&detail, selector)?;
@@ -512,7 +495,7 @@ impl<T: Payload> Decoder<T> {
             .map(|record| record.message_name.as_str())
             .or_else(|| bindings.streams.iter().find(|stream| stream.stream == name).map(|stream| stream.message_name.as_str()))
             .ok_or_else(|| Error::Invalid("Decode Evidence: Select a Frozen Record or Stream Identity".into()))?;
-        let expected = <T::Message as ::harmos::Message>::name();
+        let expected = T::name();
         if message != expected {
             return Err(Error::Invalid(format!("Decode Evidence: Select the Frozen Row Type {message}, Rather Than {expected}")));
         }
@@ -587,10 +570,10 @@ fn batch<V, R>(
     Ok(Some(rows))
 }
 
-fn validate_schema<T: Payload>(types: &FileDescriptorSet, name: &str) -> Result<()> {
+fn validate_schema<T: Row>(types: &FileDescriptorSet, name: &str) -> Result<()> {
     let frozen = schema::message_types(types, name).map_err(|error| Error::Invalid(format!("Read Frozen Schema: {error}")))?;
-    let declared = schema::message_types(&<T::Message as ::harmos::Message>::types(), name)
-        .map_err(|error| Error::Invalid(format!("Read Requested Row Schema: {error}")))?;
+    let declared =
+        schema::message_types(&T::types(), name).map_err(|error| Error::Invalid(format!("Read Requested Row Schema: {error}")))?;
     if frozen != declared {
         return Err(Error::Invalid("Decode Evidence: Choose a Row Type Matching the Frozen Schema".into()));
     }
@@ -604,9 +587,15 @@ mod tests {
     use prost_types::field_descriptor_proto::Type;
 
     use super::{Paging, resolve, validate_schema};
-    use crate::Payload;
     use crate::client::{ExecutionDetail, FrozenSchemas, RecordSchema, TelemetrySchema};
     use crate::{Position, ReadCut};
+    use ::harmos::Message;
+
+    #[derive(dokime::Record)]
+    struct Flag {
+        #[dokime(label = "Raised")]
+        raised: bool,
+    }
 
     #[test]
     fn pages_retain_the_first_cut_and_refuse_repeated_tokens() {
@@ -647,16 +636,11 @@ mod tests {
 
     #[test]
     fn matching_names_do_not_hide_changed_frozen_field_types() {
-        let mut types = <<bool as Payload>::Message as ::harmos::Message>::types();
-        let name = <<bool as Payload>::Message as ::harmos::Message>::name();
-        assert!(validate_schema::<bool>(&types, &name).is_ok());
-        let message = types
-            .file
-            .iter_mut()
-            .flat_map(|file| &mut file.message_type)
-            .find(|message| message.name.as_deref() == Some("BoolValue"))
-            .unwrap();
+        let (mut types, name) = (Flag::types(), Flag::name());
+        assert!(validate_schema::<Flag>(&types, &name).is_ok());
+        let messages = types.file.iter_mut().flat_map(|file| &mut file.message_type);
+        let message = messages.into_iter().find(|message| message.name.as_deref() == Some("Flag")).unwrap();
         message.field[0].r#type = Some(Type::Int64 as i32);
-        assert!(validate_schema::<bool>(&types, &name).is_err());
+        assert!(validate_schema::<Flag>(&types, &name).is_err());
     }
 }

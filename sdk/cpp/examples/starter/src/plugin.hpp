@@ -22,9 +22,9 @@ namespace starter_project {
 class ConnectionSettings : public dokime::operations::Settings {
 public:
   using Settings::Settings;
-  const std::string api_address = setting<std::string>("api_address", "Remote API Address", "127.0.0.1:30059");
-  const std::chrono::duration<double> dll_timeout = setting<std::chrono::duration<double>>(
-      "dll_timeout", "DLL Host Timeout", std::chrono::seconds(5), std::chrono::seconds(0), std::chrono::seconds(30));
+  const std::string api_address = setting<std::string>("Remote API Address", "api_address", "127.0.0.1:30059");
+  const std::chrono::duration<double> dll_timeout = setting("DLL Host Timeout", "dll_timeout", std::chrono::duration<double>(5),
+                                                            {.minimum = std::chrono::seconds(0), .maximum = std::chrono::seconds(30)});
 };
 class ExamplePlugin : public dokime::Plugin {
 public:

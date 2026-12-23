@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::host::documents::current::{run_label, template_id};
 use crate::{Error, Result};
 use dokime_protocol::host::plots::{PlotCartesianMode, PlotEnvelope, PlotFrame, PlotRequest, plot_analysis_result::Kind};
-use dokime_protocol::model::{EvidenceScope, ExpressionSource, PlotKind, RecordContracts, value};
+use dokime_protocol::model::{EvidenceScope, ExpressionSource, PlotKind, value};
 use dokime_storage::{CycleRow, Store};
 
 /* === Constants === */
@@ -89,21 +89,7 @@ impl Overlay {
             let label = run_label(execution, &row.label, ordinal)?;
             let catalog = store.frozen_catalog(&execution.catalog)?;
             for &source in &sources {
-                let missing = match source {
-                    ExpressionSource::Stream(id) => !catalog.declarations.streams.iter().any(|stream| stream.id == id),
-                    ExpressionSource::Record(id) => {
-                        let mut found = false;
-                        for section in
-                            catalog.declarations.sections.iter().filter(|section| section.r#type == "dokime.model.v1.RecordContracts")
-                        {
-                            found |= RecordContracts::decode(section.payload.as_slice())?
-                                .records
-                                .iter()
-                                .any(|record| record.metadata.as_ref().is_some_and(|metadata| metadata.identifier == id));
-                        }
-                        !found
-                    }
-                };
+                let missing = catalog.message(source).is_none();
                 if missing {
                     let (kind, name) = match source {
                         ExpressionSource::Stream(id) => ("Stream", id),

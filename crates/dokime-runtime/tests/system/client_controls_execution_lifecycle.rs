@@ -39,8 +39,8 @@ use dokime::Metadata;
 use dokime::Termination;
 use dokime::client::{ConnectionSettings, RecordRow, SampleRow};
 use dokime::plugin::State;
-use dokime::templates::{Context, Producer, Record, Step, Stream, Template};
-use dokime::{Plugin, Suite};
+use dokime::templates::{Context, Producer, Step, Template};
+use dokime::{Plugin, Record, Stream, Suite};
 use dokime_client_internal::CasesCreateOptions;
 use dokime_client_internal::CasesListOptions;
 use dokime_client_internal::Client;
@@ -94,10 +94,18 @@ struct Gate {
     resume: Arc<Notify>,
 }
 
-#[derive(dokime::Row)]
-#[dokime(package = "follow_fixture")]
+#[derive(dokime::Stream)]
+#[dokime(package = "follow_fixture", identifier = "readings", label = "Readings")]
 struct Level {
+    #[dokime(label = "Level")]
     value: u64,
+}
+
+#[derive(dokime::Record)]
+#[dokime(package = "follow_fixture", identifier = "value", label = "Value")]
+struct Written {
+    #[dokime(label = "Value")]
+    value: i64,
 }
 
 /* === Enums === */
@@ -147,30 +155,26 @@ impl Relay {
 /* === Private Functions === */
 
 fn follow_template() -> Template {
-    let readings = Stream {
-        producer: Some(Producer::new(async |_: &Context, publisher| {
-            for value in 1..=5 {
-                publisher.publish(Level { value }).await?;
-            }
-            Ok(())
-        })),
-        ..Stream::<Level>::new("readings", "Readings")
-    };
+    let readings = Producer::new(Level::stream(), async |_: &Context, publisher| {
+        for value in 1..=5 {
+            publisher.publish(Level { value }).await?;
+        }
+        Ok(())
+    });
     let write = Step {
-        id: "write".into(),
+        identifier: "write".into(),
         ..Step::new("Write", async |context: &Context| {
-            let value = Record::<i64>::new("value", "Value");
-            context.record(&value, 1).await?;
+            context.record(Written { value: 1 }).await?;
             context.plugin::<Gate>()?.resume.notified().await;
-            context.record(&value, 2).await?;
-            context.record(&value, 3).await?;
+            context.record(Written { value: 2 }).await?;
+            context.record(Written { value: 3 }).await?;
             Ok(())
         })
     };
     Template {
-        id: "follow".into(),
+        identifier: "follow".into(),
         label: "Follow".into(),
-        records: vec![Record::<i64>::new("value", "Value").into()],
+        records: vec![Written::record().into()],
         streams: vec![readings.into()],
         steps: vec![write],
         ..Template::of::<()>()
@@ -1043,19 +1047,19 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             .await?;
             let gate = Gate::default();
             let suite = Suite {
-                id: "follow_fixture.suite".into(),
+                identifier: "follow_fixture.suite".into(),
                 label: "Follows".into(),
                 templates: vec![follow_template()],
                 ..Suite::of::<()>()
             };
             let plugin = Plugin {
-                id: "follow_fixture".into(),
+                identifier: "follow_fixture".into(),
                 state: State::new(gate.clone()),
                 suites: vec![suite],
                 ..Plugin::of::<()>("1.0.0")
             };
             let mut registered = client.plugins().register(plugin).await?;
-            let cases = client.cases().materialize::<()>().await?;
+            let cases = client.cases().create::<()>([()]).await?;
             let cycle = client.cycle("Follows").await?;
             let execution = cycle.execution(&cases[0]).await?;
 
@@ -1063,11 +1067,11 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             let (records, samples, newest) =
                 (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
             let (seen, release) = (records.clone(), Arc::new(Notify::new()));
-            execution.on_record(&Record::<i64>::new("value", "Value"), async move |row: RecordRow<i64>| {
-                seen.lock().unwrap().push(row.value);
+            execution.on_record(Written::record(), async move |row: RecordRow<Written>| {
+                seen.lock().unwrap().push(row.value.value);
                 Ok(())
             })?;
-            execution.on_record("value", async |_: RecordRow<i64>| Err(dokime::Error::Invalid("Fixture Handler Fails".into())))?;
+            execution.on_record("value", async |_: RecordRow<Written>| Err(dokime::Error::Invalid("Fixture Handler Fails".into())))?;
             let seen = samples.clone();
             execution.on_sample("readings", async move |row: SampleRow<Level>| {
                 seen.lock().unwrap().push(row.value.value);
@@ -1096,16 +1100,16 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
                     dokime::Result::Ok(())
                 }
             });
-            let mut follow = execution.records::<i64>("value").follow();
-            let mut followed = vec![follow.next().await?.ok_or("Follow Records: Return the First Row")?.value];
+            let mut follow = execution.records(Written::record()).follow();
+            let mut followed = vec![follow.next().await?.ok_or("Follow Records: Return the First Row")?.value.value];
             relay.sever(1);
-            let mut levels = execution.samples::<Level>("readings").follow();
+            let mut levels = execution.samples(Level::stream()).follow();
             for _ in 1..=5 {
                 levels.next().await?.ok_or("Follow Samples: Return Every Published Sample")?;
             }
             gate.resume.notify_one();
             while let Some(row) = follow.next().await? {
-                followed.push(row.value);
+                followed.push(row.value.value);
             }
             assert_eq!(followed, [1, 2, 3]);
             running.await??;

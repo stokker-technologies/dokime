@@ -61,7 +61,7 @@ namespace Dokime;
   }
   #region Messages
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Suites : pb::IMessage<Suites>
+  internal sealed partial class Suites : pb::IMessage<Suites>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -248,7 +248,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class SuiteDefinition : pb::IMessage<SuiteDefinition>
+  internal sealed partial class SuiteDefinition : pb::IMessage<SuiteDefinition>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
@@ -570,7 +570,7 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class TestCaseTemplate : pb::IMessage<TestCaseTemplate>
+  internal sealed partial class TestCaseTemplate : pb::IMessage<TestCaseTemplate>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif

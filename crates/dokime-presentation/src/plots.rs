@@ -168,15 +168,8 @@ fn coordinate(v: &Value) -> f64 {
         _ => numeric(v).unwrap_or(f64::NAN),
     }
 }
-fn axis(expr: Option<&DataExpression>, fallback: &str, unit: &str) -> (String, String) {
-    if let Some(e) = expr.filter(|e| !e.label.is_empty()) {
-        let key = match &e.kind {
-            Some(Kind::Stream(r) | Kind::Record(r)) => &r.field,
-            _ => fallback,
-        };
-        return (e.label.clone(), format::field(key, unit).1);
-    }
-    format::field(expr.and_then(trace_key).unwrap_or(fallback), unit)
+fn axis(expr: Option<&DataExpression>, fallback: &str) -> String {
+    expr.filter(|e| !e.label.is_empty()).map_or_else(|| format::title(expr.and_then(trace_key).unwrap_or(fallback)), |e| e.label.clone())
 }
 
 /// The trace a series draws. The host sorts its series and names them by the field in the plot's own stream, else
@@ -212,7 +205,7 @@ fn name(plot: &Plot, data: &PlotPayload, s: &PlotSeries) -> String {
     {
         return m.label.clone();
     }
-    if s.label.is_empty() || s.label == s.key { format::field(&s.key, s.unit.as_deref().unwrap_or_default()).0 } else { s.label.clone() }
+    if s.label.is_empty() || s.label == s.key { format::title(&s.key) } else { s.label.clone() }
 }
 fn categories(plot: &Plot, data: &PlotPayload, frame: &PlotFrame) -> (Vec<String>, Vec<p::CategorySeries>) {
     let mut keys = HashMap::new();
@@ -411,8 +404,10 @@ pub fn project(
         ("Time".into(), "s".into())
     } else if plot.kind() == PlotKind::FrequencySeries {
         ("Frequency".into(), "Hz".into())
+    } else if plot.x.is_none() && data.x_key == "elapsed_s" {
+        ("Elapsed".into(), "s".into())
     } else {
-        axis(plot.x.as_ref(), &data.x_key, "")
+        (axis(plot.x.as_ref(), &data.x_key), data.x_unit.clone())
     };
     let field = plot.traces.first().and_then(|t| t.y.as_ref());
     let trace = |i: usize| {
@@ -434,7 +429,7 @@ pub fn project(
     } else {
         plot.unit.clone()
     };
-    let (derived, y_unit) = axis(field, "", &y_unit);
+    let derived = axis(field, "");
     let count_y = plot.reduction() == Reduction::Count
         || matches!(field.and_then(|f|f.kind.as_ref()),Some(Kind::Aggregate(a)) if a.kind()==Aggregate::Count);
     let y_label = if count_y {
@@ -521,8 +516,7 @@ pub fn project(
     };
     let scale_for = |i| scale(trace(i).map_or(ColorScale::Thermal, Trace::color_scale));
     let scale = scale_for(0);
-    let label =
-        |key: &str| data.series.iter().find(|s| s.key == key).map_or_else(|| format::field(key, &plot.unit).0, |s| name(plot, data, s));
+    let label = |key: &str| data.series.iter().find(|s| s.key == key).map_or_else(|| format::title(key), |s| name(plot, data, s));
     let frame = || data.frame.as_ref().ok_or("Waiting for Samples".to_owned());
     let traces = || -> Result<Vec<p::Trace>, String> {
         let f = frame()?;
@@ -540,7 +534,7 @@ pub fn project(
                     return Err("Mismatched coordinates".into());
                 }
                 let color_by = trace(i).and_then(|t| t.color.as_ref()).filter(|_| c.color.len() == x.len()).map(|e| p::ColorBy {
-                    label: axis(Some(e), "", "").0,
+                    label: format::unit(&axis(Some(e), ""), &s.color_unit),
                     values: numbers(&c.color),
                     scale: scale_for(i),
                 });
@@ -622,8 +616,8 @@ pub fn project(
                 y: g.y_edges.clone().into(),
                 z: masked(&g.values, &g.valid),
             };
-            let (z_label, z_unit) = axis(plot.traces.iter().find_map(|t| t.z.as_ref()), "", &plot.unit);
-            let z_label = format::unit(&z_label, &z_unit);
+            let z_label = axis(plot.traces.iter().find_map(|t| t.z.as_ref()), "");
+            let z_label = format::unit(&z_label, if plot.unit.is_empty() { &data.z_unit } else { &plot.unit });
             p::Contour {
                 title,
                 axes,
@@ -640,8 +634,7 @@ pub fn project(
             let Some(Analysis::Histogram(a)) = analysis else { return Err("Missing histogram".into()) };
             axes.x_unit = std::mem::take(&mut axes.y_unit);
             let x = plot.x.as_ref().filter(|e| trace_key(e) != Some("timestamp")).or(field);
-            let (x_label, unit) = axis(x, &data.x_key, &axes.x_unit);
-            axes.x_unit = unit;
+            let x_label = axis(x, &data.x_key);
             axes.x_label = x_label.clone();
             axes.y_label = "Count".into();
             let series: Vec<_> = a
@@ -979,15 +972,13 @@ mod tests {
     }
 
     #[test]
-    fn field_names_and_units_preserve_authored_labels() {
-        assert_eq!(format::field("ac_voltage_rms_v", "V"), ("AC Voltage RMS".into(), "V".into()));
-        assert_eq!(format::field("dc_current_a", ""), ("DC Current".into(), "A".into()));
-        assert_eq!(format::field("phase_a", "V").0, "Phase A");
+    fn axes_read_the_authored_label_before_the_field_name() {
+        assert_eq!(axis(None, "ac_voltage_rms"), "AC Voltage RMS");
         let y = DataExpression {
             label: "ac at A".into(),
             ..Default::default()
         };
-        assert_eq!(axis(Some(&y), "", "V").0, "ac at A");
+        assert_eq!(axis(Some(&y), ""), "ac at A");
     }
 
     #[test]

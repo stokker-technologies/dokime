@@ -45,7 +45,7 @@ pub async fn generated_surface(client: &Client, context: &Context) -> Result<(),
     let _ = client.plugins().list().await?;
     let _ = context.copy(Source::default(), String::new()).await?;
     let _ = context.artifact("capture.bin", Vec::new(), "application/octet-stream").await?;
-    let _ = context.statistics(String::new(), String::new()).read().await?;
+    let _ = context.statistics(dokime::DataExpression::default()).read().await?;
     Ok(())
 }
 

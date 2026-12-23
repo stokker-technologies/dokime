@@ -20,7 +20,7 @@
 /// A grid chart's row, column and frame bindings with their entries and highlights.
 pub use crate::model::GridChart as Grid;
 pub use crate::model::{
-    AxisScale, BarArrangement, ColorScale, ContourRender, DocumentFilter, GridAxisEntry, GridHighlight, PlotStyle, Reduction,
+    AxisScale, BarArrangement, ColorScale, ContourRender, DocumentFilter, GridAxisEntry, GridHighlight, PlotStyle, RecordName, Reduction,
     ReferenceBand, ReferenceLine, TraceAxis, XyInterval,
 };
 
@@ -48,7 +48,7 @@ macro_rules! plot_kinds {
             /// The plot's title; left empty, the first trace names it.
             pub label: String,
             /// A stable identifier; left empty, it derives from the label.
-            pub id: String,
+            pub identifier: String,
             /// One sentence on what the plot shows, under its title.
             pub description: String,
             /// The plotted values, one trace each; an expression converts into a left-axis trace.
@@ -66,7 +66,7 @@ macro_rules! plot_kinds {
             fn default() -> Self {
                 Self {
                     label: String::new(),
-                    id: String::new(),
+                    identifier: String::new(),
                     description: String::new(),
                     y: Vec::new(),
                     unit: String::new(),
@@ -98,7 +98,7 @@ macro_rules! plot_kinds {
                 } else {
                     plot.label
                 };
-                let mut metadata = identified(label, plot.id);
+                let mut metadata = identified(label, plot.identifier);
                 metadata.description = plot.description;
                 message.metadata = Some(metadata);
                 message
@@ -139,7 +139,7 @@ macro_rules! plot_field {
         $message.histogram_bins = $value
     };
     ($message:ident, markers, $value:expr) => {
-        $message.marker_records = $value
+        $message.marker_records = $value.into_iter().map(|record| record.0).collect()
     };
     ($message:ident, style, $value:expr) => {
         $message.style = $value as i32
@@ -189,8 +189,8 @@ plot_kinds! {
         display_points: Option<u32>,
         reference_lines: Vec<ReferenceLine>,
         reference_bands: Vec<ReferenceBand>,
-        /// Record kinds drawn as markers along the time axis.
-        markers: Vec<String>,
+        /// Records drawn as markers along the time axis, as in `markers: vec![LoadPoint::record().into()]`.
+        markers: Vec<RecordName>,
     }
     FrequencySeries => FrequencySeries {
         style: PlotStyle,
@@ -265,7 +265,7 @@ plot_kinds! {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Section {
     pub label: String,
-    pub id: String,
+    pub identifier: String,
     pub cards: Vec<model::Card>,
     pub sections: Vec<Section>,
     pub repeat: Option<Repeat>,
@@ -284,7 +284,7 @@ pub struct Repeat {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Document {
     pub label: String,
-    pub id: String,
+    pub identifier: String,
     pub sections: Vec<Section>,
 }
 
@@ -318,7 +318,7 @@ pub struct Text {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Records {
     pub label: String,
-    pub id: String,
+    pub identifier: String,
     pub columns: Option<u32>,
     pub rows: Option<u32>,
 }
@@ -390,7 +390,7 @@ impl Section {
 impl From<Section> for model::Section {
     fn from(section: Section) -> Self {
         model::Section {
-            metadata: Some(identified(section.label, section.id)),
+            metadata: Some(identified(section.label, section.identifier)),
             cards: section.cards,
             sections: section.sections.into_iter().map(Into::into).collect(),
             repeat: section.repeat.map(|repeat| SectionRepeat {
@@ -412,7 +412,7 @@ impl Document {
 impl From<Document> for model::Document {
     fn from(document: Document) -> Self {
         model::Document {
-            metadata: Some(identified(document.label, document.id)),
+            metadata: Some(identified(document.label, document.identifier)),
             sections: document.sections.into_iter().map(Into::into).collect(),
         }
     }
@@ -464,7 +464,7 @@ impl Default for Records {
     fn default() -> Self {
         Self {
             label: "Records".into(),
-            id: String::new(),
+            identifier: String::new(),
             columns: None,
             rows: None,
         }
@@ -474,7 +474,7 @@ impl Default for Records {
 impl From<Records> for model::Card {
     fn from(records: Records) -> Self {
         model::Card {
-            metadata: Some(identified(records.label, records.id)),
+            metadata: Some(identified(records.label, records.identifier)),
             body: Some(card::Body::Evidence(EvidenceCard::Records as i32)),
             layout: placement(records.columns, records.rows),
             ..Default::default()
@@ -529,26 +529,32 @@ fn placement(columns: Option<u32>, rows: Option<u32>) -> Option<CardLayout> {
     })
 }
 
-fn identified(label: String, id: String) -> Metadata {
+fn identified(label: String, identifier: String) -> Metadata {
     let mut metadata = metadata::from_label(label);
-    if !id.is_empty() {
-        metadata.identifier = id;
+    if !identifier.is_empty() {
+        metadata.identifier = identifier;
     }
     metadata
 }
 
+/// The Title of a Plot That States None: Its First Trace's Label, or Its Field's Name as a Title.
 fn expression_label(value: &DataExpression) -> String {
     use crate::model::data_expression::Kind;
     if !value.label.is_empty() {
         return value.label.clone();
     }
     match value.kind.as_ref() {
-        Some(Kind::Stream(field) | Kind::Record(field)) => field.field.clone(),
-        Some(Kind::Transform(transform)) => transform.input.as_deref().map_or_else(|| "Value".into(), expression_label),
-        Some(Kind::Aggregate(aggregate)) => aggregate.input.as_deref().map_or_else(|| "Value".into(), expression_label),
-        Some(Kind::Arithmetic(arithmetic)) => arithmetic.left.as_deref().map_or_else(|| "Value".into(), expression_label),
-        _ => "Value".into(),
+        Some(Kind::Stream(field) | Kind::Record(field)) => title(&field.field),
+        _ => value.operands().next().map_or_else(|| "Value".into(), expression_label),
     }
+}
+
+fn title(identifier: &str) -> String {
+    let word = |word: &str| {
+        let mut characters = word.chars();
+        characters.next().map_or_else(String::new, |first| first.to_uppercase().chain(characters).collect())
+    };
+    identifier.split('_').map(word).collect::<Vec<_>>().join(" ")
 }
 
 /* === Tests === */

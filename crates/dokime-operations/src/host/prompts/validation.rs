@@ -25,14 +25,13 @@ use crate::{Error, Result};
 use dokime_protocol::model::AnswerOperator;
 use dokime_protocol::model::AnswerPredicate;
 use dokime_protocol::model::EvidenceCondition;
+use dokime_protocol::model::ExpressionSource;
 use dokime_protocol::model::Prompt;
-use dokime_protocol::model::RecordContracts;
 use dokime_protocol::model::StreamMatchOperator;
 use dokime_protocol::model::Value;
 use dokime_protocol::model::ValueType;
 use dokime_protocol::model::value::Kind as ValueKind;
 use dokime_storage::{ExecutionSnapshot, FrozenCatalog};
-use harmos_protocol::model::Declarations;
 
 /* === Constants === */
 
@@ -251,23 +250,13 @@ fn condition_met(condition: &EvidenceCondition, snapshot: &ExecutionSnapshot) ->
             false
         }
         Some(Kind::Record(record)) => {
-            use prost::Message;
             use prost_reflect::ReflectMessage;
-            let catalog = Declarations::decode(snapshot.execution.catalog.as_slice())?;
-            let pool = prost_reflect::DescriptorPool::from_file_descriptor_set(catalog.types.unwrap_or_default())
-                .map_err(|error| Error::Invalid(error.to_string()))?;
-            let mut message_type = record.kind.clone();
-            for section in &catalog.sections {
-                if section.r#type == "dokime.model.v1.RecordContracts" {
-                    for contract in RecordContracts::decode(section.payload.as_slice())?.records {
-                        if contract.metadata.as_ref().is_some_and(|metadata| metadata.identifier == record.kind) {
-                            message_type = contract.message;
-                        }
-                    }
-                }
-            }
-            let descriptor = pool
-                .get_message_by_name(&message_type)
+            let catalog = FrozenCatalog::decode(&snapshot.execution.catalog)?;
+            let descriptor = catalog
+                .pool
+                .as_ref()
+                .and_then(|pool| pool.as_ref().ok())
+                .and_then(|pool| pool.get_message_by_name(catalog.message(ExpressionSource::Record(&record.kind)).unwrap_or(&record.kind)))
                 .ok_or_else(|| Error::Invalid("Answer Prompt: Declare the Condition's Record Type".into()))?;
             let records = crate::host::projection::records(snapshot, std::slice::from_ref(&record.kind), None)?;
             let mut matched = false;

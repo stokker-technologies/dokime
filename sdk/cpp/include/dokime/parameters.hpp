@@ -12,8 +12,15 @@
 /* === Imports === */
 
 // Standard Library Imports
+#include <chrono>
+#include <cmath>
+#include <concepts>
 #include <cstdint>
+#include <functional>
+#include <limits>
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,7 +28,8 @@
 // Third Party Imports
 
 // Local Imports
-#include "dokime/messages.hpp"
+#include "dokime/rows.hpp"
+#include "dokime/values.hpp"
 
 /* === Macros === */
 
@@ -29,120 +37,288 @@
 
 /* === Types === */
 
-namespace dokime::authoring {
-
 /* === Classes === */
 
-// Each parameter is an aggregate with named fields that converts to the canonical message.
+namespace dokime::templates {
 namespace detail {
-inline dokime::Parameter parameter(const std::string &identifier, const std::string &label, ValueType kind, const std::string &unit,
-                                   std::optional<double> minimum, std::optional<double> maximum) {
-  dokime::Parameter result;
-  result.mutable_metadata()->set_identifier(identifier);
-  result.mutable_metadata()->set_label(label);
-  result.set_type(kind);
-  result.set_unit(unit);
-  if (minimum)
-    result.set_min(*minimum);
-  if (maximum)
-    result.set_max(*maximum);
-  return result;
+using Instant = std::chrono::sys_time<std::chrono::nanoseconds>;
+using Values = google::protobuf::Map<std::string, Value>;
+
+template <class V> constexpr ValueType value_type() {
+  if constexpr (std::is_same_v<V, bool>)
+    return VALUE_TYPE_BOOLEAN;
+  else if constexpr (std::is_same_v<V, double>)
+    return VALUE_TYPE_NUMBER;
+  else if constexpr (std::is_same_v<V, std::string>)
+    return VALUE_TYPE_TEXT;
+  else if constexpr (std::is_same_v<V, Instant>)
+    return VALUE_TYPE_DATETIME;
+  else if constexpr (std::is_same_v<V, File>)
+    return VALUE_TYPE_FILE;
+  else {
+    static_assert(
+        std::is_integral_v<V> && (sizeof(V) == 4 || sizeof(V) == 8),
+        "Declare Parameter: Give It the Type bool, a 32 or 64 Bit Integer, double, std::string, a sys_time in Nanoseconds or File, "
+        "One of These Made std::optional, or a std::vector of One");
+    return std::is_signed_v<V> ? VALUE_TYPE_INTEGER : VALUE_TYPE_UNSIGNED_INTEGER;
+  }
+}
+template <class V> Scalar scalar(const V &value) {
+  if constexpr (value_type<V>() == VALUE_TYPE_INTEGER)
+    return {static_cast<std::int64_t>(value)};
+  else if constexpr (value_type<V>() == VALUE_TYPE_UNSIGNED_INTEGER)
+    return {static_cast<std::uint64_t>(value)};
+  else
+    return {value};
 }
 } // namespace detail
 
-struct FileParameter {
-  std::string id;
-  std::string label;
-  std::optional<std::string> default_value{};
+/// What `Parameter::of` states besides the label; `V` is the member's type, or the element type of a list.
+template <class V> struct ParameterOptions {
+  std::optional<std::string> identifier{};
+  std::string description{};
+  std::string unit{};
+  /// Several values, one case each when no case states one, as in `.sweep = {12.0, 24.0}`.
+  std::vector<V> sweep{};
+  /// The only values a case may state.
+  std::vector<V> choices{};
+  std::optional<double> min{};
+  std::optional<double> max{};
+  /// The fewest and most items a list may hold.
+  std::optional<std::uint32_t> min_items{};
+  std::optional<std::uint32_t> max_items{};
+  /// The media types a file may have; empty accepts any.
   std::vector<std::string> media_types{};
-  bool required = true;
-  operator dokime::Parameter() const {
-    auto result = detail::parameter(id, label, VALUE_TYPE_FILE, {}, {}, {});
-    if (default_value)
-      result.mutable_expression()->mutable_literal()->mutable_file()->set_name(*default_value);
-    result.mutable_media_types()->Assign(media_types.begin(), media_types.end());
-    result.set_required(required);
+  /// Leaves the template without a default, so every case must state one.
+  bool required = false;
+};
+
+/// Declares one member of a parameters struct; the member's initializer is the default, and a `std::optional` one may stay empty.
+///
+///     struct SweepParameters {
+///       double nominal = 12.0;
+///       static std::vector<Parameter> definition() {
+///         return {Parameter::of<&SweepParameters::nominal>("Nominal", {.unit = "V", .sweep = {12.0, 24.0}})};
+///       }
+///     };
+class Parameter {
+public:
+  template <auto Member>
+  static Parameter of(std::string label,
+                      ParameterOptions<typename detail::MemberKind<decltype(detail::member_value(Member))>::Element> options = {}) {
+    using P = decltype(detail::member_class(Member));
+    using Kind = detail::MemberKind<decltype(detail::member_value(Member))>;
+    using V = typename Kind::Element;
+    Parameter result;
+    auto &wire = result.declaration_;
+    *wire.mutable_metadata() = metadata(build_identifier(detail::method_name<Member>(), std::move(options.identifier)), std::move(label));
+    wire.mutable_metadata()->set_description(std::move(options.description));
+    if (wire.metadata().label().find_first_not_of(" \t\r\n") == std::string::npos)
+      throw std::invalid_argument("Declare Parameter " + wire.metadata().identifier() + ": Give It a Label");
+    wire.set_type(Kind::list ? VALUE_TYPE_LIST : detail::value_type<V>());
+    if (Kind::list)
+      wire.set_element_type(detail::value_type<V>());
+    wire.set_unit(std::move(options.unit));
+    wire.set_required(!Kind::optional);
+    if (options.min)
+      wire.set_min(result.finite(*options.min));
+    if (options.max)
+      wire.set_max(result.finite(*options.max));
+    if (options.min_items)
+      wire.set_min_items(*options.min_items);
+    if (options.max_items)
+      wire.set_max_items(*options.max_items);
+    wire.mutable_media_types()->Assign(options.media_types.begin(), options.media_types.end());
+    if constexpr (Kind::list) {
+      if (!options.sweep.empty() || !options.choices.empty())
+        throw result.refuse("State sweep and choices on a Parameter That Is Not a List");
+    }
+    for (const auto &item : options.choices)
+      *wire.add_choices() = result.encode<V>(item);
+    for (const auto &item : options.sweep)
+      *wire.mutable_expression()->mutable_array()->add_values()->mutable_literal() = result.encode<V>(item);
+    if (!options.sweep.empty())
+      wire.mutable_expansion()->set_cartesian(true);
+    result.default_ = [swept = !options.sweep.empty(), required = options.required](const Parameter &self, const void *defaults,
+                                                                                    dokime::detail::payloads::Parameter &target) {
+      const auto &value = static_cast<const P *>(defaults)->*Member;
+      if (swept) {
+        // A Case Built From the Struct States Every Member, So One Left Alone Must Mean a Swept Value.
+        if (self.write<Kind>(value).SerializeAsString() != target.expression().array().values(0).literal().SerializeAsString())
+          throw self.refuse("Start Its Member at the First Value of sweep");
+      } else if (!required) {
+        if constexpr (std::is_same_v<V, File> && !Kind::list && !Kind::optional)
+          if (value.name().empty())
+            throw self.refuse("Start Its Member With File::shipped, or Make It required or std::optional");
+        if (const auto stated = self.write<Kind>(value); !stated.has_null())
+          *target.mutable_expression()->mutable_literal() = stated;
+      }
+    };
+    result.write_ = [](const Parameter &self, const void *parameters) -> std::optional<Value> {
+      const auto &value = static_cast<const P *>(parameters)->*Member;
+      if constexpr (std::is_same_v<V, File> && !Kind::list) {
+        const File *file = nullptr;
+        if constexpr (Kind::optional)
+          file = value ? &*value : nullptr;
+        else
+          file = &value;
+        // A File Still Under the Plugin's Assets Is Left to the Declared Default.
+        if (file && file->asset_)
+          return {};
+        if (file && file->name().empty())
+          throw std::invalid_argument("Create Cases: Supply the File " + self.label());
+      }
+      return self.write<Kind>(value);
+    };
+    result.read_ = [](const Parameter &self, void *parameters, const Value *value, bool execution) {
+      auto &target = static_cast<P *>(parameters)->*Member;
+      if (!value || value->has_null() || value->kind_case() == Value::KIND_NOT_SET) {
+        if constexpr (Kind::optional)
+          target.reset();
+        else
+          throw self.mistyped();
+      } else if constexpr (Kind::list) {
+        if (!value->has_list())
+          throw self.mistyped();
+        target.clear();
+        for (const auto &item : value->list().values())
+          target.push_back(self.decode<V>(item, execution));
+      } else
+        target = self.decode<V>(*value, execution);
+    };
+    return result;
+  }
+
+  const std::string &identifier() const {
+    return declaration_.metadata().identifier();
+  }
+  const std::string &label() const {
+    return declaration_.metadata().label();
+  }
+
+private:
+  template <class P> friend struct ParametersCodec;
+  Parameter() = default;
+
+  std::invalid_argument refuse(const std::string &action) const {
+    return std::invalid_argument("Declare Parameter " + label() + ": " + action);
+  }
+  std::invalid_argument mistyped() const {
+    return std::invalid_argument("Read Parameter " + identifier() + ": Supply a Value of Its Declared Type");
+  }
+  double finite(double value) const {
+    return std::isfinite(value) ? value : throw refuse("Supply Finite Numbers");
+  }
+  template <class V> Value encode(const V &value) const {
+    if constexpr (std::is_same_v<V, double>)
+      finite(value);
+    return dokime::detail::encode_scalar(detail::scalar<V>(value));
+  }
+  template <class Kind, class M> Value write(const M &value) const {
+    using V = typename Kind::Element;
+    if constexpr (Kind::list) {
+      Value result;
+      auto *list = result.mutable_list();
+      for (const V item : value)
+        *list->add_values() = encode<V>(item);
+      return result;
+    } else if constexpr (Kind::optional) {
+      if (value)
+        return encode<V>(*value);
+      Value result;
+      result.mutable_null();
+      return result;
+    } else
+      return encode<V>(value);
+  }
+  template <class V> V decode(const Value &value, bool execution) const {
+    if constexpr (std::is_same_v<V, File>) {
+      if (!value.has_file())
+        throw mistyped();
+      File file(value.file());
+      file.execution_ = execution;
+      return file;
+    } else {
+      const auto scalar = dokime::detail::decode_scalar(value);
+      if constexpr (std::is_integral_v<V> && !std::is_same_v<V, bool>) {
+        using Wide = std::conditional_t<std::is_signed_v<V>, std::int64_t, std::uint64_t>;
+        const auto *held = std::get_if<Wide>(&scalar.value);
+        if (!held || *held < static_cast<Wide>(std::numeric_limits<V>::min()) || *held > static_cast<Wide>(std::numeric_limits<V>::max()))
+          throw mistyped();
+        return static_cast<V>(*held);
+      } else {
+        const auto *held = std::get_if<V>(&scalar.value);
+        if (!held)
+          throw mistyped();
+        return *held;
+      }
+    }
+  }
+
+  dokime::detail::payloads::Parameter declaration_;
+  std::function<void(const Parameter &, const void *, dokime::detail::payloads::Parameter &)> default_;
+  std::optional<Value> (*write_)(const Parameter &, const void *) = nullptr;
+  void (*read_)(const Parameter &, void *, const Value *, bool) = nullptr;
+};
+
+/// What a template without parameters takes.
+struct NoParameters {
+  static std::vector<Parameter> definition() {
+    return {};
+  }
+};
+
+// Reads and Writes One Parameters Struct Through Its Declaration.
+template <class P> struct ParametersCodec {
+  static const std::vector<Parameter> &members() {
+    static const auto value = [] {
+      auto members = P::definition();
+      detail::list_every_member(detail::type_name<P>(), detail::count_members<P>(), members.size());
+      return members;
+    }();
+    return value;
+  }
+  static std::vector<dokime::detail::payloads::Parameter> declare() {
+    const P defaults{};
+    std::set<std::string> names;
+    std::vector<dokime::detail::payloads::Parameter> result;
+    for (const auto &member : members()) {
+      if (!names.insert(member.identifier()).second)
+        throw member.refuse("State Another Identifier; " + member.identifier() + " Is Already Used");
+      result.push_back(member.declaration_);
+      member.default_(member, &defaults, result.back());
+    }
+    return result;
+  }
+  static P read(const detail::Values &values, bool execution) {
+    P result{};
+    for (const auto &member : members()) {
+      const auto found = values.find(member.identifier());
+      member.read_(member, &result, found == values.end() ? nullptr : &found->second, execution);
+    }
+    return result;
+  }
+  static std::vector<std::pair<std::string, Value>> write(const P &parameters) {
+    std::vector<std::pair<std::string, Value>> result;
+    for (const auto &member : members())
+      if (auto value = member.write_(member, &parameters))
+        result.emplace_back(member.identifier(), std::move(*value));
     return result;
   }
 };
-struct Number {
-  std::string id;
-  std::string label;
-  std::string unit;
-  std::optional<double> default_value;
-  std::optional<double> min;
-  std::optional<double> max;
-  operator dokime::Parameter() const {
-    auto result = detail::parameter(id, label, VALUE_TYPE_NUMBER, unit, min, max);
-    if (default_value)
-      result.mutable_expression()->mutable_literal()->set_number(*default_value);
-    return result;
-  }
+
+namespace detail {
+template <class T>
+concept Parameterized = requires { &T::parameters; };
+template <class T> struct ParametersOf {
+  using Type = NoParameters;
 };
-struct Count {
-  std::string id;
-  std::string label;
-  std::string unit;
-  std::optional<std::uint64_t> default_value;
-  std::optional<double> min;
-  std::optional<double> max;
-  operator dokime::Parameter() const {
-    auto result = detail::parameter(id, label, VALUE_TYPE_UNSIGNED_INTEGER, unit, min, max);
-    if (default_value)
-      result.mutable_expression()->mutable_literal()->set_unsigned_integer(*default_value);
-    return result;
-  }
+template <Parameterized T> struct ParametersOf<T> {
+  using Type = decltype(T::parameters);
 };
-struct Flag {
-  std::string id;
-  std::string label;
-  std::optional<bool> default_value;
-  operator dokime::Parameter() const {
-    auto result = detail::parameter(id, label, VALUE_TYPE_BOOLEAN, {}, {}, {});
-    if (default_value)
-      result.mutable_expression()->mutable_literal()->set_boolean(*default_value);
-    return result;
-  }
-};
-// Expands Into One Case per Value.
-struct Sweep {
-  std::string id;
-  std::string label;
-  std::vector<double> values;
-  std::string unit;
-  operator dokime::Parameter() const {
-    auto result = detail::parameter(id, label, VALUE_TYPE_NUMBER, unit, {}, {});
-    auto *array = result.mutable_expression()->mutable_array();
-    for (double value : values)
-      array->add_values()->mutable_literal()->set_number(value);
-    result.mutable_expansion()->set_cartesian(true);
-    return result;
-  }
-};
-// One List of Numbers Given to a Single Case.
-struct Numbers {
-  std::string id;
-  std::string label;
-  std::vector<double> values;
-  std::string unit;
-  std::optional<std::uint32_t> min_items;
-  std::optional<std::uint32_t> max_items;
-  operator dokime::Parameter() const {
-    auto result = detail::parameter(id, label, VALUE_TYPE_LIST, unit, {}, {});
-    result.set_element_type(VALUE_TYPE_NUMBER);
-    auto *list = result.mutable_expression()->mutable_literal()->mutable_list();
-    for (double value : values)
-      list->add_values()->set_number(value);
-    if (min_items)
-      result.set_min_items(*min_items);
-    if (max_items)
-      result.set_max_items(*max_items);
-    return result;
-  }
-};
+} // namespace detail
+} // namespace dokime::templates
 
 /* === Templates === */
 
 /* === Public Declarations === */
-
-} // namespace dokime::authoring

@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn repeat_refuses_row_local_values_ordering_and_filters() {
-        let sampled = FieldReference::new("readings").field("value").at("status");
+        let sampled = FieldReference::new("readings").field("value").at("status", None);
         let interval = DataExpression {
             kind: Some(data_expression::Kind::Record(FieldReference::new("status"))),
             ..Default::default()

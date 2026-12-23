@@ -36,8 +36,8 @@ using std::vector;
 /* === Public Functions === */
 
 namespace dokime::templates {
-Artifact Context::artifact(const string &name, const vector<std::uint8_t> &data, const string &mime, optional<string> request_id) {
-  const auto identity = dokime::detail::mutation_identity(move(request_id));
+Artifact Context::artifact(const string &name, const vector<std::uint8_t> &data, const string &mime) {
+  const auto identity = dokime::detail::mutation_identity({});
   auto resources = host();
   dokime::detail::UploadOperations uploads{[&](const harmos::FileMetadata &metadata, const string &id) {
                                              HostFilesUploadsCreateOptions options;
@@ -106,23 +106,22 @@ Context::Context(harmos::plugin::Context &transport, TestCase test_case, string 
     });
 }
 
-void Context::log(string text, Severity severity, optional<string> request_id) {
+void Context::log(string text, Severity severity) {
   HostEvidenceLogsAppendOptions options;
-  options.request_id = dokime::detail::mutation_identity(move(request_id));
+  options.request_id = dokime::detail::mutation_identity({});
   host().evidence.logs.append(execution(), severity, text, transport_.now(), options);
 }
-void Context::progress(std::uint64_t completed, std::uint64_t total, string label, optional<string> request_id) {
+void Context::progress(std::uint64_t completed, std::uint64_t total, string label) {
   const auto current = host().executions.progress.get();
   ExecutionProgressValue value;
   value.set_completed(completed);
   value.set_total(total);
   value.set_label(move(label));
   HostExecutionsProgressSetOptions options;
-  options.request_id = dokime::detail::mutation_identity(move(request_id));
+  options.request_id = dokime::detail::mutation_identity({});
   host().executions.progress.set(value, current.revision(), options);
 }
-void Context::traceability(string identifier, Value value, string label, string source, string unit, string section,
-                           optional<string> request_id) {
+void Context::traceability(string identifier, Value value, string label, string source, string unit, string section) {
   HostEvidenceTraceabilityGetOptions options;
   options.entry = identifier;
   const auto current = host().evidence.traceability.get(options);
@@ -134,25 +133,32 @@ void Context::traceability(string identifier, Value value, string label, string 
   entry.set_unit(move(unit));
   entry.set_section(move(section));
   HostEvidenceTraceabilitySetOptions replacing;
-  replacing.request_id = dokime::detail::mutation_identity(move(request_id));
+  replacing.request_id = dokime::detail::mutation_identity({});
   host().evidence.traceability.set(entry, current.revision(), identifier, replacing);
 }
-void Context::document(model::Section part, string section, optional<string> request_id) {
+void Context::document(const documents::Section &part, string section) {
   HostDocumentsAppendPartsOptions options;
-  options.request_id = dokime::detail::mutation_identity(move(request_id));
-  options.subsection = move(part);
+  options.request_id = dokime::detail::mutation_identity({});
+  options.subsection = documents::detail::section(part);
+  plugin_->names.qualify(*options.subsection);
   host().documents.append_parts(execution(), section, move(options));
 }
-void Context::document(Card part, string section, optional<string> request_id) {
+void Context::document(const documents::Card &part, string section) {
   HostDocumentsAppendPartsOptions options;
-  options.request_id = dokime::detail::mutation_identity(move(request_id));
-  options.card = move(part);
+  options.request_id = dokime::detail::mutation_identity({});
+  options.card = part.message;
+  plugin_->names.qualify(*options.card);
   host().documents.append_parts(execution(), section, move(options));
+}
+Statistics Context::statistics_of(const documents::Expression &field, const string &step) {
+  if (!field.message.has_stream())
+    throw invalid_argument("Read Statistics: Pass a Stream's Field as Declared, Such as Rail::field(&Rail::voltage)");
+  const auto &stream = field.message.stream();
+  const auto known = plugin_->names.streams.find(stream.identifier());
+  const auto &identity = known == plugin_->names.streams.end() ? stream.identifier() : known->second;
+  return host().evidence.statistics(identity, {}, {}, {}, stream.field(), step).statistics();
 }
 string Context::resolve(const Declaration &declaration) const {
-  const auto record = plugin_->records.find(declaration.key);
-  if (record != plugin_->records.end())
-    return record->second;
   if (!bindings_)
     throw invalid_argument("Resolve Declaration: Call From a Template Operation");
   const auto found = bindings_->identifiers.find(declaration.key);

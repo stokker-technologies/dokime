@@ -41,7 +41,7 @@ mod signin;
 #[test]
 fn the_plugin_declares_its_settings_sign_in_and_shared_store() -> dokime::Result<()> {
     let plugin = plugin_fabric::plugin()?;
-    let settings = plugin.settings.iter().map(|setting| setting.name.as_str()).collect::<Vec<_>>();
+    let settings = plugin.settings.iter().map(|setting| setting.identifier.as_str()).collect::<Vec<_>>();
     assert_eq!(settings, ["store_url", "tables_url", "model_name", "tenant", "client_id", "authority", "fabric_api"]);
     assert!(plugin.secrets.iter().all(|secret| !secret.required), "a tester signs in or a lab machine saves its secret, not both");
     let store = plugin.store.as_ref().expect("the plugin offers a shared store");

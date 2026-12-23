@@ -29,8 +29,10 @@
 
 /* === Structs === */
 
-#[derive(dokime::Message)]
-struct Reading {
+#[derive(dokime::Stream)]
+#[dokime(label = "Temperature")]
+struct Temperature {
+    #[dokime(label = "Temperature", unit = "°C")]
     celsius: f64,
 }
 
@@ -46,11 +48,11 @@ struct Reading {
 
 fn main() -> dokime::Result<()> {
     use dokime::prelude::*;
-    let stream = Stream::<Reading>::new("consumer.temperature", "Temperature [°C]");
+    let temperature = Producer::new(Temperature::stream(), async |_, publisher| publisher.publish(Temperature { celsius: 21.5 }).await);
     Plugin {
-        id: "consumer".into(),
+        identifier: "consumer".into(),
         label: "Consumer".into(),
-        streams: vec![stream.into()],
+        streams: vec![temperature],
         ..Plugin::of::<()>("1.0.0")
     }
     .declarations()?;

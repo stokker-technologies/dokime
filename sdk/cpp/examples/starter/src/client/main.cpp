@@ -49,7 +49,7 @@ int main() {
   auto cycle = client.cycle("Capture " + to_string(started));
 
   // Initialize Test Cases
-  const auto cases = client.cases().materialize<ConfirmationTestTemplate>();
+  const auto cases = client.cases().create<ConfirmationTestTemplate>();
   for (const auto &test_case : cases) {
     // Initialize Test Execution
     auto execution = cycle.execution(test_case);

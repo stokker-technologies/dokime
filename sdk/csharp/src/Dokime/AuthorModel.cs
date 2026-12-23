@@ -52,8 +52,7 @@ public abstract class Plugin
   public virtual IReadOnlyList<Delegate> Operations => [];
   public virtual IReadOnlyList<Type> Settings => [];
   public virtual IReadOnlyList<Type> Resources => [];
-  public virtual IReadOnlyList<IRecord> Records => [];
-  public virtual IReadOnlyList<Dokime.Operations.SecretDeclaration> Secrets => [];
+  public virtual IReadOnlyList<Dokime.Operations.Secret> Secrets => [];
   public virtual IReadOnlyList<Lane> Lanes => [];
 
   internal Plugins.Plugin Adapter
@@ -72,8 +71,7 @@ public abstract class Plugin
         {
           if (!typeof(TestTemplate).IsAssignableFrom(template))
             throw new ArgumentException("Describe Suite: Declare TestTemplate Classes");
-          var factory = typeof(Template).GetMethod(nameof(Template.From))!.MakeGenericMethod(template);
-          templates.Add((Template)factory.Invoke(null, null)!);
+          templates.Add(new Template(template, Identifiers.Build("", suite.Identifier)));
         }
         suites.Add(new Plugins.SuiteBinding(new Metadata { Identifier = suite.Identifier, Label = suite.Label }, templates));
       }
@@ -83,7 +81,7 @@ public abstract class Plugin
       foreach (var setting in Settings)
         value.Setting(setting);
       foreach (var secret in Secrets)
-        value.Secret(secret.Identifier, secret.Label, secret.Required);
+        value.Secret(secret);
       foreach (var handler in Operations)
         Dokime.Operations.OperationRegistration.Register(value, handler, Lanes);
       adapter = value;
@@ -98,7 +96,7 @@ public abstract class Plugin
       Adapter.Suites.Select(suite => new SuiteDescription(suite.Metadata.Identifier, suite.Metadata.Label,
         suite.Templates.Select(template => new TemplateDescription(template.Definition.Metadata.Identifier,
           template.Definition.Metadata.Label, template.Steps.Select(declaration => template.Resolve(declaration)).ToArray(),
-          template.Criteria.Select(declaration => template.Resolve(declaration)).ToArray(), template.Records.Select(declaration => template.Resolve(declaration)).ToArray())).ToArray())).ToArray(),
+          template.Criteria.Select(declaration => template.Resolve(declaration)).ToArray(), template.Observers.SelectMany(observer => observer.Records).Concat(template.Records).Select(record => Adapter.Names.Records[record.Identifier]).Distinct().ToArray())).ToArray())).ToArray(),
       declarations.Operations.Select(operation => new OperationDescription(operation.Id, operation.Lane)).ToArray(),
       declarations.Lanes.Select(lane => new LaneDescription(lane.Name, lane.Serial,
         lane.CapacityCase == Harmos.LaneDeclaration.CapacityOneofCase.Concurrent ? lane.Concurrent : null, lane.Unbounded)).ToArray());

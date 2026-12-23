@@ -590,7 +590,7 @@ mod tests {
     use dokime_storage::{Execution, Sample};
     use dokime_test_support::credentials;
 
-    #[derive(dokime::Row)]
+    #[derive(dokime::Message)]
     #[dokime(package = "fixture.live")]
     struct Reading {
         value: u64,
@@ -643,7 +643,7 @@ mod tests {
 
     #[test]
     fn report_at_records_preserves_filtered_histograms() -> Result<(), Box<dyn Error>> {
-        use dokime::prelude::{Plugin, Record, Stream, Suite, Template};
+        use dokime::prelude::{Plugin, Producer, Record, Stream, Suite, Template};
         use dokime_operations::host::{documents, files};
         use dokime_protocol::documents::{Document, Histogram, Section, Trace};
         use dokime_protocol::host::{
@@ -651,17 +651,19 @@ mod tests {
             evidence::RecordsAppendRequest,
             plots::{PlotEnvelope, PlotHistogramSeries, PlotStatistics, SnapshotsListRequest, plot_analysis_result},
         };
-        use dokime_protocol::model::{DocumentFilter, FieldReference, FilterOperator, Value, value};
+        use dokime_protocol::model::{Suites, card};
 
-        #[derive(dokime::Row)]
-        #[dokime(package = "fixture.live")]
+        #[derive(dokime::Stream)]
+        #[dokime(package = "fixture.live", label = "Distance")]
         struct Distance {
+            #[dokime(label = "Distance", unit = "m")]
             meters: f64,
         }
 
         #[derive(dokime::Record)]
-        #[dokime(package = "fixture.events")]
+        #[dokime(package = "fixture.events", label = "Status")]
         struct Status {
+            #[dokime(label = "Event")]
             event: String,
         }
 
@@ -683,46 +685,50 @@ mod tests {
             settings.storage.flush_rows = NonZeroUsize::new(2).unwrap();
             let host = Host::open(root.path(), settings, operations).await?;
             let context = &host.assembly.as_ref().unwrap().context;
-            let sampled = FieldReference::new("fixture.distance").field("meters").at("fixture.status");
             let plots = ["connected", "disconnected"].map(|event| Histogram {
-                id: event.into(),
-                y: vec![Trace::from(sampled.clone())],
-                filters: vec![DocumentFilter {
-                    expression: Some(sampled.clone().detail("event")),
-                    operator: FilterOperator::Eq as i32,
-                    value: Some(Value {
-                        kind: Some(value::Kind::Text(event.into())),
-                    }),
-                }],
+                identifier: event.into(),
+                y: vec![Trace::from(Distance::meters().at(Status::record(), None))],
+                filters: vec![Status::event().eq(event)],
                 ..Default::default()
             });
             let document = Document {
                 sections: vec![Section {
-                    cards: plots.clone().map(Into::into).into(),
+                    cards: plots.map(Into::into).into(),
                     ..Section::new("Connections")
                 }],
                 ..Document::new("Report")
             };
             let template = Template {
-                id: "run".into(),
+                identifier: "run".into(),
                 label: "Run".into(),
+                records: vec![Status::record().into()],
                 execution_document: Some(document.into()),
                 ..Template::of::<()>()
             };
             let suite = Suite {
-                id: "fixture.test".into(),
+                identifier: "fixture.test".into(),
                 label: "Test".into(),
                 templates: vec![template],
                 ..Suite::of::<()>()
             };
             let catalog = Plugin {
-                id: "fixture".into(),
+                identifier: "fixture".into(),
                 suites: vec![suite],
-                streams: vec![Stream::<Distance>::new("distance", "Distance").into()],
-                records: vec![Record::<Status>::new("status", "Status").into()],
+                streams: vec![Producer::new(Distance::stream(), async |_, _| Ok(()))],
                 ..Plugin::of::<()>("1.0.0")
             }
             .declarations()?;
+            // Read the Plots Back as the Host Shows Them: Stored Stream and Record Names, Declared Labels.
+            let suites = catalog.sections.iter().find(|section| section.r#type == "dokime.model.v1.Suites").unwrap();
+            let suites = Suites::decode(suites.payload.as_slice())?.suites;
+            let document = suites[0].templates[0].execution_document.as_ref().unwrap();
+            let frozen = host.store.frozen_catalog(&catalog.encode_to_vec())?;
+            let plots = document.sections[0].cards.iter().map(|card| {
+                let Some(card::Body::Plot(plot)) = &card.body else { panic!("Expected a Plot") };
+                let mut plot = plot.clone();
+                frozen.describe(&mut plot);
+                plot
+            });
             host.store.create(&Execution {
                 catalog: catalog.encode_to_vec(),
                 ..test_execution()
@@ -764,7 +770,7 @@ mod tests {
                 execution_id: Some(id.into()),
                 ..Default::default()
             };
-            let requests = plots.into_iter().map(|plot| documents::plot::request(&plot.into(), scope.clone())).collect::<Result<_, _>>()?;
+            let requests = plots.map(|plot| documents::plot::request(&plot, scope.clone())).collect::<Result<_, _>>()?;
             let live = snapshots::list::handle(context, SnapshotsListRequest { requests, ..Default::default() }).await?;
             let expected = live.envelopes.iter().map(histogram).collect::<Vec<_>>();
             let [(connected, _), (disconnected, _)] = expected.as_slice() else { panic!("Expected Two Histograms") };

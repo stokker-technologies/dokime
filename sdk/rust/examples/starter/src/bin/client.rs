@@ -61,7 +61,7 @@ async fn main() -> Result<()> {
     let archive = format!("_output/{started}-{}.zip", cycle.identifier());
 
     // Initialize Test Cases
-    let cases = client.cases().materialize::<ConfirmationTestTemplate>().await?;
+    let cases = client.cases().create::<ConfirmationTestTemplate>([()]).await?;
     for case in cases {
         // Initialize Test Execution
         let execution = cycle.execution(&case).await?;

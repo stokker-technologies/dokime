@@ -181,38 +181,6 @@ Artifact publish_artifact(const shared_ptr<ClientState> &client, const ArtifactS
   const auto result = client->transport->content.artifacts.create(file, name, mime, options);
   return artifact_value(result.artifact());
 }
-std::chrono::sys_time<nanoseconds> instant(const google::protobuf::Timestamp &value) {
-  return std::chrono::sys_time<nanoseconds>(seconds(value.seconds()) + nanoseconds(value.nanos()));
-}
-Scalar decode_scalar(const Value &value) {
-  if (value.has_file())
-    return Scalar{File(value.file())};
-  if (value.has_null())
-    return {};
-  if (value.has_boolean())
-    return Scalar{value.boolean()};
-  if (value.has_integer())
-    return Scalar{value.integer()};
-  if (value.has_unsigned_integer())
-    return Scalar{value.unsigned_integer()};
-  if (value.has_number())
-    return Scalar{value.number()};
-  if (value.has_text())
-    return Scalar{value.text()};
-  if (value.has_data())
-    return Scalar{vector<std::uint8_t>(value.data().begin(), value.data().end())};
-  if (value.has_exact())
-    return Scalar{Scalar::Exact{value.exact().numerator(), value.exact().denominator(), value.exact().negative()}};
-  if (value.has_datetime())
-    return Scalar{instant(value.datetime())};
-  if (value.has_list()) {
-    vector<Scalar> values;
-    for (const auto &item : value.list().values())
-      values.push_back(decode_scalar(item));
-    return Scalar{move(values)};
-  }
-  throw runtime_error("Decode Scalar: Read a Supported Host Value");
-}
 shared_ptr<ExecutionState> ExecutionState::bind(shared_ptr<ClientState> client, client::ExecutionDetail detail,
                                                 shared_ptr<CycleState> cycle, shared_ptr<CaseState> test_case) {
   const auto &summary = detail.summary();
@@ -417,41 +385,64 @@ Case Cases::get(const string &identifier, const string &cycle) {
   return Case(make_shared<detail::CaseState>(detail::CaseState{client_, summary.case_id(), summary.metadata().label(), summary.suite_id(),
                                                                summary.template_id(), cycle, result.resolved_at()}));
 }
-vector<Case> Cases::materialize_type(std::type_index type, optional<string> plugin, optional<string> suite,
-                                     const std::map<string, vector<Scalar>> &parameters, optional<string> request_id) {
+vector<Case> Cases::create_type(std::type_index type, const vector<Values> &cases, CaseOptions options) {
   vector<detail::TemplateBinding> matches;
   if (const auto found = client_->bindings.find(type); found != client_->bindings.end())
     for (const auto &binding : found->second)
-      if ((!plugin || *plugin == binding.plugin) && (!suite || *suite == binding.suite))
+      if ((!options.plugin || *options.plugin == binding.plugin) && (!options.suite || *options.suite == binding.suite))
         matches.push_back(binding);
   if (matches.size() != 1)
-    throw invalid_argument("Materialize Cases: Register One Unambiguous Plugin and Suite Binding for This Template");
+    throw invalid_argument("Create Cases: Register One Unambiguous Plugin and Suite for This Template");
   const auto &binding = matches.front();
-  return materialize(binding.template_id, binding.plugin, binding.suite, parameters, move(request_id));
+  return send(binding.template_id, binding.plugin, binding.suite, cases, move(options.request_id));
 }
-vector<Case> Cases::materialize(const string &template_id, const string &plugin, const string &suite,
-                                const std::map<string, vector<Scalar>> &parameters, optional<string> request_id) {
+
+vector<Case> Cases::create(const string &template_id, const string &plugin, const string &suite,
+                           const vector<std::map<string, Scalar>> &cases, optional<string> request_id) {
+  vector<Values> stated;
+  for (const auto &value : cases) {
+    auto &item = stated.emplace_back();
+    for (const auto &[name, scalar] : value)
+      item.emplace_back(name, detail::encode_scalar(scalar));
+  }
+  return send(template_id, plugin, suite, stated, move(request_id));
+}
+
+vector<Case> Cases::send(const string &template_id, const string &plugin, const string &suite, const vector<Values> &cases,
+                         optional<string> request_id) {
   if (template_id.empty() || plugin.empty() || suite.empty())
-    throw invalid_argument("Materialize Cases: Supply Explicit Plugin, Suite and Template Identities");
+    throw invalid_argument("Create Cases: Supply Explicit Plugin, Suite and Template Identities");
+  if (cases.empty())
+    throw invalid_argument("Create Cases: Pass at Least One Parameters Value, or None for the Template's Defaults");
   client::SelectionPlan plan;
-  auto *selection = plan.add_selections();
-  selection->set_suite_id(suite);
-  selection->set_template_id(template_id);
-  for (const auto &[name, values] : parameters) {
-    auto *parameter = selection->add_parameters();
-    parameter->set_key(name);
-    for (const auto &value : values)
-      *parameter->mutable_value()->add_values() = detail::encode_scalar(value);
+  for (const auto &stated : cases) {
+    auto *selection = plan.add_selections();
+    selection->set_suite_id(suite);
+    selection->set_template_id(template_id);
+    for (const auto &[name, value] : stated) {
+      auto *parameter = selection->add_parameters();
+      parameter->set_key(name);
+      *parameter->mutable_value()->add_values() = value;
+    }
   }
   client::CasesCreateOptions options;
   options.request_id = detail::mutation_identity(move(request_id));
   options.context = client_->context();
   const auto result = client_->transport->cases.create(plan, false, options);
-  vector<Case> cases;
+  vector<Case> created;
   for (const auto &value : result.cases())
-    cases.push_back(Case(make_shared<detail::CaseState>(
+    created.push_back(Case(make_shared<detail::CaseState>(
         detail::CaseState{client_, value.case_id(), value.metadata().label(), value.suite_id(), value.template_id(), {}, {}})));
-  return cases;
+  return created;
+}
+
+string Execution::stored(const EvidenceName &name) const {
+  const auto prefix = state_->detail.origin().plugin_run().plugin() + ".";
+  if (!name.declared || name.identifier.starts_with(prefix))
+    return name.identifier;
+  if (prefix == ".")
+    throw invalid_argument("Read Evidence: State the Stored Identifier of " + name.identifier + "; No Plugin Ran This Execution");
+  return prefix + name.identifier;
 }
 Case::Case(shared_ptr<detail::CaseState> state) : state_(move(state)) {}
 const string &Case::identifier() const {

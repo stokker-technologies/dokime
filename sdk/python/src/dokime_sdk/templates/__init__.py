@@ -18,7 +18,11 @@
 # Local Imports
 from harmos import plugin
 
-from .. import _authoring, _evidence, _messages, _parameters, _values
+from .. import _authoring, _evidence, _expressions, _parameters, _rows, _values
+
+# Type Checkers Recognize a Field Specifier by Import, Not by Assignment, and Then Report a Missing Value.
+from .._parameters import Parameter as Parameter
+from .._rows import Field as Field
 from . import _captures, _context, _documents, _observers, _plots
 
 # Type Checking Imports
@@ -29,8 +33,8 @@ from . import _captures, _context, _documents, _observers, _plots
 Window = plugin.Window
 Materialization = _authoring.Materialization
 PromptDeclaration = _authoring.PromptDeclaration
-Record = _authoring.Record
-Stream = _authoring.Stream
+Record = _rows.Record
+Stream = _rows.Stream
 TestTemplate = _authoring.TestTemplate
 criterion = _authoring.criterion
 materialize = _authoring.materialize
@@ -38,9 +42,6 @@ Observer = _authoring.Observer
 prompt = _authoring.prompt
 step = _authoring.step
 stream = _authoring.stream
-Card = _messages.Card
-DataExpression = _messages.DataExpression
-Prompt = _messages.Prompt
 Capture = _captures.Capture
 CapturedArtifact = _captures.CapturedArtifact
 CaptureGap = _captures.CaptureGap
@@ -69,15 +70,14 @@ Text = _documents.Text
 Tile = _documents.Tile
 Traceability = _documents.Traceability
 File = _values.File
-Parameter = _parameters.Parameter
 Parameters = _parameters.Parameters
-Aggregate = _plots.Aggregate
+UInt64 = _parameters.UInt64
+Aggregate = _expressions.Aggregate
 AxisScale = _plots.AxisScale
 BarArrangement = _plots.BarArrangement
 ColorScale = _plots.ColorScale
 ContourRender = _plots.ContourRender
-Expression = _plots.Expression
-FilterOperator = _plots.FilterOperator
+Expression = _expressions.Expression
 Plot = _plots.Plot
 PlotStyle = _plots.PlotStyle
 Reduction = _plots.Reduction
@@ -87,7 +87,7 @@ XyInterval = _plots.XyInterval
 Bar = _plots.Bar
 BoxPlot = _plots.BoxPlot
 Contour = _plots.Contour
-Filter = _plots.Filter
+Filter = _expressions.Filter
 GridAxisEntry = _plots.GridAxisEntry
 GridHighlight = _plots.GridHighlight
 ReferenceBand = _plots.ReferenceBand
@@ -101,7 +101,7 @@ Pie = _plots.Pie
 TimeSeries = _plots.TimeSeries
 Trajectory = _plots.Trajectory
 Xy = _plots.Xy
-field = _plots.field
+field = _expressions.field
 
 # === Constants === #
 

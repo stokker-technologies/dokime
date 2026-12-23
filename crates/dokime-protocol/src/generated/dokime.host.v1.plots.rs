@@ -305,6 +305,10 @@ pub struct PlotPayload {
     pub bucket_window: ::core::option::Option<PlotWindow>,
     #[prost(double, repeated, tag = "19")]
     pub replaced_buckets: ::prost::alloc::vec::Vec<f64>,
+    #[prost(string, tag = "20")]
+    pub x_unit: ::prost::alloc::string::String,
+    #[prost(string, tag = "21")]
+    pub z_unit: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -341,6 +345,8 @@ pub struct PlotSeries {
     pub downsampled: bool,
     #[prost(message, optional, tag = "6")]
     pub format: ::core::option::Option<super::ValueFormat>,
+    #[prost(string, tag = "7")]
+    pub color_unit: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

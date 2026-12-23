@@ -28,29 +28,26 @@ from urllib.request import url2pathname
 # Third Party Imports
 import harmos
 import harmos.plugin
-from google.protobuf.duration_pb2 import Duration
 from google.protobuf.message import Message
 from harmos import VISIBILITY_PROTECTED, Declarations
+from harmos._columns import columns_type
 from harmos.plugin import Catalog, Lane, Publisher, Window, observer, operation, publisher, window_observer
 
 # Local Imports
 import dokime_sdk.operations
 from dokime_sdk._generated.proto.model.v1.prompts_pb2 import PromptDefinitions
-from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContract, RecordContracts
+from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContract, RecordContracts, StreamContract, StreamContracts
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import Suites
 
 from . import _inputs, _logs
 from ._authoring import (
     Materialization,
     Observer,
-    Record,
-    Stream,
     Suite,
     TraceabilityEntry,
     _Template,
     bind_suite,
-    build_identifier,
-    build_label,
+    suite_templates,
 )
 from ._configuration import load
 from ._connection import connect
@@ -69,10 +66,11 @@ from ._generated.proto.plugin.v1.executions_pb2 import (
 from ._generated.proto.plugin.v1.steps_pb2 import StepsExecuteRequest, StepsExecuteResponse
 from ._generated.proto.plugin.v1.test_cases_pb2 import TestCasesMaterializeRequest, TestCasesMaterializeResponse
 from ._generated.proto.plugin.v1.traceability_pb2 import TraceabilityReadRequest, TraceabilityReadResponse
-from ._payloads import message_type, pack
-from ._values import Scalar, decode, encode
+from ._names import build_identifier, build_label
+from ._rows import Record, Stream
+from ._values import Scalar, decode, duration, encode, seconds
 from .templates._context import Context
-from .templates._observers import BinaryObserver, LogMatch, TextObserver, _Follower
+from .templates._observers import BinaryObserver, _Follower
 
 # Type Checking Imports
 
@@ -88,7 +86,7 @@ from .templates._observers import BinaryObserver, LogMatch, TextObserver, _Follo
 
 @dataclass
 class _Session:
-    instance: object
+    instance: Any
     case: Materialization
     origin: bytes
 
@@ -102,8 +100,8 @@ class Plugin:
     version: ClassVar[str | None] = None
     suites: ClassVar[Sequence[type[Suite]]] = ()
     lanes: ClassVar[Sequence[Lane]] = ()
-    observers: ClassVar[Sequence[type[Observer[Any]]]] = ()
-    records: ClassVar[Sequence[Record[Any]]] = ()
+    observers: ClassVar[Sequence[type[Observer]]] = ()
+    """Observers No Template Lists; Those a Template Lists Come With It, as Do Its Records."""
     operations: ClassVar[Sequence[Callable[..., object]]] = ()
     settings: ClassVar[Sequence[type[dokime_sdk.operations.Settings]]] = ()
     secrets: ClassVar[Sequence[dokime_sdk.operations.Secret]] = ()
@@ -117,42 +115,32 @@ class Plugin:
         if not self._label.strip():
             raise ValueError(f"Declare Plugin {self.identifier}: Give It a Label")
         self._version = self.version if self.version is not None else _distribution_version(type(self))
-        # Templates Declare the Observers and Records They Use; the Plugin Lists Only Those No Template Uses.
-        templates = [template for suite in self.suites for template in getattr(suite, "templates", ())]
-        selected = (item for template in templates for item in getattr(template, "streams", ()))
-        self._observers = _unique((*self.observers, *(item for item in selected if isinstance(item, type) and issubclass(item, Observer))))
-        records = _unique((*self.records, *(item for template in templates for item in getattr(template, "records", ()))))
-        # Each Text Observer Writes Its Hits to a `<observer>.match` Record the Plugin Declares for It.
-        self._matches = {
-            declaration: Record(
-                LogMatch,
-                label=f"{declaration.label or build_label(declaration.__name__)} Match",
-                identifier=f"{build_identifier(declaration.__name__, declaration.identifier, prefix=self.identifier, class_name=True)}.match",
-            )
-            for declaration in self._observers
-            if isinstance(declaration, type) and issubclass(declaration, TextObserver)
-        }
+        suites = tuple((suite, suite_templates(suite)) for suite in self.suites)
+        drafts = [template for _, templates in suites for template in templates]
+        # Templates Declare the Observers and Records They Use; the Plugin Lists Only Observers No Template Uses.
+        self._observers = tuple(dict.fromkeys((*self.observers, *(item for template in drafts for item in template.observers))))
         self._retired_follows: list[int] = []
-        self._plugin_records = (*records, *self._matches.values())
-        self._record_identities: dict[int, str] = {}
-        record_names: dict[str, str] = {}
-        for record in self._plugin_records:
-            if not isinstance(record, Record):
-                raise ValueError("Declare Plugin Record: Supply a Record")
-            identity = build_identifier(record.identifier, record.identifier, prefix=self.identifier)
-            if identity in self._record_identities.values():
-                raise ValueError("Declare Plugin Records: Give Every Record a Unique Identifier")
-            self._record_identities[id(record)] = identity
-            record_names[record.identifier] = identity
-        self._suites = tuple(bind_suite(item, self.identifier, record_names) for item in tuple(self.suites))
-        for suite in self._suites:
-            for template in suite.templates:
-                template._identifiers.update(self._record_identities)
-                template._matches = self._matches
-        self._operations = tuple(self.operations)
         plugin_methods: dict[str, object] = {}
         for cls in reversed(type(self).__mro__):
             plugin_methods.update(vars(cls))
+        producers = {name: vars(method)["__dokime_stream__"] for name, method in plugin_methods.items() if _produces(method)}
+        self._streams: dict[type[Stream], str] = {}
+        for declaration in (*producers.values(), *(self._observed(item) for item in self._observers)):
+            if declaration in self._streams:
+                raise ValueError(f"Declare Stream {declaration.__name__}: Write It From One Observer or @stream Method")
+            self._streams[declaration] = build_identifier("", declaration.identifier, prefix=self.identifier)
+        written = [record for template in drafts for record in template.declared()[1]]
+        written += [record for item in self._observers for record in item.records]
+        self._records = {record: build_identifier("", record.identifier, prefix=self.identifier) for record in dict.fromkeys(written)}
+        for kind, identities in (("Stream", self._streams), ("Record", self._records)):
+            owners: dict[str, type] = {}
+            for declaration, identity in identities.items():
+                if owners.setdefault(identity, declaration) is not declaration:
+                    raise ValueError(
+                        f"Declare {kind} {declaration.__name__}: {owners[identity].__name__} Already Uses {identity}; State Another identifier"
+                    )
+        self._suites = tuple(bind_suite(suite, templates, self.identifier, self._streams, self._records) for suite, templates in suites)
+        self._operations = tuple(self.operations)
         self._secrets = tuple(self.secrets)
         self._resources = tuple(self.resources)
         for resource in self._resources:
@@ -175,7 +163,6 @@ class Plugin:
         for name, identifiers in (
             ("suite", [item.identifier for item in self._suites]),
             ("template", [item.identifier for item in templates]),
-            ("record", list(self._record_identities.values())),
             ("secret", [item.identifier for item in self._secrets]),
         ):
             if any(not item for item in identifiers) or len(identifiers) != len(set(identifiers)):
@@ -202,41 +189,11 @@ class Plugin:
                     methods[f"{kind}_{index}_{position}"] = self._execution(
                         template, kind, definition.handler, definition.policy, definition.replay_safe
                     )
-        self._streams: dict[int, str] = {}
         requires = tuple(host_requirement(item) for item in HostOperation)
-        for index, (name, method) in enumerate(plugin_methods.items()):
-            declaration = getattr(method, "__dokime_stream__", None)
-            if not isinstance(declaration, Stream):
-                continue
-            if not isinstance(method, FunctionType):
-                raise TypeError("Declare Plugin Stream: Decorate a Plain Method")
-            identity = build_identifier(name, declaration.identifier, prefix=self.identifier)
-            if identity in self._streams.values():
-                raise ValueError("Build Plugin: Give Every Plugin Stream a Unique Identifier")
-            self._streams[id(method)] = identity
-            self._streams[id(declaration)] = identity
-            methods[f"plugin_stream_{index}"] = self._stream(name, method)
+        for index, (name, declaration) in enumerate(producers.items()):
+            methods[f"plugin_stream_{index}"] = self._stream(name, declaration)
         for index, declaration in enumerate(self._observers):
-            if not isinstance(declaration, type) or not issubclass(declaration, Observer):
-                raise TypeError("Declare Observers: Supply Observer Classes")
-            if issubclass(declaration, _Follower) and (
-                declaration.columns is not None or not isinstance(getattr(declaration, "source", None), harmos.Source)
-            ):
-                raise TypeError("Declare Observers: Give Each Text or Binary Observer a source and No columns")
-            # Bytes From Several Files Cannot Be Joined Meaningfully; Newest Keeps One File per Include.
-            if issubclass(declaration, BinaryObserver) and not _one_file(declaration.source):
-                raise ValueError(
-                    "Declare Observers: Give Each Binary Observer One File, a Path Without Includes or .newest() of One Include"
-                )
-            identity = build_identifier(declaration.__name__, declaration.identifier, prefix=self.identifier, class_name=True)
-            if identity in self._streams.values():
-                raise ValueError("Declare Observers: Give Each Stream a Unique Identifier")
-            self._streams[id(declaration)] = identity
-            methods[f"observer_{index}"] = self._observer(declaration, identity)
-        for template in templates:
-            for declaration in template.streams:
-                if isinstance(declaration, type):
-                    template._identifiers[id(declaration)] = self._streams[id(declaration)]
+            methods[f"observer_{index}"] = self._observer(declaration)
         methods["initialize"] = self._lifecycle("initialize")
         methods["finalize"] = self._lifecycle("finalize")
         metadata = Metadata(
@@ -250,16 +207,26 @@ class Plugin:
         if self._suites:
             contributions.append(Suites(suites=[item.definition() for item in self._suites]))
             _inputs.register(self.identifier, self._suites, methods, contributions)
-        if self._plugin_records:
+        if self._records:
             contributions.append(
                 RecordContracts(
                     records=[
                         RecordContract(
-                            metadata={"identifier": self._record_identities[id(item)], "label": item.label or item.identifier},
-                            message=message_type(item.row).DESCRIPTOR.full_name,
+                            metadata={"identifier": identity, "label": record.label},
+                            message=record._message().DESCRIPTOR.full_name,
+                            fields=record._contracts(),
                         )
-                        for item in self._plugin_records
+                        for record, identity in self._records.items()
                     ],
+                )
+            )
+        if self._streams:
+            contributions.append(
+                StreamContracts(
+                    streams=[
+                        StreamContract(identifier=identity, fields=declaration._contracts())
+                        for declaration, identity in self._streams.items()
+                    ]
                 )
             )
         prompts = [value for template in templates for value in template._prompts.values()]
@@ -277,7 +244,7 @@ class Plugin:
             requires=requires,
             sections=contributions,
             settings=[field._definition(name) for item in self._settings for name, field in item._fields().items()],
-            messages=[message_type(record.row) for record in self._plugin_records],
+            messages=[record._message() for record in self._records],
         )
         self._plugin = harmos.plugin.Plugin(
             id=self.identifier,
@@ -422,11 +389,12 @@ class Plugin:
                 context = Context(
                     transport,
                     self,
-                    {name: decode(value) for name, value in request.test_case.parameters.items()},
                     template,
                     termination=request.termination if isinstance(request, ExecutionsCleanupRequest) else None,
                 )
-                await context._prepare_inputs()
+                if template.parameters is not None:
+                    values = {name: decode(value) for name, value in request.test_case.parameters.items()}
+                    session.instance.parameters = template.parameters._holding(await context._download(values))
                 function = handler or template._methods.get(kind)
                 arguments: dict[str, object] = {}
                 if kind in ("step", "criterion"):
@@ -454,11 +422,33 @@ class Plugin:
             replay_safe=replay_safe,
         )(execute)
 
-    def _observer(self, declaration: type[Observer[Any]], identity: str) -> Callable[..., Awaitable[Message]]:
-        interval_ms = declaration.interval_ms
-        if not math.isfinite(interval_ms) or interval_ms <= 0:
-            raise ValueError("Declare Observer: Supply a Positive Interval")
-        instance: Observer[Any] | None = None
+    def _observed(self, declaration: type[Observer]) -> type[Stream]:
+        """The One Stream an Observer Writes, Once Its Declaration Is Complete."""
+        if not isinstance(declaration, type) or not issubclass(declaration, Observer):
+            raise TypeError("Declare Observers: List Observer Classes in observers")
+        where = f"Declare Observer {declaration.__name__}"
+        if any(not (isinstance(item, type) and issubclass(item, Record)) for item in declaration.records):
+            raise TypeError(f"{where}: List Record Classes in records")
+        if len(declaration.streams) != 1:
+            raise ValueError(f"{where}: List the One Stream It Writes, as in streams = (Rail,)")
+        if issubclass(declaration, _Follower):
+            if not isinstance(getattr(declaration, "source", None), harmos.Source):
+                raise TypeError(f"{where}: Give It a source")
+            # Bytes From Several Files Cannot Be Joined Meaningfully; Newest Keeps One File per Include.
+            if issubclass(declaration, BinaryObserver) and not _one_file(declaration.source):
+                raise ValueError(f"{where}: Give It One File, a Path Without Includes or .newest() of One Include")
+        (stream,) = declaration.streams
+        if not (isinstance(stream, type) and issubclass(stream, Stream)):
+            raise TypeError(f"{where}: List Stream Classes in streams")
+        return stream
+
+    def _observer(self, declaration: type[Observer]) -> Callable[..., Awaitable[Message]]:
+        (stream,) = declaration.streams
+        identity = self._streams[stream]
+        interval = declaration.interval
+        if not math.isfinite(seconds(interval)) or seconds(interval) <= 0:
+            raise ValueError(f"Declare Observer {declaration.__name__}: Supply a Positive interval, in Seconds or a timedelta")
+        instance: Observer | None = None
 
         async def start(transport: harmos.plugin.Context) -> None:
             nonlocal instance
@@ -475,53 +465,41 @@ class Plugin:
                 raise ValueError("Sample Observer: Start Sampling Before Requesting a Window")
             context = dokime_sdk.operations.Context(transport, self)
             result = await _logs.run(context, instance._sample, context, *arguments)
-            return pack(declaration.columns or declaration.row, cast(Any, result))
+            if arguments:
+                return stream._columns(identity, result, arguments[0].count)
+            if type(result) is not stream:
+                raise TypeError(f"Sample {declaration.__name__}: Return One {stream._instead_of(result)}")
+            return result._encode()
 
-        nanoseconds = round(interval_ms * 1_000_000)
-        duration = Duration(seconds=nanoseconds // 1_000_000_000, nanos=nanoseconds % 1_000_000_000)
-        if declaration.columns is not None:
-            if not issubclass(declaration.columns, Message):
-                raise TypeError(f"Declare Window Observer {identity}: Supply columns as a Protobuf Message; Models Declare Only Rows")
-            return window_observer(
-                identity,
-                columns=declaration.columns,
-                row=message_type(declaration.row),
-                interval=duration,
-                interval_setting=declaration.interval_setting,
-                window_setting=declaration.window_setting,
-                description=declaration.label or build_label(declaration.__name__),
-                on_start=start,
-                on_stop=stop,
-                strict=declaration.strict,
-            )(sample)
-        return observer(
-            identity,
-            row=message_type(declaration.row),
-            interval=duration,
-            interval_setting=declaration.interval_setting,
-            window_setting=declaration.window_setting,
-            description=declaration.label or build_label(declaration.__name__),
-            on_start=start,
-            on_stop=stop,
-            strict=declaration.strict,
-        )(sample)
+        options: dict[str, Any] = {
+            "row": stream._message(),
+            "interval": duration(interval),
+            "interval_setting": declaration.interval_setting,
+            "window_setting": declaration.window_setting,
+            "description": stream.label,
+            "on_start": start,
+            "on_stop": stop,
+            "strict": declaration.strict,
+        }
+        if declaration._windowed():
+            return window_observer(identity, columns=columns_type(stream._message(), identity), **options)(sample)
+        return observer(identity, **options)(sample)
 
-    def _stream(self, name: str, method: FunctionType) -> Callable[..., Awaitable[None]]:
-        definition = cast(Stream, vars(method)["__dokime_stream__"])
-        identity = self._streams[id(method)]
+    def _stream(self, name: str, declaration: type[Stream]) -> Callable[..., Awaitable[None]]:
 
         async def publish(adapter: object, transport: harmos.plugin.Context, publisher: Publisher) -> None:
             context = dokime_sdk.operations.Context(transport, self)
 
             async def produce() -> None:
                 async for result in getattr(self, name)(context):
-                    row = pack(definition.row, result)
+                    if type(result) is not declaration:
+                        raise TypeError(f"Produce Stream {name}: Yield {declaration._instead_of(result)}")
                     await _logs.flush()
-                    await publisher.publish(row)
+                    await publisher.publish(result._encode())
 
             await _logs.run(context, produce)
 
-        return publisher(identity, row=message_type(definition.row), description=definition.label)(publish)
+        return publisher(self._streams[declaration], row=declaration._message(), description=declaration.label)(publish)
 
     def _lifecycle(self, name: str) -> Callable[..., Awaitable[None]]:
         async def invoke(adapter: object, transport: harmos.plugin.Context) -> None:
@@ -587,9 +565,9 @@ class Plugin:
 # === Private Functions === #
 
 
-def _unique[T](items: Sequence[T]) -> tuple[T, ...]:
-    """Keep the First of Each Declaration Several Templates Share, by Identity."""
-    return tuple({id(item): item for item in items}.values())
+def _produces(member: object) -> bool:
+    """Whether a Plugin Member Is a Method `@stream` Decorated."""
+    return isinstance(member, FunctionType) and hasattr(member, "__dokime_stream__")
 
 
 def _build(template: _Template, parameters: Mapping[str, Value]) -> Materialization:

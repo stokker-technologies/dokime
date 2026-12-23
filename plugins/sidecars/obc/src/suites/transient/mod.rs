@@ -46,7 +46,7 @@ pub const SUITE: &str = "obc.transient";
 
 pub fn suite() -> Suite {
     Suite {
-        id: SUITE.into(),
+        identifier: SUITE.into(),
         label: "OBC / Transient".into(),
         templates: vec![startup::template(), overcurrent::template(), overvoltage::template()],
         ..Suite::of::<()>()

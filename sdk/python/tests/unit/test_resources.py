@@ -34,21 +34,23 @@ from dokime_sdk.operations import Context, OperationError, Resource, Secret
 
 class ResourceTests(IsolatedAsyncioTestCase):
     async def test_secret_identifiers_return_text_and_name_the_recovery_action(self) -> None:
+        token = Secret("Remote API Token", identifier="api_token")
+
         class ConnectionPlugin(Plugin):
             version = "1.0.0"
-            secrets = (Secret("api_token", "Remote API Token"),)
+            secrets = (token,)
 
         owner = ConnectionPlugin()
         transport = plugin.Context(Request(attempt=1), owner.identifier, {})
         transport._call = AsyncMock(return_value=SecretsGetResponse(secret=b"token"))
         context = Context(transport, owner)
-        self.assertEqual(await context.secret("api_token"), "token")
+        self.assertEqual(await context.secret(token), "token")
         transport._call.assert_awaited_once()
 
         for response in (b"", b"\xff"):
             transport._call.return_value = SecretsGetResponse(secret=response)
             with self.assertRaises(OperationError) as raised:
-                await context.secret("api_token")
+                await context.secret(token)
             self.assertEqual(raised.exception.value.classification, CLASSIFICATION_REFUSED)
             self.assertIn("Remote API Token", raised.exception.value.action)
             self.assertIn("then Retry", raised.exception.value.action)
@@ -56,23 +58,23 @@ class ResourceTests(IsolatedAsyncioTestCase):
         missing = Failure(code="NOT_FOUND", classification=harmos.CLASSIFICATION_REFUSED)
         transport._call.side_effect = harmos.OperationError(Failure(cause=missing))
         with self.assertRaises(OperationError) as raised:
-            await context.secret("api_token")
+            await context.secret(token)
         self.assertEqual(raised.exception.value.action, "Store the Remote API Token secret for this plugin, then Retry")
 
         failure = Failure(code="denied", classification=harmos.CLASSIFICATION_REFUSED, action="Request Access")
         transport._call.side_effect = harmos.OperationError(failure)
         with self.assertRaises(harmos.OperationError) as raised_host:
-            await context.secret("api_token")
+            await context.secret(token)
         self.assertEqual(raised_host.exception.value, failure)
         with self.assertRaises(ValueError):
-            await context.secret("foreign")
+            await context.secret(Secret("Foreign", identifier="foreign"))
 
     def test_secret_defaults_project_into_the_declaration(self) -> None:
-        declared = Secret("example.ftp_password", "FTP Password", default="factory-password")._definition()
+        declared = Secret("FTP Password", identifier="example.ftp_password", default="factory-password")._definition()
         self.assertEqual(declared.default, "factory-password")
-        self.assertFalse(Secret("example.ftp_user", "FTP User")._definition().HasField("default"))
+        self.assertFalse(Secret("FTP User", identifier="example.ftp_user")._definition().HasField("default"))
         with self.assertRaisesRegex(ValueError, "Nonempty Default"):
-            Secret("example.ftp_password", "FTP Password", default="")
+            Secret("FTP Password", identifier="example.ftp_password", default="")
 
     async def test_typed_resources_open_once_and_reopen_after_reactivation(self) -> None:
         entered, release = asyncio.Event(), asyncio.Event()

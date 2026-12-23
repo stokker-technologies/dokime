@@ -20,6 +20,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, cast
 from unittest.mock import patch
 from uuid import UUID
 from zipfile import ZipFile
@@ -339,23 +340,22 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         )
         await self.client.cycle(label="Capture", request_id="cycle-id")
         self.assertEqual(self.trace[-2], self.trace[-1])
-        cases = await self.client.cases.materialize(
+        cases = await self.client.cases.create(
             "suite.template",
-            plugin="plugin",
+            [{"count": 2**64 - 1, "input": File.uploaded("data.csv", FileReference(length=42))}, {"count": 1}],
             suite="suite",
-            parameters={"count": [2**64 - 1], "input": [File.uploaded("data.csv", FileReference(length=42))]},
             request_id="cases-id",
         )
         request = self.trace[-1]
-        for value in ("fast", b"fast"):
-            with self.assertRaisesRegex(TypeError, "Pass a List of Values for mode"):
-                await self.client.cases.materialize("suite.template", suite="suite", parameters={"mode": value})
+        with self.assertRaisesRegex(TypeError, "Pass a List of Dictionaries, One per Case"):
+            await self.client.cases.create("suite.template", cast(Any, {"mode": "fast"}), suite="suite")
         self.assertIsInstance(request, cases_pb2.CasesCreateRequest)
         assert isinstance(request, cases_pb2.CasesCreateRequest)
         self.assertFalse(request.validate_only)
         self.assertEqual(decode(request.plan.selections[0].parameters[0].value.values[0]), 2**64 - 1)
         selected = request.plan.selections[0].parameters[1].value.values[0].file
         self.assertEqual((selected.name, selected.file.length), ("data.csv", 42))
+        self.assertEqual(decode(request.plan.selections[1].parameters[0].value.values[0]), 1)
         execution = await cycle.execution(cases[0], request_id="execution-id")
         request = self.trace[-1]
         assert isinstance(request, executions_pb2.ExecutionsCreateRequest)

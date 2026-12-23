@@ -16,7 +16,7 @@ use num_bigint::BigUint;
 use prost_types::Timestamp;
 use time::OffsetDateTime;
 
-pub use dokime_protocol::model::labels::{field, title};
+pub use dokime_protocol::model::labels::title;
 
 /// An axis title with the unit its whole scale shares.
 pub fn unit(label: &str, symbol: &str) -> String {

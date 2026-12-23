@@ -62,6 +62,7 @@ use dokime_protocol::model::Aggregate;
 use dokime_protocol::model::AxisScale;
 use dokime_protocol::model::DataExpression;
 use dokime_protocol::model::Downsample;
+use dokime_protocol::model::FieldReference;
 use dokime_protocol::model::FrequencyLevelUnit;
 use dokime_protocol::model::PlotIntervalOptions;
 use dokime_protocol::model::PlotKind;
@@ -680,16 +681,12 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let mut boxes = Vec::new();
     let mut intervals = Vec::new();
     let mut statistics = PlotStatistics::default();
-    let field_unit = |field: &str| {
-        let key = selected
-            .direct
-            .get(field)
-            .map(|r| r.field.as_str())
-            .or_else(|| selected.labels.get(field).map(String::as_str))
-            .unwrap_or(field);
-        dokime_protocol::model::labels::field(key, "").1
-    };
+    let frozen = store.frozen_catalog(&cut.execution.catalog)?;
+    let field_unit =
+        |field: &str| selected.fields.get(field).map_or_else(|| frozen.unit(&FieldReference::new(stream).field(field)), |e| frozen.unit(e));
     let x_unit = x.as_deref().map(field_unit).unwrap_or_default();
+    payload.x_unit.clone_from(&x_unit);
+    payload.z_unit = z.as_deref().map(field_unit).unwrap_or_default();
     let multiple = fields.len() > 1;
     let declared = request
         .histogram
@@ -1028,6 +1025,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             };
             payload.series.push(PlotSeries {
                 key: field.clone(),
+                color_unit: colors.get(&field).map(|color| field_unit(color)).unwrap_or_default(),
                 label: field,
                 unit: if kind == PlotKind::Contour { None } else { Some(display_unit.into()) },
                 raw_points: count,
@@ -1311,7 +1309,7 @@ mod tests {
     use std::f64::consts::TAU;
     use std::thread;
 
-    use harmos_protocol::model::{Declarations, StreamDeclaration};
+    use harmos_protocol::model::{Declarations, Section, StreamDeclaration};
     use prost::Message;
     use prost_types::{DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet, field_descriptor_proto::Type};
     use tempfile::TempDir;
@@ -1323,7 +1321,9 @@ mod tests {
     use dokime_protocol::host::plots::NullableNumber;
     use dokime_protocol::host::plots::{PlotRequest, PlotWindow, SnapshotsListResponse};
     use dokime_protocol::model::{DataExpression, Downsample, EvidenceScope, FieldReference, Import, Origin, PlotKind, origin};
-    use dokime_protocol::model::{FilterOperator, Metadata, PlotFilter, RecordContract, RecordContracts};
+    use dokime_protocol::model::{
+        FieldContract, FilterOperator, Metadata, PlotFilter, RecordContract, RecordContracts, StreamContract, StreamContracts,
+    };
     use dokime_storage::{Evidence, Execution, Sample, StorageSettings, Store, storage_defaults};
     use std::time::Duration;
 
@@ -1343,11 +1343,11 @@ mod tests {
     fn counts(payload: &PlotPayload) -> Vec<(&str, u64)> {
         payload.series.iter().enumerate().map(|(i, s)| (s.key.as_str(), count(payload, i))).collect()
     }
-    async fn readings(fields: &[(&str, Type)]) -> ((TempDir, dokime_storage::Attached), Store) {
+    async fn readings(fields: &[(&str, Type, &str)]) -> ((TempDir, dokime_storage::Attached), Store) {
         streams(fields, &["readings"]).await
     }
 
-    async fn streams(fields: &[(&str, Type)], streams: &[&str]) -> ((TempDir, dokime_storage::Attached), Store) {
+    async fn streams(fields: &[(&str, Type, &str)], streams: &[&str]) -> ((TempDir, dokime_storage::Attached), Store) {
         let root = tempfile::tempdir().unwrap();
         // Save Previews With Every Chunk, So a Read's Work Depends Only on Its Window.
         let settings = StorageSettings {
@@ -1358,7 +1358,7 @@ mod tests {
         let field = fields
             .iter()
             .enumerate()
-            .map(|(index, (name, kind))| FieldDescriptorProto {
+            .map(|(index, (name, kind, _))| FieldDescriptorProto {
                 name: Some((*name).into()),
                 number: Some(index as i32 + 1),
                 r#type: Some(*kind as i32),
@@ -1389,19 +1389,40 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        catalog.sections.push(Default::default());
-        let section = catalog.sections.last_mut().unwrap();
-        section.r#type = "dokime.model.v1.RecordContracts".into();
-        section.payload = RecordContracts {
-            records: vec![RecordContract {
-                metadata: Some(Metadata {
-                    identifier: "status".into(),
+        let contracts = StreamContracts {
+            streams: streams
+                .iter()
+                .map(|stream| StreamContract {
+                    identifier: (*stream).into(),
+                    fields: fields
+                        .iter()
+                        .map(|(name, _, unit)| FieldContract {
+                            identifier: (*name).into(),
+                            unit: (*unit).into(),
+                            ..Default::default()
+                        })
+                        .collect(),
+                })
+                .collect(),
+        };
+        catalog.sections.push(Section {
+            r#type: "dokime.model.v1.StreamContracts".into(),
+            payload: contracts.encode_to_vec(),
+        });
+        catalog.sections.push(Section {
+            r#type: "dokime.model.v1.RecordContracts".into(),
+            payload: RecordContracts {
+                records: vec![RecordContract {
+                    metadata: Some(Metadata {
+                        identifier: "status".into(),
+                        ..Default::default()
+                    }),
+                    message: "plots.Row".into(),
                     ..Default::default()
-                }),
-                message: "plots.Row".into(),
-            }],
-        }
-        .encode_to_vec();
+                }],
+            }
+            .encode_to_vec(),
+        });
         store
             .create(&Execution {
                 identifier: "execution".into(),
@@ -1422,7 +1443,7 @@ mod tests {
     /// Save Two 10 Hz Streams in One Block per Five Seconds Each; the Second Lags the First by 50 ms and Reads Ten Times
     /// Its Index.
     async fn paired_streams(seconds: i64) -> ((TempDir, dokime_storage::Attached), Store) {
-        let (root, store) = streams(&[("value", Type::Double)], &["readings", "other"]).await;
+        let (root, store) = streams(&[("value", Type::Double, "")], &["readings", "other"]).await;
         for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
             for (stream, offset, scale) in [("readings", 0, 1.0), ("other", 50_000_000, 10.0)] {
                 let samples = chunk
@@ -1448,7 +1469,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn batch_larger_than_worker_bound_preserves_every_envelope_in_request_order() {
-        let (_root, store) = readings(&[("value", Type::Double)]).await;
+        let (_root, store) = readings(&[("value", Type::Double, "")]).await;
         let samples = (0..6)
             .map(|index| Sample {
                 stream: "readings".into(),
@@ -1504,7 +1525,7 @@ mod tests {
     }
 
     async fn waveform(period_ns: i64) -> ((TempDir, dokime_storage::Attached), Store, Vec<Sample>) {
-        let (root, store) = readings(&[("value", Type::Double), ("elapsed_s", Type::Double), ("phase", Type::Bool)]).await;
+        let (root, store) = readings(&[("value", Type::Double, ""), ("elapsed_s", Type::Double, "s"), ("phase", Type::Bool, "")]).await;
         let samples = (0..11801)
             .map(|index| Sample {
                 stream: "readings".into(),
@@ -1783,7 +1804,7 @@ mod tests {
             host::{ReportCapture, ReportExecution},
             model::{GridChart as Grid, PlotFftOptions, Reduction},
         };
-        let (_root, store) = readings(&[("x_m", Type::Double), ("y_m", Type::Double), ("level_v", Type::Uint64)]).await;
+        let (_root, store) = readings(&[("x_m", Type::Double, "m"), ("y_m", Type::Double, "m"), ("level_v", Type::Uint64, "V")]).await;
         let rows = [1, 2, 2, 2, 3, 4, 5, 6, 20]
             .into_iter()
             .enumerate()
@@ -1972,7 +1993,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn nonfinite_samples_are_skipped_like_missing_values_by_every_plot() {
         // Declare a Tracked Distance, an Always-Lost Distance and a Status Record
-        let (_root, store) = readings(&[("value", Type::Double), ("lost", Type::Double), ("cell", Type::Uint64)]).await;
+        let (_root, store) = readings(&[("value", Type::Double, ""), ("lost", Type::Double, ""), ("cell", Type::Uint64, "")]).await;
 
         // Lose the Target Between Finite Readings and Sample It at Status Events
         let values = [1.0, f64::NAN, 2.0, f64::INFINITY, 3.0, f64::NEG_INFINITY, 4.0, 5.0];
@@ -2016,7 +2037,7 @@ mod tests {
             plot_type: kind as i32,
             ..Default::default()
         };
-        let distance = FieldReference::new("readings").field("value").at("status");
+        let distance = FieldReference::new("readings").field("value").at("status", None);
         let sampled = PlotRequest {
             stream: String::new(),
             y_keys: Vec::new(),
@@ -2092,7 +2113,7 @@ mod tests {
         assert_eq!(ys(&heat_strip), [Some(1.0), Some(2.0), Some(3.0), Some(4.0), None, None, None, Some(5.0)]);
 
         // Lose the Target for One Second in Every Ten of Two Minutes Sampled at 1 kHz
-        let (_dense_root, dense) = readings(&[("value", Type::Double)]).await;
+        let (_dense_root, dense) = readings(&[("value", Type::Double, "")]).await;
         let value = |index: i64| match index % 10_000 {
             0..1000 => f64::NAN,
             5000 => f64::INFINITY,
@@ -2137,7 +2158,7 @@ mod tests {
         let mut work = Vec::new();
         for seconds in [60, 600] {
             // Save a 10 Hz Stream in One Block per Five Seconds, With Three Status Records Early in the Run.
-            let (root, store) = readings(&[("value", Type::Double)]).await;
+            let (root, store) = readings(&[("value", Type::Double, "")]).await;
             for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
                 let samples = chunk
                     .iter()
@@ -2176,7 +2197,7 @@ mod tests {
                     ..Default::default()
                 }),
                 plot_type: PlotKind::Histogram as i32,
-                x_expression: Some(FieldReference::new("readings").field("value").at("status")),
+                x_expression: Some(FieldReference::new("readings").field("value").at("status", None)),
                 ..Default::default()
             };
             let payload = snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap();
@@ -2197,7 +2218,7 @@ mod tests {
         let mut work = Vec::new();
         for seconds in [60, 600] {
             // Save a 10 Hz Stream in One Block per Five Seconds.
-            let (root, store) = readings(&[("value", Type::Double)]).await;
+            let (root, store) = readings(&[("value", Type::Double, "")]).await;
             for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
                 let samples = chunk
                     .iter()

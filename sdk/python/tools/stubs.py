@@ -19,6 +19,7 @@ from mypy import nodes, stubtest
 from mypy.options import Options
 
 # Local Imports
+from dokime_sdk.templates import Expression
 
 # Type Checking Imports
 
@@ -63,6 +64,13 @@ def verify_typealias(stub: nodes.TypeAlias, runtime: object, object_path: list[s
     if isinstance(runtime, TypeAliasType):
         runtime = runtime.__value__
     yield from stubtest.verify_typealias(stub, runtime, object_path)
+
+
+@stubtest.verify.register(nodes.Var)
+def verify_var(stub: nodes.Var, runtime: object, object_path: list[str]) -> Iterator[stubtest.Error]:
+    """A Row's Field Reads as an Expression on Its Class, Which Stubtest Does Not Learn From the Descriptor."""
+    if not isinstance(runtime, Expression):
+        yield from stubtest.verify_var(stub, runtime, object_path)
 
 
 def main() -> int:

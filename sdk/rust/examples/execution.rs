@@ -43,26 +43,33 @@ struct ExecutionPlugin;
 struct ExecutionSuite;
 struct CaptureTestTemplate;
 
-#[derive(dokime::Row)]
+#[derive(dokime::Stream)]
 #[dokime(package = "execution")]
 struct Reading {
+    #[dokime(label = "Value")]
     value: f64,
 }
 
 #[derive(dokime::Parameters)]
-#[dokime(package = "execution")]
 struct Parameters {
+    #[dokime(label = "Value", default = 10.0)]
     value: f64,
+    #[dokime(label = "Failing Attempts", default = 0)]
     fail_attempts: u32,
+    #[dokime(label = "Evaluate Criteria", default = true)]
     evaluate: bool,
+    #[dokime(label = "Fail Initialization")]
     initialize_failure: Option<bool>,
+    #[dokime(label = "Ask During Initialization")]
     initialize_question: Option<bool>,
 }
 
 #[derive(dokime::Record)]
 #[dokime(package = "execution")]
 struct Attempt {
+    #[dokime(label = "Value")]
     value: f64,
+    #[dokime(label = "Attempt")]
     attempt: u32,
 }
 
@@ -81,13 +88,11 @@ struct ReadingObserver;
 
 /* === Implementations === */
 
-impl Sampling for ReadingObserver {
-    type Row = Reading;
-    const IDENTIFIER: Option<&'static str> = Some("reading");
-    const LABEL: Option<&'static str> = Some("Reading");
-}
+impl Schedule for ReadingObserver {}
 
 impl Observer for ReadingObserver {
+    type Streams = Reading;
+
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Reading> {
         Ok(Reading { value: ctx.get::<Bench>()?.value })
     }
@@ -99,7 +104,7 @@ impl Observer for ReadingObserver {
 
 fn main() -> Result<()> {
     let reading = TimeSeries {
-        y: vec![Trace::from(ReadingObserver::field("value"))],
+        y: vec![Trace::from(Reading::value())],
         ..Default::default()
     };
     let label = dokime::DataExpression {
@@ -108,7 +113,7 @@ fn main() -> Result<()> {
     };
     let latest = HeatStrip {
         label: "Latest Reading".into(),
-        y: vec![Trace::from(ReadingObserver::field("value"))],
+        y: vec![Trace::from(Reading::value())],
         cells: Some(label),
         ..Default::default()
     };
@@ -123,7 +128,7 @@ fn main() -> Result<()> {
     let revision = env::var("DOKIME_EXECUTION_REVISION").unwrap_or_else(|_| "1".into());
     let revised = revision != "1";
     let measure = Step {
-        id: "measure".into(),
+        identifier: "measure".into(),
         policy: Some(OperationPolicy {
             retries: Some(RetryPolicy {
                 total_attempts: 2,
@@ -138,28 +143,22 @@ fn main() -> Result<()> {
     let template = Template {
         label: "Execution Capture".into(),
         description: revision,
-        records: vec![Record::<Attempt>::new("attempt", "Attempt").into()],
-        parameters: TemplateParameters::of(Parameters {
-            value: 10.0,
-            fail_attempts: 0,
-            evaluate: true,
-            initialize_failure: None,
-            initialize_question: None,
-        }),
+        records: vec![Attempt::record().into()],
+        parameters: TemplateParameters::of::<Parameters>(),
         initialize: Some(Handler::new(initialize)),
         steps: vec![
             Step {
-                id: "baseline".into(),
+                identifier: "baseline".into(),
                 ..Step::new("Baseline", baseline)
             },
             measure,
             Step {
-                id: "tail".into(),
+                identifier: "tail".into(),
                 ..Step::new("Tail", baseline)
             },
         ],
         criteria: vec![Criterion {
-            id: "own_measurements".into(),
+            identifier: "own_measurements".into(),
             ..Criterion::new("Own Measurements", own_measurements)
         }],
         materialize: Some(Arc::new(move |mut case, parameters| {
@@ -176,12 +175,12 @@ fn main() -> Result<()> {
         })),
         cleanup: Some(Handler::new(cleanup)),
         execution_document: Some(document.into()),
-        streams: vec![TemplateStream::observer::<ReadingObserver>()],
+        observers: vec![ObserverType::of::<ReadingObserver>()],
         ..Template::of::<CaptureTestTemplate>()
     };
     let plugin = Plugin {
         suites: vec![Suite {
-            id: "execution.execution".into(),
+            identifier: "execution.execution".into(),
             templates: vec![template],
             ..Suite::of::<ExecutionSuite>()
         }],
@@ -221,13 +220,10 @@ async fn measure(ctx: &Context) -> Result<()> {
         ctx.prompt("Continue the Measurement?", &["Continue"]).await?;
     }
     let bench = ctx.get::<Bench>()?;
-    ctx.record(
-        &Record::<Attempt>::new("attempt", "Attempt"),
-        Attempt {
-            value: bench.value,
-            attempt: ctx.attempt(),
-        },
-    )
+    ctx.record(Attempt {
+        value: bench.value,
+        attempt: ctx.attempt(),
+    })
     .await?;
     ctx.sleep(Duration::from_secs(1)).await?;
     if ctx.attempt() <= bench.fail_attempts {
@@ -237,16 +233,16 @@ async fn measure(ctx: &Context) -> Result<()> {
 }
 
 async fn own_measurements(ctx: &Context) -> Result<bool> {
-    let stats = ctx.statistics("reading", "value").step(measure).snapshot(StatisticsReadOptions::default()).await?;
-    let repeated = ctx.statistics("reading", "value").step(measure).snapshot(StatisticsReadOptions { at: stats.at.clone() }).await?;
-    let mut latest = ctx.statistics("reading", "value").step(measure).snapshot(StatisticsReadOptions::default()).await?;
+    let stats = ctx.statistics(Reading::value()).step(measure).snapshot(StatisticsReadOptions::default()).await?;
+    let repeated = ctx.statistics(Reading::value()).step(measure).snapshot(StatisticsReadOptions { at: stats.at.clone() }).await?;
+    let mut latest = ctx.statistics(Reading::value()).step(measure).snapshot(StatisticsReadOptions::default()).await?;
     let advanced = latest.at.as_ref().zip(stats.at.as_ref()).is_some_and(|(latest, first)| {
         latest.positions.iter().any(|current| {
             first.positions.iter().any(|previous| current.history == previous.history && current.sequence > previous.sequence)
         })
     });
     latest.at = stats.at.clone();
-    let attempt = ctx.records(&Record::<Attempt>::new("attempt", "Attempt")).step(measure).last_or_none().await?;
+    let attempt = ctx.records(Attempt::record()).step(measure).last_or_none().await?;
     Ok(stats == repeated
         && stats == latest
         && advanced

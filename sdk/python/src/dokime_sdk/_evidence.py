@@ -24,7 +24,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from harmos import PageRequest, ReadCut
 
 # Local Imports
-from ._authoring import Record, Stream
+from ._expressions import Expression, reference
 from ._generated.proto.host.v1.evidence.records_pb2 import (
     CapturedRecord,
     CapturedRecordSelection,
@@ -33,7 +33,7 @@ from ._generated.proto.host.v1.evidence.records_pb2 import (
 from ._generated.proto.host.v1.evidence.samples_pb2 import SamplesListResponse, TelemetrySample
 from ._generated.proto.host.v1.executions_pb2 import EXECUTION_STATE_OPEN
 from ._generated.proto.model.v1.evidence_pb2 import EvidenceScope, Window
-from ._payloads import Payload, message_type, unpack
+from ._rows import Record, Stream, _Row
 from ._transport import call, invalid, reopen
 from ._values import RecordRow, SampleRow, Scalar, decode
 
@@ -67,7 +67,7 @@ class RecordsReader(Protocol):
     ) -> RecordsListResponse: ...
 
 
-class RecordsQuery[T: Payload]:
+class RecordsQuery[T]:
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
     def __init__(
@@ -93,28 +93,24 @@ class RecordsQuery[T: Payload]:
     def _for_execution(
         cls,
         execution: "Execution",
-        declaration: Record[T] | str,
+        declaration: type[Record] | str,
         *,
         step: str = "",
-        row_type: type[T] | None = None,
+        row_type: type[Record] | None = None,
     ) -> "RecordsQuery[T]":
-        template = execution._client.plugins._templates.get(execution.case.template)
-        if template is not None and not isinstance(declaration, str):
-            declaration = template.record(declaration)
-        name, row_type = _selector(execution, declaration, row_type)
+        name, row = _selector(execution, declaration, row_type)
 
         async def decode(payload: bytes) -> T:
-            return await _decode(execution, name, payload, row_type)
+            return cast(T, await _decode(execution, name, payload, row))
 
         return cls(name, execution.identifier, execution._client._transport.evidence.records, decode, step=step, live=execution)
 
     @classmethod
-    def _for_context(cls, context: "Context", declaration: Record[T], *, step: str = "") -> "RecordsQuery[T]":
-        declaration = context._template.record(declaration)
+    def _for_context(cls, context: "Context", declaration: type[Record], *, step: str = "") -> "RecordsQuery[T]":
         name = context._resolve(declaration)
 
         async def decode(payload: bytes) -> T:
-            return await _decode(None, name, payload, declaration.row)
+            return cast(T, _row(declaration, payload))
 
         return cls(name, context.execution, context._host.evidence.records, decode, step=step)
 
@@ -213,21 +209,21 @@ class RecordsQuery[T: Payload]:
             await frames.aclose()
 
 
-class SamplesQuery[T: Payload]:
+class SamplesQuery[T]:
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
     def __init__(
         self,
         execution: "Execution",
-        stream: Stream | str,
+        stream: type[Stream] | str,
         *,
-        fields: Sequence[str] = (),
+        fields: Sequence[Expression | str] = (),
         between: tuple[datetime | None, datetime | None] | None = None,
-        row_type: type[T] | None = None,
+        row_type: type[Stream] | None = None,
     ) -> None:
         self._execution = execution
         self._name, self._row_type = _selector(execution, stream, row_type)
-        self._fields = tuple(fields)
+        self._fields = tuple(item if isinstance(item, str) else reference(item).field for item in fields)
         self._between = Window()
         for field, value in zip(("start", "end"), between or (None, None), strict=True):
             if value is None:
@@ -275,7 +271,7 @@ class SamplesQuery[T: Payload]:
             raw.stream,
             raw.schema_version,
             raw.source,
-            await _decode(self._execution, self._name, raw.payload, self._row_type),
+            cast(T, await _decode(self._execution, self._name, raw.payload, self._row_type)),
             MappingProxyType(values),
         )
 
@@ -377,23 +373,21 @@ class SamplesQuery[T: Payload]:
 # === Private Functions === #
 
 
-def _selector[T: Payload](
-    execution: "Execution", declaration: Record[T] | Stream | str, row_type: type[T] | None
-) -> tuple[str, type[T] | None]:
-    if row_type is not None:
-        message_type(row_type)
+def _selector[R: Record | Stream](
+    execution: "Execution", declaration: type[R] | str, row_type: type[R] | None
+) -> tuple[str, type[R] | None]:
     if isinstance(declaration, str):
         if not declaration:
             raise ValueError("Read Evidence: Supply a Nonempty Selector")
         return declaration, row_type
+    if row_type is not None:
+        raise TypeError("Read Evidence: Pass row_type Only With an Identifier; a Class Already Names Its Rows")
+    if "." in declaration.identifier:
+        return declaration.identifier, declaration
     template = execution._client.plugins._templates.get(execution.case.template)
-    if template is not None:
-        name = template.resolve(declaration)
-        declared = cast(type[T], declaration.row)
-        if row_type is not None and row_type is not declared:
-            raise TypeError("Read Evidence: Use the Declaration's Row Type")
-        return name, declared
-    raise ValueError("Read Evidence: Select a Declaration Bound to This Execution's Registered Template")
+    if template is None:
+        raise ValueError(f"Read {declaration.__name__}: Register Its Plugin, or State the Qualified Identifier on the Class")
+    return template.resolve(declaration), declaration
 
 
 async def _closed(execution: "Execution") -> bool:
@@ -410,32 +404,33 @@ async def _prepare(execution: "Execution", name: str) -> None:
         raise invalid("evidence.decode", "The Selector Has No Frozen Message Binding")
 
 
-async def _decode[T: Payload](execution: "Execution | None", name: str, payload: bytes, row_type: type[T] | None) -> T:
+async def _decode[R: Record | Stream](execution: "Execution", name: str, payload: bytes, row_type: type[R] | None) -> R | Message:
     try:
-        if execution is None:
-            if row_type is None:
-                raise invalid("evidence.decode", "Bind a Declared Row Type Before Reading Scoped Records")
-            value = message_type(row_type).FromString(payload)
-        else:
-            if not execution._detail.HasField("schemas"):
-                await execution.refresh()
-            value = await execution._client._schemas.decode(execution._client._transport, execution._detail, name, payload)
+        if not execution._detail.HasField("schemas"):
+            await execution.refresh()
+        value = await execution._client._schemas.decode(execution._client._transport, execution._detail, name, payload)
     except (DecodeError, ValueError) as error:
         raise invalid("evidence.decode", str(error)) from error
     if row_type is None:
-        return cast(T, value)
-    expected = message_type(row_type)
-    frozen = _message_definition(type(value))
-    declared = _message_definition(expected)
-    if value.DESCRIPTOR.full_name != expected.DESCRIPTOR.full_name or frozen != declared:
-        raise invalid("evidence.decode", "The Frozen Message Binding Differs from the Declared Row Type")
-    return unpack(row_type, expected.FromString(payload))
+        return value
+    # Fields Decide, Not the Message's Name: a Class May Read a Stream Another Plugin or Language Declared.
+    if _message_definition(type(value)) != _message_definition(row_type._message()):
+        raise invalid("evidence.decode", f"The Frozen Fields of {name} Differ From {row_type.__name__}'s")
+    return _row(row_type, payload)
+
+
+def _row[R: _Row](row_type: type[R], payload: bytes) -> R:
+    try:
+        return row_type._decode(row_type._message().FromString(payload))
+    except (DecodeError, ValueError) as error:
+        raise invalid("evidence.decode", str(error)) from error
 
 
 def _message_definition(message_type: type[Message]) -> DescriptorProto:
     descriptor = message_type.DESCRIPTOR
     definition = DescriptorProto()
     descriptor.CopyToProto(definition)
+    definition.ClearField("name")
     pending = [(definition, descriptor)]
     while pending:
         message, source = pending.pop()

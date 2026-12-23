@@ -9,7 +9,6 @@ import runpy
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 
-from google.protobuf.wrappers_pb2 import Int64Value
 from grpc.aio import insecure_channel
 from harmos._columns import columns_type
 from harmos._generated.proto.plugin.v1.instance_pb2 import InstanceSamplesRequest, InstanceSamplesResponse
@@ -17,7 +16,7 @@ from harmos._generated.proto.plugin.v1.instance_pb2 import InstanceSamplesReques
 import dokime_sdk.templates
 from dokime_sdk import Plugin, Suite
 from dokime_sdk.operations import Context
-from dokime_sdk.templates import Observer, Record, TestTemplate, step
+from dokime_sdk.templates import Field, Observer, Record, Stream, TestTemplate, step
 
 # === Public Exports === #
 
@@ -28,29 +27,38 @@ from dokime_sdk.templates import Observer, Record, TestTemplate, step
 # === Classes === #
 
 
+class Count(Stream):
+    identifier = "counter"
+    value: Field[int] = Field("Count")
+
+
+class Event(Record):
+    value: Field[int] = Field("Count")
+
+
 class ObserverLifecycleStory(IsolatedAsyncioTestCase):
     async def test_observer_record_reaches_two_capturing_executions_only(self) -> None:
-        event = Record(int, identifier="event")
         entered: asyncio.Queue[str] = asyncio.Queue()
         permits: asyncio.Queue[None] = asyncio.Queue()
         published: asyncio.Queue[tuple[str, ...]] = asyncio.Queue()
         release = asyncio.Event()
 
-        class Counter(Observer[int]):
-            row = int
+        class Counter(Observer):
+            streams = (Count,)
+            records = (Event,)
 
             def __init__(self) -> None:
                 self.value = 0
 
-            async def sample(self, ctx: Context) -> int:
+            async def sample(self, ctx: Context) -> Count:
                 await permits.get()
                 self.value += 1
-                await ctx.record(event, self.value)
+                await ctx.record(Event(value=self.value))
                 await published.put(ctx._transport.capturing_executions)
-                return self.value
+                return Count(value=self.value)
 
         class Capture(TestTemplate):
-            streams = (Counter,)
+            observers = (Counter,)
 
             @step("Hold Capture")
             async def hold(self, ctx: "dokime_sdk.templates.Context") -> None:
@@ -58,7 +66,7 @@ class ObserverLifecycleStory(IsolatedAsyncioTestCase):
                 await release.wait()
 
         class Ignore(Capture):
-            streams = ()
+            observers = ()
 
         class CounterSuite(Suite):
             templates = (Capture, Ignore)
@@ -66,16 +74,14 @@ class ObserverLifecycleStory(IsolatedAsyncioTestCase):
         class CounterPlugin(Plugin):
             version = "1.0.0"
             suites = (CounterSuite,)
-            observers = (Counter,)
-            records = (event,)
 
         # Register the Plugin With a Manually Advanced Product Host.
         support = Path(__file__).resolve().parents[1] / "support/host.py"
         host = await runpy.run_path(str(support))["Host"].start(self, manual_clock=True)
         await host.client.plugins.register(CounterPlugin())
         cycle = await host.client.cycle(label="Observer Records")
-        capturing = (await host.client.cases.materialize(Capture))[0]
-        ignoring = (await host.client.cases.materialize(Ignore))[0]
+        capturing = (await host.client.cases.create(Capture))[0]
+        ignoring = (await host.client.cases.create(Ignore))[0]
         executions = [await cycle.execution(case) for case in (capturing, capturing, ignoring)]
         try:
             # Enter All Three Executions Before Publishing the Measured Window.
@@ -98,24 +104,24 @@ class ObserverLifecycleStory(IsolatedAsyncioTestCase):
                 pass
             await execution.seal()
         for execution in executions[:2]:
-            self.assertEqual(await execution.records(event).last(), 2)
-        self.assertEqual(await executions[2].records(event).count(), 0)
+            self.assertEqual(await execution.records(Event).last(), Event(value=2))
+        self.assertEqual(await executions[2].records("counter.event").count(), 0)
         await cycle.seal()
 
     async def test_sampling_period_retains_state_then_closes_and_recreates_it(self) -> None:
-        opened: list[Observer[int]] = []
-        closed: list[Observer[int]] = []
+        opened: list[Observer] = []
+        closed: list[Observer] = []
 
-        class Counter(Observer[int]):
-            row = int
+        class Counter(Observer):
+            streams = (Count,)
 
             def __init__(self) -> None:
                 self.value = 0
                 opened.append(self)
 
-            async def sample(self, ctx: Context) -> int:
+            async def sample(self, ctx: Context) -> Count:
                 self.value += 1
-                return self.value
+                return Count(value=self.value)
 
             async def close(self) -> None:
                 closed.append(self)
@@ -143,7 +149,7 @@ class ObserverLifecycleStory(IsolatedAsyncioTestCase):
         assert isinstance(started, InstanceSamplesResponse) and started.HasField("demand")
 
         # Retain State Across Windows, Then Release and Reacquire Demand.
-        columns = columns_type(Int64Value, "counter.counter")
+        columns = columns_type(Count._message(), "counter.counter")
         for sequence, expected in enumerate(([1, 2], [3, 4], [1, 2])):
             if sequence == 2:
                 await call.write(InstanceSamplesRequest(demand={}))

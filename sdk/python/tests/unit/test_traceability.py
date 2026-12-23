@@ -42,8 +42,8 @@ class TraceabilityTests(IsolatedAsyncioTestCase):
         class BenchPlugin(MeasurePlugin):
             async def traceability(self, ctx: Context) -> list[TraceabilityEntry]:
                 return [
-                    TraceabilityEntry("station", value=ctx.plugin.identifier),
-                    TraceabilityEntry("voltage", value=3.3, label="Supply", unit="V", section="Power"),
+                    TraceabilityEntry("Station", ctx.plugin.identifier, identifier="station"),
+                    TraceabilityEntry("Supply", 3.3, identifier="voltage", unit="V", section="Power"),
                 ]
 
         owner = BenchPlugin()
@@ -63,7 +63,7 @@ class TraceabilityTests(IsolatedAsyncioTestCase):
             response,
             TraceabilityReadResponse(
                 entries=[
-                    {"metadata": {"identifier": "station", "label": "station"}, "value": {"text": "bench"}},
+                    {"metadata": {"identifier": "station", "label": "Station"}, "value": {"text": "bench"}},
                     {"metadata": {"identifier": "voltage", "label": "Supply"}, "value": {"number": 3.3}, "unit": "V", "section": "Power"},
                 ]
             ),
@@ -78,8 +78,8 @@ class TraceabilityTests(IsolatedAsyncioTestCase):
         owner = MeasurePlugin()
         transport = plugin.Context(Request(scope="execution", attempt=1), owner.identifier, {})
         transport._call = AsyncMock(side_effect=[TraceabilityGetResponse(revision=b"one"), TraceabilitySetResponse()])
-        context = dokime_sdk.templates.Context(transport, owner, {}, owner._suites[0].templates[0])
-        await context.traceability("serial", "123", source="reader", section="Instrument")
+        context = dokime_sdk.templates.Context(transport, owner, owner._suites[0].templates[0])
+        await context.traceability(TraceabilityEntry("Serial", "123", identifier="serial", source="reader", section="Instrument"))
         call = transport._call.await_args
         assert call is not None
         request = call.args[1]

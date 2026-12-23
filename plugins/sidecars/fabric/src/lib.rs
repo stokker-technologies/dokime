@@ -34,7 +34,7 @@ use dokime::operations::Context;
 use dokime::pages::{Act, Page, PageAction, PageFuture, PageSection, PluginActionReply, PluginStatus, Status};
 use dokime::plugin::Plugin;
 use dokime::sync::{SyncFiles, SyncFuture, SyncPage, SyncStore, SyncTables};
-use dokime::{Declarations, Error, Metadata, Result, SecretDeclaration, Setting, SettingKind};
+use dokime::{Declarations, Error, Result, Secret, Setting, SettingKind};
 use entra::{Credential, SignIn, Tokens};
 use onelake::{Folder, Location};
 use signin::{App, Progress, Sessions};
@@ -57,9 +57,17 @@ pub const TENANT: &str = "tenant";
 pub const CLIENT_ID: &str = "client_id";
 pub const AUTHORITY: &str = "authority";
 /// The Refresh Token a Tester's Own Microsoft Sign-In Saved.
-pub const REFRESH_TOKEN: &str = "fabric.refresh_token";
+pub const REFRESH_TOKEN: Secret = Secret {
+    description: "Saved by signing in to Microsoft Fabric with your own account.",
+    required: false,
+    ..Secret::new("Fabric Sign-In", "fabric.refresh_token")
+};
 /// An Unattended Lab Machine's App Registration Secret.
-pub const CLIENT_SECRET: &str = "fabric.client_secret";
+pub const CLIENT_SECRET: Secret = Secret {
+    description: "Client secret of the app registration, for an unattended lab machine instead of a personal sign-in.",
+    required: false,
+    ..Secret::new("App Secret", "fabric.client_secret")
+};
 
 /* === Macros === */
 
@@ -128,7 +136,7 @@ impl Fabric {
     /// Save a Finished Sign-In Into Secret Storage, Which Only a Live Call Can Reach.
     async fn adopt(&self, context: &Context) -> Result<()> {
         if let Some(account) = self.sessions.take_signed() {
-            context.save_secret(REFRESH_TOKEN, &account.refresh_token).await?;
+            context.save_secret(&REFRESH_TOKEN, &account.refresh_token).await?;
             self.tokens.forget().await;
         }
         Ok(())
@@ -141,8 +149,8 @@ impl Fabric {
             Press::SignOut => {
                 self.sessions.reset();
                 self.tokens.forget().await;
-                if context.secret(REFRESH_TOKEN).await.is_ok() {
-                    context.delete_secret(REFRESH_TOKEN).await?;
+                if context.secret(&REFRESH_TOKEN).await.is_ok() {
+                    context.delete_secret(&REFRESH_TOKEN).await?;
                 }
                 Ok(PluginActionReply {
                     open_url: String::new(),
@@ -363,7 +371,7 @@ pub fn plugin() -> Result<Plugin> {
     let account = PageSection {
         description: "Sign in with your work account, or save an app secret on an unattended lab machine.".into(),
         settings: vec![TENANT.into(), CLIENT_ID.into(), AUTHORITY.into(), FABRIC_API.into()],
-        secrets: vec![CLIENT_SECRET.into()],
+        secrets: vec![CLIENT_SECRET],
         actions: vec![
             button("Sign In", "Sign in with your work account in the browser.", Press::Browser),
             button("Sign In With a Code", "Sign in on any device with a short code, when Dokime runs on another machine.", Press::Device),
@@ -373,7 +381,7 @@ pub fn plugin() -> Result<Plugin> {
         ..PageSection::new("Microsoft Account")
     };
     Ok(Plugin {
-        id: IDENTIFIER.into(),
+        identifier: IDENTIFIER.into(),
         label: "Microsoft Fabric".into(),
         settings: vec![
             setting(
@@ -409,14 +417,7 @@ pub fn plugin() -> Result<Plugin> {
                 "https://api.fabric.microsoft.com",
             ),
         ],
-        secrets: vec![
-            secret(REFRESH_TOKEN, "Fabric Sign-In", "Saved by signing in to Microsoft Fabric with your own account."),
-            secret(
-                CLIENT_SECRET,
-                "App Secret",
-                "Client secret of the app registration, for an unattended lab machine instead of a personal sign-in.",
-            ),
-        ],
+        secrets: vec![REFRESH_TOKEN, CLIENT_SECRET],
         store: Some(SyncStore {
             label: "Microsoft Fabric".into(),
             files: fabric.clone(),
@@ -447,8 +448,8 @@ async fn app(context: &Context) -> Result<App> {
 
 /// Sign In With the Lab Machine's App Secret When One Is Saved, Otherwise With the Tester's Own Sign-In.
 async fn sign_in(context: &Context) -> Result<SignIn> {
-    let saved = async |identifier| {
-        context.secret(identifier).await.ok().and_then(|secret| String::from_utf8(secret).ok()).filter(|secret| !secret.trim().is_empty())
+    let saved = async |secret: Secret| {
+        context.secret(&secret).await.ok().and_then(|secret| String::from_utf8(secret).ok()).filter(|secret| !secret.trim().is_empty())
     };
     // The Sign-In Is Read Only Without an App Secret, So a Lab Machine Never Asks for a Secret It Lacks.
     let credential = match saved(CLIENT_SECRET).await {
@@ -478,29 +479,16 @@ async fn required(context: &Context, identifier: &str, action: &str) -> Result<S
     Ok(value)
 }
 
-fn setting(name: &str, title: &str, description: &str, default: &str) -> Setting {
+fn setting(identifier: &str, label: &str, description: &str, default: &str) -> Setting {
     Setting {
-        name: name.into(),
-        title: title.into(),
+        identifier: identifier.into(),
+        label: label.into(),
         description: description.into(),
         kind: SettingKind::Text {
             default: default.into(),
             choices: Vec::new(),
         },
         required: false,
-    }
-}
-
-fn secret(identifier: &str, label: &str, description: &str) -> SecretDeclaration {
-    SecretDeclaration {
-        metadata: Some(Metadata {
-            identifier: identifier.into(),
-            label: label.into(),
-            description: description.into(),
-            ..Default::default()
-        }),
-        required: false,
-        default: None,
     }
 }
 

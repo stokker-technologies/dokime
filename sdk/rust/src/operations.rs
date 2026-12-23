@@ -21,7 +21,7 @@ pub use ::harmos::plugin::StateHandle;
 /* === Imports === */
 
 // Standard Library Imports
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 // Third Party Imports
 use ::harmos::{OperationInput, plugin};
@@ -32,7 +32,7 @@ use prost_types::Timestamp;
 use crate::context::{self, Executions};
 use crate::plugin::HostRoot;
 use crate::templates::Environment;
-use crate::{Payload, Record, Result};
+use crate::{Metadata, Named, Record, Result, SecretDeclaration};
 
 /* === Constants === */
 
@@ -68,12 +68,26 @@ pub struct RetryPolicy {
 /// A plugin setting operators edit on the host; its kind carries the type, default, bounds and choices.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Setting {
-    pub name: String,
-    pub title: String,
+    pub identifier: String,
+    pub label: String,
     pub description: String,
     pub kind: SettingKind,
     /// Refuse activation until an operator saves a value.
     pub required: bool,
+}
+
+/// A secret the plugin reads with `ctx.secret(&TOKEN)`, as in
+/// `const TOKEN: Secret = Secret::new("Remote API Token", "api_token");`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Secret {
+    pub label: &'static str,
+    /// The name it has in the host's Secret Storage.
+    pub identifier: &'static str,
+    pub description: &'static str,
+    /// Whether the plugin cannot work without it.
+    pub required: bool,
+    /// Stored when the host registers the plugin while Secret Storage lacks it.
+    pub default: Option<&'static str>,
 }
 
 // An Operation Cannot Manufacture an Execution Context.
@@ -102,6 +116,33 @@ pub trait SettingType: Sized {
 }
 
 /* === Implementations === */
+
+impl Secret {
+    pub const fn new(label: &'static str, identifier: &'static str) -> Self {
+        Self {
+            label,
+            identifier,
+            description: "",
+            required: true,
+            default: None,
+        }
+    }
+}
+
+impl From<Secret> for SecretDeclaration {
+    fn from(secret: Secret) -> Self {
+        Self {
+            metadata: Some(Metadata {
+                identifier: secret.identifier.into(),
+                label: secret.label.into(),
+                description: secret.description.into(),
+                ..Default::default()
+            }),
+            required: secret.required,
+            default: secret.default.map(Into::into),
+        }
+    }
+}
 
 impl From<Setting> for model::SettingDeclaration {
     fn from(setting: Setting) -> Self {
@@ -134,8 +175,8 @@ impl From<Setting> for model::SettingDeclaration {
             }
         };
         Self {
-            name: setting.name,
-            title: setting.title,
+            name: setting.identifier,
+            title: setting.label,
             description: setting.description,
             default: Some(SettingValue { value: Some(default) }),
             minimum,
@@ -203,12 +244,6 @@ impl From<OperationPolicy> for model::OperationPolicy {
 }
 
 impl Context {
-    /// Bind a Library Collection Invocation to the Same Author State as the Plugin.
-    pub fn from_collection<T: Send + Sync + 'static>(transport: &plugin::Context, state: T) -> Result<Self> {
-        let executions = Executions::new(Arc::new(state), HashSet::new());
-        Self::invocation(transport, &executions)
-    }
-
     pub(crate) fn from_inner(inner: context::Context) -> Self {
         Self { inner }
     }
@@ -250,17 +285,22 @@ impl Context {
     pub async fn cancelled(&self) -> String {
         self.inner.cancelled().await
     }
-    pub async fn secret(&self, identifier: &str) -> Result<Vec<u8>> {
-        self.inner.secret(identifier).await
+    pub async fn secret(&self, secret: &Secret) -> Result<Vec<u8>> {
+        self.inner.secret(secret).await
     }
-    pub async fn save_secret(&self, identifier: &str, value: &str) -> Result<()> {
-        self.inner.save_secret(identifier, value).await
+    pub async fn save_secret(&self, secret: &Secret, value: &str) -> Result<()> {
+        self.inner.save_secret(secret, value).await
     }
-    pub async fn delete_secret(&self, identifier: &str) -> Result<()> {
-        self.inner.delete_secret(identifier).await
+    pub async fn delete_secret(&self, secret: &Secret) -> Result<()> {
+        self.inner.delete_secret(secret).await
     }
-    pub async fn record<T: Payload>(&self, record: &Record<T>, value: T) -> Result<u64> {
-        self.inner.record(record, value).await
+    /// Write one record, as in `ctx.record(Trip { reason: reading.fault })`.
+    pub async fn record<T: Record>(&self, value: T) -> Result<u64> {
+        self.inner.record(value).await
+    }
+    /// Write one record of a type declared with `named`.
+    pub async fn record_as<T: Record>(&self, record: &Named<T>, value: T) -> Result<u64> {
+        self.inner.record_as(record, value).await
     }
     pub async fn resource<T: Resource>(&self) -> Result<Arc<T>> {
         self.inner.resources.get::<T>(self).await

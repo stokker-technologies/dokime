@@ -18,8 +18,7 @@
 // Standard Library Imports
 use std::{
     any::TypeId,
-    collections::{HashMap, HashSet},
-    mem,
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -30,19 +29,19 @@ use prost_reflect::{DynamicMessage, ReflectMessage};
 
 // Local Imports
 use crate::plugin::{
-    BinaryObserver, CriteriaEvaluateResponse, ExecutionsCleanupResponse, ExecutionsInitializeResponse, Observer, PluginStream,
-    StepsExecuteResponse, TestCasesMaterializeResponse, TextObserver, WindowObserver,
+    CriteriaEvaluateResponse, ExecutionsCleanupResponse, ExecutionsInitializeResponse, StepsExecuteResponse, TestCasesMaterializeResponse,
 };
 use crate::wire::model;
 use crate::{
-    Context, Error, Message, OperationPolicy, Payload, Record, Result, Stream,
+    Context, Error, OperationPolicy, Parameters, Result,
     authoring::{build_identifier, code_name, plugin_member},
     context::Executions,
-    data,
     message::Wire,
     operation::{self, Action},
+    parameters,
     plugin::Prompt,
-    stream::Registration,
+    rows::{Named, RecordType, Stream, StreamType},
+    stream::{ObserverType, Producer, Registration},
 };
 use crate::{Document, Metadata, Parameter, TestCase, TestCaseTemplate, Value};
 use dokime_protocol::plugin::{
@@ -57,15 +56,13 @@ use dokime_protocol::plugin::{
 
 /// Rewrites the frozen case for the chosen parameter values.
 pub type Materializer = Arc<dyn Fn(TestCase, &HashMap<String, Value>) -> Result<TestCase> + Send + Sync>;
-// A Stream or Observer Registration With Its Stream and Row Message.
-pub(crate) type Producer = (String, String, Registration);
 
 /* === Structs === */
 
 /// One procedure step; compose it with `..Step::new(label, handler)`.
 #[derive(Clone)]
 pub struct Step {
-    pub id: String,
+    pub identifier: String,
     pub label: String,
     pub description: String,
     pub handler: Action<()>,
@@ -77,7 +74,7 @@ pub struct Step {
 /// One pass or fail criterion; compose it with `..Criterion::new(label, handler)`.
 #[derive(Clone)]
 pub struct Criterion {
-    pub id: String,
+    pub identifier: String,
     pub label: String,
     pub description: String,
     pub handler: Action<bool>,
@@ -88,7 +85,7 @@ pub struct Criterion {
 /// An inert template; compose it with `..Template::of::<T>()`. Its materializer never creates execution resources.
 pub struct Template {
     pub kind: TemplateKind,
-    pub id: String,
+    pub identifier: String,
     pub label: String,
     pub description: String,
     pub tags: Vec<String>,
@@ -98,8 +95,11 @@ pub struct Template {
     pub cycle_document: Option<Document>,
     pub steps: Vec<Step>,
     pub criteria: Vec<Criterion>,
+    /// The observers this template samples; their streams and records come with them.
+    pub observers: Vec<ObserverType>,
+    /// The streams it captures that none of its observers feeds.
     pub streams: Vec<TemplateStream>,
-    pub records: Vec<TemplateRecord>,
+    pub records: Vec<RecordType>,
     pub prompts: Vec<Prompt>,
     pub initialize: Option<Action<()>>,
     pub cleanup: Option<Action<()>>,
@@ -110,15 +110,12 @@ pub struct Template {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TemplateKind(TypeId);
 
-/// A template's parameters: explicit values, or the fields of a parameter message with their defaults.
+/// The parameters a template declares, as in `TemplateParameters::of::<SweepParameters>()`.
 #[derive(Default)]
-pub struct TemplateParameters(Vec<Parameter>, Option<String>);
+pub struct TemplateParameters(Vec<Parameter>);
 
-/// A stream a template captures: one it produces, a plugin observer, or an already declared stream.
-pub struct TemplateStream(Box<dyn FnOnce(&mut Composed) + Send>);
-
-/// A record type a template writes.
-pub struct TemplateRecord(Box<dyn FnOnce(&mut Composed) + Send>);
+/// A stream a template captures: one it feeds, one its plugin declares, or another plugin's.
+pub struct TemplateStream(Captured);
 
 // A Template Being Assembled From Its Composed Values.
 pub(crate) struct Composed {
@@ -130,16 +127,23 @@ pub(crate) struct Composed {
     criteria: Vec<Criterion>,
     streams: Vec<String>,
     external_streams: HashSet<String>,
-    registrations: Vec<Registration>,
-    producers: Vec<Producer>,
+    // Streams the Plugin Must Declare, by Plugin-Local Identifier.
+    pub(crate) plugin_streams: Vec<String>,
+    pub(crate) producers: Vec<Producer>,
     materialize: Option<Materializer>,
     errors: Vec<String>,
-    pub(crate) records: Vec<crate::RecordContract>,
+    // Records the Template Lists; the Plugin Stores Each Once.
+    pub(crate) records: Vec<RecordType>,
     pub(crate) prompts: Vec<crate::Prompt>,
-    // Plugin Observers the Template Selects, by Plugin-Local Identifier.
-    pub(crate) observers: Vec<String>,
-    // Observers the Template Declares; the Plugin Registers Each Once.
-    pub(crate) declared: Vec<PluginStream>,
+    // Observers the Template Lists; the Plugin Registers Each Once.
+    pub(crate) observers: Vec<ObserverType>,
+}
+
+/// Every Stream and Record a Plugin Declares, by Local Identifier, With the Name Each Is Stored Under.
+#[derive(Default)]
+pub(crate) struct Names {
+    pub streams: HashMap<String, String>,
+    pub records: HashMap<String, String>,
 }
 
 // A Validated Template: Its Frozen Case Skeleton and the Handlers Behind Each Operation.
@@ -151,15 +155,30 @@ pub(crate) struct Parts {
     pub steps: Vec<(String, Step)>,
     pub criteria: Vec<(String, Criterion)>,
     pub materialize: Option<Materializer>,
-    pub registrations: Vec<Registration>,
-    pub producers: Vec<Producer>,
+    pub producers: Vec<(StreamType, Registration)>,
 }
 
 /* === Enums === */
 
+enum Captured {
+    Fed(Producer),
+    Plugin(String),
+    External(String),
+}
+
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Names {
+    /// Give Every Stream and Record a Document Reads by Its Local Name the Name It Is Stored Under.
+    pub(crate) fn qualify<T: ReflectMessage + Default>(&self, document: &mut T) -> Result<()> {
+        let mut message = document.transcode_to_dynamic();
+        qualify(&mut message, self);
+        *document = message.transcode_to().map_err(|error| Error::Invalid(format!("Qualify Document References: {error}")))?;
+        Ok(())
+    }
+}
 
 impl<H> From<H> for Step
 where
@@ -182,7 +201,7 @@ impl Step {
         H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
     {
         Self {
-            id: code_name::<H>(false),
+            identifier: code_name::<H>(false),
             label: label.into(),
             description: String::new(),
             handler: operation::action(handler),
@@ -194,7 +213,7 @@ impl Step {
 
     fn metadata(&self) -> Metadata {
         Metadata {
-            identifier: self.id.clone(),
+            identifier: self.identifier.clone(),
             label: self.label.clone(),
             description: self.description.clone(),
             ..Default::default()
@@ -208,7 +227,7 @@ impl Criterion {
         H: for<'a> AsyncFn(&'a Context) -> Result<bool> + Send + Sync + 'static,
     {
         Self {
-            id: code_name::<H>(false),
+            identifier: code_name::<H>(false),
             label: label.into(),
             description: String::new(),
             handler: operation::action(handler),
@@ -219,7 +238,7 @@ impl Criterion {
 
     fn metadata(&self) -> Metadata {
         Metadata {
-            identifier: self.id.clone(),
+            identifier: self.identifier.clone(),
             label: self.label.clone(),
             description: self.description.clone(),
             ..Default::default()
@@ -228,86 +247,28 @@ impl Criterion {
 }
 
 impl TemplateParameters {
-    /// Each field of `T` becomes a parameter, its value in `defaults` the default.
-    pub fn of<T: Message>(defaults: T) -> Self {
-        match data::parameters(defaults) {
-            Ok(parameters) => Self(parameters, None),
-            Err(error) => Self(Vec::new(), Some(error.to_string())),
-        }
+    pub fn of<T: Parameters>() -> Self {
+        Self(T::declare())
     }
 }
 
-impl TemplateParameters {
-    pub(crate) fn into_parameters(self) -> Result<Vec<Parameter>> {
-        match self.1 {
-            Some(error) => Err(Error::Invalid(error)),
-            None => Ok(self.0),
-        }
+impl From<Producer> for TemplateStream {
+    fn from(producer: Producer) -> Self {
+        Self(Captured::Fed(producer))
     }
 }
 
-impl<P: Into<Parameter>> FromIterator<P> for TemplateParameters {
-    fn from_iter<I: IntoIterator<Item = P>>(parameters: I) -> Self {
-        Self(parameters.into_iter().map(Into::into).collect(), None)
-    }
-}
-
-impl<T: Message> From<Stream<T>> for TemplateStream {
-    fn from(stream: Stream<T>) -> Self {
-        Self(Box::new(move |template| {
-            template.streams.push(stream.identifier.clone());
-            template.producers.push((stream.identifier.clone(), T::name(), stream.registration()));
-        }))
+/// A stream another part of the plugin feeds.
+impl<T: Stream> From<Named<T>> for TemplateStream {
+    fn from(stream: Named<T>) -> Self {
+        Self(Captured::Plugin(stream.identifier().into()))
     }
 }
 
 impl TemplateStream {
-    /// The stream of observer `T`, registered once however many templates declare it.
-    pub fn observer<T: Observer + Default>() -> Self {
-        Self::declared(T::identifier(), PluginStream::observer::<T>())
-    }
-    /// The stream of text observer `T` and its `<observer>.match` record.
-    pub fn text_observer<T: TextObserver + Default>() -> Self {
-        Self::declared(T::identifier(), PluginStream::text_observer::<T>())
-    }
-    pub fn binary_observer<T: BinaryObserver + Default>() -> Self {
-        Self::declared(T::identifier(), PluginStream::binary_observer::<T>())
-    }
-    pub fn window_observer<T: WindowObserver + Default>() -> Self {
-        Self::declared(T::identifier(), PluginStream::window_observer::<T>())
-    }
-    /// One of many streams sharing window observer type `T`.
-    pub fn window_observer_as<T: WindowObserver>(
-        identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
-    ) -> Self {
-        let identifier = identifier.into();
-        Self::declared(identifier.clone(), PluginStream::window_observer_as(identifier, label, create))
-    }
-    /// An already declared stream, subscribed without registering a second producer.
+    /// Another plugin's stream, by its full identifier.
     pub fn external(identifier: impl Into<String>) -> Self {
-        let identifier = identifier.into();
-        Self(Box::new(move |template| {
-            template.external_streams.insert(identifier.clone());
-            template.streams.push(identifier);
-        }))
-    }
-    fn declared(identifier: String, stream: PluginStream) -> Self {
-        Self(Box::new(move |template| {
-            template.observers.push(identifier.clone());
-            template.streams.push(identifier);
-            template.declared.push(stream);
-        }))
-    }
-}
-
-impl<T: Payload> From<Record<T>> for TemplateRecord {
-    fn from(record: Record<T>) -> Self {
-        Self(Box::new(move |template| {
-            template
-                .registrations
-                .push(Box::new(|plugin, _, _| plugin.register(|registrar| registrar.register(plugin::Descriptor::<T::Message>::new()))));
-            template.records.push(record.definition);
-        }))
+        Self(Captured::External(identifier.into()))
     }
 }
 
@@ -315,7 +276,7 @@ impl Template {
     pub fn of<T: 'static>() -> Self {
         Self {
             kind: TemplateKind(TypeId::of::<T>()),
-            id: code_name::<T>(true),
+            identifier: code_name::<T>(true),
             label: crate::authoring::type_label::<T>(),
             description: String::new(),
             tags: Vec::new(),
@@ -325,6 +286,7 @@ impl Template {
             cycle_document: None,
             steps: Vec::new(),
             criteria: Vec::new(),
+            observers: Vec::new(),
             streams: Vec::new(),
             records: Vec::new(),
             prompts: Vec::new(),
@@ -339,13 +301,13 @@ impl Template {
             marker: self.kind.0,
             definition: TestCaseTemplate {
                 metadata: Some(Metadata {
-                    identifier: self.id.clone(),
+                    identifier: self.identifier.clone(),
                     label: self.label,
                     description: self.description,
                     ..Default::default()
                 }),
-                materialize: build_identifier(&self.id, "materialize", false),
-                cleanup: Some(build_identifier(&self.id, "cleanup", false)),
+                materialize: build_identifier(&self.identifier, "materialize", false),
+                cleanup: Some(build_identifier(&self.identifier, "cleanup", false)),
                 parameters: self.parameters.0,
                 parameter_groups: self.parameter_groups,
                 execution_document: self.execution_document,
@@ -359,60 +321,70 @@ impl Template {
             criteria: self.criteria,
             streams: Vec::new(),
             external_streams: HashSet::new(),
-            registrations: Vec::new(),
+            plugin_streams: Vec::new(),
             producers: Vec::new(),
             materialize: self.materialize,
-            errors: self.parameters.1.into_iter().collect(),
-            records: Vec::new(),
+            errors: Vec::new(),
+            records: self.records,
             prompts: self.prompts.into_iter().map(Into::into).collect(),
-            observers: Vec::new(),
-            declared: Vec::new(),
+            observers: self.observers,
         };
-        for stream in self.streams {
-            (stream.0)(&mut composed);
+        for observer in &composed.observers {
+            composed.streams.extend(observer.streams.iter().map(|stream| stream.identifier.clone()));
         }
-        for record in self.records {
-            (record.0)(&mut composed);
+        for TemplateStream(stream) in self.streams {
+            composed.streams.push(match stream {
+                Captured::Fed(producer) => {
+                    let identifier = producer.stream.identifier.clone();
+                    composed.producers.push(producer);
+                    identifier
+                }
+                Captured::Plugin(identifier) => {
+                    composed.plugin_streams.push(identifier.clone());
+                    identifier
+                }
+                Captured::External(identifier) => {
+                    composed.external_streams.insert(identifier.clone());
+                    identifier
+                }
+            });
         }
         composed
     }
 }
 
 impl Composed {
-    pub(crate) fn id(&self) -> &str {
+    pub(crate) fn identifier(&self) -> &str {
         &self.definition.metadata.as_ref().expect("Template Metadata").identifier
     }
 
     pub(crate) fn bind(mut self, suite: &str) -> Self {
-        if let Err(error) = validate_names([self.id()], "Template") {
+        if let Err(error) = validate_names([self.identifier()], "Template") {
             self.errors.push(error.to_string());
         }
         if let Err(error) = validate_names(
             self.steps
                 .iter()
-                .map(|step| step.id.as_str())
-                .chain(self.criteria.iter().map(|criterion| criterion.id.as_str()))
-                .chain(self.records.iter().filter_map(|record| record.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
+                .map(|step| step.identifier.as_str())
+                .chain(self.criteria.iter().map(|criterion| criterion.identifier.as_str()))
                 .chain(self.prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.streams.iter().map(String::as_str)),
             "Template Member",
         ) {
             self.errors.push(error.to_string());
         }
-        let local = self.id().to_owned();
+        let invalid = self.definition.parameters.iter().filter_map(|parameter| parameters::validate(parameter).err());
+        self.errors.extend(invalid.map(|error| error.to_string()));
+        let local = self.identifier().to_owned();
         let identifier = build_identifier(suite, &local, false);
         self.definition.metadata.as_mut().expect("Template Metadata").identifier = identifier.clone();
         self.definition.materialize = build_identifier(&identifier, "materialize", false);
         self.definition.cleanup = Some(build_identifier(&identifier, "cleanup", false));
         for step in &mut self.steps {
-            step.id = build_identifier(&identifier, &step.id, false);
+            step.identifier = build_identifier(&identifier, &step.identifier, false);
         }
         for criterion in &mut self.criteria {
-            criterion.id = build_identifier(&identifier, &criterion.id, false);
-        }
-        for record in &mut self.records {
-            let metadata = record.metadata.as_mut().expect("Record Metadata");
-            metadata.identifier = build_identifier(&identifier, &metadata.identifier, false);
+            criterion.identifier = build_identifier(&identifier, &criterion.identifier, false);
         }
         for prompt in &mut self.prompts {
             let metadata = prompt.metadata.as_mut().expect("Prompt Metadata");
@@ -451,41 +423,39 @@ impl Composed {
         self
     }
 
-    pub(crate) fn parts(mut self, plugin: &str) -> Result<Parts> {
+    /// Documents May Read Every Stream and Record in `names`, Listed by This Template or Not.
+    pub(crate) fn parts(mut self, plugin: &str, names: &Names) -> Result<Parts> {
         if !self.errors.is_empty() {
             return Err(Error::Invalid(self.errors.join("; ")));
         }
-        let mut qualified = HashMap::new();
         for stream in &mut self.streams {
             if !self.external_streams.contains(stream) {
-                let local = mem::replace(stream, plugin_member(plugin, stream));
-                qualified.insert(local, stream.clone());
+                *stream = plugin_member(plugin, stream);
             }
         }
         for document in self.definition.execution_document.iter_mut().chain(&mut self.definition.cycle_document) {
-            let mut message = document.transcode_to_dynamic();
-            qualify_streams(&mut message, &qualified);
-            *document = message.transcode_to().map_err(|error| Error::Invalid(format!("Qualify Document Streams: {error}")))?;
+            names.qualify(document)?;
             if let Err(warning) = document.validate_card_identities() {
                 tracing::warn!("{warning}");
             }
         }
-        for (stream, _, _) in &mut self.producers {
-            *stream = plugin_member(plugin, stream);
-        }
+        let producers = self.producers.into_iter().map(|mut producer| {
+            producer.stream.identifier = plugin_member(plugin, &producer.stream.identifier);
+            (producer.stream, producer.register)
+        });
+        let producers = producers.collect();
         let identifier = self.definition.metadata.as_ref().expect("Template Metadata").identifier.clone();
         validate_names(
             self.steps
                 .iter()
-                .map(|step| step.id.as_str())
-                .chain(self.criteria.iter().map(|criterion| criterion.id.as_str()))
-                .chain(self.records.iter().filter_map(|record| record.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
+                .map(|step| step.identifier.as_str())
+                .chain(self.criteria.iter().map(|criterion| criterion.identifier.as_str()))
                 .chain(self.prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.streams.iter().map(String::as_str)),
             "Template Member",
         )?;
-        validate_names(self.steps.iter().map(|step| step.id.as_str()), "Step")?;
-        validate_names(self.criteria.iter().map(|criterion| criterion.id.as_str()), "Criterion")?;
+        validate_names(self.steps.iter().map(|step| step.identifier.as_str()), "Step")?;
+        validate_names(self.criteria.iter().map(|criterion| criterion.identifier.as_str()), "Criterion")?;
         validate_names(
             self.definition
                 .parameters
@@ -501,7 +471,7 @@ impl Composed {
         };
         let mut steps = Vec::new();
         for step in self.steps {
-            let operation = step.id.clone();
+            let operation = step.identifier.clone();
             case.steps.push(model::Step {
                 metadata: Some(step.metadata()),
                 operation: operation.clone(),
@@ -511,7 +481,7 @@ impl Composed {
         }
         let mut criteria = Vec::new();
         for criterion in self.criteria {
-            let operation = criterion.id.clone();
+            let operation = criterion.identifier.clone();
             case.criteria.push(model::Criterion {
                 metadata: Some(criterion.metadata()),
                 operation: operation.clone(),
@@ -534,14 +504,13 @@ impl Composed {
             steps,
             criteria,
             materialize: self.materialize,
-            registrations: self.registrations,
-            producers: self.producers,
+            producers,
         })
     }
 
     // Templates Declaring the Same Plugin Stream Share Its First Registration.
     pub(crate) fn register(
-        self, root: &str, mut plugin: plugin::Plugin, executions: Executions, streams: &mut HashMap<String, String>,
+        self, root: &str, mut plugin: plugin::Plugin, executions: Executions, streams: &mut BTreeMap<String, StreamType>,
     ) -> Result<(TestCaseTemplate, plugin::Plugin)> {
         let Parts {
             definition,
@@ -551,9 +520,8 @@ impl Composed {
             steps,
             criteria,
             materialize,
-            registrations,
             producers,
-        } = self.parts(root)?;
+        } = self.parts(root, &executions.names)?;
         let identifier = definition.metadata.as_ref().expect("Template Metadata").identifier.clone();
         for (operation, step) in steps {
             let store = executions.clone();
@@ -691,21 +659,18 @@ impl Composed {
                 },
             ))
         })?;
-        for register in registrations {
-            plugin = register(plugin, executions.clone(), root)?;
-        }
-        let mut declared = HashMap::new();
-        for (stream, row, register) in producers {
-            match streams.get(&stream) {
-                Some(shared) if *shared != row => {
-                    return Err(Error::Invalid(format!("Declare Stream {stream}: Share One Row Message Across Templates")));
+        for (stream, register) in producers {
+            match streams.get(&stream.identifier) {
+                Some(shared) if shared.message != stream.message => {
+                    return Err(Error::Invalid(format!("Declare Stream {}: Share One Row Message Across Templates", stream.identifier)));
                 }
                 Some(_) => {}
-                None => plugin = register(plugin, executions.clone(), root)?,
+                None => {
+                    plugin = register(plugin, executions.clone(), root)?;
+                    streams.insert(stream.identifier.clone(), stream);
+                }
             }
-            declared.insert(stream, row);
         }
-        streams.extend(declared);
         Ok((definition, plugin))
     }
 }
@@ -726,17 +691,18 @@ pub(crate) fn validate_names<'a>(names: impl IntoIterator<Item = &'a str>, kind:
 
 /* === Private Functions === */
 
-/// Qualify Stream Field References Naming a Local Template Stream, as Python's Template Binding Does.
-fn qualify_streams(message: &mut DynamicMessage, qualified: &HashMap<String, String>) {
-    if message.descriptor().full_name() == "dokime.model.v1.DataExpression"
-        && message.has_field_by_name("stream")
-        && let Some(prost_reflect::Value::Message(reference)) = message.get_field_by_name_mut("stream")
-        && let Some(prost_reflect::Value::String(identifier)) = reference.get_field_by_name_mut("identifier")
-        && let Some(stream) = qualified.get(identifier.as_str())
-    {
-        identifier.clone_from(stream);
-    }
-    for (_, value) in message.fields_mut() {
+fn qualify(message: &mut DynamicMessage, names: &Names) {
+    let kind = message.descriptor().full_name().to_owned();
+    for (field, value) in message.fields_mut() {
+        let renamed = match (kind.as_str(), field.name()) {
+            ("dokime.model.v1.DataExpression", "stream") => Some((&names.streams, "identifier")),
+            ("dokime.model.v1.DataExpression", "record") => Some((&names.records, "identifier")),
+            ("dokime.model.v1.TransformExpression", "at") => Some((&names.records, "record_type")),
+            ("dokime.model.v1.TransformExpression", "time_between") | ("dokime.model.v1.Plot", "marker_records") => {
+                Some((&names.records, ""))
+            }
+            _ => None,
+        };
         let children: Vec<&mut prost_reflect::Value> = match value {
             prost_reflect::Value::List(values) => values.iter_mut().collect(),
             prost_reflect::Value::Map(values) => values.values_mut().collect(),
@@ -744,79 +710,23 @@ fn qualify_streams(message: &mut DynamicMessage, qualified: &HashMap<String, Str
         };
         for child in children {
             if let prost_reflect::Value::Message(child) = child {
-                qualify_streams(child, qualified);
+                if let Some((names, name)) = renamed
+                    && let Some(prost_reflect::Value::String(local)) = child.get_field_by_name_mut(name)
+                {
+                    rename(local, names);
+                }
+                qualify(child, names);
+            } else if let (Some((names, "")), prost_reflect::Value::String(local)) = (renamed, child) {
+                rename(local, names);
             }
         }
     }
 }
 
-/* === Tests === */
-
-#[cfg(test)]
-mod tests {
-    use super::Template;
-    use crate::parameters::{Count, Flag, Number, Numbers, Sweep};
-    use crate::{Parameter, parameter_expansion, parameter_expression, value};
-
-    #[test]
-    fn parameter_values_preserve_types_expansion_and_bounds() {
-        let parameters: [Parameter; 5] = [
-            Number {
-                unit: "V".into(),
-                default: Some(230.0),
-                min: Some(0.0),
-                max: Some(300.0),
-                ..Number::new("voltage", "Voltage")
-            }
-            .into(),
-            Count {
-                default: Some(u64::MAX),
-                ..Count::new("samples", "Samples")
-            }
-            .into(),
-            Flag {
-                default: Some(true),
-                ..Flag::new("enabled", "Enabled")
-            }
-            .into(),
-            Sweep {
-                values: vec![80.0, 100.0],
-                ..Sweep::new("loads", "Loads")
-            }
-            .into(),
-            Numbers {
-                values: vec![10.0, 20.0],
-                min_items: Some(1),
-                max_items: Some(8),
-                ..Numbers::new("ladder", "Ladder")
-            }
-            .into(),
-        ];
-        let template = Template {
-            id: "builders.test".into(),
-            label: "Builders".into(),
-            parameters: parameters.into_iter().collect(),
-            ..Template::of::<()>()
-        };
-        let parts = template.compose().parts("builders").unwrap();
-        let values = parts.definition.parameters;
-        assert_eq!((values[0].min, values[0].max), (Some(0.0), Some(300.0)));
-        let literal = |index: usize| match values[index].expression.as_ref().unwrap().kind.as_ref().unwrap() {
-            parameter_expression::Kind::Literal(value) => value.kind.clone().unwrap(),
-            _ => panic!("Expected a Literal"),
-        };
-        assert_eq!(literal(0), value::Kind::Number(230.0));
-        assert_eq!(literal(1), value::Kind::UnsignedInteger(u64::MAX));
-        assert_eq!(literal(2), value::Kind::Boolean(true));
-        assert!(matches!(values[3].expansion.as_ref().unwrap().kind, Some(parameter_expansion::Kind::Cartesian(true))));
-        let Some(parameter_expression::Kind::Array(array)) = values[3].expression.as_ref().unwrap().kind.as_ref() else {
-            panic!("Expected a Sweep");
-        };
-        assert_eq!(array.values.len(), 2);
-        let value::Kind::List(list) = literal(4) else {
-            panic!("Expected a List");
-        };
-        assert_eq!(list.values[1].kind, Some(value::Kind::Number(20.0)));
-        assert_eq!((values[4].min_items, values[4].max_items), (Some(1), Some(8)));
+fn rename(local: &mut String, names: &HashMap<String, String>) {
+    if let Some(name) = names.get(local.as_str()) {
+        local.clone_from(name);
     }
 }
+
+/* === Tests === */

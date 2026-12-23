@@ -2,66 +2,47 @@
 
 using Dokime.Clients.EvidenceResources;
 using Google.Protobuf;
-using Google.Protobuf.WellKnownTypes;
 using Dokime.Plugins;
 
 namespace Dokime.Templates;
 
-/// <summary>One scoped plugin invocation or observer sample, with execution-owned resources.</summary>
+/// <summary>One step, criterion or lifecycle call of an execution.</summary>
 public sealed partial class Context : Dokime.Operations.Context
 {
-  private readonly Template? template;
-  internal object? Instance
-  {
-    get;
-  }
+  private readonly Template template;
 
-  internal Context(Dokime.Plugin plugin, Harmos.Plugins.Context transport, TestCase testCase, Template? template = null, object? instance = null, Termination? termination = null) : base(plugin, transport)
+  internal Context(Dokime.Plugin plugin, Harmos.Plugins.Context transport, Template template, TestTemplate instance, Termination? termination = null) : base(plugin, transport)
   {
-    TestCase = testCase.Clone();
     this.template = template;
     Instance = instance;
     Termination = termination;
   }
 
+  internal TestTemplate Instance
+  {
+    get;
+  }
   public string Execution => Transport.Scope();
+  private protected override string Scope => Execution;
   public Termination? Termination
   {
     get;
   }
-  internal TestCase TestCase
-  {
-    get;
-  }
-  public IReadOnlyDictionary<string, object?> Parameters => TestCase.Parameters.ToDictionary(item => item.Key,
-    item => item.Value.File is null ? Scalars.Decode(item.Value) : File(item.Key));
-  public File? File(string identifier) => Templates.File.Read(TestCase, identifier, execution: true);
-  internal Timestamp? At => Transport.At?.Clone();
-  public ulong Sequence => Transport.Sequence;
 
-  public async Task<ulong> RecordAsync<T>(Record<T> record, T value, DateTimeOffset? sourceAt = null,
-      string? requestId = null, Dokime.Operations.OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  /// <summary>The records of one class this execution holds, as in <c>context.Records&lt;LoadPoint&gt;(step: Sweep)</c>.</summary>
+  public RecordsQuery<T> Records<T>(RecordType<T>? record = null, Func<Context, Task>? step = null) where T : Record<T> =>
+      new(this, Stored(record), step is null ? "" : Resolve(step));
+
+  /// <summary>Statistics over one captured field, as in <c>context.StatisticsAsync(Rail.Field(row => row.Voltage))</c>.</summary>
+  public async Task<Statistics> StatisticsAsync(Documents.Expression field, Func<Context, Task>? step = null, CancellationToken cancellationToken = default)
   {
-    var identity = Resolve(record);
-    var payload = Payload<T>.Pack(value).ToByteString();
-    var at = sourceAt is null ? await new Harmos.Plugins.HostRoot(Transport).Time.Get(policy?.ToWire(), cancellationToken) : Timestamp.FromDateTimeOffset(sourceAt.Value);
-    var reply = await Host.Evidence.Records.Append(Execution, identity, payload, at, Client.Identity(requestId), policy?.ToWire(), cancellationToken);
-    return reply.Ordinal;
+    var read = field.Message.Stream ?? throw new ArgumentException("Read Statistics: Pass a Stream's Field as Declared, Such as Rail.Field(row => row.Voltage)");
+    var stream = Plugin.Adapter.Names.Streams.GetValueOrDefault(read.Identifier, read.Identifier);
+    var reply = await Host.Evidence.Statistics(stream, [], new Dokime.Window(), [], read.Field, step is null ? "" : Resolve(step), cancellationToken: cancellationToken);
+    return Statistics.FromWire(reply.Statistics);
   }
 
-  public RecordsQuery<T> Records<T>(Record<T> record, Func<Context, Task>? step = null) =>
-      new(this, Resolve(record), step is null ? "" : Resolve(step));
-
-  internal RecordsQuery<T> Records<T>(Record<T> record, Step step) => new(this, Resolve(record), Resolve(step));
-
-  public async Task<Statistics> StatisticsAsync(IStream stream, string field = "", Func<Context, Task>? step = null, CancellationToken cancellationToken = default) =>
-      Statistics.FromWire((await Host.Evidence.Statistics(Resolve(stream), [], new Dokime.Window(), [], field, step is null ? "" : Resolve(step), cancellationToken: cancellationToken)).Statistics);
-
-  internal async Task<Statistics> StatisticsAsync(IStream stream, string field, Step step) =>
-      Statistics.FromWire((await Host.Evidence.Statistics(Resolve(stream), [], new Dokime.Window(), [], field, Resolve(step))).Statistics);
-
-  internal string Resolve(object declaration) => (declaration is IRecord record ? Plugin.Adapter.RecordIdentity(record) : null) ?? template?.Resolve(declaration, Instance)
-      ?? throw new ArgumentException("Resolve Declaration: Call From a Template Operation");
+  private string Resolve(object declaration) => template.Resolve(declaration, Instance);
 
   public Task<string> PromptAsync(string text, string[]? choices = null, CancellationToken cancellationToken = default) => AskAsync(new PromptDeclaration(text, choices), false, cancellationToken);
 
@@ -70,12 +51,11 @@ public sealed partial class Context : Dokime.Operations.Context
 
   private async Task<string> AskAsync(PromptDeclaration declaration, bool declared, CancellationToken cancellationToken)
   {
-    var identity = declared ? Resolve(declaration) : Identifiers.Build("question", prefix: template?.Definition.Metadata.Identifier
-        ?? throw new ArgumentException("Create Prompt: Call From a Template Operation"));
+    var identity = declared ? Resolve(declaration) : Identifiers.Build("question", prefix: template.Definition.Metadata.Identifier);
     var definition = declaration.Definition.Clone();
     definition.Metadata ??= new Metadata();
     definition.Metadata.Identifier = identity;
-    if (declared && template is not null)
+    if (declared)
     {
       definition.OwnerSuite = template.OwnerSuite;
       definition.Template = template.Definition.Metadata.Identifier;
@@ -87,16 +67,15 @@ public sealed partial class Context : Dokime.Operations.Context
         ?? throw new ArgumentException("Read Prompt Answer: Choose One of the Declared Actions");
   }
 
-  public async Task LogAsync(string message, Severity severity = Severity.Info, string? requestId = null,
+  public async Task LogAsync(string message, Severity severity = Severity.Info,
       Dokime.Operations.OperationPolicy? policy = null, CancellationToken cancellationToken = default)
   {
-    var at = At ?? await new Harmos.Plugins.HostRoot(Transport).Time.Get(policy?.ToWire(), cancellationToken);
-    await Host.Evidence.Logs.Append(Execution, severity, message, at, Client.Identity(requestId), policy?.ToWire(), cancellationToken);
+    var at = await new Harmos.Plugins.HostRoot(Transport).Time.Get(policy?.ToWire(), cancellationToken);
+    await Host.Evidence.Logs.Append(Execution, severity, message, at, Client.Identity(null), policy?.ToWire(), cancellationToken);
   }
 }
 
-
-public sealed class RecordsQuery<T>
+public sealed class RecordsQuery<T> where T : Record<T>
 {
   private readonly Context context;
   private readonly string identifier;

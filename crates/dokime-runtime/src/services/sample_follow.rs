@@ -24,7 +24,7 @@ use dokime_test_support::credentials;
 
 /* === Structs === */
 
-#[derive(dokime::Row)]
+#[derive(dokime::Message)]
 #[dokime(package = "fixture.follow")]
 struct Level {
     value: u64,

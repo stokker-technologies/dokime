@@ -30,10 +30,10 @@ use crate::{AnswerRule, EvidenceCondition, Metadata, PromptAction, PromptArchety
 
 /* === Structs === */
 
-/// An operator prompt; compose it with `..Prompt::new(id, label, message)`.
+/// An operator prompt; compose it with `..Prompt::new(identifier, label, message)`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Prompt {
-    pub id: String,
+    pub identifier: String,
     pub label: String,
     pub message: String,
     pub archetype: PromptArchetype,
@@ -61,9 +61,9 @@ impl Prompt {
         Self::new(crate::authoring::code_name::<H>(false), label, message)
     }
 
-    pub fn new(id: impl Into<String>, label: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn new(identifier: impl Into<String>, label: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
-            id: id.into(),
+            identifier: identifier.into(),
             label: label.into(),
             message: message.into(),
             ..Self::default()
@@ -75,7 +75,7 @@ impl From<Prompt> for model::Prompt {
     fn from(prompt: Prompt) -> Self {
         Self {
             metadata: Some(Metadata {
-                identifier: prompt.id,
+                identifier: prompt.identifier,
                 label: prompt.label,
                 ..Default::default()
             }),

@@ -95,7 +95,7 @@ fn outline(message: &DynamicMessage) -> Vec<String> {
         if PLUMBING.contains(&field.name()) || matches!(field.kind(), Kind::Bytes) {
             continue;
         }
-        let label = format::field(field.name(), "").0;
+        let label = format::title(field.name());
         match value {
             Value::List(items) if items.iter().all(|item| text(&field, item).is_some()) => {
                 let items: Vec<_> = items.iter().filter_map(|item| text(&field, item)).collect();

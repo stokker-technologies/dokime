@@ -13,10 +13,7 @@
 # Standard Library Imports
 
 # Third Party Imports
-from dokime_sdk.operations import Model
-from google.protobuf.descriptor_pb2 import DescriptorProto, FieldDescriptorProto, FileDescriptorProto
-from google.protobuf.descriptor_pool import Default
-from google.protobuf.message_factory import GetMessageClass
+from dokime_sdk.templates import Field, Record, Stream
 
 # Local Imports
 
@@ -26,46 +23,26 @@ from google.protobuf.message_factory import GetMessageClass
 
 # === Constants === #
 
-# Model Integers Are Signed, So the Exact Unsigned Counter and Its Window Columns Stay Protobuf.
-DEFINITION = FileDescriptorProto(
-    name="thermal/rows.proto",
-    package="thermal",
-    syntax="proto3",
-    message_type=[
-        DescriptorProto(name="Counter", field=[FieldDescriptorProto(name="value", number=1, type=FieldDescriptorProto.TYPE_UINT64)]),
-        DescriptorProto(
-            name="CounterColumns",
-            field=[
-                FieldDescriptorProto(
-                    name="value",
-                    number=1,
-                    type=FieldDescriptorProto.TYPE_UINT64,
-                    label=FieldDescriptorProto.LABEL_REPEATED,
-                )
-            ],
-        ),
-    ],
-)
-POOL = Default()
-POOL.Add(DEFINITION)
-
-
 # === Types === #
 
 # === Classes === #
 
 
 # The Same Messages as the Rust Example, So Both Languages Declare One Row Shape.
-class Temperature(Model, package="thermal"):
-    celsius: float
+class Temperature(Stream, package="thermal"):
+    celsius: Field[float] = Field("Temperature", unit="°C")
 
 
-class Door(Model, package="thermal"):
-    closed: bool
+class Counter(Stream, package="thermal"):
+    label = "Exact Counter"
+
+    value: Field[int] = Field("Count")
 
 
-Counter = GetMessageClass(POOL.FindMessageTypeByName("thermal.Counter"))
-CounterColumns = GetMessageClass(POOL.FindMessageTypeByName("thermal.CounterColumns"))
+class Door(Record, package="thermal"):
+    label = "Door Check"
+
+    closed: Field[bool] = Field("Door Closed")
 
 
 # === Public Functions === #

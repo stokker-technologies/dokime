@@ -21,7 +21,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     iter,
     num::NonZeroU32,
-    result,
     sync::Arc,
     task::{Context, Poll, Waker},
 };
@@ -34,7 +33,6 @@ use arrow_select::filter::filter_record_batch;
 use harmos_domain::Identifier;
 use harmos_domain::model::storage::query::{self, StreamSelection, TimeMerge, TimeMergeMode};
 use harmos_domain::model::storage::{PayloadEncoding, ReadLimits, SchemaKey, StorageCursor, StoreHistory};
-use harmos_protocol::model::Declarations;
 use harmos_query::TableReader;
 use harmos_query::batches::{BatchPage, BatchReader, QueryFuture};
 use harmos_query::merge::TimeMergeReader;
@@ -46,7 +44,6 @@ use harmos_query::{
     },
 };
 use prost::Message;
-use prost_reflect::DescriptorPool;
 
 // Local Imports
 use crate::{
@@ -58,10 +55,10 @@ use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::model::Aggregate;
 use dokime_protocol::model::ArithmeticOperator;
 use dokime_protocol::model::DataExpression;
+use dokime_protocol::model::ExpressionSource;
 use dokime_protocol::model::FieldReference;
 use dokime_protocol::model::FilterOperator;
 use dokime_protocol::model::PlotFilter;
-use dokime_protocol::model::RecordContracts;
 
 use dokime_protocol::model::data_expression;
 use dokime_protocol::model::data_expression::Kind;
@@ -456,22 +453,17 @@ impl Store {
         if !source.0 {
             return Ok(self.codec(&*self.reader()?, &cut.execution.identifier, &source.1)?.as_ref().clone());
         }
-        let catalog = Declarations::decode(cut.execution.catalog.as_slice())?;
-        let contracts = catalog
-            .sections
-            .iter()
-            .filter(|s| s.r#type == "dokime.model.v1.RecordContracts")
-            .map(|s| RecordContracts::decode(s.payload.as_slice()))
-            .collect::<result::Result<Vec<_>, _>>()?;
-        let message = contracts
-            .into_iter()
-            .flat_map(|c| c.records)
-            .find(|c| c.metadata.as_ref().is_some_and(|m| m.identifier == source.1))
-            .map(|c| c.message)
+        let catalog = self.frozen_catalog(&cut.execution.catalog)?;
+        let message = catalog
+            .message(ExpressionSource::Record(&source.1))
             .ok_or_else(|| Error::Declaration(format!("Query Evidence: Declare Source {}", source.1).into()))?;
-        let pool = DescriptorPool::from_file_descriptor_set(catalog.types.ok_or(Error::Data("restore frozen descriptors"))?)
+        let pool = catalog
+            .pool
+            .as_ref()
+            .ok_or(Error::Data("restore frozen descriptors"))?
+            .as_ref()
             .map_err(|_| Error::Data("restore valid frozen descriptors"))?;
-        Codec::new(pool.get_message_by_name(&message).ok_or(Error::Data("restore the source row descriptor"))?)
+        Codec::new(pool.get_message_by_name(message).ok_or(Error::Data("restore the source row descriptor"))?)
     }
     /// Every Row of One Record Type (`record`) or Stream of an Execution, Batch by Batch, in the Layout Plots Read.
     pub fn source_rows(&self, cut: &ExecutionCut, record: bool, source: &str, read: impl FnMut(RecordBatch) -> Result<bool>) -> Result<()> {
@@ -607,8 +599,14 @@ impl Evaluation<'_> {
                         self.bound_value(&input, batch, row, depth + 1, binding)?
                     }
                     Some(transform_expression::Kind::PerCase(true)) => self.value(input, batch, row, depth + 1)?,
-                    Some(transform_expression::Kind::At(_)) => {
+                    Some(transform_expression::Kind::At(at)) => {
                         let reference = telemetry_field(input)?;
+                        // A Sample Older Than the Tolerance Reads Like a Record Without an Earlier Sample.
+                        if let Some(within_s) = at.within_s
+                            && self.sampled_age(&reference, batch, row)?.is_none_or(|age| age as f64 > (within_s * 1e9).round())
+                        {
+                            return Ok(ScalarValue::Null);
+                        }
                         self.bound_value(input, batch, row, depth + 1, Some(&reference.field))?
                     }
                     Some(transform_expression::Kind::TimeBetween(previous)) => {
@@ -671,6 +669,19 @@ impl Evaluation<'_> {
                 if number.is_finite() { ScalarValue::Float(number) } else { ScalarValue::Null }
             }
             _ => return Err(Error::Declaration("Evaluate Expression: Select an Expression".into())),
+        })
+    }
+    /// Nanoseconds From the Sample Joined for `reference` to the Row It Was Joined to; None When No Sample Precedes It.
+    fn sampled_age(&self, reference: &FieldReference, batch: &RecordBatch, row: usize) -> Result<Option<i128>> {
+        let binding = ((false, reference.identifier.clone()), Some(reference.field.clone()));
+        let joined = self.attached.get(&binding).ok_or(Error::Declaration("Evaluate Expression: Bind the Expression Source".into()))?;
+        let sampled = FieldPath {
+            fields: vec![joined.clone(), "_storage".into(), "source_time".into()],
+        };
+        let time = storage_column::<TimestampNanosecondArray>(batch, "source_time")?.value(row);
+        Ok(match sampled.value(batch, row)? {
+            ScalarValue::Datetime(sampled) => Some(i128::from(time) - sampled),
+            _ => None,
         })
     }
     fn field(

@@ -78,7 +78,7 @@ fn stateful_fixture(observations: mpsc::UnboundedSender<String>) -> Plugin {
         Ok(())
     });
     Plugin {
-        id: "fixture".into(),
+        identifier: "fixture".into(),
         initialize: Some(initialize),
         ..Plugin::of::<()>("1.0.0")
     }
@@ -270,7 +270,7 @@ fn externally_owned_listener_survives_disable_and_remove() -> Result<(), Box<dyn
             let registered = owner
                 .plugins()
                 .register(Plugin {
-                    id: "fixture".into(),
+                    identifier: "fixture".into(),
                     ..Plugin::of::<()>("1.0.0")
                 })
                 .await?;
