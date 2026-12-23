@@ -60,13 +60,13 @@ public sealed class FileParameters : IDisposable
 
   private sealed class ProjectTemplate : TestTemplate<ProjectParameters>
   {
-    public override TestCase Materialize(TestCase testCase)
+    public override Case Materialize()
     {
       Assert.Null(Parameters.Extra);
       Assert.Equal("project.XML", Parameters.Project.Name);
       Assert.Equal(64, Parameters.Project.Digest.Length);
       Assert.Contains("Execution Handler", Assert.Throws<InvalidOperationException>(() => Parameters.Project.Path).Message);
-      return testCase;
+      return new();
     }
 
     [Step("Read Project")]

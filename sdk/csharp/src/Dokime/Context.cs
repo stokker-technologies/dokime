@@ -11,13 +11,18 @@ public sealed partial class Context : Dokime.Operations.Context
 {
   private readonly Template template;
 
-  internal Context(Dokime.Plugin plugin, Harmos.Plugins.Context transport, Template template, TestTemplate instance, Termination? termination = null) : base(plugin, transport)
+  internal Context(Dokime.Plugin plugin, Harmos.Plugins.Context transport, Template template, BoundCase bound, TestTemplate instance, Termination? termination = null) : base(plugin, transport)
   {
     this.template = template;
+    Case = bound;
     Instance = instance;
     Termination = termination;
   }
 
+  internal BoundCase Case
+  {
+    get;
+  }
   internal TestTemplate Instance
   {
     get;
@@ -29,20 +34,30 @@ public sealed partial class Context : Dokime.Operations.Context
     get;
   }
 
-  /// <summary>The records of one class this execution holds, as in <c>context.Records&lt;LoadPoint&gt;(step: Sweep)</c>.</summary>
-  public RecordsQuery<T> Records<T>(RecordType<T>? record = null, Func<Context, Task>? step = null) where T : Record<T> =>
-      new(this, Stored(record), step is null ? "" : Resolve(step));
+  /// <summary>The records of one class this execution holds, as in <c>context.Records&lt;LoadPoint&gt;()</c>.</summary>
+  public RecordsQuery<T> Records<T>(RecordType<T>? record = null) where T : Record<T> => new(this, Stored(record), "");
+  /// <summary>The records one step wrote, as in <c>context.Records&lt;LoadPoint&gt;(step: Sweep)</c>.</summary>
+  public RecordsQuery<T> Records<T>(Delegate step, RecordType<T>? record = null) where T : Record<T> => new(this, Stored(record), Frozen(step));
+  /// <summary>The records of one of several steps a method runs, as in <c>context.Records&lt;LoadPoint&gt;(step: "channel_2")</c>.</summary>
+  public RecordsQuery<T> Records<T>(string step, RecordType<T>? record = null) where T : Record<T> => new(this, Stored(record), Frozen(step));
 
   /// <summary>Statistics over one captured field, as in <c>context.StatisticsAsync(Rail.Field(row => row.Voltage))</c>.</summary>
-  public async Task<Statistics> StatisticsAsync(Documents.Expression field, Func<Context, Task>? step = null, CancellationToken cancellationToken = default)
+  public Task<Statistics> StatisticsAsync(Documents.Expression field, CancellationToken cancellationToken = default) => SummarizeAsync(field, "", cancellationToken);
+  /// <summary>Statistics over the samples one step captured, as in <c>context.StatisticsAsync(field, step: Sweep)</c>.</summary>
+  public Task<Statistics> StatisticsAsync(Documents.Expression field, Delegate step, CancellationToken cancellationToken = default) => SummarizeAsync(field, Frozen(step), cancellationToken);
+  /// <summary>Statistics over one of several steps a method runs, as in <c>context.StatisticsAsync(field, step: "channel_2")</c>.</summary>
+  public Task<Statistics> StatisticsAsync(Documents.Expression field, string step, CancellationToken cancellationToken = default) => SummarizeAsync(field, Frozen(step), cancellationToken);
+
+  private async Task<Statistics> SummarizeAsync(Documents.Expression field, string step, CancellationToken cancellationToken)
   {
     var read = field.Message.Stream ?? throw new ArgumentException("Read Statistics: Pass a Stream's Field as Declared, Such as Rail.Field(row => row.Voltage)");
     var stream = Plugin.Adapter.Names.Streams.GetValueOrDefault(read.Identifier, read.Identifier);
-    var reply = await Host.Evidence.Statistics(stream, [], new Dokime.Window(), [], read.Field, step is null ? "" : Resolve(step), cancellationToken: cancellationToken);
+    var reply = await Host.Evidence.Statistics(stream, [], new Dokime.Window(), [], read.Field, step, cancellationToken: cancellationToken);
     return Statistics.FromWire(reply.Statistics);
   }
 
-  private string Resolve(object declaration) => template.Resolve(declaration, Instance);
+  private string Frozen(string step) => FrozenCase.Step(Case.Message, template.Definition.Metadata.Identifier, step);
+  private string Frozen(Delegate step) => FrozenCase.Step(Case.Message, template.Definition.Metadata.Identifier, step.Method.Name, template.Operation(step) ?? "");
 
   public Task<string> PromptAsync(string text, string[]? choices = null, CancellationToken cancellationToken = default) => AskAsync(new PromptDeclaration(text, choices), false, cancellationToken);
 
@@ -51,7 +66,7 @@ public sealed partial class Context : Dokime.Operations.Context
 
   private async Task<string> AskAsync(PromptDeclaration declaration, bool declared, CancellationToken cancellationToken)
   {
-    var identity = declared ? Resolve(declaration) : Identifiers.Build("question", prefix: template.Definition.Metadata.Identifier);
+    var identity = declared ? template.Resolve(declaration, Instance) : Identifiers.Build("question", prefix: template.Definition.Metadata.Identifier);
     var definition = declaration.Definition.Clone();
     definition.Metadata ??= new Metadata();
     definition.Metadata.Identifier = identity;

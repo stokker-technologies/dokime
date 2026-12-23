@@ -285,7 +285,7 @@ public sealed class Execution
   public Task<Artifact> ArtifactAsync(string name, byte[] data, string mime = "application/octet-stream", string? requestId = null, CancellationToken cancellationToken = default) =>
     client.ArtifactAsync(new ArtifactScope { ExecutionId = Identifier }, name, data, mime, requestId, cancellationToken);
   /// <summary>The records of one class, as in <c>execution.Records&lt;LoadPoint&gt;()</c>; <paramref name="record"/> names another plugin's.</summary>
-  public RecordsReader<T> Records<T>(string? record = null, string step = "") => new(this, Resolve(names => names.Records, record, () => ((RecordType)typeof(T)).Identifier), step);
+  public RecordsReader<T> Records<T>(string? record = null, string? step = null) => new(this, Resolve(names => names.Records, record, () => ((RecordType)typeof(T)).Identifier), step);
   /// <summary>The samples of one stream, as in <c>execution.Samples&lt;Rail&gt;()</c>; <paramref name="stream"/> names another plugin's.</summary>
   public SamplesReader<T> Samples<T>(string? stream = null, IReadOnlyList<string>? fields = null, DateTimeOffset? start = null, DateTimeOffset? end = null) =>
     new(this, Resolve(names => names.Streams, stream, () => ((StreamType)typeof(T)).Identifier), fields, start, end);
@@ -297,6 +297,8 @@ public sealed class Execution
     return names.Length == 1 && names[0].TryGetValue(local, out var identity) ? identity : stated
       ?? throw new ArgumentException($"Read Evidence: Register the Plugin That Declares {local}, or State Its Stored Identifier");
   }
+
+  internal string FrozenStep(string step) => Templates.FrozenCase.Step(detail.Origin.PluginRun.TestCase, Case.Template, step);
 
   internal async Task PrepareAsync<T>(string identifier, bool stream, CancellationToken cancellationToken)
   {

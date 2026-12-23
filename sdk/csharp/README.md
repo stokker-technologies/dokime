@@ -121,6 +121,27 @@ tiles and tables read them. A label on the plot itself wins.
 - **Parameters**: a property's initializer is its default. A `required` property has none, and
   a nullable one may be left out. `Sweep = new[] { 12.0, 24.0 }` expands into one case per value.
   A file shipped with the plugin is `File.Shipped("assets/project.xml")`.
+- **Cases**: a case runs every declared step and criterion in order. When the parameters decide
+  what runs, override `Materialize` and return the `Case`; whatever it leaves out stays as declared.
+
+```csharp
+public sealed class ChannelsTestTemplate : TestTemplate<ChannelsParameters>
+{
+  public override Case Materialize() => new()
+  {
+    Steps = [.. Parameters.Channels.Select(channel =>
+      new Step($"Channel {channel}", Measure) { Identifier = $"channel_{channel}", Arguments = new() { ["channel"] = channel } })]
+  };
+
+  [Step("Measure")]
+  public async Task Measure(Context context, long channel) { ... }
+}
+```
+
+`Materialize` runs again when the case does, so build the case from the parameters alone.
+`step:` reads one step's evidence: `context.Records<Reading>(step: Measure)` when a single step
+runs the method, or `step: "channel_2"` by identifier. A method several steps run is refused, and
+the message lists their identifiers. On a client's execution, pass the identifier.
 
 Create one case per parameters value from a client:
 

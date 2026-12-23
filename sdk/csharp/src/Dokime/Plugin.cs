@@ -337,43 +337,33 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     definition.Initialize = Identifiers.Build("", "initialize", name);
     suite.Templates.Add(definition);
 
-    var testCase = new TestCase();
     foreach (var step in template.Steps)
     {
-      var operation = template.Resolve(step);
-      testCase.Steps.Add(new Dokime.Step { Metadata = new Metadata { Identifier = operation, Label = step.Label }, Operation = operation, Repeatable = step.Repeatable });
+      var operation = step.Identifier;
       // Declare the Procedure on the Template So Catalogs Show It Before Materialization.
-      definition.Steps.Add(testCase.Steps[^1].Clone());
+      definition.Steps.Add(new Dokime.Step { Metadata = new Metadata { Identifier = operation, Label = step.Label }, Operation = operation, Repeatable = step.Repeatable });
       registrar.Register(new Operation<StepsExecuteRequest, StepsExecuteResponse>(operation, Visibility.Protected, policy: step.Policy, replaySafe: step.ReplaySafe), async (raw, request) =>
       {
         Validate(raw, request.Execution, name, request.TestCase, request.Origin, operation);
         if (!request.TestCase.Steps.Any(item => item.Metadata.Identifier == request.Step && item.Operation == operation))
           throw new ArgumentException($"{operation}: Step Does Not Match the Frozen Case");
         var context = await GetContextAsync(raw, template, request.TestCase);
-        await step.Run(context);
+        await (Task)context.Case.Steps[request.Step](context)!;
         return new StepsExecuteResponse();
       });
     }
     foreach (var criterion in template.Criteria)
     {
-      var operation = template.Resolve(criterion);
-      testCase.Criteria.Add(new Dokime.Criterion { Metadata = new Metadata { Identifier = operation, Label = criterion.Label }, Operation = operation });
+      var operation = criterion.Identifier;
       registrar.Register(new Operation<CriteriaEvaluateRequest, CriteriaEvaluateResponse>(operation, Visibility.Protected, policy: criterion.Policy, replaySafe: criterion.ReplaySafe), async (raw, request) =>
       {
         Validate(raw, request.Execution, name, request.TestCase, request.Origin, operation);
         if (!request.TestCase.Criteria.Any(item => item.Metadata.Identifier == request.Criterion && item.Operation == operation))
           throw new ArgumentException($"{operation}: Criterion Does Not Match the Frozen Case");
         var context = await GetContextAsync(raw, template, request.TestCase);
-        return new CriteriaEvaluateResponse { Passed = await criterion.Evaluate(context) };
+        return new CriteriaEvaluateResponse { Passed = await (Task<bool>)context.Case.Criteria[request.Criterion](context)! };
       });
     }
-    testCase.Streams.Add(template.Observers.Select(observer => Names.Streams[observer.Observed.Identifier]).Concat(template.Streams.Select(stream => stream switch
-    {
-      Producer producer => Names.Streams[producer.Fed.Identifier],
-      PluginStream owned => Names.Streams[owned.Stream.Identifier],
-      ExternalStream external => external.Identifier,
-      _ => throw new ArgumentException($"Declare Streams of {name}: List a Producer, a Stream or an Identifier")
-    })));
     foreach (var prompt in template.Prompts)
     {
       var identity = template.Resolve(prompt);
@@ -394,32 +384,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       catch (OperationException error) when (error.Failure.Code == "scope_required") { }
       if (request.Template != name)
         throw new ArgumentException($"{definition.Materialize}: Materialization Requires the Named Template and No Execution Scope");
-      var result = testCase.Clone();
-      result.Parameters.Add(request.Parameters.ToDictionary(item => item.Key, item => item.Value.Clone()));
-      var instance = template.Create();
-      instance.Load(result, execution: false);
-      result = instance.Materialize(result);
-      if (result.Parameters.Count != request.Parameters.Count ||
-          request.Parameters.Any(item => !result.Parameters.TryGetValue(item.Key, out var value) || !value.Equals(item.Value)))
-        throw new ArgumentException($"{definition.Materialize}: Materialization Cannot Change Resolved Parameters");
-      var materialized = new HashSet<string>(StringComparer.Ordinal);
-      foreach (var step in result.Steps)
-      {
-        if (!testCase.Steps.Any(known => known.Metadata.Identifier == step.Metadata.Identifier))
-          step.Metadata.Identifier = Identifiers.Build("", step.Metadata.Identifier, name);
-        Unique(materialized, step.Metadata.Identifier);
-      }
-      foreach (var criterion in result.Criteria)
-      {
-        if (!testCase.Criteria.Any(known => known.Metadata.Identifier == criterion.Metadata.Identifier))
-          criterion.Metadata.Identifier = Identifiers.Build("", criterion.Metadata.Identifier, name);
-        Unique(materialized, criterion.Metadata.Identifier);
-      }
-      if (result.Steps.Any(item => !testCase.Steps.Any(known => known.Operation == item.Operation)) ||
-              result.Criteria.Any(item => !testCase.Criteria.Any(known => known.Operation == item.Operation)) ||
-              result.Streams.Any(item => !testCase.Streams.Contains(item)))
-        throw new ArgumentException($"{definition.Materialize}: Materialized Case Refers to an Unregistered Operation or Stream");
-      return Task.FromResult(new TestCasesMaterializeResponse { TestCase = result });
+      return Task.FromResult(new TestCasesMaterializeResponse { TestCase = template.Bind(request.Parameters, Names).Message });
     });
     registrar.Register(new Operation<ExecutionsInitializeRequest, ExecutionsInitializeResponse>(definition.Initialize, Visibility.Protected), async (raw, request) =>
       {
@@ -437,7 +402,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       try
       {
         owned = pending is null ? null : await pending.Value;
-        var context = owned is null ? await PrepareAsync() : new Dokime.Templates.Context(author, raw, template, owned.Instance, request.Termination);
+        var context = owned is null ? await PrepareAsync() : new Dokime.Templates.Context(author, raw, template, owned.Case, owned.Instance, request.Termination);
         await context.Instance.CleanupAsync(context, context.CancellationToken);
       }
       finally
@@ -448,8 +413,11 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       return new ExecutionsCleanupResponse();
 
       // Nothing Ran Before This Cleanup, So It Opens an Instance of Its Own.
-      async Task<Dokime.Templates.Context> PrepareAsync() =>
-        new(author, raw, template, (await OpenAsync(raw, template, request.TestCase)).Instance, request.Termination);
+      async Task<Dokime.Templates.Context> PrepareAsync()
+      {
+        var opened = await OpenAsync(raw, template, request.TestCase);
+        return new(author, raw, template, opened.Case, opened.Instance, request.Termination);
+      }
     });
   }
 
@@ -458,17 +426,18 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     var key = $"{template.Definition.Metadata.Identifier}/{raw.Scope()}";
     var pending = resources.GetOrAdd(key, _ => new Lazy<Task<ExecutionResource>>(() => OpenAsync(raw, template, testCase)));
     var owned = await pending.Value;
-    if (!owned.TestCase.Equals(testCase))
+    if (!owned.Case.Message.Equals(testCase))
       throw new ArgumentException("Read Execution Resource: Frozen Case Changed Within the Same Scope");
-    return new Dokime.Templates.Context(author, raw, template, owned.Instance);
+    return new Dokime.Templates.Context(author, raw, template, owned.Case, owned.Instance);
   }
 
-  private static async Task<ExecutionResource> OpenAsync(Harmos.Plugins.Context raw, Template template, TestCase testCase)
+  private async Task<ExecutionResource> OpenAsync(Harmos.Plugins.Context raw, Template template, TestCase testCase)
   {
+    var bound = template.Rebind(testCase, Names);
     await Inputs.PrepareAsync(raw, testCase);
     var instance = template.Create();
     instance.Load(testCase, execution: true);
-    return new ExecutionResource(testCase.Clone(), instance);
+    return new ExecutionResource(bound, instance);
   }
 
   private void Validate(Harmos.Plugins.Context raw, string execution, string template, TestCase testCase, Origin origin, string action)
@@ -506,5 +475,5 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     if (!identifiers.Add(identifier))
       throw new ArgumentException($"Build Plugin: Duplicate Identifier {identifier}");
   }
-  private sealed record ExecutionResource(TestCase TestCase, TestTemplate Instance);
+  private sealed record ExecutionResource(BoundCase Case, TestTemplate Instance);
 }
