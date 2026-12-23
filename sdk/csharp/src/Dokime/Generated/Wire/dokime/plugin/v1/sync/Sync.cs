@@ -41,22 +41,22 @@ namespace Dokime.Plugins;
             "YXRoGAEgASgJUgRwYXRoIhQKElN5bmNEZWxldGVSZXNwb25zZSJmChJTeW5j",
             "UHVibGlzaFJlcXVlc3QSFAoFdGFibGUYASABKAlSBXRhYmxlEhIKBGtleXMY",
             "AiADKAlSBGtleXMSEgoEZGF0YRgDIAEoDFIEZGF0YRISCgRuYW1lGAQgASgJ",
-            "UgRuYW1lIhUKE1N5bmNQdWJsaXNoUmVzcG9uc2UibgoIU3luY0ZpbGUSEgoE",
-            "cGF0aBgBIAEoCVIEcGF0aBIWCgZsZW5ndGgYAiABKARSBmxlbmd0aBI2Cght",
-            "b2RpZmllZBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSCG1v",
-            "ZGlmaWVkMoQECgRTeW5jElIKBVdyaXRlEiIuZG9raW1lLnBsdWdpbi52MS5T",
-            "eW5jV3JpdGVSZXF1ZXN0GiMuZG9raW1lLnBsdWdpbi52MS5TeW5jV3JpdGVS",
-            "ZXNwb25zZSIAEk8KBFJlYWQSIS5kb2tpbWUucGx1Z2luLnYxLlN5bmNSZWFk",
-            "UmVxdWVzdBoiLmRva2ltZS5wbHVnaW4udjEuU3luY1JlYWRSZXNwb25zZSIA",
-            "Ek8KBExpc3QSIS5kb2tpbWUucGx1Z2luLnYxLlN5bmNMaXN0UmVxdWVzdBoi",
-            "LmRva2ltZS5wbHVnaW4udjEuU3luY0xpc3RSZXNwb25zZSIAElUKBlJlbmFt",
-            "ZRIjLmRva2ltZS5wbHVnaW4udjEuU3luY1JlbmFtZVJlcXVlc3QaJC5kb2tp",
-            "bWUucGx1Z2luLnYxLlN5bmNSZW5hbWVSZXNwb25zZSIAElUKBkRlbGV0ZRIj",
-            "LmRva2ltZS5wbHVnaW4udjEuU3luY0RlbGV0ZVJlcXVlc3QaJC5kb2tpbWUu",
-            "cGx1Z2luLnYxLlN5bmNEZWxldGVSZXNwb25zZSIAElgKB1B1Ymxpc2gSJC5k",
-            "b2tpbWUucGx1Z2luLnYxLlN5bmNQdWJsaXNoUmVxdWVzdBolLmRva2ltZS5w",
-            "bHVnaW4udjEuU3luY1B1Ymxpc2hSZXNwb25zZSIAQhGqAg5Eb2tpbWUuUGx1",
-            "Z2luc2IGcHJvdG8z"));
+            "UgRuYW1lIicKE1N5bmNQdWJsaXNoUmVzcG9uc2USEAoDb2ZmGAEgASgIUgNv",
+            "ZmYibgoIU3luY0ZpbGUSEgoEcGF0aBgBIAEoCVIEcGF0aBIWCgZsZW5ndGgY",
+            "AiABKARSBmxlbmd0aBI2Cghtb2RpZmllZBgDIAEoCzIaLmdvb2dsZS5wcm90",
+            "b2J1Zi5UaW1lc3RhbXBSCG1vZGlmaWVkMoQECgRTeW5jElIKBVdyaXRlEiIu",
+            "ZG9raW1lLnBsdWdpbi52MS5TeW5jV3JpdGVSZXF1ZXN0GiMuZG9raW1lLnBs",
+            "dWdpbi52MS5TeW5jV3JpdGVSZXNwb25zZSIAEk8KBFJlYWQSIS5kb2tpbWUu",
+            "cGx1Z2luLnYxLlN5bmNSZWFkUmVxdWVzdBoiLmRva2ltZS5wbHVnaW4udjEu",
+            "U3luY1JlYWRSZXNwb25zZSIAEk8KBExpc3QSIS5kb2tpbWUucGx1Z2luLnYx",
+            "LlN5bmNMaXN0UmVxdWVzdBoiLmRva2ltZS5wbHVnaW4udjEuU3luY0xpc3RS",
+            "ZXNwb25zZSIAElUKBlJlbmFtZRIjLmRva2ltZS5wbHVnaW4udjEuU3luY1Jl",
+            "bmFtZVJlcXVlc3QaJC5kb2tpbWUucGx1Z2luLnYxLlN5bmNSZW5hbWVSZXNw",
+            "b25zZSIAElUKBkRlbGV0ZRIjLmRva2ltZS5wbHVnaW4udjEuU3luY0RlbGV0",
+            "ZVJlcXVlc3QaJC5kb2tpbWUucGx1Z2luLnYxLlN5bmNEZWxldGVSZXNwb25z",
+            "ZSIAElgKB1B1Ymxpc2gSJC5kb2tpbWUucGx1Z2luLnYxLlN5bmNQdWJsaXNo",
+            "UmVxdWVzdBolLmRva2ltZS5wbHVnaW4udjEuU3luY1B1Ymxpc2hSZXNwb25z",
+            "ZSIAQhGqAg5Eb2tpbWUuUGx1Z2luc2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -71,7 +71,7 @@ namespace Dokime.Plugins;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plugins.SyncDeleteRequest), global::Dokime.Plugins.SyncDeleteRequest.Parser, new[]{ "Path" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plugins.SyncDeleteResponse), global::Dokime.Plugins.SyncDeleteResponse.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plugins.SyncPublishRequest), global::Dokime.Plugins.SyncPublishRequest.Parser, new[]{ "Table", "Keys", "Data", "Name" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plugins.SyncPublishResponse), global::Dokime.Plugins.SyncPublishResponse.Parser, null, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plugins.SyncPublishResponse), global::Dokime.Plugins.SyncPublishResponse.Parser, new[]{ "Off" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plugins.SyncFile), global::Dokime.Plugins.SyncFile.Parser, new[]{ "Path", "Length", "Modified" }, null, null, null, null)
           }));
     }
@@ -2566,6 +2566,7 @@ namespace Dokime.Plugins;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public SyncPublishResponse(SyncPublishResponse other) : this() {
+      off_ = other.off_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -2573,6 +2574,18 @@ namespace Dokime.Plugins;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public SyncPublishResponse Clone() {
       return new SyncPublishResponse(this);
+    }
+
+    /// <summary>Field number for the "off" field.</summary>
+    public const int OffFieldNumber = 1;
+    private bool off_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Off {
+      get { return off_; }
+      set {
+        off_ = value;
+      }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2590,6 +2603,7 @@ namespace Dokime.Plugins;
       if (ReferenceEquals(other, this)) {
         return true;
       }
+      if (Off != other.Off) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2597,6 +2611,7 @@ namespace Dokime.Plugins;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
+      if (Off != false) hash ^= Off.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2615,6 +2630,10 @@ namespace Dokime.Plugins;
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
+      if (Off != false) {
+        output.WriteRawTag(8);
+        output.WriteBool(Off);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -2625,6 +2644,10 @@ namespace Dokime.Plugins;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Off != false) {
+        output.WriteRawTag(8);
+        output.WriteBool(Off);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -2635,6 +2658,9 @@ namespace Dokime.Plugins;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
+      if (Off != false) {
+        size += 1 + 1;
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -2646,6 +2672,9 @@ namespace Dokime.Plugins;
     public void MergeFrom(SyncPublishResponse other) {
       if (other == null) {
         return;
+      }
+      if (other.Off != false) {
+        Off = other.Off;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2666,6 +2695,10 @@ namespace Dokime.Plugins;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
+          case 8: {
+            Off = input.ReadBool();
+            break;
+          }
         }
       }
     #endif
@@ -2685,6 +2718,10 @@ namespace Dokime.Plugins;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
+          case 8: {
+            Off = input.ReadBool();
+            break;
+          }
         }
       }
     }

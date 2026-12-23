@@ -107,7 +107,9 @@ class SyncPublishRequest(_message.Message, metaclass=GeneratedProtocolMessageTyp
 @final
 class SyncPublishResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
-    def __init__(self) -> None: ...
+    OFF_FIELD_NUMBER: _ClassVar[int]
+    off: bool
+    def __init__(self, off: _Optional[bool] = ...) -> None: ...
 
 @final
 class SyncFile(_message.Message, metaclass=GeneratedProtocolMessageType):
