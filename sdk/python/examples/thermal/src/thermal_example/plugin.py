@@ -93,7 +93,7 @@ class ThermalCycleTestTemplate(TestTemplate):
     async def ramp(self, ctx: Context) -> None:
         await ctx.progress(1, 2, label="Ramp to Target")
 
-    @step("Hold", identifier="hold")
+    @step("Hold", identifier="hold", repeatable=True)
     async def hold(self, ctx: Context) -> None:
         answer = await ctx.prompt("Is the Door Closed?", choices=["Yes", "No"])
         await ctx.record(Door(closed=answer == "Yes"))

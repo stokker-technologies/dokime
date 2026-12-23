@@ -91,7 +91,7 @@ mod tests {
     use dokime::RecordContracts;
     use dokime::encoding::Message;
     use dokime::prelude::*;
-    use dokime::templates::Context;
+    use dokime::templates::{Case, Context, Materializer};
     use dokime::testing::{Answer, Harness};
 
     #[test]
@@ -215,32 +215,37 @@ mod tests {
 
     #[tokio::test]
     async fn materialized_instances_keep_declared_handlers_and_qualified_evidence() -> Result<()> {
-        async fn read(ctx: &Context) -> Result<()> {
-            ctx.record(Confirmation { accepted: true }).await?;
+        async fn read(ctx: &Context, accepted: bool) -> Result<()> {
+            ctx.record(Confirmation { accepted }).await?;
             Ok(())
         }
-        async fn accept(ctx: &Context) -> Result<bool> {
-            Ok(ctx.records(Confirmation::record()).last().await?.accepted)
+        async fn accept(ctx: &Context, (step, accepted): (&'static str, bool)) -> Result<bool> {
+            let shared = ctx.records(Confirmation::record()).step(read).last().await.unwrap_err().to_string();
+            assert!(shared.ends_with("Select Step read: Several Steps Run It, So Name One by Its Identifier: read_1, read_2"), "{shared}");
+            let unknown = ctx.records(Confirmation::record()).step("read_3").last().await.unwrap_err().to_string();
+            assert!(unknown.ends_with("Select Step read_3: Name a Step This Case Runs: read_1, read_2"), "{unknown}");
+            Ok(ctx.records(Confirmation::record()).step(step).last().await?.accepted == accepted)
         }
         let template = Template {
             identifier: "channels".into(),
             label: "Channels".into(),
             records: vec![Confirmation::record().into()],
-            steps: vec![Step::new("Read", read)],
-            criteria: vec![Criterion::new("Accept", accept)],
-            materialize: Some(std::sync::Arc::new(|mut case, _| {
-                if case.steps[0].metadata.as_ref().unwrap().identifier != "read" {
-                    return Err(Error::Invalid("Materialize: Supply Local Step Identifiers".into()));
-                }
-                let mut step = case.steps[0].clone();
-                case.steps[0].metadata.as_mut().unwrap().identifier = "read_1".into();
-                step.metadata.as_mut().unwrap().identifier = "read_2".into();
-                case.steps.push(step);
-                let mut criterion = case.criteria[0].clone();
-                case.criteria[0].metadata.as_mut().unwrap().identifier = "accept_1".into();
-                criterion.metadata.as_mut().unwrap().identifier = "accept_2".into();
-                case.criteria.push(criterion);
-                Ok(case)
+            steps: vec![Step::with_arguments("Read", read, true)],
+            criteria: vec![Criterion::with_arguments("Accept", accept, ("read", true))],
+            materialize: Some(Materializer::new(|_: ()| {
+                let steps = [("read_1", true), ("read_2", false)].map(|(identifier, accepted)| Step {
+                    identifier: identifier.into(),
+                    ..Step::with_arguments("Read", read, accepted)
+                });
+                let criteria = [("accept_1", ("read_1", true)), ("accept_2", ("read_2", false))].map(|(identifier, expected)| Criterion {
+                    identifier: identifier.into(),
+                    ..Criterion::with_arguments("Accept", accept, expected)
+                });
+                Ok(Case {
+                    steps: Some(steps.into()),
+                    criteria: Some(criteria.into()),
+                    ..Case::default()
+                })
             })),
             ..Template::of::<()>()
         };
@@ -261,8 +266,52 @@ mod tests {
         );
         assert_eq!(
             report.records::<Confirmation>("channels.confirmation")?.iter().map(|record| record.accepted).collect::<Vec<_>>(),
-            [true, true]
+            [true, false]
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_case_refuses_steps_its_template_cannot_run() -> Result<()> {
+        async fn read(_: &Context) -> Result<()> {
+            Ok(())
+        }
+        async fn write(_: &Context) -> Result<()> {
+            Ok(())
+        }
+        let named = |identifier: &str| Step {
+            identifier: identifier.into(),
+            ..Step::new("Read", read)
+        };
+        let repeated = Step { repeatable: true, ..named("read") };
+        for (steps, refusal) in [
+            (vec![Step::new("Write", write)], "Materialize Step Write: Pass a Function the Template Declares as a Step"),
+            (vec![named("one"), named("one")], "Materialize Step Read: Give It an identifier No Other Step of the Case Has, Not \"one\""),
+            (vec![repeated], "Materialize Step Read: State How It Runs on the Template's Step, Not on the Case's"),
+        ] {
+            let template = Template {
+                identifier: "refused".into(),
+                steps: vec![Step::new("Read", read)],
+                materialize: Some(Materializer::new(move |_: ()| {
+                    Ok(Case {
+                        steps: Some(steps.clone()),
+                        ..Case::default()
+                    })
+                })),
+                ..Template::of::<()>()
+            };
+            let plugin = Plugin {
+                identifier: "channels".into(),
+                suites: vec![Suite {
+                    identifier: "channels.capture".into(),
+                    templates: vec![template],
+                    ..Suite::of::<CaptureSuite>()
+                }],
+                ..Plugin::of::<()>("0.1.0")
+            };
+            let error = Harness::new(plugin, "channels.capture.refused").run().await.unwrap_err().to_string();
+            assert!(error.ends_with(refusal), "{error}");
+        }
         Ok(())
     }
 

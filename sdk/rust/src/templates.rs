@@ -22,7 +22,7 @@ pub use crate::operation::Handler;
 pub use crate::prompt::{Prompt, Question};
 pub use crate::rows::{Named, Record, RecordType, Row, Stream};
 pub use crate::stream::{Observer, ObserverType, Producer, Rows, Schedule, Streams, WindowObserver};
-pub use crate::template::{Criterion, Materializer, Step, Template, TemplateParameters, TemplateStream};
+pub use crate::template::{Case, Criterion, Materializer, Step, StepSelector, Template, TemplateParameters, TemplateStream};
 pub use crate::{CaptureGapReason, Source};
 
 /* === Imports === */

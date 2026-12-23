@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::sync::Arc;
 use std::time::Duration;
 
 // Third Party Imports
@@ -26,7 +25,7 @@ use dokime::RetryPolicy;
 use dokime::documents::{Document, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::prelude::*;
-use dokime::templates::Context;
+use dokime::templates::{Case, Context, Materializer};
 use dokime::{Setting, SettingKind};
 use dokime::{Severity, value};
 
@@ -154,6 +153,10 @@ impl WindowObserver for Burst {
 
 /* === Private Functions === */
 
+fn channel(index: u32) -> Named<Counter> {
+    Counter::named(format!("Channel {index:03}"), format!("channel_{index:03}"))
+}
+
 fn main() -> Result<()> {
     let temperature = TimeSeries {
         label: "Temperature".into(),
@@ -196,6 +199,7 @@ fn main() -> Result<()> {
             ramp,
             Step {
                 identifier: "hold".into(),
+                repeatable: true,
                 ..Step::new("Hold", hold)
             },
         ],
@@ -209,9 +213,7 @@ fn main() -> Result<()> {
         execution_document: Some(report.into()),
         ..Template::of::<CycleTestTemplate>()
     };
-    let channels = (0..128).map(|index| {
-        ObserverType::window_named(Counter::named(format!("Channel {index:03}"), format!("channel_{index:03}")), CounterObserver::default)
-    });
+    let channels = (0..128).map(|index| ObserverType::window_named(channel(index), CounterObserver::default));
     let load = Template {
         label: "Thermal Load".into(),
         parameters: TemplateParameters::of::<LoadParameters>(),
@@ -220,10 +222,13 @@ fn main() -> Result<()> {
             identifier: "hold".into(),
             ..Step::new("Hold", load_hold)
         }],
-        materialize: Some(Arc::new(|mut case, parameters| {
-            let burst = matches!(parameters.get("burst").and_then(|value| value.kind.as_ref()), Some(value::Kind::Boolean(true)));
-            case.streams.retain(|stream| stream.ends_with(".burst") == burst);
-            Ok(case)
+        materialize: Some(Materializer::new(|parameters: LoadParameters| {
+            let streams =
+                if parameters.burst { vec![Burst::stream().into()] } else { (0..128).map(|index| channel(index).into()).collect() };
+            Ok(Case {
+                streams: Some(streams),
+                ..Case::default()
+            })
         })),
         observers: channels.chain([ObserverType::window::<Burst>()]).collect(),
         ..Template::of::<LoadTestTemplate>()

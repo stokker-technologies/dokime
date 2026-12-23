@@ -1119,6 +1119,9 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             release.notify_one();
             execution.seal().await?;
             assert_eq!(*records.lock().unwrap(), [1, 2, 3]);
+            assert_eq!(execution.records(Written::record()).step("write").count().await?, 3);
+            let unknown = execution.records(Written::record()).step("missing").count().await.unwrap_err().to_string();
+            assert!(unknown.contains("Select Step missing: Name a Step This Case Runs: write"), "{unknown}");
             assert_eq!(*samples.lock().unwrap(), [1, 2, 3, 4, 5]);
             let newest = newest.lock().unwrap().clone();
             assert_eq!(newest.last(), Some(&5));

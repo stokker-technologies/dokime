@@ -43,6 +43,8 @@ using dokime::templates::Row;
 using dokime::templates::SampleWindow;
 using dokime::templates::Step;
 using dokime::templates::Stream;
+using dokime::templates::StreamSource;
+using dokime::templates::StreamType;
 using dokime::templates::Template;
 using dokime::templates::TestTemplate;
 using google::protobuf::BytesValue;
@@ -147,7 +149,7 @@ public:
     return Template::from<CycleTestTemplate>(
         "Thermal Cycle",
         {.steps = {Step::method<&CycleTestTemplate::ramp>("Ramp to Target", {.policy = retried, .replay_safe = true}),
-                   Step::method<&CycleTestTemplate::hold>("Hold")},
+                   Step::method<&CycleTestTemplate::hold>("Hold", {.repeatable = true})},
          .criteria = {Criterion::method<&CycleTestTemplate::within_limit>("Temperature Within Limit")},
          .observers = {Observer::from<TemperatureObserver>(), Observer::from<CounterObserver>({.interval = milliseconds(1)})},
          .records = {Door::record()}});
@@ -158,12 +160,13 @@ class LoadTestTemplate : public TestTemplate {
 public:
   LoadParameters parameters;
 
-  void materialize(Case &test_case) {
-    auto &streams = *test_case.message.mutable_streams();
-    const auto unselected = std::remove_if(streams.begin(), streams.end(), [this](const string &stream) {
-      return stream.ends_with(".burst") != parameters.burst;
-    });
-    streams.erase(unselected, streams.end());
+  Case materialize() {
+    if (parameters.burst)
+      return {.streams = {{burst}}};
+    vector<StreamSource> channels;
+    for (int index = 0; index < 128; ++index)
+      channels.push_back(channel(index));
+    return {.streams = move(channels)};
   }
   void initialize(Context &ctx) {
     ctx.progress(0, 1, "Hold");
@@ -173,15 +176,19 @@ public:
   }
   static Template definition() {
     vector<Observer> observers;
-    for (int index = 0; index < 128; ++index) {
-      const auto number = to_string(1000 + index).substr(1);
-      observers.push_back(Observer::from<CounterObserver>(
-          {.stream = Counter::named("Channel " + number, "channel_" + number), .interval = milliseconds(1)}));
-    }
-    observers.push_back(Observer::from<CounterObserver>(
-        {.stream = Counter::named("Single-Stream Ceiling", "burst"), .interval = milliseconds(1), .interval_setting = "load_interval"}));
+    for (int index = 0; index < 128; ++index)
+      observers.push_back(Observer::from<CounterObserver>({.stream = channel(index), .interval = milliseconds(1)}));
+    observers.push_back(
+        Observer::from<CounterObserver>({.stream = burst, .interval = milliseconds(1), .interval_setting = "load_interval"}));
     return Template::from<LoadTestTemplate>("Thermal Load",
                                             {.steps = {Step::method<&LoadTestTemplate::hold>("Hold")}, .observers = move(observers)});
+  }
+
+private:
+  inline static const auto burst = Counter::named("Single-Stream Ceiling", "burst");
+  static StreamType<Counter> channel(int index) {
+    const auto number = to_string(1000 + index).substr(1);
+    return Counter::named("Channel " + number, "channel_" + number);
   }
 };
 

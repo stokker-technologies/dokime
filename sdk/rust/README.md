@@ -260,6 +260,32 @@ A handler reads `ctx.parameters::<SweepParameters>()?`. The field's type gives t
 case per value, `client.cases().create::<LoadSweepTestTemplate>([SweepParameters { .. }])`, or
 passes `[()]` for the template's own defaults and sweeps.
 
+A case runs every declared step and criterion in order. When the parameters decide what runs,
+a `Materializer` returns the `Case`; whatever it leaves out stays as declared:
+
+```rust
+use dokime::templates::{Case, Context, Materializer};
+
+let materialize = Materializer::new(|parameters: ChannelsParameters| {
+    let steps = parameters.channels.into_iter().map(|channel| Step {
+        identifier: format!("channel_{channel}"),
+        ..Step::with_arguments(format!("Channel {channel}"), measure, channel)
+    });
+    Ok(Case { steps: Some(steps.collect()), ..Case::default() })
+});
+let template = Template {
+    parameters: TemplateParameters::of::<ChannelsParameters>(),
+    steps: vec![Step::with_arguments("Measure", measure, 1)],
+    materialize: Some(materialize),
+    ..Template::of::<ChannelsTestTemplate>()
+};
+
+async fn measure(ctx: &Context, channel: u32) -> Result<()> { .. }
+```
+
+A case's steps run functions the template declares, under the policy declared there. The
+materializer runs again when the case does, so build the case from the parameters alone.
+
 ## Values and Operations
 
 Operations accept `bool`, `String`, `i64` and `f64`; the SDK encodes their well-known
@@ -278,8 +304,9 @@ let plugin = Plugin { operations: vec![echo], ..Plugin::of::<ExamplePlugin>("0.1
 Declare structured questions with `dokime::templates::Prompt` on the template and
 pass the declaration to `ctx.prompt(&question, &[])`. The short text call uses `<template>.question`. The call returns the chosen
 label and refuses rejected or unknown actions. `ctx.records(Trip::record()).last()`
-returns a typed value and refuses an empty result; `last_or_none()` accepts one. `.step(handler)` or
-`.step(&step_declaration)` selects one declared step.
+returns a typed value and refuses an empty result; `last_or_none()` accepts one. `.step(measure)`
+reads one step's evidence when a single step runs that handler, and `.step("channel_2")` names
+one by its identifier. A handler several steps run is refused, and the message lists them.
 
 ## Operation Lanes
 
