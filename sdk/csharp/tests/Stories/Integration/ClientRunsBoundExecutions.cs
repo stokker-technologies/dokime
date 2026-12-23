@@ -60,6 +60,20 @@ public sealed class ClientRunsBoundExecutions
   }
 
   [Fact]
+  public async Task SamplesReadEveryPageCountAndLast()
+  {
+    var backend = new FakeBackend { Ready = { true, true, false } };
+    var client = Connect(backend);
+    var cycle = await client.CycleAsync("Capture");
+    var execution = await cycle.ExecutionAsync(await client.Cases.GetAsync("case"));
+    Assert.Equal([true, true, false], (await execution.Samples<bool>("example.ready").ReadAsync()).Select(row => row.Value));
+    Assert.Equal([true, true], (await execution.Samples<bool>("example.ready").ReadAsync(2)).Select(row => row.Value));
+    Assert.Equal(3UL, await execution.Samples<bool>("example.ready").CountAsync());
+    Assert.False(await execution.Samples<bool>("example.ready").LastAsync());
+    await client.CloseAsync();
+  }
+
+  [Fact]
   public async Task MissingSealedFrameAndChangedBindingAreRefused()
   {
     var backend = new FakeBackend { EndBeforeSeal = true };

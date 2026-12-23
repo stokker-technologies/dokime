@@ -131,7 +131,7 @@ class PeerStreamsStory(unittest.IsolatedAsyncioTestCase):
             async for _ in execution.watch():
                 pass
             await execution.seal()
-            rows = await execution.samples(System).collect()
+            rows = await execution.samples(System).read()
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0].values["load"], 42.0)
             self.assertEqual(rows[0].value, System(load=42.0))
@@ -140,8 +140,8 @@ class PeerStreamsStory(unittest.IsolatedAsyncioTestCase):
         await cycle.seal()
         # Reopening After Removing the Producer Uses Only the Frozen Row Types.
         reopened = await client.executions.get(execution.identifier)
-        rows = await reopened.samples("peer_fixture.system").collect()
-        self.assertEqual(getattr(rows[0].value, "load"), 42.0)
+        rows = await reopened.samples("peer_fixture.system").read()
+        self.assertEqual(rows[0].value["load"], 42.0)
         # Render the Execution Document's Peer Stream Plot From Frozen Evidence.
         scope = DocumentScope(cycle_id=cycle.identifier, execution_id=execution.identifier)
         frames = await client._transport.documents.get(scope, False, [], "", 0, 0)

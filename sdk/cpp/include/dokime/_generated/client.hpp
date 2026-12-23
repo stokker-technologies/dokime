@@ -240,6 +240,9 @@ struct EvidenceSamplesWatchOptions {
   std::optional<::harmos::PageRequest> page;
   std::shared_ptr<grpc::ClientContext> context;
 };
+struct EvidenceSamplesCountOptions {
+  std::shared_ptr<grpc::ClientContext> context;
+};
 struct EvidenceTraceabilityGetOptions {
   std::optional<::dokime::EvidenceScope> scope;
   std::optional<::harmos::PageRequest> page;
@@ -981,6 +984,20 @@ struct EvidenceSamplesResource {
               }
               return response;
             }};
+  }
+  std::uint64_t count(const std::string &execution, const std::string &stream, const std::string &step,
+                      client::EvidenceSamplesCountOptions options = {}) {
+    detail::packages::dokime::host::evidence::SamplesCountRequest request;
+    request.set_execution(execution);
+    request.set_stream(stream);
+    request.set_step(step);
+    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
+    detail::packages::dokime::host::evidence::SamplesCountResponse response;
+    const auto status = detail::packages::dokime::host::evidence::Samples::NewStub(channel)->Count(context.get(), request, &response);
+    if (!status.ok()) {
+      throw ::dokime::detail::rpc_error("evidence.samples.count", status, *context);
+    }
+    return response.count();
   }
 };
 struct EvidenceTraceabilityResource {

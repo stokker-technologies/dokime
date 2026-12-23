@@ -14,9 +14,8 @@
 from collections import ChainMap
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
-from fractions import Fraction
 from os import PathLike
-from typing import TYPE_CHECKING, Any, cast, overload
+from typing import TYPE_CHECKING, Any, overload
 
 # Third Party Imports
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -27,13 +26,13 @@ from .. import _inputs, _prompts, operations
 from .._authoring import TraceabilityEntry, _Template, frozen_step
 from .._client import create_note
 from .._evidence import RecordsQuery, SamplesSelection
-from .._expressions import Expression, FieldExpression, reference
+from .._expressions import FieldExpression
 from .._generated.proto.host.v1.documents_pb2 import DocumentsAppendPartsRequest
 from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
 from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue, TestCase
-from .._generated.proto.model.v1.scalar_pb2 import Value
 from .._names import build_identifier
 from .._prompts import Prompt
+from .._results import statistics, stream_field
 from .._rows import Record, Stream
 from .._transfers import publish_artifact
 from .._transport import empty
@@ -165,40 +164,13 @@ class Context(operations.Context):
         step: Callable[..., object] | str | None = None,
     ) -> Statistics[N]:
         """Summarize One Stream Field, as in `ctx.statistics(Rail.voltage, step=self.hold)`; Refused While It Has No Values."""
-        if not isinstance(field, Expression) or field.message.WhichOneof("kind") != "stream":
-            raise TypeError("Read Statistics: Pass One Stream Field, Such as Rail.voltage; a Calculated Value Has None")
-        selected = reference(field)
-        identities = {stream.identifier: identity for stream, identity in self._template._streams.items()}
-        response = await self._host.evidence.statistics(
-            identities.get(selected.identifier, selected.identifier), [], Window(), [], selected.field, self._step(step)
-        )
-        value = response.statistics
-        if value.count == 0:
+        stream, name = stream_field(field)
+        identities = {declared.identifier: identity for declared, identity in self._template._streams.items()}
+        response = await self._host.evidence.statistics(identities.get(stream, stream), [], Window(), [], name, self._step(step))
+        if response.statistics.count == 0:
             within = "" if step is None else f" in Step {step if isinstance(step, str) else getattr(step, '__name__', step)}"
-            raise empty("evidence.statistics", f"{selected.identifier}.{selected.field} Has No Values{within}")
-
-        def own(item: Value) -> N:
-            number = decode(item)
-            # A Total Past 64 Bits Travels as an Exact Fraction Over One.
-            return cast(N, int(number) if isinstance(number, Fraction) else number)
-
-        def real(item: Value) -> float:
-            return float(cast(Fraction | float, decode(item)))
-
-        return Statistics(
-            count=value.count,
-            min=own(value.min),
-            max=own(value.max),
-            first=own(value.first),
-            last=own(value.last),
-            sum=own(value.sum),
-            mean=real(value.mean),
-            stddev=value.stddev,
-            median=real(value.median),
-            p05=real(value.p05),
-            p95=real(value.p95),
-            p99=real(value.p99),
-        )
+            raise empty("evidence.statistics", f"{stream}.{name} Has No Values{within}")
+        return statistics(response.statistics)
 
     def _step(self, step: Callable[..., object] | str | None) -> str:
         """The Frozen Step to Read: a Handler Only One Step Runs, or a Step's Identifier Within the Case."""

@@ -20,7 +20,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from importlib.metadata import version
 from os import PathLike, replace
 from pathlib import Path
@@ -45,8 +45,8 @@ from harmos.plugin import Endpoint
 import dokime_sdk._generated.client
 
 from ._authoring import _Template
-from ._evidence import RecordsQuery, SamplesQuery
-from ._expressions import Expression
+from ._evidence import RecordsQuery, SamplesQuery, step_name
+from ._expressions import Expression, FieldExpression
 from ._generated.host import HostRoot
 from ._generated.proto.host.v1.cases_pb2 import RegisteredSelection, SelectionPlan
 from ._generated.proto.host.v1.cycles_pb2 import (
@@ -55,10 +55,17 @@ from ._generated.proto.host.v1.cycles_pb2 import (
     CycleSelection,
     CycleSummary,
 )
-from ._generated.proto.host.v1.evidence.notes_pb2 import AnnotationOwner, AnnotationOwnerOwner, ExecutionNoteOwner, NoteWritable
+from ._generated.proto.host.v1.evidence.notes_pb2 import (
+    AnnotationOwner,
+    AnnotationOwnerOwner,
+    AnnotationSelection,
+    ExecutionNoteOwner,
+    NoteWritable,
+)
 from ._generated.proto.host.v1.evidence_pb2 import EvidenceSubject
 from ._generated.proto.host.v1.executions_pb2 import (
     EXECUTION_MODE_AUTOMATIC,
+    EXECUTION_PARAMETER_SET_INPUTS,
     EXECUTION_STATE_CLOSED,
     EXECUTION_STATE_OPEN,
     EXECUTION_STATE_SEALED,
@@ -69,18 +76,20 @@ from ._generated.proto.host.v1.executions_pb2 import (
     ExecutionSelection,
 )
 from ._generated.proto.host.v1.reports_pb2 import ReportSubject
-from ._generated.proto.model.v1.evidence_pb2 import ArtifactScope
+from ._generated.proto.model.v1.evidence_pb2 import ArtifactScope, EvidenceScope, Window
 from ._generated.proto.model.v1.metadata_pb2 import Metadata
 from ._generated.proto.model.v1.parameters_pb2 import Parameter as ParameterMessage
 from ._generated.proto.model.v1.scalar_pb2 import MapValue, Value
 from ._parameters import Parameters, declared
+from ._results import artifact, criteria, note, outcome, parameters, saved_name, statistics, stream_field
 from ._rows import Record, Stream
 from ._schemas import FrozenSchemaCache, pool
 from ._transfers import download, publish_artifact
-from ._transport import call, chain, invalid, refused, reopen, settle, transport_error
+from ._transport import call, chain, empty, invalid, refused, reopen, settle, transport_error
 from ._values import (
     Artifact,
     CatalogTemplate,
+    CriterionResult,
     Note,
     Outcome,
     Progress,
@@ -88,10 +97,9 @@ from ._values import (
     PromptField,
     PromptQuestion,
     RecordRow,
-    ResultStatus,
     SampleRow,
     Scalar,
-    Termination,
+    Statistics,
     decode,
     encode,
 )
@@ -954,23 +962,62 @@ class Execution:
             lambda: call("executions.seal", self._client._transport.executions.seal(self.identifier, request_id=identity), identity),
             self._client._reconnect_timeout,
         )
-        value = reply.outcome
-        attribution = value.WhichOneof("attribution")
         try:
-            if attribution == "not_evaluated":
-                outcome = Outcome(
-                    ResultStatus.PENDING, attribution, value.not_evaluated.reason, Termination(value.not_evaluated.termination)
-                )
-            elif attribution == "evaluated":
-                outcome = Outcome(ResultStatus(value.evaluated.status), attribution, value.evaluated.reason)
-            elif attribution == "declared":
-                outcome = Outcome(ResultStatus(value.declared.status), attribution, value.declared.reason, importer=value.declared.importer)
-            else:
-                raise invalid("executions.seal", "The Host Returned No Stable Outcome", request_id=identity)
+            result = outcome(reply.outcome)
         except ValueError as error:
-            raise invalid("executions.seal", "The Host Returned an Unknown Result Status or Termination", request_id=identity) from error
+            raise invalid("executions.seal", "The Host Returned No Outcome This SDK Knows", request_id=identity) from error
         await self._reactions.settle()
-        return outcome
+        return result
+
+    async def outcome(self) -> Outcome:
+        """The Result So Far; an Execution That Has Not Ended Has None Yet and Is Refused."""
+        await self.refresh()
+        try:
+            return outcome(self._detail.summary.outcome)
+        except ValueError as error:
+            raise empty("executions.get", f"Read Outcome: {error}", action="Seal the Execution First") from error
+
+    async def parameters(self) -> dict[str, Scalar]:
+        """The Values This Execution Ran With."""
+        reply = await call(
+            "executions.parameters", self._client._transport.executions.parameters(self.identifier, EXECUTION_PARAMETER_SET_INPUTS)
+        )
+        return parameters(reply.parameters)
+
+    async def criteria(self) -> tuple[CriterionResult, ...]:
+        """Every Criterion in Declared Order, With Its Checks Once Evaluated."""
+        reply = await call("executions.steps", self._client._transport.executions.steps(self.identifier))
+        return criteria(reply.criteria)
+
+    async def artifacts(self) -> tuple[Artifact, ...]:
+        """The Files Attached or Captured So Far."""
+        listed, scope = self._client._transport.content.artifacts, ArtifactScope(execution_id=self.identifier)
+        pages = _pages("content.artifacts.list", lambda at, page: listed.list(scope, at=at, page=page))
+        return tuple([artifact(value) async for reply in pages for value in reply.artifacts])
+
+    async def notes(self) -> tuple[Note, ...]:
+        listed, selection = (
+            self._client._transport.evidence.notes,
+            AnnotationSelection(owner=_owner(self.cycle.identifier, self.identifier)),
+        )
+        pages = _pages("evidence.notes.list", lambda at, page: listed.list(selection, at=at, page=page))
+        return tuple([note(value) async for reply in pages for value in reply.notes])
+
+    async def statistics[N: (int, float)](
+        self, field: "FieldExpression[N] | FieldExpression[N | None]", *, step: str | None = None
+    ) -> Statistics[N]:
+        """Summarize One Stream Field, as in `await run.statistics(Rail.voltage)`; Refused While It Has No Values."""
+        stream, name = stream_field(field)
+        selected = saved_name("Stream", self.streams, stream)
+        reply = await call(
+            "evidence.statistics",
+            self._client._transport.evidence.statistics(
+                selected, [], Window(), [], name, step_name(self, step), scope=EvidenceScope(execution_id=self.identifier)
+            ),
+        )
+        if reply.statistics.count == 0:
+            raise empty("evidence.statistics", f"{selected}.{name} Has No Values" + ("" if step is None else f" in Step {step}"))
+        return statistics(reply.statistics)
 
     async def evidence(self) -> bytes:
         return await _archive(self._client, EvidenceSubject(execution=self.identifier))
@@ -1063,6 +1110,7 @@ class Execution:
         *,
         fields: Sequence[Expression] = (),
         between: tuple[datetime | None, datetime | None] | None = None,
+        step: str | None = None,
     ) -> "SamplesQuery[T]": ...
 
     @overload
@@ -1072,6 +1120,7 @@ class Execution:
         *,
         fields: Sequence[str] = (),
         between: tuple[datetime | None, datetime | None] | None = None,
+        step: str | None = None,
         row_type: type[T],
     ) -> "SamplesQuery[T]": ...
 
@@ -1082,6 +1131,7 @@ class Execution:
         *,
         fields: Sequence[str] = (),
         between: tuple[datetime | None, datetime | None] | None = None,
+        step: str | None = None,
         row_type: None = None,
     ) -> "SamplesQuery[Any]": ...
 
@@ -1091,10 +1141,11 @@ class Execution:
         *,
         fields: Sequence[Expression | str] = (),
         between: tuple[datetime | None, datetime | None] | None = None,
+        step: str | None = None,
         row_type: "type[Stream] | None" = None,
     ) -> "SamplesQuery[Any]":
         """Read a Stream's Samples by Its Class, or by an Identifier Known Only at Run Time, Which row_type Types."""
-        return SamplesQuery(self, stream, fields=fields, between=between, row_type=row_type)
+        return SamplesQuery(self, stream, fields=fields, between=between, step=step, row_type=row_type)
 
 
 @dataclass(eq=False)
@@ -1229,29 +1280,36 @@ class _Reactions:
 async def create_note(
     transport: dokime_sdk._generated.client.Client | HostRoot, cycle: str, execution: str | None, text: str, request_id: str | None
 ) -> Note:
-    owner = AnnotationOwner(
-        owner=AnnotationOwnerOwner(execution=ExecutionNoteOwner(cycle_id=cycle, execution_id=execution))
-        if execution
-        else AnnotationOwnerOwner(cycle_id=cycle)
-    )
     identity = _identity(request_id)
     reply = await call(
         "evidence.notes.create",
-        transport.evidence.notes.create(owner, NoteWritable(message=text), request_id=identity),
+        transport.evidence.notes.create(_owner(cycle, execution), NoteWritable(message=text), request_id=identity),
         identity,
     )
-    value = reply.note
-    return Note(
-        value.note_id,
-        value.message,
-        value.author if value.HasField("author") else None,
-        value.created_at.ToDatetime(tzinfo=UTC),
-        value.scope.cycle_id,
-        value.scope.execution_id or None,
-    )
+    return note(reply.note)
 
 
 # === Private Functions === #
+
+
+def _owner(cycle: str, execution: str | None) -> AnnotationOwner:
+    if execution is None:
+        return AnnotationOwner(owner=AnnotationOwnerOwner(cycle_id=cycle))
+    return AnnotationOwner(owner=AnnotationOwnerOwner(execution=ExecutionNoteOwner(cycle_id=cycle, execution_id=execution)))
+
+
+async def _pages(operation: str, read: Callable[[harmos.ReadCut | None, harmos.PageRequest], Awaitable[Any]]) -> AsyncIterator[Any]:
+    """Every Page of a List at the First One's Read Cut."""
+    at: harmos.ReadCut | None = None
+    cursor = harmos.PageRequest()
+    while True:
+        reply = await call(operation, read(at, cursor))
+        yield reply
+        if not reply.next_page_token:
+            return
+        if reply.next_page_token == cursor.page_token:
+            raise invalid(operation, "The Host Repeated a Page Token")
+        at, cursor = reply.resolved_at, harmos.PageRequest(page_token=reply.next_page_token)
 
 
 def _prompt_field(item: ParameterMessage) -> PromptField:

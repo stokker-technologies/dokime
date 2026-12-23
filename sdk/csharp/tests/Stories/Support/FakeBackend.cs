@@ -3,10 +3,13 @@
 using Dokime;
 using Dokime.Clients;
 using Dokime.Clients.ContentResources;
+using Dokime.Clients.EvidenceResources;
 using Dokime.Clients.ExecutionsResources;
 using Dokime.Clients.FilesResources;
 using Dokime.Clients.PluginsResources;
 using Google.Protobuf;
+using Google.Protobuf.Reflection;
+using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Harmos;
 using PluginChange = Harmos.Clients.PluginChange;
@@ -33,10 +36,14 @@ namespace Stories.Support;
 
 internal sealed class FakeBackend : CallInvoker
 {
+  private static readonly FileDescriptorSet Types = new() { File = { BoolValue.Descriptor.File.ToProto() } };
+  private static readonly ByteString Digest = ByteString.CopyFrom(System.Security.Cryptography.SHA256.HashData(Types.ToByteArray()));
   private ExecutionDetail? execution;
   private readonly Dictionary<string, PluginEntry> plugins = [];
   private SettingValues settings = new();
   internal MemoryStream Uploaded { get; } = new();
+  /// <summary>The captured rows of the stream <c>example.ready</c>, listed one to a page.</summary>
+  internal List<bool> Ready { get; } = [];
   internal List<string> Calls { get; } = [];
   internal List<IMessage> Requests { get; } = [];
   internal List<ExecutionBinding> Bindings { get; } = [];
@@ -116,6 +123,7 @@ internal sealed class FakeBackend : CallInvoker
       Bindings.AddRange(created.Executions.Select(binding => binding.Clone()));
       var binding = created.Executions.Single();
       execution = new ExecutionDetail { CycleId = created.Parent, Summary = new ExecutionSummary { ExecutionId = binding.ExecutionId, CaseId = binding.CaseId } };
+      execution.Schemas = new FrozenSchemas { Digest = Digest, Streams = { new TelemetrySchema { Stream = "example.ready", MessageName = "google.protobuf.BoolValue" } } };
       return new ExecutionsCreateResponse { Executions = { execution.Clone() } };
     }
     if (request is ExecutionsStartRequest)
@@ -127,6 +135,27 @@ internal sealed class FakeBackend : CallInvoker
     }
     if (request is ExecutionsGetRequest)
       return new ExecutionsGetResponse { Execution = execution!.Clone() };
+    if (request is SchemasGetRequest)
+      return new SchemasGetResponse { Digest = Digest, Types_ = Types, ResolvedAt = new Harmos.Position() };
+    if (request is SamplesCountRequest)
+      return new SamplesCountResponse { Count = (ulong)Ready.Count };
+    if (request is SamplesListRequest listed)
+    {
+      var row = listed.Latest ? Ready.Count - 1 : int.Parse($"0{listed.Page.PageToken}", System.Globalization.CultureInfo.InvariantCulture);
+      return new SamplesListResponse
+      {
+        ResolvedAt = new ReadCut(),
+        Samples =
+        {
+          new TelemetrySample
+          {
+            Stream = "example.ready", Scope = listed.Scope, Timestamp = new Timestamp(), ReceivedAt = new Timestamp(),
+            Payload = new BoolValue { Value = Ready[row] }.ToByteString(), Values = new MapValue()
+          }
+        },
+        NextPageToken = listed.Latest || row + 1 == Ready.Count ? "" : $"{row + 1}"
+      };
+    }
     if (request is ExecutionsSealRequest)
       return new ExecutionsSealResponse { Outcome = new ExecutionOutcome { Evaluated = new EvaluatedOutcome { Status = ResultStatus.Passed } } };
     if (method == "/dokime.host.v1.Plugins/Create" && request is PluginsCreateRequest registration)

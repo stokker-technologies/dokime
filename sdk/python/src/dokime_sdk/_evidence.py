@@ -15,11 +15,10 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, 
 from datetime import datetime
 from functools import partial
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar, cast
 
 # Third Party Imports
-from google.protobuf.descriptor_pb2 import DescriptorProto
-from google.protobuf.message import DecodeError, Message
+from google.protobuf.message import DecodeError
 from google.protobuf.timestamp_pb2 import Timestamp
 from harmos import PageRequest, ReadCut
 
@@ -34,9 +33,10 @@ from ._generated.proto.host.v1.evidence.records_pb2 import (
 from ._generated.proto.host.v1.evidence.samples_pb2 import SamplesListResponse, TelemetrySample
 from ._generated.proto.host.v1.executions_pb2 import EXECUTION_STATE_OPEN
 from ._generated.proto.model.v1.evidence_pb2 import EvidenceScope, Window
+from ._results import decoder, frame_columns, saved_name, selected_fields
 from ._rows import Record, Stream, _Row
 from ._transport import call, empty, invalid, reopen
-from ._values import RecordRow, SampleRow, Scalar, decode
+from ._values import RecordRow, SampleRow
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -66,6 +66,28 @@ class RecordsReader(Protocol):
         at: ReadCut | None = None,
         page: PageRequest | None = None,
     ) -> RecordsListResponse: ...
+
+
+class _Decoder:
+    """Reads One Name's Rows, Matching Their Frozen Fields Against the Class Once, on the First Row."""
+
+    def __init__(self, execution: "Execution", name: str, row_type: type[_Row] | None) -> None:
+        self._execution = execution
+        self._name = name
+        self._row_type = row_type
+        self._read: Callable[[bytes], object] | None = None
+
+    async def __call__(self, payload: bytes) -> object:
+        execution = self._execution
+        try:
+            if self._read is None:
+                if not execution._detail.HasField("schemas"):
+                    await execution.refresh()
+                message = await execution._client._schemas.message(execution._client._transport, execution._detail, self._name)
+                self._read = decoder(self._name, message, self._row_type)
+            return self._read(payload)
+        except ValueError as error:
+            raise invalid("evidence.decode", str(error)) from error
 
 
 class RecordsQuery[T]:
@@ -101,19 +123,19 @@ class RecordsQuery[T]:
     ) -> "RecordsQuery[T]":
         name, row = _selector(execution, declaration, row_type)
 
-        async def decode(payload: bytes) -> T:
-            return cast(T, await _decode(execution, name, payload, row))
-
-        detail = execution._detail
-        selected = "" if step is None else frozen_step(detail.origin.plugin_run.test_case, detail.admitted_template.identifier, step)
-        return cls(name, execution.identifier, execution._client._transport.evidence.records, decode, step=selected, live=execution)
+        decode = cast(Callable[[bytes], Awaitable[T]], _Decoder(execution, name, row))
+        reader = execution._client._transport.evidence.records
+        return cls(name, execution.identifier, reader, decode, step=step_name(execution, step), live=execution)
 
     @classmethod
     def _for_context(cls, context: "Context", declaration: type[Record], *, step: str = "") -> "RecordsQuery[T]":
         name = context._resolve(declaration)
 
         async def decode(payload: bytes) -> T:
-            return cast(T, _row(declaration, payload))
+            try:
+                return cast(T, declaration._decode(declaration._message().FromString(payload)))
+            except (DecodeError, ValueError) as error:
+                raise invalid("evidence.decode", str(error)) from error
 
         return cls(name, context.execution, context._host.evidence.records, decode, step=step)
 
@@ -168,16 +190,8 @@ class RecordsQuery[T]:
             _advance(cursor, reply.next_page_token, tokens)
 
     async def read(self, *, limit: int = 0) -> list[RecordRow[T]]:
-        _page_size(limit)
-        if limit == 0:
-            reply = await self._page(PageRequest())
-            return [await self._decode(row) for row in reply.records]
-        rows: list[RecordRow[T]] = []
-        async for page in self.pages(page_size=limit):
-            rows.extend(page[: limit - len(rows)])
-            if len(rows) == limit:
-                break
-        return rows
+        """The Selected Rows in Order; Without a Limit, Every One Is Read Into Memory, and pages() Reads Them in Parts."""
+        return await _read(self.pages(page_size=limit), limit)
 
     async def count(self) -> int:
         return (await self._page(PageRequest(page_size=1))).count
@@ -234,26 +248,29 @@ class SamplesQuery[T]:
         *,
         fields: Sequence[Expression | str] = (),
         between: tuple[datetime | None, datetime | None] | None = None,
+        step: str | None = None,
         row_type: type[Stream] | None = None,
     ) -> None:
         self._execution = execution
-        self._name, self._row_type = _selector(execution, stream, row_type)
-        self._fields = tuple(item if isinstance(item, str) else reference(item).field for item in fields)
+        self._name, row = _selector(execution, stream, row_type)
+        self._decoder = _Decoder(execution, self._name, row)
+        self._plain = _Decoder(execution, self._name, None)
+        self._fields = field_names(fields)
+        self._step = step_name(execution, step)
         self._between = Window()
-        for field, value in zip(("start", "end"), between or (None, None), strict=True):
-            if value is None:
-                continue
-            if value.tzinfo is None:
-                raise ValueError("Read Samples: Supply Timezone-Aware Bounds")
-            getattr(self._between, field).FromDatetime(value)
+        for field, value in zip(("start", "end"), bounds(between), strict=True):
+            if value is not None:
+                getattr(self._between, field).FromNanoseconds(value)
         self._at: ReadCut | None = None
-        self._kinds: dict[str, set[str]] = {}
+
+    def _scope(self) -> EvidenceScope:
+        return EvidenceScope(execution_id=self._execution.identifier, step_id=self._step or None)
 
     async def _page(self, cursor: PageRequest, *, latest: bool = False) -> SamplesListResponse:
         reply = await call(
             "evidence.samples.list",
             self._execution._client._transport.evidence.samples.list(
-                EvidenceScope(execution_id=self._execution.identifier),
+                self._scope(),
                 [self._name],
                 [],
                 self._fields,
@@ -274,10 +291,7 @@ class SamplesQuery[T]:
     async def _decode(self, raw: TelemetrySample, operation: str = "evidence.samples.list") -> SampleRow[T]:
         if raw.stream != self._name or raw.scope.execution_id != self._execution.identifier:
             raise invalid(operation, "The Host Returned a Sample Outside the Selected Execution or Stream")
-        values: dict[str, Scalar] = {}
-        for name, value in raw.values.values.items():
-            self._kinds.setdefault(name, set()).add(value.WhichOneof("kind") or "null")
-            values[name] = decode(value)
+        values = cast(dict[str, Any], await self._plain(raw.payload))
         return SampleRow(
             raw.sample_id,
             raw.sequence,
@@ -286,8 +300,8 @@ class SamplesQuery[T]:
             raw.stream,
             raw.schema_version,
             raw.source,
-            cast(T, await _decode(self._execution, self._name, raw.payload, self._row_type)),
-            MappingProxyType(values),
+            cast(T, await self._decoder(raw.payload)),
+            MappingProxyType({name: values[name] for name in selected_fields(self._name, values, self._fields)}),
         )
 
     async def pages(self, *, page_size: int = 0) -> AsyncIterator[list[SampleRow[T]]]:
@@ -321,7 +335,7 @@ class SamplesQuery[T]:
         frames = reopen(
             "evidence.samples.watch",
             lambda: samples.watch(
-                EvidenceScope(execution_id=self._execution.identifier),
+                self._scope(),
                 [self._name],
                 [],
                 self._fields,
@@ -344,46 +358,65 @@ class SamplesQuery[T]:
         finally:
             await frames.aclose()
 
-    async def collect(self, *, max_rows: int = 100_000) -> list[SampleRow[T]]:
-        if max_rows <= 0:
-            raise ValueError("Read Samples: Supply a Positive Row Bound")
-        rows: list[SampleRow[T]] = []
-        async for page in self.pages():
-            rows.extend(page)
-            if len(rows) > max_rows:
-                raise ValueError("Read Samples: Narrow the Selection or Increase max_rows")
-        return rows
+    async def read(self, *, limit: int = 0) -> list[SampleRow[T]]:
+        """The Selected Samples in Order; Without a Limit, Every One Is Read Into Memory, and pages() Reads Them in Parts."""
+        return await _read(self.pages(page_size=limit), limit)
 
-    async def to_polars(self, *, max_rows: int = 100_000) -> "polars.DataFrame":
+    async def count(self) -> int:
+        await _prepare(self._execution, self._name)
+        if self._between.HasField("start") or self._between.HasField("end"):
+            # The Host Counts a Whole Stream or Step; a Time Window Is Counted From Its Pages.
+            return sum([len(page) async for page in self.pages()])
+        samples = self._execution._client._transport.evidence.samples
+        return await call("evidence.samples.count", samples.count(self._execution.identifier, self._name, self._step))
+
+    async def to_polars(self) -> "polars.DataFrame":
+        """Every Selected Sample as a Data Frame in Memory, One Column per Field."""
         import polars
 
-        rows = await self.collect(max_rows=max_rows)
-        columns = {
+        await _prepare(self._execution, self._name)
+        rows = await self.read()
+        frame = {
             "sequence": polars.Series("sequence", [row.sequence for row in rows], dtype=polars.UInt64),
             "timestamp": polars.Series("timestamp", [row.timestamp_ns for row in rows], dtype=polars.Int64).cast(
                 polars.Datetime("ns", "UTC")
             ),
         }
-        for name in sorted(self._kinds):
-            kind = self._kinds[name] - {"null"}
-            dtype = (
-                {
-                    "unsigned_integer": polars.UInt64,
-                    "integer": polars.Int64,
-                    "number": polars.Float64,
-                    "boolean": polars.Boolean,
-                    "text": polars.String,
-                    "data": polars.Binary,
-                }.get(next(iter(kind)), polars.Object)
-                if len(kind) == 1
-                # A Field Every Sample Left Out Has No Type, but Still Calculates.
-                else (polars.Object if kind else polars.Null)
-            )
-            columns[name] = polars.Series(name, [row.values.get(name) for row in rows], dtype=dtype)
-        return polars.DataFrame(list(columns.values()))
+        client = self._execution._client
+        message = await client._schemas.message(client._transport, self._execution._detail, self._name)
+        for name, kind in frame_columns(self._name, message, self._fields).items():
+            frame[name] = polars.Series(name, [row.values[name] for row in rows], dtype=kind)
+        return polars.DataFrame(list(frame.values()))
 
 
 # === Public Functions === #
+
+
+def field_names(fields: Sequence[Expression | str]) -> tuple[str, ...]:
+    return tuple(item if isinstance(item, str) else reference(item).field for item in fields)
+
+
+def bounds(between: tuple[datetime | None, datetime | None] | None) -> tuple[int | None, int | None]:
+    """The Source Times a Window Keeps, Both Ends Included, in Unix Nanoseconds."""
+
+    def nanoseconds(value: datetime | None) -> int | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("Read Samples: Supply Timezone-Aware Bounds")
+        timestamp = Timestamp()
+        timestamp.FromDatetime(value)
+        return timestamp.ToNanoseconds()
+
+    start, end = between or (None, None)
+    return nanoseconds(start), nanoseconds(end)
+
+
+def step_name(execution: "Execution", step: str | None) -> str:
+    """The Frozen Step a Client Names; Empty Selects the Whole Run."""
+    detail = execution._detail
+    return "" if step is None else frozen_step(detail.origin.plugin_run.test_case, detail.admitted_template.identifier, step)
+
 
 # === Private Functions === #
 
@@ -401,7 +434,9 @@ def _selector[R: Record | Stream](
         return declaration.identifier, declaration
     template = execution._client.plugins._templates.get(execution.case.template)
     if template is None:
-        raise ValueError(f"Read {declaration.__name__}: Register Its Plugin, or State the Qualified Identifier on the Class")
+        # Another Client Ran It, So Its Saved Names Decide.
+        kind, names = ("Record", execution.record_types) if issubclass(declaration, Record) else ("Stream", execution.streams)
+        return saved_name(kind, names, declaration.identifier), declaration
     return template.resolve(declaration), declaration
 
 
@@ -419,40 +454,13 @@ async def _prepare(execution: "Execution", name: str) -> None:
         raise invalid("evidence.decode", "The Selector Has No Frozen Message Binding")
 
 
-async def _decode[R: Record | Stream](execution: "Execution", name: str, payload: bytes, row_type: type[R] | None) -> R | Message:
-    try:
-        if not execution._detail.HasField("schemas"):
-            await execution.refresh()
-        value = await execution._client._schemas.decode(execution._client._transport, execution._detail, name, payload)
-    except (DecodeError, ValueError) as error:
-        raise invalid("evidence.decode", str(error)) from error
-    if row_type is None:
-        return value
-    # Fields Decide, Not the Message's Name: a Class May Read a Stream Another Plugin or Language Declared.
-    if _message_definition(type(value)) != _message_definition(row_type._message()):
-        raise invalid("evidence.decode", f"The Frozen Fields of {name} Differ From {row_type.__name__}'s")
-    return _row(row_type, payload)
-
-
-def _row[R: _Row](row_type: type[R], payload: bytes) -> R:
-    try:
-        return row_type._decode(row_type._message().FromString(payload))
-    except (DecodeError, ValueError) as error:
-        raise invalid("evidence.decode", str(error)) from error
-
-
-def _message_definition(message_type: type[Message]) -> DescriptorProto:
-    descriptor = message_type.DESCRIPTOR
-    definition = DescriptorProto()
-    descriptor.CopyToProto(definition)
-    definition.ClearField("name")
-    pending = [(definition, descriptor)]
-    while pending:
-        message, source = pending.pop()
-        for field in message.field:
-            field.json_name = source.fields_by_name[field.name].json_name
-        pending.extend((nested, source.nested_types_by_name[nested.name]) for nested in message.nested_type)
-    return definition
+async def _read[R](pages: AsyncIterator[list[R]], limit: int) -> list[R]:
+    rows: list[R] = []
+    async for page in pages:
+        rows.extend(page[: limit - len(rows)] if limit else page)
+        if limit and len(rows) == limit:
+            break
+    return rows
 
 
 def _nanoseconds(timestamp: Timestamp) -> int:

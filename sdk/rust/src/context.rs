@@ -772,13 +772,13 @@ impl<T: Record> RecordsQuery<'_, T> {
         })
     }
 
-    async fn read(&self, limit: u32) -> Result<RecordsListResponse> {
+    async fn newest(&self) -> Result<RecordsListResponse> {
         self.context
             .operation_with(
                 RecordsListRequest {
                     record_type: self.context.resolve_record(&self.record)?,
                     selection: Some(self.selection()?),
-                    page: Some(PageRequest { page_size: limit, ..Default::default() }),
+                    page: Some(PageRequest { page_size: 1, ..Default::default() }),
                     ..Default::default()
                 },
                 None,
@@ -787,19 +787,20 @@ impl<T: Record> RecordsQuery<'_, T> {
     }
 
     pub async fn last(&self) -> Result<T> {
-        let record = self.read(1).await?.last.ok_or_else(|| Error::Invalid("Read Record: Capture a Value Before Reading It".into()))?;
+        let record = self.newest().await?.last.ok_or_else(|| Error::Invalid("Read Record: Capture a Value Before Reading It".into()))?;
         payload::decode(&record.payload)
     }
 
     pub async fn count(&self) -> Result<u64> {
-        Ok(self.read(1).await?.count)
+        Ok(self.newest().await?.count)
     }
 
     pub async fn last_or_none(&self) -> Result<Option<T>> {
-        self.read(1).await?.last.map(|record| payload::decode(&record.payload)).transpose()
+        self.newest().await?.last.map(|record| payload::decode(&record.payload)).transpose()
     }
 
-    pub async fn rows(&self) -> Result<Vec<RecordRow<T>>> {
+    /// Every selected row, read into memory.
+    pub async fn read(&self) -> Result<Vec<RecordRow<T>>> {
         let selection = self.selection()?;
         let mut paging = Paging::default();
         let mut rows = Vec::new();
@@ -832,10 +833,6 @@ impl<T: Record> RecordsQuery<'_, T> {
                 return Ok(rows);
             }
         }
-    }
-
-    pub async fn all(&self) -> Result<Vec<T>> {
-        Ok(self.rows().await?.into_iter().map(|row| row.value).collect())
     }
 }
 

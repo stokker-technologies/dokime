@@ -247,6 +247,7 @@ public:
   }
   /// Statistics over one captured field, as in `context.statistics(Rail::field(&Rail::voltage))`; a step narrows them the same
   /// way. A field without values is refused: ask `samples` for the count where a stream may be empty.
+  /// While the run is open, the median and percentiles of the whole run are estimates within one histogram bin; the rest is exact.
   template <auto Method = nullptr, Numeric T> FieldStatistics<T> statistics(const documents::FieldExpression<T> &field) {
     return FieldStatistics<T>(statistics_of(field, step<Method>()));
   }

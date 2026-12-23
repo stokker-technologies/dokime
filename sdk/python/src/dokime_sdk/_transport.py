@@ -116,13 +116,13 @@ def invalid(operation: str, message: str, *, request_id: str | None = None) -> O
     return OperationError(failure)
 
 
-def empty(operation: str, message: str) -> OperationError:
+def empty(operation: str, message: str, *, action: str = "Ask count() First Whether There Are Any") -> OperationError:
     return OperationError(
         Failure(
             classification=failure_pb2.CLASSIFICATION_PERMANENT,
             code="empty_selection",
             message=message,
-            action="Ask count() First Whether There Are Any",
+            action=action,
             operation=operation,
         )
     )

@@ -294,7 +294,7 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row async for row in records], [])
         followed.extend([row async for row in levels])
         self.assertEqual((await execution.seal()).status, ResultStatus.PASSED)
-        frozen = await execution.samples(Level).collect()
+        frozen = await execution.samples(Level).read()
         self.assertEqual([row.sequence for row in followed], [row.sequence for row in frozen])
         self.assertEqual(await execution.samples(Level).last(), frozen[-1].value)
         sealed = [row.sequence async for row in execution.records(Event).follow()]

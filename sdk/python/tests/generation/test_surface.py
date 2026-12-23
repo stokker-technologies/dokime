@@ -19,7 +19,22 @@ from google.protobuf.timestamp_pb2 import Timestamp
 # Local Imports
 import dokime_sdk.operations
 import dokime_sdk.templates
-from dokime_sdk import Case, Client, Cycle, Execution, Gap, Outcome, Plugin, Progress, StreamRow, Suite
+from dokime_sdk import (
+    Artifact,
+    Case,
+    Client,
+    CriterionResult,
+    Cycle,
+    Evidence,
+    Execution,
+    Gap,
+    Note,
+    Outcome,
+    Plugin,
+    Progress,
+    StreamRow,
+    Suite,
+)
 from dokime_sdk.operations import Context, Model, Request, Resource, Secret, Setting, Settings, StreamSubscription, Visibility, operation
 from dokime_sdk.templates import (
     Expression,
@@ -31,6 +46,7 @@ from dokime_sdk.templates import (
     Parameters,
     Prompt,
     Record,
+    RecordRow,
     Source,
     Statistics,
     Stream,
@@ -193,11 +209,27 @@ async def client_surface(client: Client) -> None:
             assert_type(row.value, Confirmation)
         samples = execution.samples(Counter)
         assert_type(await samples.last(), Counter)
+        assert_type(await execution.outcome(), Outcome)
+        assert_type(await execution.criteria(), tuple[CriterionResult, ...])
+        assert_type(await execution.artifacts(), tuple[Artifact, ...])
+        assert_type(await execution.notes(), tuple[Note, ...])
+        assert_type(await execution.statistics(Counter.value), Statistics[int])
         async for sample in samples.follow():
             assert_type(sample.value, Counter)
     await cycle.seal()
     assert_type(await cycle.evidence(), bytes)
     await client.close()
+
+
+def evidence_surface() -> None:
+    run = Evidence.open("capture.zip").executions[0]
+    assert_type(run.outcome, Outcome)
+    assert_type(run.criteria, tuple[CriterionResult, ...])
+    assert_type(run.artifacts, tuple[Artifact, ...])
+    assert_type(run.notes, tuple[Note, ...])
+    assert_type(run.records(Confirmation).read(), list[RecordRow[Confirmation]])
+    assert_type(run.samples(Counter).last(), Counter)
+    assert_type(run.statistics(Counter.value), Statistics[int])
 
 
 # === Private Functions === #

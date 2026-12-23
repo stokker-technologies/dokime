@@ -56,6 +56,19 @@ public:
       throw;
     }
   }
+  /// The Remaining Rows Up to a Limit, or Every One Without It.
+  std::vector<T> read(int limit = 0) {
+    std::vector<T> rows;
+    while (auto page = next()) {
+      auto end = page->end();
+      if (limit)
+        end = page->begin() + static_cast<std::ptrdiff_t>(std::min(page->size(), static_cast<std::size_t>(limit) - rows.size()));
+      rows.insert(rows.end(), std::make_move_iterator(page->begin()), std::make_move_iterator(end));
+      if (limit && rows.size() == static_cast<std::size_t>(limit))
+        break;
+    }
+    return rows;
+  }
 
 private:
   std::function<std::pair<std::vector<T>, std::string>(const std::string &)> fetch_;
@@ -74,21 +87,9 @@ public:
       throw std::invalid_argument("Read Last Record: Append a Matching Record Before Reading It");
     return decode(result.last()).value;
   }
+  /// The Selected Rows in Order; Without a Limit, Every One Is Read Into Memory, and pages() Reads Them in Parts.
   std::vector<RecordRow<T>> read(int limit = 0) {
-    if (limit < 0)
-      throw std::invalid_argument("Read Records: Supply a Nonnegative Limit");
-    auto stream = pages(limit);
-    std::vector<RecordRow<T>> rows;
-    while (auto page = stream.next()) {
-      for (auto &row : *page) {
-        rows.push_back(std::move(row));
-        if (limit && rows.size() == static_cast<std::size_t>(limit))
-          return rows;
-      }
-      if (!limit)
-        return rows;
-    }
-    return rows;
+    return pages(limit).read(limit);
   }
   EvidencePages<RecordRow<T>> pages(int page_size = 0) {
     if (page_size < 0)
@@ -145,6 +146,27 @@ private:
 };
 template <class T> class SamplesQuery {
 public:
+  std::uint64_t count() {
+    if (between_.has_start() || between_.has_end()) {
+      // The Host Counts a Whole Stream; a Time Window Is Counted From Its Pages.
+      std::uint64_t total = 0;
+      auto selected = pages();
+      while (const auto rows = selected.next())
+        total += rows->size();
+      return total;
+    }
+    detail::validate_schema(execution_, name_, templates::detail::shape<T>().row->full_name());
+    client::EvidenceSamplesCountOptions options;
+    options.context = execution_->client->context();
+    return execution_->client->transport->evidence.samples.count(execution_->detail.summary().execution_id(), name_, {}, options);
+  }
+  /// The Newest Selected Sample's Row.
+  T last() {
+    const auto result = page(1, "", true);
+    if (result.samples().empty())
+      throw std::invalid_argument("Read Last Sample: Capture a Sample Before Reading It");
+    return decode(*result.samples().rbegin()).value;
+  }
   EvidencePages<SampleRow<T>> pages(int page_size = 0) {
     if (page_size < 0)
       throw std::invalid_argument("Read Sample Pages: Supply a Nonnegative Page Size");
@@ -156,17 +178,9 @@ public:
       return std::make_pair(std::move(rows), result.next_page_token());
     });
   }
-  std::vector<SampleRow<T>> collect(std::size_t max_rows = 100000) {
-    if (!max_rows)
-      throw std::invalid_argument("Collect Samples: Supply a Positive Row Bound");
-    std::vector<SampleRow<T>> rows;
-    auto stream = pages();
-    while (auto page = stream.next()) {
-      if (page->size() > max_rows - rows.size())
-        throw std::invalid_argument("Collect Samples: Narrow the Selection or Increase max_rows");
-      rows.insert(rows.end(), std::make_move_iterator(page->begin()), std::make_move_iterator(page->end()));
-    }
-    return rows;
+  /// The Selected Samples in Order; Without a Limit, Every One Is Read Into Memory, and pages() Reads Them in Parts.
+  std::vector<SampleRow<T>> read(int limit = 0) {
+    return pages(limit).read(limit);
   }
 
 private:
@@ -183,7 +197,7 @@ private:
     if (between.second)
       *between_.mutable_end() = detail::timestamp(*between.second);
   }
-  client::SamplesListResponse page(int size, const std::string &token) {
+  client::SamplesListResponse page(int size, const std::string &token, bool latest = false) {
     detail::validate_schema(execution_, name_, templates::detail::shape<T>().row->full_name());
     client::EvidenceSamplesListOptions options;
     options.page.emplace().set_page_size(size);
@@ -192,7 +206,8 @@ private:
     options.context = execution_->client->context();
     EvidenceScope scope;
     scope.set_execution_id(execution_->detail.summary().execution_id());
-    const auto result = execution_->client->transport->evidence.samples.list(scope, {name_}, {}, fields_, {}, {}, between_, false, options);
+    const auto result =
+        execution_->client->transport->evidence.samples.list(scope, {name_}, {}, fields_, {}, {}, between_, latest, options);
     if (at_ && at_->SerializeAsString() != result.resolved_at().SerializeAsString())
       throw std::runtime_error("Read Samples: Retain the Original Evidence Cut");
     at_ = result.resolved_at();

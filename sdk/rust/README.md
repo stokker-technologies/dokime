@@ -485,8 +485,8 @@ Paged cycle and execution reads preserve the first durable cut and refuse change
 cuts or repeated continuation tokens. Case, cycle and execution handles support
 `refresh()` without creating another resource.
 
-`execution.records(Trip::record())` supports `all()`, `rows()`, `count()` and
-`last()`. `execution.samples(Rail::stream())` supports `all()` and `rows()`.
+`execution.records(Trip::record())` and `execution.samples(Rail::stream())` support `read()`,
+`count()` and `last()`; `read()` loads every row into memory, each with its `value`.
 Rows preserve their acknowledged identity, ordinal and exact timestamp;
 sample rows also retain receipt time, stream and source.
 Readers verify the frozen descriptor digest and message binding before decoding

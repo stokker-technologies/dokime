@@ -64,7 +64,7 @@ class SchemaStory(unittest.IsolatedAsyncioTestCase):
         cache = FrozenSchemaCache()
         for expected in (None, 0.0, 2.5):
             row = row_type() if expected is None else row_type(value=expected)  # ty: ignore[unknown-argument]  # Runtime-built message class; its fields are not in the stub.
-            decoded = await cache.decode(self.client, self.detail, "reading", row.SerializeToString())
+            decoded = (await cache.message(self.client, self.detail, "reading")).FromString(row.SerializeToString())
             self.assertEqual(decoded.HasField("value"), expected is not None)
             self.assertEqual(getattr(decoded, "value") if decoded.HasField("value") else None, expected)
 
@@ -97,7 +97,7 @@ class SchemaStory(unittest.IsolatedAsyncioTestCase):
         assert self.get.await_args is not None
         self.assertEqual(self.get.await_args.args, ("first",))
         self.assertEqual(self.get.await_args.kwargs["at"], self.detail.resolved_at)
-        decoded = await cache.decode(self.client, self.detail, "flag", BoolValue(value=True).SerializeToString())
+        decoded = (await cache.message(self.client, self.detail, "flag")).FromString(BoolValue(value=True).SerializeToString())
         self.assertEqual(decoded.SerializeToString(), BoolValue(value=True).SerializeToString())
 
     async def test_rejected_pages_do_not_poison_the_cache(self) -> None:
@@ -145,12 +145,12 @@ class SchemaStory(unittest.IsolatedAsyncioTestCase):
 
         self.get.side_effect = get
         cache = FrozenSchemaCache()
-        decoded = await cache.decode(self.client, self.detail, "reading", b"\x0a\x02\x08\x01")
+        decoded = (await cache.message(self.client, self.detail, "reading")).FromString(b"\x0a\x02\x08\x01")
         self.assertEqual(decoded.SerializeToString(), b"\x0a\x02\x08\x01")
         self.assertEqual([request.page.page_token for request in seen], ["", "next"])
         self.assertTrue(all(request.at == self.detail.resolved_at for request in seen))
         with self.assertRaises(OperationError):
-            await cache.decode(self.client, self.detail, "example.Absent", b"")
+            await cache.message(self.client, self.detail, "example.Absent")
 
     async def test_repeated_page_token_is_refused(self) -> None:
         self.reply.next_page_token = "same"

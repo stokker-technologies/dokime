@@ -324,6 +324,17 @@ internal static class Paging
     : throw new InvalidDataException("List Resources: Reconnect; the Retained Read Cut Changed");
   internal static string Token(HashSet<string> tokens, string token) => token.Length == 0 || tokens.Add(token) ? token
     : throw new InvalidDataException("List Resources: Restart the Read; the Host Repeated a Page Token");
+  internal static async Task<IReadOnlyList<T>> ReadAsync<T>(IAsyncEnumerable<IReadOnlyList<T>> pages, int limit)
+  {
+    var rows = new List<T>();
+    await foreach (var page in pages)
+    {
+      rows.AddRange(limit == 0 ? page : page.Take(limit - rows.Count));
+      if (limit > 0 && rows.Count == limit)
+        break;
+    }
+    return rows;
+  }
 }
 
 internal static class MutationIdentity

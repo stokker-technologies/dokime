@@ -291,8 +291,15 @@ public:
     google::protobuf::BoolValue value;
     value.set_value(true);
     sample->set_payload(value.SerializeAsString());
-    if (request->page().page_token().empty())
+    if (request->page().page_token().empty() && !request->latest())
       response->set_next_page_token("next");
+    return Status::OK;
+  }
+  Status Count(ServerContext *, const dokime::host::v1::evidence::SamplesCountRequest *request,
+               dokime::host::v1::evidence::SamplesCountResponse *response) override {
+    if (request->execution() != execution || request->stream() != "example.samples")
+      return {StatusCode::INVALID_ARGUMENT, "Count the Bound Stream"};
+    response->set_count(2);
     return Status::OK;
   }
 };
@@ -540,19 +547,22 @@ TEST_CASE("Bound Readers Decode Frozen Types and Retain Evidence Cuts") {
   auto records = execution.records<Confirmation>();
   REQUIRE(records.count() == 2);
   REQUIRE(records.last().value);
-  REQUIRE(records.read(2).size() == 2);
+  REQUIRE(records.read().size() == 2);
+  REQUIRE(records.read(1).size() == 1);
   auto record_pages = records.pages(1);
   REQUIRE(record_pages.next()->size() == 1);
   REQUIRE(record_pages.next()->size() == 1);
   REQUIRE_FALSE(record_pages.next());
   REQUIRE(host.schemas.reads == 1);
   auto samples = execution.samples<Ready>();
-  const auto rows = samples.collect();
+  const auto rows = samples.read();
   REQUIRE(rows.size() == 2);
   REQUIRE(rows.front().value.value);
   REQUIRE(rows.front().stream == "example.samples");
   REQUIRE(host.schemas.reads == 1);
-  REQUIRE_THROWS_AS(samples.collect(1), std::invalid_argument);
+  REQUIRE(samples.read(1).size() == 1);
+  REQUIRE(samples.count() == 2);
+  REQUIRE(samples.last().value);
   REQUIRE(execution.records<Confirmation>("example.confirmation").count() == 2);
   REQUIRE(execution.records<Confirmation>({}, "channel_2").count() == 2);
   REQUIRE(host.records.step == "example.capture.confirmation.channel_2");

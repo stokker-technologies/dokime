@@ -1123,6 +1123,9 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             let unknown = execution.records(Written::record()).step("missing").count().await.unwrap_err().to_string();
             assert!(unknown.contains("Select Step missing: Name a Step This Case Runs: write"), "{unknown}");
             assert_eq!(*samples.lock().unwrap(), [1, 2, 3, 4, 5]);
+            let levels = execution.samples(Level::stream());
+            let read: Vec<_> = levels.read().await?.into_iter().map(|row| row.value.value).collect();
+            assert_eq!((read, levels.count().await?, levels.last().await?.value), (vec![1, 2, 3, 4, 5], 5, 5));
             let newest = newest.lock().unwrap().clone();
             assert_eq!(newest.last(), Some(&5));
             assert!(newest.is_sorted_by(|older, newer| older < newer), "{newest:?}");

@@ -27,6 +27,7 @@ pub use crate::wire::host::evidence::NotesCreateResponse;
 pub use crate::wire::host::evidence::OperatorNote;
 pub use crate::wire::host::evidence::PlannedCaseNoteOwner;
 pub use crate::wire::host::evidence::RecordsListResponse;
+pub use crate::wire::host::evidence::SamplesCountResponse;
 pub use crate::wire::host::evidence::TraceabilityGetResponse;
 pub use crate::wire::host::evidence::TraceabilitySnapshot;
 pub use crate::wire::host::evidence::annotation_owner_owner;
