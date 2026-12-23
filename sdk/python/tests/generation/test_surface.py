@@ -169,6 +169,7 @@ async def statistics_surface(ctx: dokime_sdk.templates.Context) -> None:
 
 async def matches_surface(ctx: dokime_sdk.templates.Context) -> None:
     assert_type(await ctx.records(DeviceLog.matches).last(), LogMatch)
+    assert_type(await ctx.statistics(DeviceLog.stream.hits), Statistics[int])
 
 
 async def subscription_surface(ctx: dokime_sdk.operations.Context) -> None:

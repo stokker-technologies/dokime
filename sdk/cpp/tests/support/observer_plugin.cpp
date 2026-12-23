@@ -30,14 +30,18 @@ using dokime::documents::Summary;
 using dokime::documents::TimeSeries;
 using dokime::operations::OperationValue;
 using dokime::operations::Secret;
+using dokime::templates::BinaryObserver;
 using dokime::templates::Field;
 using dokime::templates::Observer;
+using dokime::templates::Pattern;
 using dokime::templates::Record;
 using dokime::templates::Row;
 using dokime::templates::SampleWindow;
+using dokime::templates::Source;
 using dokime::templates::Stream;
 using dokime::templates::Template;
 using dokime::templates::TestTemplate;
+using dokime::templates::TextObserver;
 using std::string;
 using std::uint64_t;
 using std::vector;
@@ -70,6 +74,12 @@ struct Trip : Record<Trip> {
   string reason;
   static Row definition() {
     return {.label = "Protection Trip", .fields = {Field::of<&Trip::reason>("Reason")}};
+  }
+};
+struct Trace : Stream<Trace> {
+  uint64_t size = 0;
+  static Row definition() {
+    return {.fields = {Field::of<&Trace::size>("Size", {.unit = "B"})}};
   }
 };
 struct Stray : Record<Stray> {
@@ -122,6 +132,22 @@ public:
 private:
   uint64_t count_ = 0;
 };
+struct DeviceLog : TextObserver<DeviceLog> {
+  static Source source() {
+    return Source::plugin("/var/log/device", {.include = {"*.log"}});
+  }
+  static vector<Pattern> patterns() {
+    return {{"fault", R"(FAULT (?P<code>\w+)(?: on (?P<unit>\w+))?)"}, {"boot", "^Booting$"}, {"temperature", "Temp (?P<value>.+)"}};
+  }
+};
+struct TraceObserver : BinaryObserver {
+  static Source source() {
+    return Source::plugin("/var/trace", {.include = {"*.bin"}, .newest = true});
+  }
+  Trace sample(dokime::operations::Context &, const vector<std::uint8_t> &data) {
+    return {.size = data.size()};
+  }
+};
 class SweepTestTemplate : public TestTemplate {
 public:
   static Template definition() {
@@ -137,7 +163,8 @@ public:
         {}, {.execution_document = report,
              .cycle_document = report,
              .observers = {Observer::from<RailObserver>({.interval = milliseconds(50), .records = {Trip::record()}}),
-                           Observer::from<FastObserver>({.streams = {fast}, .interval = milliseconds(1)}),
+                           Observer::from<FastObserver>({.streams = {fast}, .interval = milliseconds(1)}), Observer::from<DeviceLog>(),
+                           Observer::from<TraceObserver>(),
                            Observer::from<SupplyObserver>(
                                {.streams = {Rail::named("Input", "input"), Rail::named("Output", "output"), Fan::stream()}})}});
   }

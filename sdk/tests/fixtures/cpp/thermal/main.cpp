@@ -25,6 +25,7 @@
 #include <grpc/event_engine/event_engine.h>
 
 // Local Imports
+#include "capture.hpp"
 #include "dokime/dokime.hpp"
 
 using dokime::Plugin;
@@ -113,6 +114,7 @@ class ThermalSettings : public Settings {
 public:
   using Settings::Settings;
   const duration<double> load_interval = setting("Load Interval", "load_interval", duration<double>(0.001));
+  const duration<double> capture_interval = setting("Capture Interval", "capture_interval", duration<double>(0.05));
 };
 // Approaches the Chamber Target on Each Granted Sample.
 class TemperatureObserver {
@@ -151,7 +153,8 @@ public:
     ctx.progress(2, 2, "Hold");
   }
   vector<Check> within_limit(Context &ctx) {
-    const auto statistics = ctx.statistics<&CycleTestTemplate::hold>(Temperature::field(&Temperature::celsius));
+    // The Host Settles Every Stream Before Criteria, While a Step's Last Samples May Still Be on Their Way When It Ends.
+    const auto statistics = ctx.statistics(Temperature::field(&Temperature::celsius));
     const auto door = ctx.records<Door, &CycleTestTemplate::hold>().last();
     if (ctx.samples<RampProfile>().count() != 3)
       throw std::runtime_error("Read the Ramp Profile: Expected Three Samples");
@@ -221,10 +224,11 @@ int main() {
                                                       .handler = [](dokime::operations::Context &, BytesValue request) {
                                                         return request;
                                                       }};
-    Plugin plugin("thermal", "1.0.0",
-                  {.suites = {{"thermal.thermal", {CycleTestTemplate::definition(), LoadTestTemplate::definition()}, "Thermal"}},
-                   .operations = {echo},
-                   .settings = {PluginSettings::of<ThermalSettings>()}});
+    Plugin plugin(
+        "thermal", "1.0.0",
+        {.suites = {{"thermal.thermal", {CycleTestTemplate::definition(), LoadTestTemplate::definition()}, "Thermal"}, capture_suite()},
+         .operations = {echo},
+         .settings = {PluginSettings::of<ThermalSettings>()}});
     plugin.serve();
   } catch (const exception &error) {
     cerr << error.what() << '\n';

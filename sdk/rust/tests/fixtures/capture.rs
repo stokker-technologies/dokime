@@ -25,8 +25,8 @@ use std::{env, time::Duration};
 
 // Local Imports
 use dokime::prelude::*;
-use dokime::templates::{Capture, CaptureResult, Context, Interval, Source};
-use dokime::{Setting, SettingKind};
+use dokime::templates::{Bytes, Capture, CaptureResult, Context, Interval, Source};
+use dokime::{ArtifactFile, Setting, SettingKind, operations};
 
 /* === Constants === */
 
@@ -55,6 +55,41 @@ struct Captured {
     gaps: u32,
 }
 
+/// What the Operator Finds at the Charger.
+#[derive(dokime::Prompt)]
+#[dokime(label = "Charger Inspection")]
+struct Inspection {
+    #[dokime(label = "Note", default = "")]
+    note: String,
+    #[dokime(label = "Supply Voltage", unit = "V", min = 0, required)]
+    supply: Option<f64>,
+    #[dokime(label = "Passed", default = false)]
+    passed: bool,
+}
+
+#[derive(dokime::Record)]
+#[dokime(package = "capture", label = "Inspected")]
+struct Inspected {
+    #[dokime(label = "Note")]
+    note: String,
+    #[dokime(label = "Supply Voltage", unit = "V")]
+    supply: Option<f64>,
+    #[dokime(label = "Passed")]
+    passed: bool,
+}
+
+#[derive(dokime::Stream)]
+#[dokime(package = "capture", label = "Trace")]
+struct Trace {
+    #[dokime(label = "New Bytes", unit = "B")]
+    bytes: i64,
+}
+
+/// Counts the Bytes the Device Trace Gained.
+struct TraceObserver {
+    root: String,
+}
+
 /// Follows the Device Log Under `DOKIME_CAPTURE_DEVICE`; an Error's Detail Is Optional.
 struct DeviceLogObserver {
     root: String,
@@ -68,9 +103,29 @@ struct DeviceLogObserver {
 
 impl Default for DeviceLogObserver {
     fn default() -> Self {
-        Self {
-            root: env::var("DOKIME_CAPTURE_DEVICE").unwrap_or_default(),
-        }
+        Self { root: device() }
+    }
+}
+
+impl Default for TraceObserver {
+    fn default() -> Self {
+        Self { root: device() }
+    }
+}
+
+impl Schedule for TraceObserver {
+    const INTERVAL: Duration = Duration::from_millis(20);
+}
+
+impl BinaryObserver for TraceObserver {
+    type Streams = Trace;
+
+    fn source(&self) -> Source {
+        Source::plugin(format!("{}/nested/trace.bin", self.root))
+    }
+
+    async fn sample(&mut self, _: &operations::Context, data: Bytes) -> Result<Trace> {
+        Ok(Trace { bytes: data.len() as i64 })
     }
 }
 
@@ -97,7 +152,7 @@ fn main() -> Result<()> {
     let template = |id: &str, label: &str, steps: Vec<Step>, observers: Vec<ObserverType>| Template {
         identifier: id.into(),
         label: label.into(),
-        records: vec![Captured::record().into()],
+        records: vec![Captured::record().into(), Inspected::record().into()],
         parameters: TemplateParameters::of::<Device>(),
         steps,
         observers,
@@ -123,7 +178,8 @@ fn main() -> Result<()> {
             vec![Step::new("Start", mirror), Step::new("Rewrite", rewrite), Step::new("Stop", stop)],
             vec![],
         ),
-        template("watch", "Watch the Device Log", vec![Step::new("Watch", watch)], vec![ObserverType::text::<DeviceLogObserver>()]),
+        template("watch", "Watch the Device Log", vec![Step::new("Watch", watch)], vec![ObserverType::text::<DeviceLogObserver>(), ObserverType::binary::<TraceObserver>()]),
+        template("inspect", "Inspect the Charger", vec![Step::new("Inspect", inspect)], vec![]),
         template("ssh", "Copy Over SSH", vec![Step::new("Copy", ssh)], vec![]),
     ];
     let interval = Setting {
@@ -236,16 +292,40 @@ async fn stop(ctx: &Context) -> Result<()> {
 }
 
 async fn watch(ctx: &Context) -> Result<()> {
-    // The Observer's Follow Starts at the Log's End on Its First Sample, So the Device Writes Only After One.
+    // Each Observer's Follow Starts at Its File's End on Its First Sample, So the Device Writes Only After One.
     let pause = Duration::from_millis(20);
-    while ctx.samples(DeviceLogObserver::stream()).count().await? == 0 {
+    while ctx.samples(DeviceLogObserver::stream()).count().await? == 0 || ctx.samples(Trace::stream()).count().await? == 0 {
         ctx.sleep(pause).await?;
     }
-    append(&Path::new(&ctx.parameters::<Device>()?.root).join("device.log"), b"ERROR 42\nINFO ready\n")?;
-    while ctx.records(DeviceLogObserver::matches()).count().await? == 0 {
+    let root = ctx.parameters::<Device>()?.root;
+    append(&Path::new(&root).join("device.log"), b"ERROR 42\nINFO ready\n")?;
+    append(&Path::new(&root).join("nested/trace.bin"), &[3, 4, 5, 6])?;
+    while ctx.records(DeviceLogObserver::matches()).count().await? == 0 || ctx.statistics(Trace::bytes()).read().await?.sum < 4 {
         ctx.sleep(pause).await?;
     }
     Ok(())
+}
+
+async fn inspect(ctx: &Context) -> Result<()> {
+    let opened = Inspection {
+        note: "Cable 2".into(),
+        supply: None,
+        passed: false,
+    };
+    let found = ctx.prompt(opened, "Look at the Indicator").await?;
+    ctx.note(format!("{} Inspected", found.note)).await?;
+    ctx.artifact(ArtifactFile {
+        caption: "Load Step at 5 A".into(),
+        ..ArtifactFile::new("scope/burst.txt", b"burst\n".to_vec())
+    })
+    .await?;
+    let Inspection { note, supply, passed } = found;
+    ctx.record(Inspected { note, supply, passed }).await?;
+    Ok(())
+}
+
+fn device() -> String {
+    env::var("DOKIME_CAPTURE_DEVICE").unwrap_or_default()
 }
 
 fn append(path: &Path, bytes: &[u8]) -> Result<()> {

@@ -246,6 +246,47 @@ const auto at_trip = voltage.at(Trip::record(), std::chrono::milliseconds(500));
 A comparison builds a filter that the host evaluates; using one in an `if` does not compile. Use
 `field("other_plugin.stream", "value")` only for a stream another plugin owns or a name decided at run time.
 
+## Files a Device Writes
+
+`Source` names files on the plugin's machine, the host's, or a remote one: `Source::plugin(path)`, `Source::host(path)`,
+`Source::ftp(url)` and `Source::ssh(host, path)`. Without `.include` the path is one file; `.exclude` skips files, `.newest`
+keeps the newest file of each include, and a remote source takes a `Secret`. SSH needs a host built with SSH support.
+
+```cpp
+void soak(Context &ctx) {
+  ctx.copy(Source::plugin("/etc/device/config.toml"), "config.toml");
+  const auto logs = ctx.stream(Source::plugin("/var/log/device", {.include = {"*.log"}}), "logs", {.interval = std::chrono::milliseconds(500)});
+  ctx.sleep(std::chrono::minutes(1));
+  const auto held = logs.stop(ctx);
+  ctx.note("Captured " + std::to_string(held.artifacts.size()) + " Logs With " + std::to_string(held.gaps.size()) + " Gaps");
+}
+```
+
+`copy` takes the files once, `stream` appends each file's new bytes to one growing artifact, and `mirror` copies every
+new or changed file whole, keeping its latest version. The interval is one second unless stated; `.interval_setting`
+names a plugin duration setting that replaces it. Any later handler may stop a capture, and the end of the execution
+stops the rest. Each gap says where a file stopped continuing and why.
+
+A text observer follows its source and searches every complete new line:
+
+```cpp
+struct DeviceLog : TextObserver<DeviceLog> {
+  static Source source() {
+    return Source::plugin("/var/log/device", {.include = {"*.log"}});
+  }
+  static std::vector<Pattern> patterns() {
+    return {{"error", R"(ERROR (?P<code>\d+))"}};
+  }
+};
+```
+
+List it with `Observer::from<DeviceLog>()`. Every hit writes a `LogMatch` with its `pattern`, `file`, `line` and named
+`groups`, read back as `ctx.records<LogMatch>(DeviceLog::matches())`, and `DeviceLog::stream()` counts the hits. Patterns
+are RE2, which has no lookaround or backreferences; the plugin refuses to load with one that does not compile. A
+static `label()` or `identifier()` names the stream otherwise, and `LogHits sample(dokime::operations::Context &, const
+std::vector<Line> &)` handles the lines another way. A `BinaryObserver` follows one file and passes its new bytes to
+`Trace sample(dokime::operations::Context &, const std::vector<std::uint8_t> &)`.
+
 ## Parameters
 
 A template's `parameters` member is a struct whose initializers are the defaults:
@@ -290,8 +331,8 @@ typed operation calls, host-clock sleep and time, cancellation, declared secrets
 and saved settings. Only `dokime::templates::Context` provides execution identity,
 parameters, prompts, records, statistics, progress, logs, traceability and
 documents. Carrier contexts and the untyped host dispatcher are private.
-Template contexts also capture files, manage continuous capture, publish artifacts
-and read the host process environment.
+Template contexts also capture files, publish artifacts, write notes with
+`ctx.note("Cable 2 Replaced")` and read the host process environment.
 
 `ctx.artifact("scope/burst-01.png", std::filesystem::path("burst-01.png"), {.caption = "Load Step at 5 A"})` attaches a
 file, which is sent in parts, so its size does not matter; a vector of bytes works too. The folder comes from the name,
@@ -456,6 +497,18 @@ const auto passed = run.outcome().status == dokime::ResultStatus::Passed;
 A field left out keeps what the step prefilled, and `.otherwise` takes a function for every prompt not named. A prompt
 without an answer stops the run and throws, and so does a name no prompt asked. `run_all` runs every case in one cycle.
 
+Tests take the client from a host of their own. Link `Dokime::Testing` and include `dokime/testing.hpp`:
+
+```cpp
+dokime::testing::TestHost host;
+host.client().plugins().register_plugin(ExamplePlugin{});
+auto run = host.client().run<LoadSweepTestTemplate>({.loads = {0.0, 1.0}}, answers);
+```
+
+`TestHost` starts the installed `dokime` command as an empty host with a temporary folder and credentials of its own, and
+deletes both when it closes. The host also ends when the test is killed. On Linux it ends with the thread that started it,
+so start it from the thread that runs the test.
+
 Cycle/execution notes and artifacts return product values. Evidence downloads
 verify retained length and SHA-256. `on_prompt` installs one optional answer
 handler, which returns a choice, a form's values or `.cancelled = true`; close releases its observation and the channel. Explicit close reports
@@ -473,7 +526,7 @@ mise -C sdk/cpp run format
 mise -C sdk/cpp run check -- --preset tests
 mise -C sdk/cpp run build -- --preset tests
 mise -C sdk/cpp run test -- --preset tests
-mise -C sdk/cpp run build -- --preset release --target dokime_client
+mise -C sdk/cpp run build -- --preset release --target dokime_testing
 mise -C sdk/cpp run package
 mise -C sdk/cpp run consumer
 ```

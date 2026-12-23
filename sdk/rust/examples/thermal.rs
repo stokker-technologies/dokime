@@ -309,7 +309,8 @@ fn counter(window: &Window) -> Result<Vec<Counter>> {
 }
 
 async fn within_limit(ctx: &Context) -> Result<Vec<Check>> {
-    let stats = ctx.statistics(Temperature::celsius()).step(hold).read().await?;
+    // The Host Settles Every Stream Before Criteria, While a Step's Last Samples May Still Be on Their Way When It Ends.
+    let stats = ctx.statistics(Temperature::celsius()).read().await?;
     let door = ctx.records(Door::record()).step(hold).last().await?;
     Ok(vec![
         Check {

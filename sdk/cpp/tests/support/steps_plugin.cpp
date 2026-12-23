@@ -22,6 +22,7 @@
 #include "dokime/plugin.hpp"
 
 using dokime::Plugin;
+using dokime::templates::Capture;
 using dokime::templates::Case;
 using dokime::templates::Check;
 using dokime::templates::Context;
@@ -31,6 +32,7 @@ using dokime::templates::Parameter;
 using dokime::templates::Prompt;
 using dokime::templates::Record;
 using dokime::templates::Row;
+using dokime::templates::Source;
 using dokime::templates::Step;
 using dokime::templates::Stream;
 using dokime::templates::Template;
@@ -94,6 +96,8 @@ public:
       return {.steps = {{Step::method<&ChannelsTestTemplate::measure>("Measure")}}};
     if (parameters.choice == "inspection")
       return {.steps = {{Step::method<&ChannelsTestTemplate::inspect>("Inspect")}}};
+    if (parameters.choice == "capture")
+      return {.steps = {{Step::method<&ChannelsTestTemplate::start>("Start"), Step::method<&ChannelsTestTemplate::finish>("Finish")}}};
     if (parameters.choice == "repeated")
       return {.steps = {{channel(2), channel(2)}}};
     return {.steps = {{channel(2), channel(4)}}};
@@ -113,6 +117,19 @@ public:
     const auto inspection = context.prompt(Inspection{.note = "Steady"}, "Look at the Indicator");
     if (inspection.note != "Steady" || inspection.supply != 12.5 || !inspection.passed)
       throw std::runtime_error("Read Inspection: Expected the Submitted Values");
+  }
+  void start(Context &context) {
+    context.copy(Source::plugin("/etc/device/config.toml"), "config.toml");
+    logs_ = context.stream(Source::host("/var/log/device", {.include = {"*.log"}, .exclude = {"old.log"}}), "logs");
+    context.mirror(Source::plugin("/var/log/device", {.include = {"*.log"}, .newest = true}), "latest",
+                   {.interval_setting = "poll_interval"});
+  }
+  void finish(Context &context) {
+    const auto held = logs_->stop(context);
+    const auto note = context.note(std::to_string(held.artifacts.at(0).size_bytes()) + " B, a Gap After " +
+                                   std::to_string(held.gaps.at(0).offset()) + " B");
+    if (note.execution != "run")
+      throw std::runtime_error("Write Note: Expected It on This Execution");
   }
   void other(Context &) {}
   vector<Check> read_back(Context &context) {
@@ -147,13 +164,15 @@ public:
   }
   static Template definition() {
     return Template::from<ChannelsTestTemplate>(
-        {}, {.steps = {Step::method<&ChannelsTestTemplate::measure>("Measure"), Step::method<&ChannelsTestTemplate::inspect>("Inspect")},
+        {}, {.steps = {Step::method<&ChannelsTestTemplate::measure>("Measure"), Step::method<&ChannelsTestTemplate::inspect>("Inspect"),
+                       Step::method<&ChannelsTestTemplate::start>("Start"), Step::method<&ChannelsTestTemplate::finish>("Finish")},
              .criteria = {Criterion::method<&ChannelsTestTemplate::read_back>("Read Back")},
              .records = {Reading::record()},
              .streams = {Waveform::stream(), Meter::stream()}});
   }
 
 private:
+  std::optional<Capture> logs_;
   static Step channel(std::int64_t number) {
     return Step::method<&ChannelsTestTemplate::measure>("Channel " + std::to_string(number),
                                                         {.identifier = "channel_" + std::to_string(number), .arguments = {number}});

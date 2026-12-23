@@ -720,7 +720,7 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
         let process = HostProcess::start(root.path()).await?;
         let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?;
         let command = client.executions.commands.get("finish-command", identifier).await?.command.unwrap();
-        assert_eq!(command.phase, ExecutionCommandPhase::Completed as i32);
+        assert_eq!(command.phase, ExecutionCommandPhase::Completed as i32, "{command:?}");
         process.close().await?;
         plugin.close().await?;
         Ok::<_, Box<dyn Error>>(())

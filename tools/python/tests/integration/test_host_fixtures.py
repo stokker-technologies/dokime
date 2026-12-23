@@ -232,7 +232,7 @@ class HostFixtureTests(unittest.TestCase):
                     )
                     stamp.assert_not_called()
                     if language == "cpp":
-                        self.assertEqual(commands[0][4:], ["build", "--", "--preset", "release", "--target", "dokime_client"])
+                        self.assertEqual(commands[0][4:], ["build", "--", "--preset", "release", "--target", "dokime_testing"])
                         self.assertEqual(commands[1][4:], ["package", "--", "--preset", "release"])
                         self.assertEqual(commands[2][4:8], ["consumer", "--", "--preset", "release"])
                         self.assertEqual(Path(commands[2][-1]), root / "sdk/tests/fixtures/cpp/thermal")

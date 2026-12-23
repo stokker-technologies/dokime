@@ -745,6 +745,7 @@ Plugin &Plugin::context_operations() {
   registrar.add(HostOperation::PromptsCreate);
   registrar.add(HostOperation::PluginsSettingsList);
   registrar.add(HostOperation::SecretsGet);
+  registrar.add(HostOperation::EvidenceNotesCreate);
   registrar.add(HostOperation::EvidenceRecordsAppend);
   registrar.add(HostOperation::EvidenceRecordsList);
   registrar.add(HostOperation::EvidenceSamplesAppend);

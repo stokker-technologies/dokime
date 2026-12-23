@@ -28,6 +28,10 @@ foreach(placement managed remote)
   set_tests_properties(plugin_executes_case_${placement} PROPERTIES TIMEOUT 240)
 endforeach()
 
+# `mise run test:host` Runs It, Since It Needs the Built Command.
+add_executable(dokime-host-journey integration/throwaway_host.cpp)
+target_link_libraries(dokime-host-journey PRIVATE starter-project Dokime::Testing Catch2::Catch2)
+
 # The Thermal Fixture Is a Standalone Project That Also Builds Against the Bundled Package.
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures/cpp/thermal" thermal)
 

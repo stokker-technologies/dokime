@@ -234,7 +234,9 @@ fn client_selects_project_files() -> Result<(), Box<dyn Error>> {
             let client = Client::from_channel(channel, support::client_settings())?;
             // A Fresh Cache Ensures the Plugin Reads Both Files Through Its Execution.
             let cache = support::tempdir()?;
-            let plugin = support::PythonPlugin::fixture("inputs", Some(cache.path().to_owned())).await?;
+            let variable = if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_CACHE_HOME" };
+            let environment = [(variable.to_owned(), cache.path().display().to_string())];
+            let plugin = support::PythonPlugin::fixture("inputs", &environment).await?;
             let placement = PluginPlacement {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.url.clone() })),
             };

@@ -68,6 +68,25 @@ RowShape::RowShape(string type, Row declaration, size_t members, void (*declare)
     *wire = field.wire_;
     wire->set_name(member);
     wire->set_number(message->field_size());
+    // The Wire Format Reads a Map as Repeated Entries of a Message Named After Its Field.
+    if (wire->type() == FieldDescriptorProto::TYPE_MESSAGE) {
+      auto *entry = message->add_nested_type();
+      for (bool upper = true; const char letter : member) {
+        if (letter != '_')
+          entry->mutable_name()->push_back(upper && letter >= 'a' && letter <= 'z' ? static_cast<char>(letter - 'a' + 'A') : letter);
+        upper = letter == '_';
+      }
+      entry->mutable_name()->append("Entry");
+      entry->mutable_options()->set_map_entry(true);
+      for (const auto *part : {"key", "value"}) {
+        auto *text = entry->add_field();
+        text->set_name(part);
+        text->set_number(entry->field_size());
+        text->set_type(FieldDescriptorProto::TYPE_STRING);
+        text->set_label(FieldDescriptorProto::LABEL_OPTIONAL);
+      }
+      wire->set_type_name(entry->name());
+    }
     if (!wire->proto3_optional())
       continue;
     wire->set_oneof_index(message->oneof_decl_size());

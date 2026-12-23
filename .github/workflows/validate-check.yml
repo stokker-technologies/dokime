@@ -45,6 +45,16 @@ jobs:
       if: matrix.language == 'cpp'
       uses: ./.github/actions/cpp-cache
     - run: mise run ${{ matrix.command }} --profile ${{ env.PROFILE }}
+    # The SDK's Own Tests Already Build This Plugin, So Nightly's Host Tests Reuse It.
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: matrix.language == 'cpp' && inputs.channel == 'nightly'
+      with:
+        name: test-plugin-cpp-${{ env.PROFILE }}-${{ matrix.platform }}
+        path: |
+          target/cp/release/tests/thermal/dokime-system-suite
+          target/cp/release/tests/thermal/dokime-system-suite.exe
+        if-no-files-found: error
+        retention-days: 7
     # A Cold Dependency Build Resumes From Its Archives Even When This Job Fails or Times Out.
     - uses: ./.github/actions/cpp-cache
       if: always() && matrix.language == 'cpp'

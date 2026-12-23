@@ -19,6 +19,8 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
   private readonly StreamContracts streams = new();
   private readonly Dictionary<string, System.Type?> fed = new(StringComparer.Ordinal);
   internal StoredNames Names { get; } = new(identifier);
+  /// <summary>Host follows whose sampling period ended.</summary>
+  internal System.Collections.Concurrent.ConcurrentStack<ulong> Retired { get; } = [];
   private readonly SecretsDeclarations secrets = new();
   private bool built;
   private readonly Dictionary<System.Type, Dokime.Operations.Settings> settings = new();
@@ -278,7 +280,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
         var identities = observer.Observed.Select(stream => Feed(stream, observer.GetType())).ToArray();
         observer.Register(registrar, identities, () => template.Create().Observers[index], Operations);
       }
-      foreach (var record in observer.Records)
+      foreach (var record in observer.Written)
         Store(registrar, record);
     }
     foreach (var producer in template.Streams.OfType<Producer>())

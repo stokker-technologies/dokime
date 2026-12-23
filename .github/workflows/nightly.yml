@@ -264,7 +264,10 @@ jobs:
     # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
     name: ${{ matrix.platform && 'Test' }}
     uses: ./.github/workflows/validate-test.yml
+    # The C++ SDK Check Builds the C++ Test Plugin; a Check That Fails Still Leaves the Other Host Tests to Run.
+    if: ${{ !cancelled() && needs.build_tests.result == 'success' && needs.build_python.result == 'success' }}
     needs:
+    - check
     - build_tests
     - build_python
     strategy:
@@ -281,12 +284,12 @@ jobs:
       platform: ${{ matrix.platform }}
       runner: ${{ matrix.runner }}
       work: Host / System / Execution
-      command: test -- --artifact tests --package dokime-runtime --target system --filterset "not (test(csharp_plugin_matches_rust_thermal_evidence)
-        or test(cpp_plugin_matches_rust_thermal_evidence))"
+      command: test -- --artifact tests --package dokime-runtime --target system --filterset "not test(csharp_plugin)"
       bootstrap: ${{ matrix.platform == 'unix' && '["mise run ci:prerequisites -- --gui-runtime"]' || '[]' }}
       archives: '["target/ci/build-tests-{profile}-{platform}.tar.zst", "target/ci/build-product-python-{profile}-any.tar.zst"]'
       minutes: 120
       suite: execution-host
+      cpp-plugin: true
   coverage:
     name: Test / ${{ matrix.work }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}

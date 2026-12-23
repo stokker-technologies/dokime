@@ -40,6 +40,7 @@ std::string mutation_identity(std::optional<std::string> request_id);
 harmos::FileReference upload(const UploadOperations &uploads, const ArtifactContent &content, harmos::FileMetadata metadata,
                              const std::string &identity);
 Artifact artifact_value(const ArtifactMetadata &value);
+Note note_value(const OperatorNote &value);
 } // namespace dokime::detail
 
 /* === Templates === */

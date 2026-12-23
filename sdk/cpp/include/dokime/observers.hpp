@@ -29,6 +29,7 @@
 // Local Imports
 #include "dokime/operations.hpp"
 #include "dokime/rows.hpp"
+#include "dokime/templates/file_observers.hpp"
 /* === Macros === */
 
 /* === Constants === */
@@ -99,7 +100,9 @@ template <class O>
 concept SamplesWindow =
     requires(O &observer, operations::Context &context, const SampleWindow &window) { observer.sample(context, window); };
 template <class O> auto sampled(O &observer, operations::Context &context, const SampleWindow &window) {
-  if constexpr (SamplesWindow<O>)
+  if constexpr (FollowsText<O> || FollowsBytes<O>)
+    return Following::sample(observer, context);
+  else if constexpr (SamplesWindow<O>)
     return observer.sample(context, window);
   else {
     static_assert(SamplesRow<O>, "Declare Observer: Write Row sample(operations::Context &), or "
@@ -144,7 +147,19 @@ public:
       }) {
     using Sampled = decltype(detail::sampled(std::declval<O &>(), std::declval<operations::Context &>(), SampleWindow{}));
     using Parts = detail::Parts<Sampled>;
-    Observer result(detail::named(std::move(options.streams), Parts::streams()), typeid(O));
+    auto declared = Parts::streams();
+    if constexpr (detail::FollowsText<O>) {
+      if (!options.streams.empty())
+        throw std::invalid_argument("Declare Text Observer " + O::identifier() +
+                                    ": State Its Static label() and identifier(), Not .streams");
+      static_cast<void>(TextObserver<O>::compiled());
+      declared = {O::stream()};
+      options.records.insert(options.records.begin(), O::matches());
+    } else if constexpr (detail::FollowsBytes<O>)
+      detail::follow_one_file(detail::type_name<O>(), O::source());
+    else
+      static_assert(!std::derived_from<O, detail::Follower>, "Declare Text Observer: Derive It From TextObserver<Itself>");
+    Observer result(detail::named(std::move(options.streams), std::move(declared)), typeid(O));
     result.records_ = std::move(options.records);
     options.streams = result.streams_;
     result.register_ = [options = std::move(options), create = std::move(create)](Registrar &registrar,

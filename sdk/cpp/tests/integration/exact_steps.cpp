@@ -24,8 +24,10 @@
 // Local Imports
 #include "../support/plugin_host.hpp"
 #include "dokime/host/v1/evidence.pb.h"
+#include "dokime/host/v1/evidence/notes.pb.h"
 #include "dokime/host/v1/evidence/records.pb.h"
 #include "dokime/host/v1/evidence/samples.pb.h"
+#include "dokime/host/v1/files/captures.pb.h"
 #include "dokime/plugin.hpp"
 #include "dokime/plugin/v1/criteria.pb.h"
 #include "dokime/plugin/v1/steps.pb.h"
@@ -207,6 +209,64 @@ TEST_CASE("Steps Sharing a Method Keep Their Own Arguments and Evidence") {
   accepted = false;
   REQUIRE_THROWS_WITH(host.invoke<StepsExecuteResponse>(test_case.steps(0).operation(), inspect, "run"),
                       ContainsSubstring("Prompt Charger Inspection: The Operator Cancelled It"));
+
+  // A Capture Started in One Step Stops in the Next; Each Source Is Sent as Written, and a Setting Replaces the Interval of One Second.
+  test_case = materialize(host, "capture");
+  std::vector<string> captured;
+  host.child = [&](const harmos::plugin::v1::ChildRequest &child) -> string {
+    const auto call = child.operation().substr(child.operation().rfind('.') + 1);
+    if (call == "Captures/Copy") {
+      const auto request = harmos::plugin::decode<dokime::host::v1::files::CapturesCopyRequest>(child.payload());
+      captured.push_back("copy " + request.source().plugin() + " to " + request.output());
+      return dokime::host::v1::files::CapturesCopyResponse{}.SerializeAsString();
+    }
+    if (call == "Captures/Stream") {
+      const auto request = harmos::plugin::decode<dokime::host::v1::files::CapturesStreamRequest>(child.payload());
+      captured.push_back("stream " + request.source().host() + "/" + request.source().include(0) + " but " + request.source().exclude(0) +
+                         " to " + request.output() + " every " + std::to_string(request.interval_ms()) + " ms");
+      dokime::host::v1::files::CapturesStreamResponse response;
+      response.set_capture_id(7);
+      return response.SerializeAsString();
+    }
+    if (call == "Captures/Mirror") {
+      const auto request = harmos::plugin::decode<dokime::host::v1::files::CapturesMirrorRequest>(child.payload());
+      captured.push_back("mirror " + request.source().plugin() + (request.source().newest() ? "/newest " : "/") +
+                         request.source().include(0) + " to " + request.output() + " every " + std::to_string(request.interval_ms()) +
+                         " ms");
+      dokime::host::v1::files::CapturesMirrorResponse response;
+      response.set_capture_id(8);
+      return response.SerializeAsString();
+    }
+    if (call == "Captures/Stop") {
+      captured.push_back(
+          "stop " + std::to_string(harmos::plugin::decode<dokime::host::v1::files::CapturesStopRequest>(child.payload()).capture_id()));
+      dokime::host::v1::files::CapturesStopResponse response;
+      response.add_artifacts()->set_size_bytes(40);
+      response.add_gaps()->set_offset(32);
+      return response.SerializeAsString();
+    }
+    if (call == "Notes/Create") {
+      // Without an Owner, a Note Belongs to the Calling Plugin's Own Execution.
+      const auto request = harmos::plugin::decode<dokime::host::v1::evidence::NotesCreateRequest>(child.payload());
+      REQUIRE_FALSE(request.owner().has_owner());
+      captured.push_back("note " + request.value().message());
+      dokime::host::v1::evidence::NotesCreateResponse response;
+      response.mutable_note()->mutable_scope()->set_execution_id("run");
+      return response.SerializeAsString();
+    }
+    REQUIRE(call == "Settings/List");
+    harmos::host::v1::plugins::SettingsListResponse response;
+    (*response.mutable_value()->mutable_values())["poll_interval"].mutable_duration()->set_nanos(250000000);
+    return response.SerializeAsString();
+  };
+  for (const auto &step : test_case.steps()) {
+    auto request = run<StepsExecuteRequest>(test_case);
+    request.set_step(step.metadata().identifier());
+    host.invoke<StepsExecuteResponse>(step.operation(), request, "run");
+  }
+  REQUIRE(captured == std::vector<string>{
+                          "copy /etc/device/config.toml to config.toml", "stream /var/log/device/*.log but old.log to logs every 1000 ms",
+                          "mirror /var/log/device/newest *.log to latest every 250 ms", "stop 7", "note 40 B, a Gap After 32 B"});
   host.stop();
 }
 

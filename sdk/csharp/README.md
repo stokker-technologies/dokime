@@ -129,6 +129,28 @@ tiles and tables read them. A label on the plot itself wins.
   one that is cut short keeps the samples already accepted, and a retried step adds its samples after
   those of the failed attempt. A run that ends without a row in such a stream logs a warning that names
   it. `TimeSpan` and `DateTimeOffset` count in steps of 100 ns.
+- **Files a device writes**: `await context.CopyAsync(Source.Plugin("/etc/device/config.toml"), "config.toml")` takes
+  files once. `StreamAsync` appends each file's new bytes to one growing artifact, and `MirrorAsync` copies every new
+  or changed file whole, keeping its latest version. Both run every second unless `interval` or a plugin duration
+  setting named by `intervalSetting` says otherwise, until `await capture.StopAsync(context)` in any later handler or
+  the end of the execution. The result holds the artifacts, and the gaps with where a file stopped continuing and why.
+  `Source.Host`, `Source.Ftp` and `Source.Ssh` read elsewhere. `include`, `exclude` and `newest` select files under a path;
+  without `include` it is one file.
+- **Text and binary observers**: derive from `TextObserver<T>` to search every complete line that files gain, as below.
+  Each hit writes a `LogMatch` with its `Pattern`, `File`, `Line` and named `Groups`, read back with
+  `context.Records(DeviceLog.Matches)`, and the stream counts the hits. A plugin with a pattern that does not compile is
+  refused when it loads. Override `SampleAsync(context, lines)` to handle the lines another way. A `BinaryObserver<T>`
+  receives the new bytes of one file.
+
+  ```csharp
+  public sealed class DeviceLog : TextObserver<DeviceLog>
+  {
+    public override Source Source => Source.Plugin("/var/log/device", include: ["*.log"]);
+    public override IReadOnlyDictionary<string, string> Patterns =>
+      new Dictionary<string, string> { ["error"] = @"ERROR (?<code>\d+)" };
+  }
+  ```
+
 - **Statistics**: `StatisticsAsync` takes a declared field and returns numbers of its type, so a `ulong` counter
   stays exact, and `Sum` is `Int128` or `UInt128` for whole numbers; the mean, deviation, median and
   percentiles are `double`. A field without values is refused; `await context.Samples<Rail>().CountAsync()` answers
@@ -184,6 +206,7 @@ execution context. Plugin operations and observers also write records with
 `await context.ArtifactAsync("scope/burst-01.png", new FileInfo("burst-01.png"), caption: "Load Step at 5 A")` attaches a
 file, which is sent in parts, so its size does not matter; a byte array works too. The folder comes from the name, and
 the type from its extension unless `mime` states it. The caption shows beside the file in the app and the report.
+`await context.NoteAsync("Cable 2 Replaced")` adds a note to the execution.
 
 `await context.PromptAsync("Is the Door Closed?", ["Yes", "No"])` asks a question and returns the choice. A form
 derives from `Prompt` and declares its fields like parameters:
