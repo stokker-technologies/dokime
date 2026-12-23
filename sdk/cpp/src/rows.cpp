@@ -78,6 +78,19 @@ RowShape::RowShape(string type, Row declaration, size_t members, void (*declare)
   columns->set_name(name + "Columns");
   columns->clear_oneof_decl();
   for (auto &wire : *columns->mutable_field()) {
+    // An Optional Value Repeats a Message of Its Own, Which a Row Without It Leaves Empty.
+    if (wire.proto3_optional()) {
+      auto *holder = columns->add_nested_type();
+      holder->set_name("Field" + std::to_string(wire.number()));
+      auto *value = holder->add_field();
+      *value = wire;
+      value->set_name("value");
+      value->set_number(1);
+      value->set_oneof_index(0);
+      holder->add_oneof_decl()->set_name("_value");
+      wire.set_type(FieldDescriptorProto::TYPE_MESSAGE);
+      wire.set_type_name(holder->name());
+    }
     wire.set_label(FieldDescriptorProto::LABEL_REPEATED);
     wire.clear_oneof_index();
     wire.clear_proto3_optional();
@@ -114,8 +127,11 @@ unique_ptr<Message> RowShape::columns() const {
 
 void RowShape::append(Message &columns, const void *value) const {
   const auto *descriptor = columns.GetDescriptor();
-  for (int index = 0; index < descriptor->field_count(); ++index)
-    fields_[static_cast<std::size_t>(index)].write_(value, columns, descriptor->field(index));
+  for (int index = 0; index < descriptor->field_count(); ++index) {
+    const auto *field = descriptor->field(index);
+    auto *holder = field->message_type() ? columns.GetReflection()->AddMessage(&columns, field) : &columns;
+    fields_[static_cast<std::size_t>(index)].write_(value, *holder, field->message_type() ? field->message_type()->field(0) : field);
+  }
 }
 
 void RowShape::read(const string &payload, void *value) const {

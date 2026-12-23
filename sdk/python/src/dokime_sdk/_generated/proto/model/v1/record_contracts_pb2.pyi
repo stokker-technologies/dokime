@@ -51,9 +51,13 @@ class StreamContract(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     IDENTIFIER_FIELD_NUMBER: _ClassVar[int]
     FIELDS_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    ROW_FIELD_NUMBER: _ClassVar[int]
     identifier: str
     fields: _containers.RepeatedCompositeFieldContainer[FieldContract]
-    def __init__(self, identifier: _Optional[str] = ..., fields: _Optional[_Iterable[_Union[FieldContract, _Mapping]]] = ...) -> None: ...
+    label: str
+    row: str
+    def __init__(self, identifier: _Optional[str] = ..., fields: _Optional[_Iterable[_Union[FieldContract, _Mapping]]] = ..., label: _Optional[str] = ..., row: _Optional[str] = ...) -> None: ...
 
 @final
 class Listeners(_message.Message, metaclass=GeneratedProtocolMessageType):

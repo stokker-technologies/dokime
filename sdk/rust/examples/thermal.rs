@@ -25,7 +25,7 @@ use dokime::RetryPolicy;
 use dokime::documents::{Document, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::prelude::*;
-use dokime::templates::{Case, Context, Materializer};
+use dokime::templates::{Case, Context, Materializer, SampleTimes};
 use dokime::{Setting, SettingKind};
 use dokime::{Severity, value};
 
@@ -59,6 +59,16 @@ struct LoadParameters {
 struct Temperature {
     #[dokime(label = "Temperature", unit = "°C")]
     celsius: f64,
+}
+
+/// What the Chamber Controller Logged While It Ramped, Read Back at Once.
+#[derive(dokime::Stream)]
+#[dokime(package = "thermal", label = "Ramp Profile")]
+struct RampProfile {
+    #[dokime(label = "Setpoint", unit = "°C")]
+    setpoint: f64,
+    #[dokime(label = "Heater On")]
+    heater: Option<bool>,
 }
 
 #[derive(dokime::Parameters)]
@@ -209,6 +219,7 @@ fn main() -> Result<()> {
         }],
         cleanup: Some(Handler::new(cleanup)),
         observers: vec![ObserverType::of::<TemperatureObserver>(), ObserverType::window::<CounterObserver>()],
+        streams: vec![RampProfile::stream().into()],
         records: vec![Door::record().into()],
         execution_document: Some(report.into()),
         ..Template::of::<CycleTestTemplate>()
@@ -276,6 +287,12 @@ async fn initialize(ctx: &Context) -> Result<()> {
 
 async fn ramp(ctx: &Context) -> Result<()> {
     let _bench = ctx.get::<Bench>()?;
+    let logged = [(25.0, Some(true)), (60.0, Some(true)), (84.0, None)].map(|(setpoint, heater)| RampProfile { setpoint, heater });
+    let times = SampleTimes {
+        interval: Duration::from_secs(1),
+        ..Default::default()
+    };
+    ctx.sample(RampProfile::stream(), &logged, times).await?;
     ctx.progress(1, 2, "Ramp to Target").await
 }
 

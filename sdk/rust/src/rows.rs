@@ -27,6 +27,7 @@ use prost_types::FileDescriptorSet;
 
 // Local Imports
 use crate::authoring::{code_name, plugin_member, type_label};
+use crate::columns;
 use crate::documents::RecordName;
 use crate::{DataExpression, Error, FieldContract, FieldReference, Message, Metadata, RecordContract, Result, StreamContract};
 
@@ -69,9 +70,11 @@ pub struct RecordType {
 #[derive(Clone, Debug)]
 pub struct StreamType {
     pub(crate) identifier: String,
+    pub(crate) label: String,
     pub(crate) message: String,
     pub(crate) types: FileDescriptorSet,
     pub(crate) fields: Vec<FieldContract>,
+    pub(crate) register: fn(&mut plugin::Registrar<'_>) -> ::harmos::Result<()>,
 }
 
 /* === Enums === */
@@ -195,9 +198,11 @@ impl<T: Stream> From<&Named<T>> for StreamType {
     fn from(stream: &Named<T>) -> Self {
         Self {
             identifier: stream.identifier.clone(),
+            label: stream.label.clone(),
             message: T::name(),
             types: T::types(),
             fields: fields::<T>(),
+            register: |registrar| registrar.register(plugin::Descriptor::<T>::new()),
         }
     }
 }
@@ -218,7 +223,22 @@ impl StreamType {
         StreamContract {
             identifier: plugin_member(plugin, &self.identifier),
             fields: self.fields,
+            ..Default::default()
         }
+    }
+
+    /// The contract of a stream only steps write, which no registered stream names or gives a message.
+    pub(crate) fn written(self, plugin: &str) -> Result<StreamContract> {
+        let refused = |action: &str| Error::Invalid(format!("Declare Stream {}: {action}", self.identifier));
+        if self.label.trim().is_empty() {
+            return Err(refused("Give It a Label"));
+        }
+        columns::layout(self.types.clone(), &self.message).map_err(|action| refused(&action))?;
+        Ok(StreamContract {
+            label: self.label.clone(),
+            row: self.message.clone(),
+            ..self.contract(plugin)
+        })
     }
 }
 

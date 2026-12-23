@@ -48,6 +48,7 @@ from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import (
     RecordsListRequest,
     RecordsListResponse,
 )
+from dokime_sdk._generated.proto.host.v1.evidence.samples_pb2 import SamplesAppendRequest, SamplesAppendResponse
 from dokime_sdk._generated.proto.host.v1.evidence.traceability_pb2 import (
     TraceabilityGetRequest,
     TraceabilityGetResponse,
@@ -133,6 +134,7 @@ class HostOperation(Enum):
     EVIDENCE_LOGS_APPEND = "dokime.host.v1.evidence.Logs/Append"
     EVIDENCE_RECORDS_LIST = "dokime.host.v1.evidence.Records/List"
     EVIDENCE_RECORDS_APPEND = "dokime.host.v1.evidence.Records/Append"
+    EVIDENCE_SAMPLES_APPEND = "dokime.host.v1.evidence.Samples/Append"
     EVIDENCE_TRACEABILITY_GET = "dokime.host.v1.evidence.Traceability/Get"
     EVIDENCE_TRACEABILITY_SET = "dokime.host.v1.evidence.Traceability/Set"
     EVIDENCE_STATISTICS = "dokime.host.v1.Evidence/Statistics"
@@ -200,6 +202,9 @@ _EVIDENCE_RECORDS_LIST = Operation(
 )
 _EVIDENCE_RECORDS_APPEND = Operation(
     HostOperation.EVIDENCE_RECORDS_APPEND.value, RecordsAppendRequest, RecordsAppendResponse, visibility=VISIBILITY_PUBLIC, watch=False
+)
+_EVIDENCE_SAMPLES_APPEND = Operation(
+    HostOperation.EVIDENCE_SAMPLES_APPEND.value, SamplesAppendRequest, SamplesAppendResponse, visibility=VISIBILITY_PUBLIC, watch=False
 )
 _EVIDENCE_TRACEABILITY_GET = Operation(
     HostOperation.EVIDENCE_TRACEABILITY_GET.value,
@@ -332,6 +337,8 @@ def host_requirement(operation: HostOperation) -> Operation[Message, Message]:
             return cast(Operation[Message, Message], _EVIDENCE_RECORDS_LIST)
         case HostOperation.EVIDENCE_RECORDS_APPEND:
             return cast(Operation[Message, Message], _EVIDENCE_RECORDS_APPEND)
+        case HostOperation.EVIDENCE_SAMPLES_APPEND:
+            return cast(Operation[Message, Message], _EVIDENCE_SAMPLES_APPEND)
         case HostOperation.EVIDENCE_TRACEABILITY_GET:
             return cast(Operation[Message, Message], _EVIDENCE_TRACEABILITY_GET)
         case HostOperation.EVIDENCE_TRACEABILITY_SET:
@@ -501,6 +508,7 @@ class HostEvidenceResource:
         self.logs = HostEvidenceLogsResource(context)
         self.notes = HostEvidenceNotesResource(context)
         self.records = HostEvidenceRecordsResource(context)
+        self.samples = HostEvidenceSamplesResource(context)
         self.traceability = HostEvidenceTraceabilityResource(context)
 
     async def statistics(
@@ -603,6 +611,39 @@ class HostEvidenceRecordsResource:
         )
         response = await self._context._call(_EVIDENCE_RECORDS_APPEND, request, policy=policy)
         return response
+
+
+class HostEvidenceSamplesResource:
+    def __init__(self, context: "Context") -> None:
+        self._context = context
+
+    async def append(
+        self,
+        execution: str,
+        stream: str,
+        interval_ns: int,
+        count: int,
+        remaining: int,
+        columns: bytes,
+        *,
+        start_at: Timestamp | None = None,
+        request_id: str | None = None,
+        policy: OperationPolicy | None = None,
+    ) -> Timestamp:
+        request = SamplesAppendRequest(
+            execution=execution,
+            stream=stream,
+            start_at=start_at,
+            interval_ns=interval_ns,
+            count=count,
+            remaining=remaining,
+            columns=columns,
+            request_id=request_id if request_id is not None else str(uuid4()),
+        )
+        response = await self._context._call(_EVIDENCE_SAMPLES_APPEND, request, policy=policy)
+        if not response.HasField("start_at"):
+            raise ValueError("Read EVIDENCE_SAMPLES_APPEND: Missing Payload")
+        return response.start_at
 
 
 class HostEvidenceTraceabilityResource:

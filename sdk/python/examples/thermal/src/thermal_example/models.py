@@ -39,6 +39,12 @@ class Counter(Stream, package="thermal"):
     value: Field[int] = Field("Count")
 
 
+# What the Chamber Controller Logged While It Ramped, Read Back at Once.
+class RampProfile(Stream, package="thermal"):
+    setpoint: Field[float] = Field("Setpoint", unit="°C")
+    heater: Field[bool | None] = Field("Heater On", default=None)
+
+
 class Door(Record, package="thermal"):
     label = "Door Check"
 

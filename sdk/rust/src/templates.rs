@@ -28,9 +28,10 @@ pub use crate::{CaptureGapReason, Source};
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 // Third Party Imports
+use prost_types::Timestamp;
 
 // Local Imports
 use crate::model::Section;
@@ -43,6 +44,16 @@ use crate::{Card, ReadCut, Statistics, Value};
 /* === Type Aliases === */
 
 /* === Structs === */
+
+/// When a call's samples were taken, as in `SampleTimes { interval: Duration::from_micros(1), ..Default::default() }`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SampleTimes {
+    /// The time from one sample to the next; only a single sample does without it.
+    pub interval: Duration,
+    /// The first sample's time. Without it the last sample lands now, or the first follows the stream's last one if that
+    /// is later.
+    pub start: Option<Timestamp>,
+}
 
 #[derive(Default)]
 pub struct StatisticsReadOptions {

@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,12 +53,14 @@ using grpc_event_engine::experimental::ShutdownDefaultEventEngine;
 using std::cerr;
 using std::exception;
 using std::move;
+using std::optional;
 using std::string;
 using std::to_string;
 using std::uint64_t;
 using std::vector;
 using std::chrono::duration;
 using std::chrono::milliseconds;
+using std::chrono::seconds;
 
 /* === Constants === */
 
@@ -73,6 +76,15 @@ struct Counter : Stream<Counter> {
   uint64_t value = 0;
   static Row definition() {
     return {.label = "Exact Counter", .fields = {Field::of<&Counter::value>("Count")}, .package = "thermal"};
+  }
+};
+// What the Chamber Controller Logged While It Ramped, Read Back at Once.
+struct RampProfile : Stream<RampProfile> {
+  double setpoint = 0;
+  optional<bool> heater{};
+  static Row definition() {
+    return {.fields = {Field::of<&RampProfile::setpoint>("Setpoint", {.unit = "°C"}), Field::of<&RampProfile::heater>("Heater On")},
+            .package = "thermal"};
   }
 };
 struct Door : Record<Door> {
@@ -127,6 +139,8 @@ public:
     ctx.log("Initialized");
   }
   void ramp(Context &ctx) {
+    const vector<RampProfile> logged{{.setpoint = 25.0, .heater = true}, {.setpoint = 60.0, .heater = true}, {.setpoint = 84.0}};
+    ctx.sample(logged, {.interval = seconds(1)});
     ctx.progress(1, 2, "Ramp to Target");
   }
   void hold(Context &ctx) {
@@ -152,7 +166,8 @@ public:
                    Step::method<&CycleTestTemplate::hold>("Hold", {.repeatable = true})},
          .criteria = {Criterion::method<&CycleTestTemplate::within_limit>("Temperature Within Limit")},
          .observers = {Observer::from<TemperatureObserver>(), Observer::from<CounterObserver>({.interval = milliseconds(1)})},
-         .records = {Door::record()}});
+         .records = {Door::record()},
+         .streams = {RampProfile::stream()}});
   }
 };
 // Captures 128 Counters at Once, or the One Whose Interval a Benchmark Lowers.

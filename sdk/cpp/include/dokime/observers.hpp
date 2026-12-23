@@ -174,14 +174,14 @@ private:
   std::function<void(Registrar &, const std::string &, std::shared_ptr<dokime::detail::PluginState>)> register_;
 };
 
-/// What a template's `.streams` lists: a stream another template's observer feeds, or the identifier of one another plugin owns.
+/// What a template's `.streams` lists: a stream another template's observer feeds, the identifier of one another plugin owns, or a
+/// stream no observer feeds, which its steps write with `context.sample`.
 struct StreamSource {
-  std::string identifier;
-  // Empty for a Stream Another Plugin Owns, Whose Identifier Stays as Written.
-  std::string label;
-  StreamSource(const AnyStream &stream) : identifier(stream.identifier), label(stream.label) {}
-  StreamSource(std::string identifier) : identifier(std::move(identifier)) {}
-  StreamSource(const char *identifier) : identifier(identifier) {}
+  // Without a Shape for a Stream Another Plugin Owns, Whose Identifier Stays as Written.
+  AnyStream stream;
+  StreamSource(const AnyStream &stream) : stream(stream) {}
+  StreamSource(std::string identifier) : stream{{}, std::move(identifier), nullptr} {}
+  StreamSource(const char *identifier) : StreamSource(std::string(identifier)) {}
 };
 } // namespace dokime::templates
 

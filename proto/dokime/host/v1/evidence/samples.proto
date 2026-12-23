@@ -36,6 +36,10 @@ service Samples {
   rpc Watch(.dokime.host.v1.evidence.SamplesWatchRequest) returns (stream .dokime.host.v1.evidence.SamplesWatchResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
   }
+  // Append the rows a running step measured to a stream its template declares without a producer.
+  rpc Append(.dokime.host.v1.evidence.SamplesAppendRequest) returns (.dokime.host.v1.evidence.SamplesAppendResponse) {
+    option (harmos.model.v1.callers) = PLUGINS;
+  }
 }
 
 // === Requests and Responses === //
@@ -81,6 +85,30 @@ message SamplesWatchResponse {
   .harmos.model.v1.ReadCut resolved_at = 90;
   bool opening = 91;
   .harmos.model.v1.Failure resync_required = 92;
+}
+
+// SamplesAppendRequest for Samples.Append.
+// A call too large for one message is sent as consecutive parts, each starting where the one before it ended.
+message SamplesAppendRequest {
+  string execution = 1;
+  string stream = 2;
+  // Time of the first row. Omitted, the last row the call holds lands now, but never before the stream's last sample.
+  optional .google.protobuf.Timestamp start_at = 3;
+  // Time between rows; zero only for a single row.
+  uint64 interval_ns = 4;
+  // Rows in this part.
+  uint64 count = 5;
+  // Rows the call still holds, this part's included. The last part returns once every row can be read.
+  uint64 remaining = 6;
+  // The rows as `harmos.columns.<row>`: every field of the row message, repeated once per row.
+  bytes columns = 7;
+  string request_id = 8;
+}
+
+// SamplesAppendResponse for Samples.Append.
+message SamplesAppendResponse {
+  // Time of this part's first row.
+  .google.protobuf.Timestamp start_at = 1;
 }
 
 // === Resources === //

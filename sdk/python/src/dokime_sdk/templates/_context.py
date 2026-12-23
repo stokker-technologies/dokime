@@ -12,9 +12,9 @@
 
 # Standard Library Imports
 from collections import ChainMap
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 # Third Party Imports
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -29,7 +29,7 @@ from .._expressions import Expression, reference
 from .._generated.proto.host.v1.documents_pb2 import DocumentsAppendPartsRequest
 from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
 from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue, TestCase
-from .._rows import Record
+from .._rows import Record, Stream
 from .._transfers import publish_artifact
 from .._values import Artifact, File, Note, Scalar, Statistics, Termination, decode, seconds
 from ._captures import Capture, CaptureResult, Environment, Source
@@ -44,6 +44,8 @@ if TYPE_CHECKING:
 
 
 # === Constants === #
+
+_PART_BYTES = 1024 * 1024
 
 # === Types === #
 
@@ -102,6 +104,37 @@ class Context(operations.Context):
             self.execution, kind, row._encode().SerializeToString(), _timestamp(await self.now())
         )
         return response.ordinal
+
+    async def sample[T: Stream](
+        self,
+        stream: type[T],
+        rows: Sequence[T] | Mapping[str, Sequence[Any]],
+        *,
+        interval: float | timedelta | None = None,
+        start: datetime | None = None,
+    ) -> None:
+        """Write Rows This Step Measured, `interval` Apart, to a Stream Its Template Lists Without an Observer.
+
+        Pass rows, or a dictionary with one array per field. Without `start`, the last row lands now.
+        """
+        identity, count = self._resolve(stream), stream._count(rows)
+        interval_ns = 0 if interval is None else round(seconds(interval) * 1_000_000_000)
+        if interval_ns <= 0 and (interval is not None or count > 1):
+            raise ValueError(f"Sample {stream.__name__}: Give a Positive interval Between Rows, in Seconds or a timedelta")
+        at, first, size = None if start is None else _timestamp(start), 0, _PART_BYTES
+        while first < count:
+            # A Part Stays Well Within the Host's Message Limit; Rows Above One Byte Halve It Until It Fits.
+            size = min(size, count - first)
+            columns = stream._columns(identity, stream._slice(rows, first, size)).SerializeToString()
+            if len(columns) > _PART_BYTES and size > 1:
+                size //= 2
+                continue
+            part = await self._host.evidence.samples.append(
+                self.execution, identity, interval_ns, size, count - first, columns, start_at=at
+            )
+            first += size
+            at = Timestamp()
+            at.FromNanoseconds(part.ToNanoseconds() + size * interval_ns)
 
     def records[T: Record](self, record: type[T], *, step: Callable[..., object] | str | None = None) -> "RecordsQuery[T]":
         """Read a Record's Rows; a Text Observer's Are Its `matches`."""

@@ -110,7 +110,8 @@ pub struct Template {
     pub criteria: Vec<Criterion>,
     /// The observers this template samples; their streams and records come with them.
     pub observers: Vec<ObserverType>,
-    /// The streams it captures that none of its observers feeds.
+    /// The streams it captures that none of its observers feeds, such as `Waveform::stream().into()` for its steps to
+    /// write with `ctx.sample`.
     pub streams: Vec<TemplateStream>,
     pub records: Vec<RecordType>,
     pub prompts: Vec<Prompt>,
@@ -127,7 +128,7 @@ pub struct TemplateKind(TypeId);
 #[derive(Default)]
 pub struct TemplateParameters(Vec<Parameter>);
 
-/// A stream a template captures: one it feeds, one its plugin declares, or another plugin's.
+/// A stream a template captures: one it feeds, one its plugin feeds or its steps write, or another plugin's.
 pub struct TemplateStream(Captured);
 
 // A Template Being Assembled From Its Composed Values.
@@ -140,8 +141,8 @@ pub(crate) struct Composed {
     criteria: Vec<Criterion>,
     streams: Vec<String>,
     external_streams: HashSet<String>,
-    // Streams the Plugin Must Declare, by Plugin-Local Identifier.
-    pub(crate) plugin_streams: Vec<String>,
+    // Streams Another Part of the Plugin Feeds or, When None Does, the Steps Write.
+    pub(crate) plugin_streams: Vec<StreamType>,
     pub(crate) producers: Vec<Producer>,
     materialize: Option<Materializer>,
     errors: Vec<String>,
@@ -202,7 +203,7 @@ pub enum SelectedStep {
 
 enum Captured {
     Fed(Producer),
-    Plugin(String),
+    Plugin(StreamType),
     External(String),
 }
 
@@ -397,7 +398,7 @@ impl Procedure {
         for TemplateStream(stream) in chosen {
             let stream = match stream {
                 Captured::Fed(producer) => plugin_member(&self.plugin, &producer.stream.identifier),
-                Captured::Plugin(identifier) => plugin_member(&self.plugin, &identifier),
+                Captured::Plugin(stream) => plugin_member(&self.plugin, &stream.identifier),
                 Captured::External(identifier) => identifier,
             };
             if !self.streams.contains(&stream) {
@@ -522,10 +523,10 @@ impl From<Producer> for TemplateStream {
     }
 }
 
-/// A stream another part of the plugin feeds.
+/// A stream another part of the plugin feeds or, when none does, the template's steps write with `ctx.sample`.
 impl<T: Stream> From<Named<T>> for TemplateStream {
     fn from(stream: Named<T>) -> Self {
-        Self(Captured::Plugin(stream.identifier().into()))
+        Self(Captured::Plugin(StreamType::from(&stream)))
     }
 }
 
@@ -603,8 +604,9 @@ impl Template {
                     composed.producers.push(producer);
                     identifier
                 }
-                Captured::Plugin(identifier) => {
-                    composed.plugin_streams.push(identifier.clone());
+                Captured::Plugin(stream) => {
+                    let identifier = stream.identifier.clone();
+                    composed.plugin_streams.push(stream);
                     identifier
                 }
                 Captured::External(identifier) => {

@@ -102,7 +102,8 @@ Use `field("charger.output", "voltage")` only for names decided at run time.
 On a template, `observers` lists the
 observers that sample while it runs, and `records` lists the records its handlers
 write. A listed observer brings its own streams and records; `streams` lists only the
-streams no listed observer writes, such as another plugin's or a `@stream` producer's.
+streams no listed observer writes: another plugin's, a `@stream` producer's, or one the
+template's steps write with `ctx.sample`.
 Plugin start refuses a `Parameter` declared directly on the template body.
 
 A `Parameters` class declares each parameter as a `Parameter` whose annotation states its
@@ -220,6 +221,31 @@ The thermal example observer starts each sampling period at 23 °C and approache
 
 For window sampling, take a third argument, `async def sample(self, ctx, window)`, and return
 the window's samples as a list of rows, or as a dict of one list or array per field.
+
+A step writes samples it already holds, such as a waveform read from an oscilloscope, to a stream
+its template lists in `streams` and nothing else feeds:
+
+```python
+class Waveform(Stream):
+    voltage: Field[float] = Field("Voltage", unit="V")
+
+
+class Capture(TestTemplate):
+    streams = (Waveform,)
+
+    @step("Capture Waveform")
+    async def capture(self, ctx: Context) -> None:
+        trace = await asyncio.to_thread(ctx.plugin.scope.read)
+        await ctx.sample(Waveform, {"voltage": trace.volts}, interval=trace.interval)
+```
+
+Pass a list of rows, or a dict with one list or array per field. Samples are `interval` seconds, or a
+`timedelta`, apart. `start` is the first sample's time; without it the last sample lands now, or the
+first follows the stream's last one if that is later. A `start` before the stream's last sample is
+refused. A long call is sent in parts, so one that is cut short keeps the samples already accepted, and
+a retried step adds its samples after those of the failed attempt.
+A run that ends without a row in such a stream logs a warning that names it.
+
 Plugin publishers use `@stream(Rail)` on an async generator method of the plugin.
 Typed subscriptions use `await ctx.subscribe(Rail, max_item_bytes=...)`. Records, samples and
 subscriptions return the declared class.

@@ -37,6 +37,8 @@ use crate::{Error, Result};
 pub struct Streams {
     pub catalog: Declarations,
     pub owners: BTreeMap<String, Vec<String>>,
+    /// The Streams This Template's Own Steps Write, Which No Plugin Is Asked to Sample.
+    pub written: Vec<String>,
 }
 
 /* === Enums === */
@@ -55,7 +57,16 @@ pub fn resolve(plugin: &PluginEntry, plugins: &[PluginEntry], streams: &[String]
         .and_then(|description| description.declarations.clone())
         .ok_or_else(|| Error::Precondition("Capture Execution Streams: Discover the Template Plugin Catalog".into()))?;
     let mut owners = BTreeMap::<String, Vec<String>>::new();
+    let declared = dokime_protocol::model::written_streams(&catalog)?;
+    let mut written = Vec::new();
     for stream in streams {
+        if let Some(declaration) = declared.iter().find(|declaration| declaration.id == *stream) {
+            if !written.contains(stream) {
+                written.push(stream.clone());
+                catalog.streams.push(declaration.clone());
+            }
+            continue;
+        }
         let declares = |plugin: &&PluginEntry| {
             plugin
                 .description
@@ -92,7 +103,7 @@ pub fn resolve(plugin: &PluginEntry, plugins: &[PluginEntry], streams: &[String]
         })?;
         catalog.streams.push(declaration.clone());
     }
-    Ok(Streams { catalog, owners })
+    Ok(Streams { catalog, owners, written })
 }
 
 /* === Private Functions === */

@@ -45,13 +45,15 @@ use crate::{
 use dokime_operations::Resources;
 use dokime_operations::host::Context;
 use dokime_operations::host::evidence::notes;
+use dokime_operations::host::evidence::samples::append::Writers;
+use dokime_operations::host::executions::streams::Streams;
 use dokime_operations::host::reports;
-use dokime_protocol::host::evidence::{NoteWritable, NotesCreateRequest};
+use dokime_protocol::host::evidence::{LogsAppendRequest, NoteWritable, NotesCreateRequest};
 use dokime_protocol::host::execution_outcome::Attribution;
 use dokime_protocol::host::executions::ExecutionCommandPhase;
 use dokime_protocol::host::{EvaluatedOutcome, ExecutionMode, ExecutionOutcome, ResultStatus, UnevaluatedOutcome};
 use dokime_protocol::model::origin;
-use dokime_protocol::model::{Origin, Suites, Termination};
+use dokime_protocol::model::{Origin, Severity, Suites, Termination};
 use dokime_protocol::plugin::{
     CriteriaEvaluateRequest, CriteriaEvaluateResponse, ExecutionsCleanupRequest, ExecutionsCleanupResponse, ExecutionsInitializeRequest,
     ExecutionsInitializeResponse, StepsExecuteRequest, StepsExecuteResponse,
@@ -546,13 +548,14 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     let runtime =
         host.inner.runtime.get().and_then(Weak::upgrade).ok_or_else(|| Error::Invalid("Start Execution: Assemble the Runtime".into()))?;
     let plugins = host.inner.library_plugins.get().ok_or_else(|| Error::Invalid("Start Execution: Assemble Plugins".into()))?;
-    let mut owners = host.streams(&entry, &case.streams).await?.owners;
+    let Streams { mut owners, written, .. } = host.streams(&entry, &case.streams).await?;
     let own_streams = owners.remove(&entry.name).unwrap_or_default();
     let (time, controller) = ExecutionTime::open(host.inner.settings.clock.as_ref());
     control.attach(time.clone())?;
     host.inner.store.open_streams(&execution, &case.streams)?;
     let frozen = Declarations::decode(host.inner.store.cut(&execution)?.execution.catalog.as_slice())?;
-    let scope = SampleScope::new(&frozen, &case.streams)?;
+    let sampled = case.streams.iter().filter(|stream| !written.contains(stream)).cloned().collect::<Vec<_>>();
+    let scope = SampleScope::new(&frozen, &sampled)?;
     lock(&host.inner.sample_scopes)?.insert(execution.clone(), scope);
     let resources = Resources {
         plugin: Arc::new(entry.clone()),
@@ -570,6 +573,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         attempt: Arc::new(AtomicU32::new(0)),
         clock: time.clone(),
         prompts: host.inner.prompts.clone(),
+        written: Arc::new(Writers::new(written)),
     };
     let mut call_context = OperationHost::context(&runtime.operations).clone();
     call_context.insert(time.clone()).map_err(|source| Error::Invalid(format!("Bind Execution Samples: {source}")))?;
@@ -692,6 +696,8 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                             },
                         )
                         .await;
+                    // Rows a Cut-Short Step Already Sent Belong to It, So They Land Before Its End.
+                    dispatch.resources.written.settle().await;
                     let phase = match &result {
                         Ok(_) => ExecutionCommandPhase::Completed,
                         Err(Error::Stopped(reason)) => {
@@ -859,6 +865,20 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         termination = Termination::Interrupted;
         resources.failure("streams", &source).await?;
         reason.get_or_insert(source);
+    }
+    // A Forgotten Observer Looks Like a Stream the Steps Write; a Run Cut Short May Not Have Reached the Step That Does.
+    if termination == Termination::Completed {
+        for stream in resources.written.unwritten().await {
+            let warning = LogsAppendRequest {
+                execution: execution.clone(),
+                severity: Severity::Warning as i32,
+                message: format!(
+                    "Stream {stream} Has No Samples: No Step Wrote to It and No Observer Feeds It; Write It With ctx.sample, List Its Observer, or Remove It From streams"
+                ),
+                ..Default::default()
+            };
+            resources.evidence("log", warning.encode_to_vec(), None).await?;
+        }
     }
     let finality = resources.context.administration.lock().await;
     host.inner.store.close_streams(&execution)?;

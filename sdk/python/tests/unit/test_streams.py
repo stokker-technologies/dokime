@@ -21,10 +21,10 @@ from unittest.mock import AsyncMock, patch
 from harmos import plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
-from dokime_sdk import Plugin, Suite
-
 # Local Imports
+from dokime_sdk import Plugin, Suite
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import TestCase
+from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import StreamContracts
 from dokime_sdk.operations import Context
 from dokime_sdk.templates import Context as TemplateContext
 from dokime_sdk.templates import Document, Field, Observer, Section, Stream, TestTemplate, TimeSeries, stream
@@ -81,18 +81,24 @@ class StreamsTests(unittest.TestCase):
         for identifier in ("", "peer..system", "Peer.system"):
             self.assertRaises(ValueError, System.named, "Invalid", identifier=identifier)
 
-        # A Local Name Belongs to a Stream This Plugin Writes, and Nothing Here Writes This One.
-        class InvalidCheck(TestTemplate):
-            streams = (System.named("Invalid", identifier="system"),)
+    def test_a_local_stream_without_an_observer_is_declared_for_steps_to_write(self) -> None:
+        class ScopeCheck(TestTemplate):
+            streams = (System.named("Scope Load", identifier="load"),)
 
-        class InvalidSuite(Suite):
-            templates = (InvalidCheck,)
+        class ScopeSuite(Suite):
+            templates = (ScopeCheck,)
 
-        class InvalidPlugin(Plugin):
+        class ScopePlugin(Plugin):
             version = "1.0.0"
-            suites = (InvalidSuite,)
+            suites = (ScopeSuite,)
 
-        self.assertRaises(ValueError, InvalidPlugin)
+        declarations = ScopePlugin().declarations()
+        self.assertFalse(declarations.streams)
+        section = next(item for item in declarations.sections if item.type == StreamContracts.DESCRIPTOR.full_name)
+        (contract,) = StreamContracts.FromString(section.payload).streams
+        self.assertEqual((contract.identifier, contract.label), ("scope.load", "Scope Load"))
+        messages = {f"{file.package}.{message.name}" for file in declarations.types.file for message in file.message_type}
+        self.assertIn(contract.row, messages)
 
 
 class RuntimeDocumentTests(unittest.IsolatedAsyncioTestCase):
@@ -142,7 +148,7 @@ class AlikeStreamTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, reason):
             await cast(Any, sample)(transport)
         with self.assertRaisesRegex(TypeError, reason):
-            Local._columns("capture_fixture.system", [System(load=1.0)], 1)
+            Local._count([System(load=1.0)])
         with self.assertRaisesRegex(TypeError, "Yield System of Stream"):
             await owner._stream("produce", Produced)(owner, transport, AsyncMock())
 

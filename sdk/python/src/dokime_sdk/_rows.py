@@ -40,6 +40,9 @@ _REQUIRED: Any = object()
 
 # === Types === #
 
+# A Stream's Samples: Its Rows, or One Array per Field.
+type Samples = Sequence[Stream] | Mapping[str, Sequence[Any]]
+
 # === Classes === #
 
 
@@ -215,29 +218,45 @@ class Stream(_Row):
     _kind = "Stream"
 
     @classmethod
-    def _columns(cls, stream: str, samples: object, count: int) -> Message:
-        """One Window's Answer as Columns: a List of Rows, or One Array per Field."""
-        kind = columns_type(cls._message(), stream)
-        where = f"Sample Window of {cls.__name__}"
+    def _count(cls, samples: object) -> int:
+        """How Many Samples a List of Rows, or One Array per Field, Holds."""
+        where = f"Sample {cls.__name__}"
         if isinstance(samples, Mapping):
             if set(samples) != set(cls._fields):
-                raise ValueError(f"{where}: Return One Array for Each of {', '.join(cls._fields)}")
-            columns = {name: samples[name] for name in cls._fields}
-        elif isinstance(samples, Sequence) and all(type(row) is cls for row in samples):
+                raise ValueError(f"{where}: Give One Array for Each of {', '.join(cls._fields)}")
+            counts = {name: len(samples[name]) for name in cls._fields}
+            if len(set(counts.values())) > 1:
+                held = ", ".join(f"{name} Has {count}" for name, count in counts.items())
+                raise ValueError(f"{where}: Give Every Field as Many Values: {held}")
+            return next(iter(counts.values()))
+        if isinstance(samples, Sequence) and all(type(row) is cls for row in samples):
+            return len(samples)
+        stray = next((row for row in samples if type(row) is not cls), None) if isinstance(samples, Sequence) else None
+        if isinstance(stray, _Row):
+            raise TypeError(f"{where}: Give Rows of {cls._instead_of(stray)}")
+        raise TypeError(f"{where}: Give a List of {cls.__name__} Rows, or a Dictionary With One Array per Field")
+
+    @classmethod
+    def _slice(cls, samples: Samples, first: int, count: int) -> Samples:
+        """Some of the Samples `_count` Counted, in the Same Form."""
+        if isinstance(samples, Mapping):
+            return {name: values[first : first + count] for name, values in samples.items()}
+        return samples[first : first + count]
+
+    @classmethod
+    def _columns(cls, stream: str, samples: Samples) -> Message:
+        """The Samples `_count` Counted as the Columns Message the Host Reads."""
+        kind = columns_type(cls._message(), stream)
+        if isinstance(samples, Mapping):
+            columns = samples
+        else:
             rows = [row._encode() for row in samples]
             optional = {name for name in cls._fields if cls._message().DESCRIPTOR.fields_by_name[name].containing_oneof is not None}
             columns = {
                 name: [None if name in optional and not row.HasField(name) else getattr(row, name) for row in rows] for name in cls._fields
             }
-        else:
-            stray = next((row for row in samples if type(row) is not cls), None) if isinstance(samples, Sequence) else None
-            if isinstance(stray, _Row):
-                raise TypeError(f"{where}: Return Rows of {cls._instead_of(stray)}")
-            raise TypeError(f"{where}: Return a List of {cls.__name__} Rows, or a Dictionary With One Array per Field")
         result = kind()
         for name, values in columns.items():
-            if len(values) != count:
-                raise ValueError(f"{where}: Return {count} Samples of {name}, One per Instant of the Window, Not {len(values)}")
             column = getattr(result, name)
             optional = kind.DESCRIPTOR.nested_types_by_name.get(f"Field{kind.DESCRIPTOR.fields_by_name[name].number}")
             if optional is None:

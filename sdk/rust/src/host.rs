@@ -46,6 +46,11 @@ impl Request for dokime_protocol::host::evidence::RecordsAppendRequest {
     const ID: &'static str = "dokime.host.v1.evidence.Records/Append";
     const WATCH: bool = false;
 }
+impl Request for dokime_protocol::host::evidence::SamplesAppendRequest {
+    type Response = dokime_protocol::host::evidence::SamplesAppendResponse;
+    const ID: &'static str = "dokime.host.v1.evidence.Samples/Append";
+    const WATCH: bool = false;
+}
 impl Request for dokime_protocol::host::evidence::TraceabilityGetRequest {
     type Response = dokime_protocol::host::evidence::TraceabilityGetResponse;
     const ID: &'static str = "dokime.host.v1.evidence.Traceability/Get";

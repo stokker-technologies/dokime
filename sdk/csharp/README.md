@@ -111,13 +111,20 @@ tiles and tables read them. A label on the plot itself wins.
 - **Several streams with the same fields**: `Rail.Named("Channel 2", "channel_2")` returns
   a stream to pass to an observer, whose `Stream` property says which one it writes.
 - **Fields**: `double?` and other nullable properties may be left out, and lists hold
-  several values. A stream an observer samples takes neither.
+  several values. A stream an observer samples takes neither, and one a step writes takes no lists.
 - **Expressions**: compare a field to filter, as in `Rail.Field(row => row.Voltage) > 12.0`, and
   align it with a record with `.At(typeof(LoadPoint), TimeSpan.FromSeconds(0.5))`.
 - **Observers**: list them on the template in a property that creates each one. Every sampling
   period gets a fresh instance, closed with `CloseAsync`. A template that lists an observer
   captures its stream and may read its records. `Streams` lists only other data. For fast
   streams derive from `WindowObserver<T>` and return a whole window of rows.
+- **Samples a step reads at once**, such as an oscilloscope trace: list the stream in `Streams` and leave it
+  without an observer, then write `await context.SampleAsync(rows, interval: TimeSpan.FromMicroseconds(1))`.
+  `start` is the first row's time. Without it the last row lands now, or the first follows the stream's
+  last sample if that is later; a `start` before that sample is refused. A long call is sent in parts, so
+  one that is cut short keeps the samples already accepted, and a retried step adds its samples after
+  those of the failed attempt. A run that ends without a row in such a stream logs a warning that names
+  it. `TimeSpan` and `DateTimeOffset` count in steps of 100 ns.
 - **Parameters**: a property's initializer is its default. A `required` property has none, and
   a nullable one may be left out. `Sweep = new[] { 12.0, 24.0 }` expands into one case per value.
   A file shipped with the plugin is `File.Shipped("assets/project.xml")`.

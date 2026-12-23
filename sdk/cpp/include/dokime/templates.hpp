@@ -137,7 +137,7 @@ struct TemplateOptions {
   std::vector<Observer> observers{};
   /// The records its steps write, as in `.records = {LoadPoint::record()}`.
   std::vector<AnyRecord> records{};
-  /// Streams it captures that no observer listed here feeds.
+  /// Streams it captures that no observer listed here feeds; its steps write one of its own rows that no observer feeds at all.
   std::vector<StreamSource> streams{};
   std::vector<PromptDeclaration> prompts{};
 };

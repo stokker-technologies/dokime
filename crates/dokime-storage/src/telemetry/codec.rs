@@ -167,6 +167,34 @@ impl Codec {
         let values = layout::conform(&values, self.schema.field(1).data_type())?;
         Ok(Interval { start_ns, period_ns, count, values })
     }
+    /// Decode One `harmos.columns.<row>` Message, Which Repeats Every Field of This Row Once per Sample.
+    pub fn columns(&self, payload: &[u8], count: usize) -> Result<ArrayRef> {
+        let derived = harmos_protocol::columns::derive(&self.descriptor).map_err(Error::Invalid)?;
+        let mut columns = DynamicMessage::decode(derived.columns, payload)?;
+        if columns.unknown_fields().next().is_some() {
+            return Err(Error::Data("include every sample field in the frozen descriptors"));
+        }
+        let DataType::Struct(fields) = &self.wide else {
+            return Err(Error::Corrupt("payload layout differs"));
+        };
+        let mut arrays = Vec::with_capacity(fields.len());
+        for (field, arrow) in self.descriptor.fields().zip(fields.iter()) {
+            let Some(Value::List(values)) = columns.take_field_by_name(field.name()) else {
+                return Err(Error::Data("send one value per sample in every column"));
+            };
+            if values.len() != count {
+                return Err(Error::Data("send one value per sample in every column"));
+            }
+            let optional = field.field_descriptor_proto().proto3_optional();
+            let values = values.into_iter().map(|value| match value {
+                Value::Message(mut element) if optional => element.take_field_by_name("value"),
+                value => Some(value),
+            });
+            arrays.push(column(arrow.data_type(), &values.collect::<Vec<_>>())?);
+        }
+        let values: ArrayRef = Arc::new(StructArray::try_new(fields.clone(), arrays, None)?);
+        layout::conform(&values, self.schema.field(1).data_type())
+    }
     pub fn sample(&self, stream: &str, batch: &RecordBatch, row: usize) -> Result<Sample> {
         let storage = batch.column(0).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("storage metadata differs"))?;
         let metadata = |name| storage.column_by_name(name).ok_or(Error::Corrupt("sample metadata missing"));

@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use dokime_protocol::host::{FrozenSchemas, RecordSchema, SchemaField, TelemetrySchema};
 use dokime_protocol::model::{
     Aggregate, DataExpression, ExpressionSource, FieldContract, FieldReference, Metadata, Plot, RecordContracts, StreamContracts,
-    ValueType, data_expression,
+    ValueType, data_expression, written_streams,
 };
 use harmos_protocol::model::Declarations;
 use prost::{DecodeError, Message};
@@ -68,7 +68,12 @@ impl FrozenCatalog {
         Self::new(Declarations::decode(catalog)?)
     }
 
-    pub fn new(declarations: Declarations) -> Result<Self, DecodeError> {
+    pub fn new(mut declarations: Declarations) -> Result<Self, DecodeError> {
+        for stream in written_streams(&declarations)? {
+            if !declarations.streams.iter().any(|declared| declared.id == stream.id) {
+                declarations.streams.push(stream);
+            }
+        }
         let pool =
             declarations.types.clone().map(|types| DescriptorPool::from_file_descriptor_set(types).map_err(|error| error.to_string()));
         let schemas = schemas(&declarations, pool.as_ref().and_then(|pool| pool.as_ref().ok()))?;
@@ -345,6 +350,7 @@ mod tests {
                 .map(|identifier| StreamContract {
                     identifier: identifier.into(),
                     fields: vec![field("voltage", "Voltage", "V"), field("ripple", "Ripple", "mV")],
+                    ..Default::default()
                 })
                 .into(),
         };

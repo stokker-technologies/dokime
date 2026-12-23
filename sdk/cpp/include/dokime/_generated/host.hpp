@@ -9,6 +9,7 @@ enum class HostOperation {
   EvidenceLogsAppend,
   EvidenceRecordsList,
   EvidenceRecordsAppend,
+  EvidenceSamplesAppend,
   EvidenceTraceabilityGet,
   EvidenceTraceabilitySet,
   EvidenceStatistics,
@@ -77,6 +78,11 @@ struct HostEvidenceRecordsListOptions {
   std::optional<::harmos::OperationPolicy> policy;
 };
 struct HostEvidenceRecordsAppendOptions {
+  std::optional<std::string> request_id;
+  std::optional<::harmos::OperationPolicy> policy;
+};
+struct HostEvidenceSamplesAppendOptions {
+  std::optional<::google::protobuf::Timestamp> start_at;
   std::optional<std::string> request_id;
   std::optional<::harmos::OperationPolicy> policy;
 };
@@ -337,6 +343,13 @@ struct HostEvidenceTraceabilityResource {
   ::dokime::plugin::TraceabilitySetResponse set(const ::dokime::TraceabilityEntry &value, const std::string &expected_revision,
                                                 const std::string &entry, HostEvidenceTraceabilitySetOptions options = {});
 };
+struct HostEvidenceSamplesResource {
+  Context context;
+  HostEvidenceSamplesResource(Context context_value) : context(context_value) {}
+  ::google::protobuf::Timestamp append(const std::string &execution, const std::string &stream, const std::uint64_t &interval_ns,
+                                       const std::uint64_t &count, const std::uint64_t &remaining, const std::string &columns,
+                                       HostEvidenceSamplesAppendOptions options = {});
+};
 struct HostEvidenceRecordsResource {
   Context context;
   HostEvidenceRecordsResource(Context context_value) : context(context_value) {}
@@ -364,9 +377,11 @@ struct HostEvidenceResource {
   HostEvidenceLogsResource logs;
   HostEvidenceNotesResource notes;
   HostEvidenceRecordsResource records;
+  HostEvidenceSamplesResource samples;
   HostEvidenceTraceabilityResource traceability;
   HostEvidenceResource(Context context_value)
-      : context(context_value), logs(context_value), notes(context_value), records(context_value), traceability(context_value) {}
+      : context(context_value), logs(context_value), notes(context_value), records(context_value), samples(context_value),
+        traceability(context_value) {}
   ::dokime::EvidenceStatisticsResponse statistics(const std::string &stream, const std::vector<std::uint32_t> &versions,
                                                   const ::dokime::model::Window &between, const std::vector<::dokime::Output> &outputs,
                                                   const std::string &field, const std::string &step,

@@ -316,11 +316,11 @@ struct BoundCase {
 vector<string> stored(const detail::PluginState &plugin, const vector<templates::StreamSource> &sources) {
   vector<string> result;
   for (const auto &source : sources) {
-    auto identity = source.identifier;
-    if (!source.label.empty()) {
-      const auto found = plugin.names.streams.find(source.identifier);
+    auto identity = source.stream.identifier;
+    if (source.stream.shape) {
+      const auto found = plugin.names.streams.find(identity);
       if (found == plugin.names.streams.end())
-        throw invalid_argument("Capture Stream " + source.label + ": Feed It From an Observer of This Plugin");
+        throw invalid_argument("Materialize Stream " + source.stream.label + ": List It on the Template First");
       identity = found->second;
     }
     if (find(result.begin(), result.end(), identity) == result.end())
@@ -467,6 +467,11 @@ Plugin::Plugin(string identifier, string version, PluginContents contents)
   for (const auto &suite : contents.suites)
     for (const auto &value : suite.templates)
       capture(value.members);
+  for (const auto &suite : contents.suites)
+    for (const auto &value : suite.templates)
+      for (const auto &source : value.members.streams)
+        if (source.stream.shape && !fed_.contains(member(source.stream.identifier)))
+          write(source.stream);
   for (auto &suite : contents.suites)
     this->suite(move(suite));
   for (const auto &operation : contents.operations)
@@ -497,6 +502,31 @@ string Plugin::feed(const templates::AnyStream &stream, std::type_index observer
   contract->set_identifier(identity);
   stream.shape->contracts(*contract->mutable_fields());
   return identity;
+}
+
+void Plugin::write(const templates::AnyStream &stream) {
+  const auto identity = member(stream.identifier);
+  const auto &row = *stream.shape->row;
+  for (const auto &known : streams_.streams()) {
+    if (known.identifier() != identity)
+      continue;
+    if (known.row() != row.full_name())
+      throw invalid_argument("Declare Stream " + identity + ": Share One Row Struct Across Templates");
+    return;
+  }
+  if (stream.label.find_first_not_of(" \t\r\n") == string::npos)
+    throw invalid_argument("Declare Stream " + stream.identifier + ": Give It a Label");
+  for (int index = 0; index < row.field_count(); ++index)
+    if (row.field(index)->is_repeated())
+      throw invalid_argument("Declare Stream " + stream.identifier + ": Give " + string(row.field(index)->name()) +
+                             " One Value per Row, Not a List");
+  plugin_->names.streams.emplace(stream.identifier, identity);
+  auto *contract = streams_.add_streams();
+  contract->set_identifier(identity);
+  contract->set_label(stream.label);
+  contract->set_row(string(row.full_name()));
+  stream.shape->contracts(*contract->mutable_fields());
+  stream.shape->declare(native_);
 }
 
 void Plugin::store(const templates::AnyRecord &record) {
@@ -718,6 +748,7 @@ Plugin &Plugin::context_operations() {
   registrar.add(HostOperation::SecretsGet);
   registrar.add(HostOperation::EvidenceRecordsAppend);
   registrar.add(HostOperation::EvidenceRecordsList);
+  registrar.add(HostOperation::EvidenceSamplesAppend);
   registrar.add(HostOperation::EvidenceStatistics);
   registrar.add(HostOperation::ExecutionsProgressGet);
   registrar.add(HostOperation::ExecutionsProgressSet);

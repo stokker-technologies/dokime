@@ -18,7 +18,7 @@
 // Standard Library Imports
 use std::{
     any::Any,
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fmt, mem, process,
     sync::{Arc, Mutex, Weak},
 };
@@ -30,14 +30,16 @@ use prost_types::{self, Timestamp};
 
 // Local Imports
 use crate::client::queries::Selector;
-use crate::context::{Execution, Local, LocalHost};
+use crate::columns;
+use crate::context::{Execution, Local, LocalHost, timestamp, timestamp_ns};
 use crate::operation::FutureResult;
 use crate::plugin::Window;
+use crate::rows::StreamType;
 use crate::stream::Sampler;
 use crate::template::{Names, Parts};
 use crate::wire::host::evidence::{
     CapturedRecord, LogsAppendRequest, LogsAppendResponse, RecordsAppendRequest, RecordsAppendResponse, RecordsListRequest,
-    RecordsListResponse,
+    RecordsListResponse, SamplesAppendRequest, SamplesAppendResponse,
 };
 use crate::wire::host::executions::{ProgressGetRequest, ProgressGetResponse, ProgressSetRequest, ProgressSetResponse};
 use crate::wire::host::{
@@ -125,6 +127,7 @@ pub(crate) struct Selected {
     pub prompts: Vec<crate::wire::model::Prompt>,
     pub requirements: Vec<&'static str>,
     pub samplers: Vec<Sampler>,
+    pub written: BTreeMap<String, StreamType>,
 }
 
 /// A scripted answer to one prompt type.
@@ -165,6 +168,7 @@ struct Memory {
     prompts: Vec<crate::wire::model::Prompt>,
     answers: HashMap<String, Reply>,
     observers: Vec<(Sampler, i64)>,
+    written: BTreeMap<String, StreamType>,
     state: Mutex<State>,
 }
 
@@ -227,6 +231,7 @@ impl Harness {
             prompts,
             requirements,
             samplers,
+            written,
         } = self.plugin.assemble().into_testing(&self.template)?;
         let CaseParameters(overrides) = self.parameters;
         let answers = self
@@ -299,6 +304,7 @@ impl Harness {
             prompts,
             answers,
             observers,
+            written,
             state: Mutex::new(State {
                 now_ns: origin_ns,
                 sequences,
@@ -412,7 +418,7 @@ impl Report {
         let records = self.records.iter().filter(|record| selects(&selector, &record.kind));
         records.map(|record| crate::payload::decode(&record.payload)).collect()
     }
-    /// The rows observers answered for one stream, as in `report.samples(Rail::stream())`.
+    /// The rows observers answered or steps wrote for one stream, as in `report.samples(Rail::stream())`.
     pub fn samples<T: crate::Stream>(&self, stream: impl Selector<T>) -> Result<Vec<Sample<T>>> {
         let selector = stream.selector();
         let samples = self.samples.iter().filter(|sample| selects(&selector, &sample.stream));
@@ -564,6 +570,12 @@ impl Memory {
                 }
                 .encode_to_vec())
             }
+            "dokime.host.v1.evidence.Samples/Append" => {
+                let request = SamplesAppendRequest::decode(request.as_slice()).map_err(decode)?;
+                scoped(&request.execution)?;
+                let start_at = Some(timestamp(self.sample(request)?));
+                Ok(SamplesAppendResponse { start_at }.encode_to_vec())
+            }
             "dokime.host.v1.evidence.Records/List" => {
                 let request = RecordsListRequest::decode(request.as_slice()).map_err(decode)?;
                 let step = request.selection.and_then(|selection| selection.scope).and_then(|scope| scope.step_id);
@@ -705,6 +717,60 @@ impl Memory {
             .ok_or_else(|| Error::Invalid(format!("Testing Host: Answer Prompt {prompt_type} With Harness::answer")))
     }
 
+    // Keep a Step's Samples as One Encoded Row Each, Placed and Refused as a Host Would.
+    fn sample(&self, request: SamplesAppendRequest) -> Result<i64> {
+        let refused = |action: String| Error::Invalid(format!("Sample Stream {}: {action}", request.stream));
+        let stream = self.written.get(&request.stream);
+        let stream = stream.ok_or_else(|| refused("Leave It Without an Observer, So Steps Can Write It".into()))?;
+        let mut state = self.state.lock().map_err(|_| poisoned())?;
+        if state.step.is_empty() {
+            return Err(refused("Call It From a Step".into()));
+        }
+        if request.interval_ns == 0 && request.remaining > 1 {
+            return Err(refused("Give the interval Between Rows".into()));
+        }
+        let interval_ns = request.interval_ns as i64;
+        let last_ns = state.samples.iter().rev().find(|sample| sample.stream == request.stream).map(|sample| sample.at_ns);
+        let ending_now = state.now_ns - (request.remaining as i64 - 1) * interval_ns;
+        let start_ns = match &request.start_at {
+            Some(start) => timestamp_ns(start),
+            None => last_ns.map_or(ending_now, |last_ns| ending_now.max(last_ns + interval_ns)),
+        };
+        if let Some(last_ns) = last_ns.filter(|last_ns| start_ns < *last_ns) {
+            return Err(refused(format!("Start at or After Its Last Sample, at {}, Not at {}", timestamp(last_ns), timestamp(start_ns))));
+        }
+        let layout = columns::layout(stream.types.clone(), &stream.message).map_err(Error::Invalid)?;
+        let row = layout.parent_pool().get_message_by_name(&stream.message);
+        let row = row.ok_or_else(|| Error::Invalid(format!("Missing Descriptor {}", stream.message)))?;
+        let columns = DynamicMessage::decode(layout, request.columns.as_slice()).map_err(decode)?;
+        let step = state.step.clone();
+        for index in 0..request.count as usize {
+            let mut message = DynamicMessage::new(row.clone());
+            for field in row.fields() {
+                let column = columns.get_field_by_name(field.name());
+                match column.as_deref().and_then(|column| column.as_list()).and_then(|column| column.get(index)) {
+                    // An Optional Field's Column Holds One Message per Row, Empty Where the Row Leaves It Out.
+                    Some(prost_reflect::Value::Message(element)) if field.field_descriptor_proto().proto3_optional() => {
+                        if element.has_field_by_name("value")
+                            && let Some(value) = element.get_field_by_name("value")
+                        {
+                            message.set_field(&field, value.into_owned());
+                        }
+                    }
+                    Some(value) => message.set_field(&field, value.clone()),
+                    None => return Err(refused(format!("Give Every Row Its {}", field.name()))),
+                }
+            }
+            state.samples.push(Sampled {
+                stream: request.stream.clone(),
+                step: step.clone(),
+                payload: message.encode_to_vec(),
+                at_ns: start_ns + index as i64 * interval_ns,
+            });
+        }
+        Ok(start_ns)
+    }
+
     // Count, Extremes, Mean, Sum, First and Last of One Numeric Field; Exact Ranks Need a Real Host.
     fn statistics(&self, stream: &str, field: &str, step: &str) -> Result<Statistics> {
         let state = self.state.lock().map_err(|_| poisoned())?;
@@ -717,7 +783,8 @@ impl Memory {
         if field.is_empty() || samples.is_empty() {
             return Ok(statistics);
         }
-        let declared = self.observers.iter().flat_map(|(sampler, _)| &sampler.streams).find(|declared| declared.identifier == stream);
+        let observed = self.observers.iter().flat_map(|(sampler, _)| &sampler.streams).find(|declared| declared.identifier == stream);
+        let declared = observed.or_else(|| self.written.get(stream));
         let declared =
             declared.ok_or_else(|| Error::Invalid(format!("Testing Host: Observe Stream {stream} Before Reading Its Statistics")))?;
         let pool = DescriptorPool::from_file_descriptor_set(declared.types.clone()).map_err(|error| Error::Invalid(error.to_string()))?;
@@ -788,17 +855,6 @@ fn numeric(value: &prost_reflect::Value) -> Option<(f64, Value)> {
 
 fn duration_ns(duration: prost_types::Duration) -> i64 {
     duration.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(duration.nanos))
-}
-
-fn timestamp(ns: i64) -> Timestamp {
-    Timestamp {
-        seconds: ns.div_euclid(1_000_000_000),
-        nanos: ns.rem_euclid(1_000_000_000) as i32,
-    }
-}
-
-fn timestamp_ns(at: &Timestamp) -> i64 {
-    at.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(at.nanos))
 }
 
 fn decode(error: impl fmt::Display) -> Error {

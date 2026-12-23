@@ -7,6 +7,7 @@
 #include "dokime/host/v1/evidence/logs.pb.h"
 #include "dokime/host/v1/evidence/notes.pb.h"
 #include "dokime/host/v1/evidence/records.pb.h"
+#include "dokime/host/v1/evidence/samples.pb.h"
 #include "dokime/host/v1/evidence/traceability.pb.h"
 #include "dokime/host/v1/executions/progress.pb.h"
 #include "dokime/host/v1/files.pb.h"
@@ -62,6 +63,8 @@ using ::dokime::host::v1::evidence::RecordsAppendRequest;
 using ::dokime::host::v1::evidence::RecordsAppendResponse;
 using ::dokime::host::v1::evidence::RecordsListRequest;
 using ::dokime::host::v1::evidence::RecordsListResponse;
+using ::dokime::host::v1::evidence::SamplesAppendRequest;
+using ::dokime::host::v1::evidence::SamplesAppendResponse;
 using ::dokime::host::v1::evidence::TraceabilityGetRequest;
 using ::dokime::host::v1::evidence::TraceabilityGetResponse;
 using ::dokime::host::v1::evidence::TraceabilitySetRequest;
@@ -502,6 +505,27 @@ Receipt HostFilesResource::delete_(const FileReference &file, HostFilesDeleteOpt
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
+Timestamp HostEvidenceSamplesResource::append(const string &execution, const string &stream, const uint64_t &interval_ns,
+                                              const uint64_t &count, const uint64_t &remaining, const string &columns,
+                                              HostEvidenceSamplesAppendOptions options) {
+  SamplesAppendRequest request;
+  request.set_execution(execution);
+  request.set_stream(stream);
+  if (options.start_at) {
+    *request.mutable_start_at() = *options.start_at;
+  }
+  request.set_interval_ns(interval_ns);
+  request.set_count(count);
+  request.set_remaining(remaining);
+  request.set_columns(columns);
+  request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
+  auto operation = Operation<SamplesAppendRequest, SamplesAppendResponse>("dokime.host.v1.evidence.Samples/Append", VISIBILITY_PUBLIC);
+  auto response = context.operation(operation, request, options.policy).get();
+  if (!response.has_start_at()) {
+    throw runtime_error("Read EvidenceSamplesAppend: Missing Payload");
+  }
+  return std::move(*response.mutable_start_at());
+}
 ::dokime::RecordsListResponse HostEvidenceRecordsResource::list(const string &record_type, const vector<uint32_t> &versions,
                                                                 const Window &between, const CapturedRecordSelection &selection,
                                                                 const bool &latest, HostEvidenceRecordsListOptions options) {
@@ -659,6 +683,9 @@ Registrar &Registrar::add(templates::HostOperation operation) {
   case HostOperation::EvidenceRecordsAppend:
     return add(
         Dependency{Operation<RecordsAppendRequest, RecordsAppendResponse>("dokime.host.v1.evidence.Records/Append", VISIBILITY_PUBLIC)});
+  case HostOperation::EvidenceSamplesAppend:
+    return add(
+        Dependency{Operation<SamplesAppendRequest, SamplesAppendResponse>("dokime.host.v1.evidence.Samples/Append", VISIBILITY_PUBLIC)});
   case HostOperation::EvidenceTraceabilityGet:
     return add(Dependency{
         Operation<TraceabilityGetRequest, TraceabilityGetResponse>("dokime.host.v1.evidence.Traceability/Get", VISIBILITY_PUBLIC)});

@@ -57,11 +57,8 @@ impl<T: Stream> Columns<T> {
         Ok(columns)
     }
 
-    /// The columns message of `T`, refused for a row that cannot be sampled in windows.
     pub(crate) fn layout() -> result::Result<MessageDescriptor, String> {
-        let pool = DescriptorPool::from_file_descriptor_set(T::types()).map_err(|error| error.to_string())?;
-        let row = pool.get_message_by_name(&T::name()).ok_or_else(|| format!("Declare the Message {}", T::name()))?;
-        Ok(harmos_protocol::columns::derive(&row)?.columns)
+        layout(T::types(), &T::name())
     }
 }
 
@@ -103,6 +100,13 @@ impl<T: Stream> ::harmos::Message for Columns<T> {
 }
 
 /* === Public Functions === */
+
+/// The columns message of a row, refused for one that cannot be sampled in windows.
+pub(crate) fn layout(types: FileDescriptorSet, row: &str) -> result::Result<MessageDescriptor, String> {
+    let pool = DescriptorPool::from_file_descriptor_set(types).map_err(|error| error.to_string())?;
+    let row = pool.get_message_by_name(row).ok_or_else(|| format!("Declare the Message {row}"))?;
+    Ok(harmos_protocol::columns::derive(&row)?.columns)
+}
 
 /* === Private Functions === */
 

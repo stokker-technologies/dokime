@@ -130,7 +130,7 @@ fn thermal_suite_survives_host_restart() -> Result<(), Box<dyn Error>> {
                 );
                 let temperatures = snapshot.samples.iter().filter(|sample| sample.stream == "thermal.temperature").collect::<Vec<_>>();
                 let counters = snapshot.samples.iter().filter(|sample| sample.stream == "thermal.counter").collect::<Vec<_>>();
-                assert_eq!(snapshot.samples.len(), 2502);
+                assert_eq!(snapshot.samples.len(), 2505);
                 assert_eq!(temperatures.len(), 2);
                 assert_eq!(counters.len(), 2500);
                 assert_eq!(
@@ -140,6 +140,11 @@ fn thermal_suite_survives_host_restart() -> Result<(), Box<dyn Error>> {
                 assert_eq!(
                     counters.iter().map(|sample| sample.source_ns).collect::<Vec<_>>(),
                     (1..=2500).map(|index| start_ns + index * 1_000_000).collect::<Vec<_>>()
+                );
+                let ramp = snapshot.samples.iter().filter(|sample| sample.stream == "thermal.ramp_profile").collect::<Vec<_>>();
+                assert_eq!(
+                    ramp.iter().map(|sample| (sample.sequence, sample.source_ns)).collect::<Vec<_>>(),
+                    vec![(1, start_ns - 2_000_000_000), (2, start_ns - 1_000_000_000), (3, start_ns)]
                 );
                 assert!(snapshot.samples.iter().all(|sample| sample.receipt_ns >= sample.source_ns));
                 assert!(snapshot.samples.windows(2).all(|pair| pair[0].position < pair[1].position));

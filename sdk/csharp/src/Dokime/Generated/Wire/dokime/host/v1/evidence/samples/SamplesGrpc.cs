@@ -53,6 +53,10 @@ namespace Dokime.Clients.EvidenceResources;
     static readonly grpc::Marshaller<global::Dokime.Clients.EvidenceResources.SamplesWatchRequest> __Marshaller_dokime_host_v1_evidence_SamplesWatchRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.EvidenceResources.SamplesWatchRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.EvidenceResources.SamplesWatchResponse> __Marshaller_dokime_host_v1_evidence_SamplesWatchResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.EvidenceResources.SamplesWatchResponse.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.EvidenceResources.SamplesAppendRequest> __Marshaller_dokime_host_v1_evidence_SamplesAppendRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.EvidenceResources.SamplesAppendRequest.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.EvidenceResources.SamplesAppendResponse> __Marshaller_dokime_host_v1_evidence_SamplesAppendResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.EvidenceResources.SamplesAppendResponse.Parser));
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Method<global::Dokime.Clients.EvidenceResources.SamplesListRequest, global::Dokime.Clients.EvidenceResources.SamplesListResponse> __Method_List = new grpc::Method<global::Dokime.Clients.EvidenceResources.SamplesListRequest, global::Dokime.Clients.EvidenceResources.SamplesListResponse>(
@@ -69,6 +73,14 @@ namespace Dokime.Clients.EvidenceResources;
         "Watch",
         __Marshaller_dokime_host_v1_evidence_SamplesWatchRequest,
         __Marshaller_dokime_host_v1_evidence_SamplesWatchResponse);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Dokime.Clients.EvidenceResources.SamplesAppendRequest, global::Dokime.Clients.EvidenceResources.SamplesAppendResponse> __Method_Append = new grpc::Method<global::Dokime.Clients.EvidenceResources.SamplesAppendRequest, global::Dokime.Clients.EvidenceResources.SamplesAppendResponse>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Append",
+        __Marshaller_dokime_host_v1_evidence_SamplesAppendRequest,
+        __Marshaller_dokime_host_v1_evidence_SamplesAppendResponse);
 
     /// <summary>Service descriptor</summary>
     public static global::Google.Protobuf.Reflection.ServiceDescriptor Descriptor
@@ -88,6 +100,12 @@ namespace Dokime.Clients.EvidenceResources;
 
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::System.Threading.Tasks.Task Watch(global::Dokime.Clients.EvidenceResources.SamplesWatchRequest request, grpc::IServerStreamWriter<global::Dokime.Clients.EvidenceResources.SamplesWatchResponse> responseStream, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.EvidenceResources.SamplesAppendResponse> Append(global::Dokime.Clients.EvidenceResources.SamplesAppendRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
@@ -151,6 +169,26 @@ namespace Dokime.Clients.EvidenceResources;
       {
         return CallInvoker.AsyncServerStreamingCall(__Method_Watch, null, options, request);
       }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.EvidenceResources.SamplesAppendResponse Append(global::Dokime.Clients.EvidenceResources.SamplesAppendRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Append(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.EvidenceResources.SamplesAppendResponse Append(global::Dokime.Clients.EvidenceResources.SamplesAppendRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Append, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.EvidenceResources.SamplesAppendResponse> AppendAsync(global::Dokime.Clients.EvidenceResources.SamplesAppendRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return AppendAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.EvidenceResources.SamplesAppendResponse> AppendAsync(global::Dokime.Clients.EvidenceResources.SamplesAppendRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Append, null, options, request);
+      }
       /// <summary>Creates a new instance of client from given <c>ClientBaseConfiguration</c>.</summary>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       protected override SamplesClient NewInstance(ClientBaseConfiguration configuration)
@@ -166,7 +204,8 @@ namespace Dokime.Clients.EvidenceResources;
     {
       return grpc::ServerServiceDefinition.CreateBuilder()
           .AddMethod(__Method_List, serviceImpl.List)
-          .AddMethod(__Method_Watch, serviceImpl.Watch).Build();
+          .AddMethod(__Method_Watch, serviceImpl.Watch)
+          .AddMethod(__Method_Append, serviceImpl.Append).Build();
     }
 
     /// <summary>Register service method with a service binder with or without implementation. Useful when customizing the service binding logic.
@@ -178,6 +217,7 @@ namespace Dokime.Clients.EvidenceResources;
     {
       serviceBinder.AddMethod(__Method_List, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.EvidenceResources.SamplesListRequest, global::Dokime.Clients.EvidenceResources.SamplesListResponse>(serviceImpl.List));
       serviceBinder.AddMethod(__Method_Watch, serviceImpl == null ? null : new grpc::ServerStreamingServerMethod<global::Dokime.Clients.EvidenceResources.SamplesWatchRequest, global::Dokime.Clients.EvidenceResources.SamplesWatchResponse>(serviceImpl.Watch));
+      serviceBinder.AddMethod(__Method_Append, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.EvidenceResources.SamplesAppendRequest, global::Dokime.Clients.EvidenceResources.SamplesAppendResponse>(serviceImpl.Append));
     }
 
   }

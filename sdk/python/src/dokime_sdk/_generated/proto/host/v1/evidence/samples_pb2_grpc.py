@@ -52,6 +52,11 @@ class SamplesStub:
                 request_serializer=dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesWatchRequest.SerializeToString,
                 response_deserializer=dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesWatchResponse.FromString,
                 _registered_method=True)
+        self.Append = channel.unary_unary(
+                '/dokime.host.v1.evidence.Samples/Append',
+                request_serializer=dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesAppendRequest.SerializeToString,
+                response_deserializer=dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesAppendResponse.FromString,
+                _registered_method=True)
 
 
 class SamplesServicer:
@@ -78,6 +83,13 @@ class SamplesServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Append(self, request, context):
+        """Append the rows a running step measured to a stream its template declares without a producer.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_SamplesServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -90,6 +102,11 @@ def add_SamplesServicer_to_server(servicer, server):
                     servicer.Watch,
                     request_deserializer=dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesWatchRequest.FromString,
                     response_serializer=dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesWatchResponse.SerializeToString,
+            ),
+            'Append': grpc.unary_unary_rpc_method_handler(
+                    servicer.Append,
+                    request_deserializer=dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesAppendRequest.FromString,
+                    response_serializer=dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesAppendResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -153,6 +170,33 @@ class Samples:
             '/dokime.host.v1.evidence.Samples/Watch',
             dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesWatchRequest.SerializeToString,
             dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesWatchResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Append(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dokime.host.v1.evidence.Samples/Append',
+            dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesAppendRequest.SerializeToString,
+            dokime_dot_host_dot_v1_dot_evidence_dot_samples__pb2.SamplesAppendResponse.FromString,
             options,
             channel_credentials,
             insecure,

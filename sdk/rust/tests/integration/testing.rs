@@ -24,7 +24,7 @@ use prost_types::Timestamp;
 // Local Imports
 use dokime::operations;
 use dokime::prelude::*;
-use dokime::templates::Context;
+use dokime::templates::{Context, SampleTimes};
 use dokime::testing::{Answer, CaseParameters, Evaluated, Harness, Logged, Prompted};
 use dokime::{ExecutionProgressValue, PromptAction, Severity, Termination, Value, value::Kind};
 
@@ -49,6 +49,15 @@ struct Setpoint {
 struct Temperature {
     #[dokime(label = "Temperature", unit = "°C")]
     celsius: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, dokime::Stream)]
+#[dokime(package = "oven")]
+struct Waveform {
+    #[dokime(label = "Voltage", unit = "V")]
+    voltage: f64,
+    #[dokime(label = "Clipped")]
+    clipped: Option<bool>,
 }
 
 #[derive(dokime::Record)]
@@ -213,5 +222,59 @@ async fn author_soaks_an_oven_without_a_host() -> Result<()> {
     assert_eq!(report.prompts()[0].action, "cancel");
     assert!(report.samples(Temperature::stream())?.is_empty());
     assert_eq!(report.logs()[0].message, format!("{:?}", Some(Termination::Failed)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_step_writes_the_waveforms_it_measured() -> Result<()> {
+    let start = Timestamp { seconds: 100, nanos: 0 };
+    let measure = async move |ctx: &Context| {
+        let spaced = SampleTimes {
+            interval: Duration::from_secs(1),
+            ..Default::default()
+        };
+        let row = |voltage, clipped| Waveform { voltage, clipped };
+        ctx.sample(Waveform::stream(), &[], SampleTimes::default()).await?;
+        ctx.sample(Waveform::stream(), &[row(1.0, Some(true)), row(2.0, None)], SampleTimes { start: Some(start), ..spaced }).await?;
+
+        // Without a Start, the Next Call Follows Those Samples, Which Lie in the Future of a Clock at Zero.
+        ctx.sample(Waveform::stream(), &vec![row(3.0, None); 200_000], spaced).await?;
+        assert_eq!(ctx.statistics(Waveform::voltage()).read().await?.unwrap_or_default().count, 200_002);
+
+        // Refuse What a Host Refuses: Rows Without an Interval, an Earlier Start and an Observed Stream.
+        let refused = |answer: Result<()>, action: &str| assert!(answer.unwrap_err().to_string().contains(action), "{action}");
+        let two = [row(4.0, None), row(5.0, None)];
+        refused(ctx.sample(Waveform::stream(), &two, SampleTimes::default()).await, "Give the interval Between Rows");
+        let early = SampleTimes { start: Some(start), ..spaced };
+        refused(ctx.sample(Waveform::stream(), &two, early).await, "Start at or After Its Last Sample, at 1970-01-03T");
+        refused(ctx.sample(Temperature::stream(), &[Temperature { celsius: 1.0 }], spaced).await, "Leave It Without an Observer");
+        refused(ctx.sample(Waveform::named("Other", "other"), &two, spaced).await, "List It on the Template");
+        Ok(())
+    };
+    let template = Template {
+        identifier: "scope".into(),
+        steps: vec![Step {
+            identifier: "measure".into(),
+            ..Step::new("Measure", measure)
+        }],
+        observers: vec![ObserverType::of::<OvenTemperature>()],
+        streams: vec![Waveform::stream().into()],
+        ..Template::of::<()>()
+    };
+    let plugin = Plugin {
+        identifier: "oven".into(),
+        suites: vec![Suite {
+            identifier: "oven.oven".into(),
+            templates: vec![template],
+            ..Suite::of::<()>()
+        }],
+        ..Plugin::of::<()>("1.0.0")
+    };
+    let report = Harness::new(plugin, "oven.oven.scope").run().await?;
+    assert_eq!(report.termination(), Termination::Completed, "{report:?}");
+    let samples = report.samples(Waveform::stream())?;
+    assert_eq!(samples[0].value, Waveform { voltage: 1.0, clipped: Some(true) });
+    assert_eq!(samples[1].value, Waveform { voltage: 2.0, clipped: None });
+    assert!((100..).zip(&samples).all(|(second, sample)| sample.at == Timestamp { seconds: second, nanos: 0 }));
     Ok(())
 }

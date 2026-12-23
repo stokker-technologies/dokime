@@ -32,7 +32,7 @@ use serde::Serialize;
 use crate::{Result, settings::Settings};
 use dokime_protocol::model::{
     DataExpression, Document, FieldContract, Metadata, RecordContracts, StreamContracts, Suites, TestCaseTemplate, data_expression,
-    plugin_metadata, transform_expression,
+    plugin_metadata, transform_expression, written_streams,
 };
 
 /* === Constants === */
@@ -149,7 +149,8 @@ pub(super) fn findings(plugin: &str, declarations: Option<&Declarations>) -> Vec
 
     // Streams and Records Resolve Their Rows Once; Every Reference Below Checks Against Them.
     let mut streams = BTreeMap::new();
-    for stream in &declarations.streams {
+    let written = written_streams(declarations).unwrap_or_default();
+    for stream in declarations.streams.iter().chain(&written) {
         if stream.description.trim().is_empty() {
             findings.push(error_at(&stream.id, "Give the Stream a Label"));
         }
@@ -567,6 +568,7 @@ mod tests {
                 StreamContract {
                     identifier: "demo.readings".into(),
                     fields: vec![field("label", "Label"), field("label", " "), field("voltage", "Voltage")],
+                    ..Default::default()
                 },
                 StreamContract {
                     identifier: "demo.missing".into(),

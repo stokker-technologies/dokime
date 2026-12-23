@@ -115,7 +115,7 @@ fn csharp_plugin_matches_rust_thermal_evidence() -> Result<(), Box<dyn Error>> {
                         verdict: Some(ResultStatus::Passed)
                     }
                 );
-                assert_eq!(snapshot.samples.len(), 2502);
+                assert_eq!(snapshot.samples.len(), 2505);
                 assert_eq!(
                     snapshot
                         .samples

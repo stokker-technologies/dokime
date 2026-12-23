@@ -27,6 +27,7 @@ use harmos_protocol::host::PluginEntry;
 
 // Local Imports
 use crate::host::Context;
+use crate::host::evidence::samples::append::Writers;
 use crate::{Error, Result};
 use dokime_storage::{Evidence, Store};
 
@@ -50,6 +51,8 @@ pub struct Resources {
     pub attempt: Arc<AtomicU32>,
     pub clock: Arc<dyn Clock>,
     pub prompts: Arc<dyn Prompts>,
+    /// The Streams This Execution's Steps Write.
+    pub written: Arc<Writers>,
 }
 
 /* === Enums === */
