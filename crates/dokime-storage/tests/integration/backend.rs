@@ -1416,6 +1416,42 @@ async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResu
 }
 
 #[tokio::test]
+async fn a_growing_chunk_closes_before_a_heavy_message_outgrows_it() -> StoryResult {
+    // Three Messages of 3 MiB That Do Not Compress: Two Fit One Chunk, and the Third Starts the Next.
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let backend = &backends.primary;
+    backend.create_session().await?;
+    let schema = schema(backend.get_history())?;
+    backend.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
+    let mut noise = 1_u64;
+    let bytes = std::iter::repeat_with(|| {
+        noise ^= noise << 13;
+        noise ^= noise >> 7;
+        noise ^= noise << 17;
+        noise as u8
+    })
+    .take(3 << 20)
+    .collect::<Vec<_>>();
+    for first in 2..5 {
+        let mut message = rows(&schema, first, 1, "execution")?;
+        let value = Reading::decode(&message[0].record.payload)?;
+        let heavy = Reading { bytes: bytes.clone(), ..value };
+        message[0].record.payload = heavy.encode();
+        append(backend.as_ref(), &schema, message).await?;
+    }
+    let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
+    let chunks = connection
+        .prepare("SELECT rows FROM arrow_chunks ORDER BY first")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    assert_eq!(chunks, [2, 1]);
+    backend.delete_session().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn interleaved_scopes_page_every_sample_once() -> StoryResult {
     // Two Scopes Append in Turns, So Each Scope's Growing Chunk Spans the Other's Positions.
     let root = tempfile::tempdir()?;

@@ -4493,6 +4493,7 @@ pub enum CaseStatus {
     Interrupted = 10,
     NotRun = 11,
     Stopped = 12,
+    Completed = 13,
 }
 impl CaseStatus {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4513,6 +4514,7 @@ impl CaseStatus {
             Self::Interrupted => "CASE_STATUS_INTERRUPTED",
             Self::NotRun => "CASE_STATUS_NOT_RUN",
             Self::Stopped => "CASE_STATUS_STOPPED",
+            Self::Completed => "CASE_STATUS_COMPLETED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4530,6 +4532,7 @@ impl CaseStatus {
             "CASE_STATUS_INTERRUPTED" => Some(Self::Interrupted),
             "CASE_STATUS_NOT_RUN" => Some(Self::NotRun),
             "CASE_STATUS_STOPPED" => Some(Self::Stopped),
+            "CASE_STATUS_COMPLETED" => Some(Self::Completed),
             _ => None,
         }
     }

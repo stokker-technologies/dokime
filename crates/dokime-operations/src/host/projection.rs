@@ -33,8 +33,10 @@ use dokime_protocol::host::evidence::CapturedRecord;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::evidence::TelemetrySample;
 use dokime_protocol::model::EvidenceScope;
+use dokime_protocol::model::Null;
 use dokime_protocol::model::Prompt;
 use dokime_protocol::model::Value as ProductValue;
+use dokime_protocol::model::value::Kind;
 use dokime_storage::Evidence;
 use dokime_storage::FrozenCatalog;
 use dokime_storage::OutcomeCounts;
@@ -257,7 +259,10 @@ pub(crate) fn samples(
         let row = DynamicMessage::decode(descriptor, sample.row.as_slice())?;
         let mut values = HashMap::new();
         for field in row.descriptor().fields() {
-            values.insert(field.name().into(), value(row.get_field(&field).as_ref()));
+            // An Absent Optional Field Is Null, Never Its Default.
+            let absent = field.supports_presence() && !row.has_field(&field);
+            let value = if absent { ProductValue { kind: Some(Kind::Null(Null {})) } } else { value(row.get_field(&field).as_ref()) };
+            values.insert(field.name().into(), value);
         }
         samples.push(TelemetrySample {
             sample_id: format!("{}:{}", snapshot.execution.identifier, sample.position),
@@ -294,7 +299,6 @@ pub(crate) fn pending(context: &Context, identifier: &str) -> Result<(String, Pr
 
 pub(crate) fn value(value: &Value) -> ProductValue {
     use Value as V;
-    use dokime_protocol::model::value::Kind;
     let kind = match value {
         V::Bool(value) => Kind::Boolean(*value),
         V::I32(value) => Kind::Integer(i64::from(*value)),
@@ -341,12 +345,74 @@ pub(crate) fn value(value: &Value) -> ProductValue {
 
 #[cfg(test)]
 mod tests {
-    use super::samples;
-    use dokime_storage::{Execution, ExecutionSnapshot, ExecutionState, FrozenCatalog};
-    use harmos_protocol::model::Declarations;
+    use super::{Kind, Null, samples};
+    use dokime_storage::{Execution, ExecutionSnapshot, ExecutionState, FrozenCatalog, Sample};
+    use harmos_protocol::model::{Declarations, StreamDeclaration};
     use prost::Message;
-    use prost_types::{DescriptorProto, FileDescriptorProto, FileDescriptorSet};
+    use prost_types::field_descriptor_proto::{Label, Type};
+    use prost_types::{DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet, OneofDescriptorProto};
 
+    #[test]
+    fn an_absent_optional_sample_value_is_null_and_a_zero_stays_zero() {
+        #[derive(Clone, PartialEq, Message)]
+        struct Row {
+            #[prost(double, optional, tag = "1")]
+            drift: Option<f64>,
+        }
+        let row = DescriptorProto {
+            name: Some("Row".into()),
+            field: vec![FieldDescriptorProto {
+                name: Some("drift".into()),
+                number: Some(1),
+                label: Some(Label::Optional as i32),
+                r#type: Some(Type::Double as i32),
+                oneof_index: Some(0),
+                proto3_optional: Some(true),
+                ..Default::default()
+            }],
+            oneof_decl: vec![OneofDescriptorProto {
+                name: Some("_drift".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let declarations = Declarations {
+            types: Some(FileDescriptorSet {
+                file: vec![FileDescriptorProto {
+                    name: Some("fixture.proto".into()),
+                    package: Some("fixture".into()),
+                    syntax: Some("proto3".into()),
+                    message_type: vec![row],
+                    ..Default::default()
+                }],
+            }),
+            streams: vec![StreamDeclaration {
+                id: "level".into(),
+                row: "fixture.Row".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let sample = |drift| Sample {
+            stream: "level".into(),
+            position: 1,
+            source_ns: 0,
+            receipt_ns: 0,
+            sequence: 0,
+            row: Row { drift }.encode_to_vec(),
+        };
+        let snapshot = ExecutionSnapshot {
+            execution: Execution::default(),
+            state: ExecutionState::Open,
+            evidence: Vec::new(),
+            samples: vec![sample(None), sample(Some(0.0))],
+            seal: Vec::new(),
+        };
+        let catalog = FrozenCatalog::decode(&declarations.encode_to_vec()).unwrap();
+        let read = samples(&snapshot, &catalog, &[], None).unwrap();
+        let kinds = read.into_iter().map(|sample| sample.values.unwrap().values["drift"].kind.clone().unwrap()).collect::<Vec<_>>();
+        assert_eq!(kinds, [Kind::Null(Null {}), Kind::Number(0.0)]);
+    }
     #[test]
     fn empty_selections_answer_empty_but_still_require_frozen_descriptors() {
         let snapshot = ExecutionSnapshot {

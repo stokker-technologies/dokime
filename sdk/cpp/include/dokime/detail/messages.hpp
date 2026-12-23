@@ -633,6 +633,7 @@ inline constexpr auto CASE_STATUS_BLOCKED = static_cast<::dokime::host::v1::Case
 inline constexpr auto CASE_STATUS_INTERRUPTED = static_cast<::dokime::host::v1::CaseStatus>(10);
 inline constexpr auto CASE_STATUS_NOT_RUN = static_cast<::dokime::host::v1::CaseStatus>(11);
 inline constexpr auto CASE_STATUS_STOPPED = static_cast<::dokime::host::v1::CaseStatus>(12);
+inline constexpr auto CASE_STATUS_COMPLETED = static_cast<::dokime::host::v1::CaseStatus>(13);
 using ::dokime::host::v1::content::ArtifactsGetResponse;
 using ::dokime::host::v1::content::ArtifactsListResponse;
 using ::dokime::host::v1::content::ArtifactsMoveResponse;

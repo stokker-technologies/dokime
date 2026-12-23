@@ -106,7 +106,7 @@ class Trace(_Part):
     _: KW_ONLY
     z: Expression | None = None
     color: Expression | None = None
-    color_scale: ColorScale = ColorScale.THERMAL
+    color_scale: ColorScale | None = None
     axis: TraceAxis = TraceAxis.LEFT
     message: TraceMessage = field(init=False)
 
@@ -116,7 +116,7 @@ class Trace(_Part):
             value = getattr(self, name)
             if value is not None:
                 getattr(message, name).CopyFrom(_expression(value))
-        if self.color is not None:
+        if self.color_scale is not None:
             message.color_scale = cast(ColorScaleMessage, _enum(self.color_scale, ColorScale))
         self._hold(message=message)
 

@@ -153,7 +153,12 @@ fn copied(action: &str, root: &Path, original: &Path) -> Error {
 }
 
 fn unavailable(error: keyring::Error) -> Error {
-    Error::Invalid(format!("Claim Root Credentials: Unlock the Credential Store and Retry: {error}"))
+    let action = if cfg!(target_os = "linux") {
+        "Install or Unlock a Secret Service Such as GNOME Keyring and Retry"
+    } else {
+        "Unlock the Credential Store and Retry"
+    };
+    Error::Invalid(format!("Claim Root Credentials: {action}: {error}"))
 }
 
 /* === Tests === */

@@ -381,6 +381,7 @@ using ::dokime::detail::payloads::client::ArtifactsListResponse;
 using ::dokime::detail::payloads::client::ArtifactsMoveResponse;
 using ::dokime::detail::payloads::client::ArtifactsWatchResponse;
 using ::dokime::detail::payloads::client::CASE_STATUS_BLOCKED;
+using ::dokime::detail::payloads::client::CASE_STATUS_COMPLETED;
 using ::dokime::detail::payloads::client::CASE_STATUS_FAILED;
 using ::dokime::detail::payloads::client::CASE_STATUS_INTERRUPTED;
 using ::dokime::detail::payloads::client::CASE_STATUS_INVALIDATED;

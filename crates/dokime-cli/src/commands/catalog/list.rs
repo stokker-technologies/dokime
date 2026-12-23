@@ -58,7 +58,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
     }
     for suite in value.values {
         let metadata = suite.metadata.ok_or("List Suites: Read a Suite With Metadata")?;
-        println!("{}\t{}\t{} Templates", metadata.identifier, metadata.label, suite.templates.len());
+        crate::output::line(format!("{}\t{}\t{} Templates", metadata.identifier, metadata.label, suite.templates.len()))?;
     }
     Ok(())
 }

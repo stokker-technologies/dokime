@@ -81,9 +81,12 @@ pub trait SyncFiles: Send + Sync + 'static {
 /// Reporting Tables, Such as Power BI Reads, the Host Fills With Rows of the Executions It Ran.
 ///
 /// `data` is one Arrow IPC stream of rows for `table`. Rows replace any row holding the same values in the `keys`
-/// columns, and `name` is unique per publication, so a retried publication replaces its own rows.
+/// columns, and `name` is unique per publication, so a retried publication replaces its own rows. Answering false says
+/// the store keeps no tables now, so the host sends no more rows.
 pub trait SyncTables: Send + Sync + 'static {
-    fn publish<'a>(&'a self, context: &'a Context, table: &'a str, keys: &'a [String], data: Vec<u8>, name: &'a str) -> SyncFuture<'a, ()>;
+    fn publish<'a>(
+        &'a self, context: &'a Context, table: &'a str, keys: &'a [String], data: Vec<u8>, name: &'a str,
+    ) -> SyncFuture<'a, bool>;
 }
 
 /* === Implementations === */
@@ -178,8 +181,8 @@ impl SyncStore {
                     Visibility::Protected,
                     async move |transport: &plugin::Context, Wire(request): Wire<SyncPublishRequest>| {
                         let context = operations::Context::invocation(transport, &executions)?;
-                        tables.publish(&context, &request.table, &request.keys, request.data, &request.name).await?;
-                        Ok(Wire(SyncPublishResponse {}))
+                        let kept = tables.publish(&context, &request.table, &request.keys, request.data, &request.name).await?;
+                        Ok(Wire(SyncPublishResponse { off: !kept }))
                     },
                 ))
             })?;

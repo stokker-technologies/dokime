@@ -124,10 +124,9 @@ wire::Trace trace(const Trace &value) {
     *message.mutable_y() = value.y->message;
   if (value.z)
     *message.mutable_z() = value.z->message;
-  if (value.color) {
+  if (value.color)
     *message.mutable_color() = value.color->message;
-    message.set_color_scale(value.color_scale);
-  }
+  message.set_color_scale(value.color_scale);
   message.set_axis(value.axis);
   return message;
 }

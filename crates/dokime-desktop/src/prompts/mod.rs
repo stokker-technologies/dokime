@@ -55,9 +55,6 @@ pub(crate) async fn load(host: host::Session, id: Option<String>, pending: bool)
 pub(super) fn title(p: &Prompt) -> String {
     p.metadata.as_ref().map(|m| m.label.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Operator Input".into())
 }
-fn withdraw(id: &str) -> bool {
-    matches!(id, "abort" | "cancel")
-}
 
 pub(super) struct Form {
     session: Entity<Session>,
@@ -119,7 +116,7 @@ impl Form {
             return;
         }
         let Some(host) = self.session.read(cx).client.clone() else { return };
-        let accepted = !withdraw(&action);
+        let accepted = !dokime_presentation::cycle::withdraws(&action);
         let mut answers = MapValue::default();
         if accepted {
             for (i, f) in self.prompt.fields.iter().enumerate() {
@@ -185,10 +182,10 @@ impl Render for Form {
             .child(div().font_weight(FontWeight::SEMIBOLD).child(heading.clone()))
             .when(!detail.is_empty() && detail != heading.trim(), |b| b.child(detail.to_owned()));
         let mut booleans = self.prompt.fields.iter().enumerate().filter(|(_, f)| kind(f) == Field::Boolean && !f.multiple);
-        let decision = booleans
-            .next()
-            .map(|(i, _)| i)
-            .filter(|_| booleans.next().is_none() && self.prompt.actions.iter().filter(|a| !withdraw(&a.identifier)).count() == 1);
+        let decision = booleans.next().map(|(i, _)| i).filter(|_| {
+            booleans.next().is_none()
+                && self.prompt.actions.iter().filter(|a| !dokime_presentation::cycle::withdraws(&a.identifier)).count() == 1
+        });
         let mut invalid = false;
         for (i, f) in self.prompt.fields.iter().enumerate() {
             let Some(m) = &f.metadata else { continue };
@@ -279,7 +276,7 @@ impl Render for Form {
         for a in &self.prompt.actions {
             let id = a.identifier.clone();
             if let Some(i) = decision
-                && !withdraw(&id)
+                && !dokime_presentation::cycle::withdraws(&id)
             {
                 for (b, label) in [(false, "No"), (true, "Yes")] {
                     let action = id.clone();
@@ -299,7 +296,7 @@ impl Render for Form {
                         .label(a.label.clone())
                         .when(a.emphasis() == Emphasis::Primary, |b| b.primary())
                         .when(a.emphasis() == Emphasis::Danger, |b| b.danger())
-                        .disabled(self.sending || invalid && !withdraw(&id))
+                        .disabled(self.sending || invalid && !dokime_presentation::cycle::withdraws(&id))
                         .on_click(cx.listener(move |this, _, _, cx| this.submit(id.clone(), None, cx))),
                 );
             }

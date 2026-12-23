@@ -99,6 +99,7 @@ tonic = { workspace = true, features = ["tls-aws-lc"] }
 # Local
 dokime = { path = "../../sdk/rust" }
 dokime-client-internal = { workspace = true }
+dokime-mcp = { workspace = true }
 # Native Payload Preparation Is Test-Only; Shipping Hosts Do Not Link Installer Tooling.
 dokime-packaging = { workspace = true, features = ["installer"] }
 dokime-test-support = { workspace = true }
@@ -130,6 +131,8 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 
 # Networking
+reqwest = { workspace = true }
+rustls = { workspace = true, features = ["aws_lc_rs"] }
 
 # Storage
 rusqlite = { workspace = true }

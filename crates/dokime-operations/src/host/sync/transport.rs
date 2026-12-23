@@ -103,14 +103,15 @@ impl Transport {
         !self.actions.publish.is_empty()
     }
 
-    pub async fn publish(&self, table: &str, keys: Vec<String>, data: Vec<u8>, name: &str) -> Result<()> {
+    /// Publish Rows of One Table; False When the Store Keeps No Tables Now.
+    pub async fn publish(&self, table: &str, keys: Vec<String>, data: Vec<u8>, name: &str) -> Result<bool> {
         let request = SyncPublishRequest {
             table: table.into(),
             keys,
             data,
             name: name.into(),
         };
-        self.call::<_, SyncPublishResponse>(&self.actions.publish, request).await.map(|_| ())
+        self.call::<_, SyncPublishResponse>(&self.actions.publish, request).await.map(|response| !response.off)
     }
 
     pub async fn read(&self, path: &str, offset: u64, max_bytes: u32) -> Result<Vec<u8>> {

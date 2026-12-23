@@ -47,6 +47,9 @@ pub enum Error {
     #[error(transparent)]
     Io(#[from] std::io::Error),
 
+    #[error("Write Output: {0}")]
+    Output(std::io::Error),
+
     #[error("{}", dokime_runtime::failure_text(&dokime_runtime::status_failure(.0)))]
     Status(#[from] Status),
 

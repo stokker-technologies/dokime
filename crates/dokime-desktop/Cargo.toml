@@ -20,6 +20,7 @@ description = "Dokime GPUI desktop."
 
 [dependencies]
 dokime-client-internal.workspace = true
+dokime-mcp.workspace = true
 dokime-packaging.workspace = true
 dokime-plots.workspace = true
 dokime-presentation.workspace = true

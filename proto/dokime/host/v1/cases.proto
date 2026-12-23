@@ -227,4 +227,6 @@ enum CaseStatus {
   CASE_STATUS_INTERRUPTED = 10;
   CASE_STATUS_NOT_RUN = 11;
   CASE_STATUS_STOPPED = 12;
+  // Ran to its end without criteria to judge it by.
+  CASE_STATUS_COMPLETED = 13;
 }

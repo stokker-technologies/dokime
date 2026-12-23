@@ -77,7 +77,7 @@ pub(crate) async fn attach(url: String, endpoint: Option<String>, settings: &Set
         if json {
             output::print(&entry, true)?;
         } else {
-            println!("{}", super::list::summary(&entry));
+            crate::output::line(super::list::summary(&entry))?;
         }
     }
     Ok(())

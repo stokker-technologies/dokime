@@ -224,7 +224,6 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
                 execution_id,
                 "--action",
                 "0",
-                "--accepted",
                 env=environment,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,

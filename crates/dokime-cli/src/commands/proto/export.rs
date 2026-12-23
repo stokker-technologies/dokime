@@ -51,7 +51,7 @@ pub(crate) fn run(args: Args) -> crate::Result<()> {
         fs::create_dir_all(path.parent().unwrap())?;
         fs::write(path, source)?;
     }
-    println!("Exported {}", args.out.display());
+    crate::output::line(format!("Exported {}", args.out.display()))?;
     Ok(())
 }
 

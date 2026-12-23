@@ -59,6 +59,7 @@ pub(crate) struct Personal {
     pub request_timeout_ms: u64,
     pub window: Layout,
     pub updates: Preferences,
+    pub assistants: super::assistants::Assistants,
 }
 
 impl Default for Personal {
@@ -71,6 +72,7 @@ impl Default for Personal {
             request_timeout_ms: 30000,
             window: Layout::default(),
             updates: Preferences::default(),
+            assistants: Default::default(),
         }
     }
 }

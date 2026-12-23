@@ -200,10 +200,10 @@ impl Fabric {
     }
 
     /// Land One Publication in the Mirrored Database; Without a Landing Zone Configured, Power BI Tables Are Off.
-    async fn publish(&self, context: &Context, table: &str, keys: &[String], data: Vec<u8>, name: &str) -> Result<()> {
+    async fn publish(&self, context: &Context, table: &str, keys: &[String], data: Vec<u8>, name: &str) -> Result<bool> {
         let url = text(context, TABLES_URL).await?;
         if url.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         let (files, zone) = Location::parse(&url)?.parent()?;
         let file = tables::parquet(&data)?;
@@ -234,7 +234,7 @@ impl Fabric {
         if !described || !matches!(*self.modelled.lock().expect("model outcome"), Some(Ok(_))) {
             self.stale.store(true, Ordering::Release);
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Bring the Power BI Model Up to Date Once an Execution's Rows Have All Landed, Which the Host Marks by Renaming
@@ -322,7 +322,9 @@ impl SyncFiles for Fabric {
 }
 
 impl SyncTables for Fabric {
-    fn publish<'a>(&'a self, context: &'a Context, table: &'a str, keys: &'a [String], data: Vec<u8>, name: &'a str) -> SyncFuture<'a, ()> {
+    fn publish<'a>(
+        &'a self, context: &'a Context, table: &'a str, keys: &'a [String], data: Vec<u8>, name: &'a str,
+    ) -> SyncFuture<'a, bool> {
         Box::pin(Fabric::publish(self, context, table, keys, data, name))
     }
 }

@@ -98,7 +98,10 @@ message SyncPublishRequest {
 }
 
 // SyncPublishResponse for Sync.Publish.
-message SyncPublishResponse {}
+message SyncPublishResponse {
+  // The store keeps no reporting tables now, so the host sends no more rows.
+  bool off = 1;
+}
 
 // === Resources === //
 

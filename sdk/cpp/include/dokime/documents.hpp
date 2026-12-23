@@ -40,7 +40,7 @@ struct Trace {
   std::optional<Expression> y;
   std::optional<Expression> z{};
   std::optional<Expression> color{};
-  ColorScale color_scale = COLOR_SCALE_THERMAL;
+  ColorScale color_scale = COLOR_SCALE_UNSPECIFIED;
   TraceAxis axis = TRACE_AXIS_LEFT;
 };
 

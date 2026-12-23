@@ -17,6 +17,7 @@ members = [
   "crates/dokime-plots",
   "crates/dokime-presentation",
   "crates/dokime-client-internal",
+  "crates/dokime-mcp",
   "crates/dokime-test-support",
   "crates/dokime-protocol",
   "crates/dokime-storage",
@@ -33,6 +34,7 @@ members = [
 default-members = [
   "crates/dokime-cli",
   "crates/dokime-desktop",
+  "crates/dokime-mcp",
   "crates/dokime-plots",
   "crates/dokime-presentation",
   "crates/dokime-runtime",
@@ -62,6 +64,7 @@ repository = "https://github.com/stokker-technologies/dokime"
 [workspace.dependencies]
 # Local
 dokime-client-internal = { path = "crates/dokime-client-internal" }
+dokime-mcp = { path = "crates/dokime-mcp" }
 dokime-operations = { version = "0.1.27", path = "crates/dokime-operations" }
 dokime-plots = { path = "crates/dokime-plots" }
 dokime-packaging = { path = "crates/dokime-packaging" }
@@ -132,6 +135,7 @@ zip = { version = "9.10.0", default-features = false, features = ["deflate-flate
 
 # Configuration
 clap = { version = "4.6.10", features = ["derive"] }
+clap_complete = { version = "4.6" }
 
 # Filesystem
 # Uses zlib-rs, the inflate backend shared with the ZIP reader.
@@ -158,9 +162,13 @@ tokio-stream = { version = "=0.1.19" }
 tokio-util = { version = "=0.7.20" }
 
 # Networking
+# Excludes the form, tracing and WebSocket defaults; Dokime serves one JSON route.
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 # Excludes the aws-lc-rs TLS, Prometheus metrics and proxy-protocol defaults; the test FTP server needs none of them.
 # Excludes default TLS provider selection; Dokime installs aws-lc-rs before constructing HTTP clients.
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
+# Excludes the tool macros and clients; Dokime builds its tools from the host catalog.
+rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 # Leaves provider selection to the crates that need one; Dokime uses aws-lc-rs (post-quantum key exchange).
 rustls = { version = "0.23.49", default-features = false }
 tonic = { version = "0.14.11" }

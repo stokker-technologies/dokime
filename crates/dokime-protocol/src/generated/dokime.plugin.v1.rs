@@ -1443,7 +1443,10 @@ pub struct SyncPublishRequest {
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SyncPublishResponse {}
+pub struct SyncPublishResponse {
+    #[prost(bool, tag = "1")]
+    pub off: bool,
+}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SyncFile {

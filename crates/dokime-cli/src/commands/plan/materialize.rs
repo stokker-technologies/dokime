@@ -117,7 +117,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
         return crate::output::print(&value, true);
     }
     for case in value.cases {
-        println!("{}\t{}\t{}", case.case_id, case.suite_id, case.template_id);
+        crate::output::line(format!("{}\t{}\t{}", case.case_id, case.suite_id, case.template_id))?;
     }
     Ok(())
 }

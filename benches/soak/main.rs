@@ -441,7 +441,10 @@ async fn soak(options: Options) -> Result<bool> {
         }
         match shared_s {
             Some(shared) => println!("Soak | Shared to the Fabric Store {shared:.3} s After Stop"),
-            None => println!("Soak | The Sealed Execution Did Not Reach the Fabric Store Within {SYNC_GUARD:?}"),
+            None => {
+                println!("Soak | The Sealed Execution Did Not Reach the Fabric Store Within {SYNC_GUARD:?}");
+                recorder.fail("Archive Not Synced", format!("The Sealed Execution Did Not Reach the Fabric Store Within {SYNC_GUARD:?}"));
+            }
         }
     }
     let synced = sync::status(&client).await.unwrap_or_default();

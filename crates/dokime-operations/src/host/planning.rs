@@ -26,6 +26,7 @@ use crate::{
     Error, Result,
     host::{
         Context,
+        documents::expansion::display,
         files::default::{self, Inputs},
     },
 };
@@ -122,12 +123,17 @@ pub(crate) async fn resolve(context: &Context, plan: &SelectionPlan) -> Result<C
         if cases.len().checked_add(parameters.len()).is_none_or(|count| count > cap) {
             return Err(Error::Invalid("Plan Selection: Reduce the Expanded Case Count".into()));
         }
+        let varied = varied(template, &parameters);
         for mut parameters in parameters {
+            let values = values(&varied, &parameters);
             default::resolve(context, template, &mut parameters, Inputs::Selection(selection)).await?;
             let origin = context.host.materialize(plugin, &selection.template_id, parameters).await?;
             let mut metadata = template.metadata.clone();
             if let Some(metadata) = &mut metadata {
                 metadata.label = format!("{} #{}", metadata.label, first_ordinal + cases.len() as u64 + 1);
+                if !values.is_empty() {
+                    metadata.label = format!("{} · {values}", metadata.label);
+                }
             }
             cases.push(PlannedCase {
                 suite_id: selection.suite_id.clone(),
@@ -172,6 +178,24 @@ pub(crate) async fn admit<'a>(
 }
 
 /* === Private Functions === */
+
+/// The Parameters a Selection's Cases Differ In, Which Tell Them Apart Better Than Their Number.
+fn varied<'a>(template: &'a TestCaseTemplate, cases: &[HashMap<String, Value>]) -> Vec<&'a Parameter> {
+    let differs = |name: &str| cases.windows(2).any(|pair| pair[0].get(name) != pair[1].get(name));
+    template
+        .parameters
+        .iter()
+        .filter(|parameter| parameter.metadata.as_ref().is_some_and(|metadata| differs(&metadata.identifier)))
+        .collect()
+}
+
+fn values(varied: &[&Parameter], case: &HashMap<String, Value>) -> String {
+    let values = varied.iter().filter_map(|parameter| {
+        let text = display(case.get(&parameter.metadata.as_ref()?.identifier)?);
+        (!text.is_empty()).then(|| format!("{text} {}", parameter.unit).trim_end().to_owned())
+    });
+    values.collect::<Vec<_>>().join(", ")
+}
 
 fn expand(template: &TestCaseTemplate, selection: &RegisteredSelection, cap: usize) -> Result<Vec<HashMap<String, Value>>> {
     let mut supplied = HashMap::new();
@@ -599,6 +623,42 @@ mod tests {
                 assert!(validate_parameter(&parameter, &value).is_err(), "{declared:?}: {value:?}");
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn swept_cases_are_named_by_what_varies() -> Result<()> {
+        let parameter = |name: &str, unit: &str| Parameter {
+            metadata: Some(Metadata {
+                identifier: name.into(),
+                ..Default::default()
+            }),
+            r#type: ValueType::Number as i32,
+            unit: unit.into(),
+            ..Default::default()
+        };
+        let supplied = |name: &str, values: &[f64]| RegisteredSelectionParametersEntry {
+            key: name.into(),
+            value: Some(SelectionValues {
+                values: values.iter().map(|&value| Value { kind: Some(value::Kind::Number(value)) }).collect(),
+            }),
+        };
+        let template = TestCaseTemplate {
+            parameters: vec![parameter("load", "A"), parameter("target", "°C"), parameter("ratio", "")],
+            ..Default::default()
+        };
+        let mut selection = RegisteredSelection {
+            parameters: vec![supplied("load", &[2.0]), supplied("target", &[60.0, 85.5]), supplied("ratio", &[1.0, 2.0])],
+            ..Default::default()
+        };
+        let cases = expand(&template, &selection, 8)?;
+        let varied_by = varied(&template, &cases);
+        let names: Vec<_> = cases.iter().map(|case| values(&varied_by, case)).collect();
+        assert_eq!(names, ["60 °C, 1", "60 °C, 2", "85.5 °C, 1", "85.5 °C, 2"]);
+
+        selection.parameters.truncate(1);
+        let cases = expand(&template, &selection, 8)?;
+        assert_eq!(values(&varied(&template, &cases), &cases[0]), "");
         Ok(())
     }
 

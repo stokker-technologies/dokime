@@ -28,7 +28,10 @@ pub(crate) static HOST_STATUS: std::sync::OnceLock<reload::Handle<Option<StatusL
 
 pub fn run() {
     let paths = ApplicationPaths::resolve(DEFAULT_APPLICATION_ID).expect("resolve application paths");
-    fs::create_dir_all(paths.logs()).expect("create log directory");
+    // The Logs Lie Outside the Data Folder on Linux
+    for folder in [&paths.root, &paths.logs()] {
+        fs::create_dir_all(folder).expect("create application folders");
+    }
     let instance =
         File::options().write(true).create(true).truncate(false).open(paths.root.join("desktop.lock")).expect("open desktop lock");
     if let Err(error) = instance.try_lock() {

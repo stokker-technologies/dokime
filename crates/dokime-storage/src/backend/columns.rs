@@ -29,6 +29,10 @@ use crate::ipc::{BatchIndex, Projection};
 
 /* === Constants === */
 
+/// The Most Bytes a Chunk Grows To. A Fast Stream Fills Its Rows in Half of This; a Slow One Writes a Message per Row,
+/// so This Keeps the Messages Every Read of Its Open Chunk Searches in the Thousands.
+const GROWTH_BYTES: u64 = 8 * 1024 * 1024;
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -199,7 +203,7 @@ fn store_chunk(
         let fits = stored == schema
             && ended == index.offset
             && rows + batch.num_rows() <= settings.chunk_rows.get()
-            && (end - offset) as usize <= settings.chunk_bytes.get();
+            && end - offset <= GROWTH_BYTES;
         if fits {
             columns.join(decode(&existing)?);
             connection
