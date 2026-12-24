@@ -30,9 +30,9 @@
       },
       "Harmos": {
         "type": "Direct",
-        "requested": "[0.1.44, 0.1.44]",
-        "resolved": "0.1.44",
-        "contentHash": "+MRN+X4fFureZAU7SQ2EA9gnCFkEEe/XL4heb3VMV+4yj9gJP8cpyPX2DWaeaT3upRvlH0u/lMHcMud4t2GCCg==",
+        "requested": "[0.1.45, 0.1.45]",
+        "resolved": "0.1.45",
+        "contentHash": "G37tIjUyu4zwO1zQnbEwz9E/9DDanj5ruB6fHGiYMSgloQOgbJUk9Y3Fh2AovfUUIn+O2q2q7yqIeIr3w2K2UQ==",
         "dependencies": {
           "Google.Protobuf": "3.37.0",
           "Grpc.AspNetCore": "2.85.0",
