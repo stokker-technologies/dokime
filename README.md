@@ -41,40 +41,43 @@ Streams, steps, prompts, limits. This file is the test in the picture above.
 
 ```python
 from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Document, Observer, Parameter, Parameters, ReferenceLine
-from dokime_sdk.templates import Section, TestTemplate, TimeSeries, criterion, step
+from dokime_sdk.templates import Check, Document, Field, Observer, Parameter, Parameters, ReferenceLine
+from dokime_sdk.templates import Section, Stream, TestTemplate, TimeSeries, criterion, step
 
 from chamber import chamber  # your instrument driver
 
 LIMIT = 95.0
 
 
-class Temperature(Observer[float]):
-    row = float
-    interval_ms = 100
+class Temperature(Stream):
+    part: Field[float] = Field("Part", unit="°C")
 
-    def sample(self, ctx):
-        return chamber.read()
+
+class Thermocouple(Observer):
+    streams = (Temperature,)
+    interval = 0.1
+
+    async def sample(self, ctx):
+        return Temperature(part=chamber.read())
 
 
 class Soak(Parameters):
-    target = Parameter.sweep("Target", [60.0, 85.0, 105.0], unit="°C")
+    target: Parameter[float] = Parameter("Target", unit="°C", sweep=[60.0, 85.0, 105.0])
 
 
-part = Temperature.field("value").label("Part")
 limit = ReferenceLine(LIMIT, label="Limit")
-plot = TimeSeries("Part Temperature", y=[part], unit="°C", reference_lines=[limit])
+plot = TimeSeries("Part Temperature", y=[Temperature.part], reference_lines=[limit])
 report = Document("Thermal Soak", sections=[Section("Chamber", cards=[plot])])
 
 
 class ThermalSoak(TestTemplate):
-    parameters = Soak
-    streams = (Temperature,)
+    parameters: Soak
+    observers = (Thermocouple,)
     execution_document = cycle_document = report
 
     @step("Soak")
     async def soak(self, ctx):
-        chamber.target = ctx.parameters(Soak).target
+        chamber.target = self.parameters.target
         await ctx.sleep(25)
 
     @step("Inspect")
@@ -83,7 +86,8 @@ class ThermalSoak(TestTemplate):
 
     @criterion("Stays Below Limit")
     async def below_limit(self, ctx):
-        return (await ctx.statistics(Temperature, step=self.soak)).max < LIMIT
+        part = await ctx.statistics(Temperature.part, step=self.soak)
+        return Check("Highest Temperature", part.max, max=LIMIT, unit="°C")
 
     @criterion("Enclosure Intact")
     async def intact(self, ctx):
@@ -102,7 +106,7 @@ class Bench(Plugin):
     suites = [Climate]
 ```
 
-`Parameter.sweep` turned one template into three cases.
+`sweep` turned one template into three cases.
 
 ## Plot
 
@@ -116,10 +120,9 @@ Eleven plot kinds, live during the run and unchanged in the report.
 ```python
 HeatStrip(
     "Cell Temperature",
-    y=[Cells.field("temperature")],
-    cells=Cells.field("cell"),
-    facet=Cells.field("module"),
-    unit="°C",
+    y=[Cells.temperature],
+    cells=Cells.cell,
+    facet=Cells.module,
 )
 ```
 
@@ -157,7 +160,7 @@ async def main():
     client = await connect()  # DOKIME_REMOTE: a host address or .pair file
     await client.plugins.register(Bench())
     cycle = await client.cycle(label="Enclosure Rev C")
-    cases = await client.cases.materialize(ThermalSoak)
+    cases = await client.cases.create(ThermalSoak)
     for execution in [await cycle.execution(case) for case in cases]:
         async for progress in execution.run():
             print(progress.phase)
@@ -175,9 +178,11 @@ Then read the evidence offline, as [Polars](https://pola.rs) frames:
 ```python
 from dokime_sdk import Evidence
 
+from thermal import Temperature
+
 evidence = Evidence.open("results/evidence.zip")
 for execution in evidence.executions:
-    print(execution.samples("bench.temperature").to_polars())
+    print(execution.samples(Temperature).to_polars())
 ```
 
 Inside the ZIP: SQLite, Arrow and your files. Nothing proprietary.
