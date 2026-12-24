@@ -31,6 +31,8 @@ mod sample_follow;
 mod state;
 mod status;
 #[cfg(test)]
+mod step_samples;
+#[cfg(test)]
 mod stop_waits;
 #[cfg(test)]
 mod upload_owners;

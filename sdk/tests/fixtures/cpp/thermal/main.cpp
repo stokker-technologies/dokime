@@ -153,7 +153,6 @@ public:
     ctx.progress(2, 2, "Hold");
   }
   vector<Check> within_limit(Context &ctx) {
-    // The Host Settles Every Stream Before Criteria, While a Step's Last Samples May Still Be on Their Way When It Ends.
     const auto statistics = ctx.statistics(Temperature::field(&Temperature::celsius));
     const auto door = ctx.records<Door, &CycleTestTemplate::hold>().last();
     if (ctx.samples<RampProfile>().count() != 3)
