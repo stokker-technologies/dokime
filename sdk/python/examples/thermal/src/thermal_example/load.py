@@ -54,7 +54,7 @@ class BurstObserver(Observer):
 
 
 class ThermalLoadParameters(Parameters):
-    burst: Parameter[bool] = Parameter("Burst", default=False)
+    burst: Parameter[bool] = Parameter("Single Stream", default=False)
 
 
 class ThermalLoadTestTemplate(TestTemplate):
