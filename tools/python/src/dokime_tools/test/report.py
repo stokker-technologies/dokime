@@ -93,19 +93,7 @@ def cases(text: str, category: str, language: str, package: str) -> list[Case]:
         owner = suite.partition("::")[0] if language == "rust" else package
         name = node.get("name") or ""
         seconds = float(node.get("time") or 0)
-        selected = category
-        if language == "python" and category == "coverage":
-            parts = (node.get("file") or suite).replace("\\", "/").replace(".", "/").split("/")
-            layers = []
-            for layers_layer in policy.CATEGORIES:
-                if layers_layer not in parts:
-                    continue
-                layers.append(layers_layer)
-
-            if len(layers) != 1:
-                raise policy.TestError(f"Run Report Tests: native Python coverage report does not identify one test layer: {suite}::{name}")
-            selected = layers[0]
-        found.append(Case(selected, language, owner, suite, name, outcome, seconds))
+        found.append(Case(category, language, owner, suite, name, outcome, seconds))
     return found
 
 
