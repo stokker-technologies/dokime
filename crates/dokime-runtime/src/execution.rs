@@ -174,6 +174,20 @@ impl ActiveRun {
     }
 }
 impl Demand {
+    /// Match the Pause State: Close While Paused, Otherwise Open, Once the Plugin Registered Its Unit and Until Evaluation.
+    async fn follow(&mut self, paused: bool, bindings: &[(ScopedBinding, Vec<String>)]) -> Result<()> {
+        self.held = paused;
+        if self.ended || !self.granted {
+            return Ok(());
+        }
+        if paused {
+            self.close(bindings).await
+        } else if self.opened {
+            Ok(())
+        } else {
+            self.open(bindings).await
+        }
+    }
     async fn open(&mut self, bindings: &[(ScopedBinding, Vec<String>)]) -> Result<()> {
         // A Partly Opened Demand Is Still Closed by the Run's Cleanup.
         self.opened = true;
@@ -488,17 +502,20 @@ async fn follow_pauses(control: &RunControl, demand: &tokio::sync::Mutex<Demand>
     loop {
         let held = demand.lock().await.held;
         let paused = control.pause_changed(held).await?;
-        let mut demand = demand.lock().await;
-        demand.held = paused;
-        if demand.ended || !demand.granted {
-            continue;
+        // A Stopping Run Resumes Its Clock Alone; Its Cleanup Closes the Demand.
+        if control.stop_reason()?.is_some() {
+            return std::future::pending().await;
         }
-        if paused {
-            demand.close(bindings).await?;
-        } else if control.stop_reason()?.is_none() {
-            demand.open(bindings).await?;
-        }
+        demand.lock().await.follow(paused, bindings).await?;
     }
+}
+
+/// Store Every Sample Taken Until Now, So It Precedes the Next Fact of the Execution.
+async fn flush(bindings: &[(ScopedBinding, Vec<String>)]) -> Result<()> {
+    for (binding, streams) in bindings {
+        binding.flush_samples().await.map_err(|source| samples_settlement("Flush Execution Samples", &source, streams))?;
+    }
+    Ok(())
 }
 
 /// Close and Seal an Admitted Execution Its Worker Left Open, Once Its Run Has Drained.
@@ -670,9 +687,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 {
                     let mut demand = demand.lock().await;
                     demand.granted = true;
-                    if !demand.held
-                        && let Err(error) = demand.open(&active.bindings).await
-                    {
+                    if let Err(error) = demand.follow(control.is_paused()?, &active.bindings).await {
                         dispatch.resources.failure("streams", &error, error.cause()).await?;
                         return Err(error);
                     }
@@ -688,6 +703,15 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                         .ok_or_else(|| Error::Invalid("Materialize Steps with Identifiers".into()))?
                         .identifier
                         .clone();
+                    // A Resumed Run Samples Again Before Its Step Starts, and Samples Taken Between Steps Belong to Neither.
+                    let sampled = async {
+                        demand.lock().await.follow(control.is_paused()?, &active.bindings).await?;
+                        flush(&active.bindings).await
+                    };
+                    if let Err(error) = sampled.await {
+                        dispatch.resources.failure("streams", &error, error.cause()).await?;
+                        return Err(error);
+                    }
                     dispatch.resources.step = identifier.clone();
                     let position = dispatch.resources.evidence("step:start", Vec::new(), None).await?;
                     if let Some(command) = &mut command {
@@ -712,8 +736,12 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                             },
                         )
                         .await;
-                    // Rows a Cut-Short Step Already Sent Belong to It, So They Land Before Its End.
+                    // Rows a Cut-Short Step Already Sent and Samples Taken Until Now Belong to It, So They Land Before Its End.
                     dispatch.resources.written.settle().await;
+                    let flushed = flush(&active.bindings).await;
+                    if let Err(error) = &flushed {
+                        dispatch.resources.failure("streams", error, error.cause()).await?;
+                    }
                     let phase = match &result {
                         Ok(_) => ExecutionCommandPhase::Completed,
                         Err(Error::Stopped(reason)) => {
@@ -733,6 +761,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                     control.complete_step(index)?;
                     host.signal_change();
                     result?;
+                    flushed?;
                 }
                 dispatch.resources.step.clear();
                 // Criteria Read Settled Streams: Every Granted Window Is Committed Before Evaluation.
