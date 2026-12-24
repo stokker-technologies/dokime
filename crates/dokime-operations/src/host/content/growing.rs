@@ -17,6 +17,7 @@
 
 // Standard Library Imports
 use std::num::NonZeroUsize;
+use std::time::Duration;
 
 // Third Party Imports
 use harmos_operations::storage::watch_file_production_response::Event;
@@ -26,6 +27,7 @@ use harmos_runtime::Identifier;
 use harmos_runtime::operations::{StreamSettings, native_stream};
 use harmos_runtime::storage::{self, FilePhase, StorageFile};
 use prost::Message;
+use tokio::time::{self, Instant};
 use uuid::Uuid;
 
 // Local Imports
@@ -38,6 +40,9 @@ use dokime_protocol::model::{ArtifactMetadata, ArtifactScope, ArtifactState, Cap
 use dokime_storage::{Evidence, ExecutionState, StoredArtifact};
 
 /* === Constants === */
+
+/// Pause Before Looking Again at an Upload Whose Writer Could Not Be Claimed.
+const CLAIM_RETRY: Duration = Duration::from_millis(10);
 
 /* === Macros === */
 
@@ -393,26 +398,38 @@ async fn abandoned(context: &Context, stored: StoredArtifact) -> Result<Artifact
     };
     // Each Attempt Claims Its Own Writer, So a Retried Recovery Never Replays a Fenced One.
     let attempt = format!("{}/settle/{}", request.request_id, Uuid::now_v7());
-    let file = match live(context, &upload).await {
-        Ok(current) if current.state == UploadState::Producing as i32 => {
-            // Claiming the Writer Fences Any Other, Then Every Byte Storage Accepted Is Published.
-            let store = context.host.store();
-            let mut file = store.storage()?.resume_file(&transfer::session(Some(current))?).await.map_err(native_error)?;
-            file.finish().await.map_err(native_error)?.into()
-        }
-        // Storage Gave Up on the Writer; the Artifact Still Closes, So It Never Blocks Export.
-        Ok(current) if current.state == UploadState::Abandoned as i32 => salvage(context, &request, &artifact, &current).await?,
-        // Publication Finished but Its Final Record Was Lost.
-        lookup => {
-            let scope = artifact_scope(request.scope.as_ref().unwrap_or(&ArtifactScope::default()))?;
-            let item =
-                harmos_runtime::Identifier::new(upload.id.clone()).map_err(|source| Error::Invalid(format!("Close Artifact: {source}")))?;
-            match crate::host::evidence::archive::published(context, scope, Some(item), None).await?.pop() {
-                Some(file) => file,
-                // Without a Publication, a Failed Lookup (Usually a Deadline) Is Why the Artifact Stays Open.
-                None => return Err(lookup.err().unwrap_or_else(|| Error::NotFound("Close Artifact: Restore Its Published File".into()))),
+    let started = Instant::now();
+    let file = loop {
+        break match live(context, &upload).await {
+            Ok(current) if current.state == UploadState::Producing as i32 => {
+                // Claiming the Writer Fences Any Other, Then Every Byte Storage Accepted Is Published.
+                let mut file = match context.host.store().storage()?.resume_file(&transfer::session(Some(current))?).await {
+                    Ok(file) => file,
+                    // Storage Gave Up on the Writer Since This Look; the Next One Shows It Once That Is Saved.
+                    Err(storage::Error::InvalidInput { .. }) if started.elapsed() < context.settings.read_timeout => {
+                        time::sleep(CLAIM_RETRY).await;
+                        continue;
+                    }
+                    Err(error) => return Err(native_error(error)),
+                };
+                file.finish().await.map_err(native_error)?.into()
             }
-        }
+            // Storage Gave Up on the Writer; the Artifact Still Closes, So It Never Blocks Export.
+            Ok(current) if current.state == UploadState::Abandoned as i32 => salvage(context, &request, &artifact, &current).await?,
+            // Publication Finished but Its Final Record Was Lost.
+            lookup => {
+                let scope = artifact_scope(request.scope.as_ref().unwrap_or(&ArtifactScope::default()))?;
+                let item = harmos_runtime::Identifier::new(upload.id.clone())
+                    .map_err(|source| Error::Invalid(format!("Close Artifact: {source}")))?;
+                match crate::host::evidence::archive::published(context, scope, Some(item), None).await?.pop() {
+                    Some(file) => file,
+                    // Without a Publication, a Failed Lookup (Usually a Deadline) Is Why the Artifact Stays Open.
+                    None => {
+                        return Err(lookup.err().unwrap_or_else(|| Error::NotFound("Close Artifact: Restore Its Published File".into())));
+                    }
+                }
+            }
+        };
     };
     complete(context, request, artifact, file, &format!("{attempt}/close")).await
 }
