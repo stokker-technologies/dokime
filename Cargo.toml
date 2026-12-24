@@ -272,3 +272,15 @@ codegen-units = 1
 # === Patches === #
 
 # === Other === #
+
+# Temporary: Replaced by the Harmos 0.1.45 Pin Once Released.
+[patch.crates-io]
+harmos = { git = "https://github.com/stokker-technologies/harmos", rev = "2b7a26c642cc1e32e25699416c48504871706d1e" }
+harmos-sdk-derive = { git = "https://github.com/stokker-technologies/harmos", rev = "2b7a26c642cc1e32e25699416c48504871706d1e" }
+harmos-packaging = { git = "https://github.com/stokker-technologies/harmos", rev = "2b7a26c642cc1e32e25699416c48504871706d1e" }
+harmos-domain = { git = "https://github.com/stokker-technologies/harmos", rev = "2b7a26c642cc1e32e25699416c48504871706d1e" }
+harmos-operations = { git = "https://github.com/stokker-technologies/harmos", rev = "2b7a26c642cc1e32e25699416c48504871706d1e" }
+harmos-protocol = { git = "https://github.com/stokker-technologies/harmos", rev = "2b7a26c642cc1e32e25699416c48504871706d1e" }
+harmos-query = { git = "https://github.com/stokker-technologies/harmos", rev = "2b7a26c642cc1e32e25699416c48504871706d1e" }
+harmos-runtime = { git = "https://github.com/stokker-technologies/harmos", rev = "2b7a26c642cc1e32e25699416c48504871706d1e" }
+harmos-storage = { git = "https://github.com/stokker-technologies/harmos", rev = "2b7a26c642cc1e32e25699416c48504871706d1e" }
