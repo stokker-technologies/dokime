@@ -70,7 +70,7 @@ class TemperatureObserver(Observer):
 
 
 class ThermalCycleParameters(Parameters):
-    limit: Parameter[float] = Parameter("Limit", default=85.0)
+    limit: Parameter[float] = Parameter("Temperature Limit", unit="°C", default=85.0)
 
 
 class ThermalCycleTestTemplate(TestTemplate):
