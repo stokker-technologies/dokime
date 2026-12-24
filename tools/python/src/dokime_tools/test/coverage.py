@@ -51,12 +51,13 @@ def run(
     scratch = scratch_directory.path
     try:
         categories = [category] if category else list(policy.CATEGORIES)
-        deadline = max(rules.deadline(name, coverage=True) for name in categories)
         cobertura = scratch / "coverage.xml"
         environment = dict(os.environ, **{lanes.COVERAGE_VARIABLE: "1"})
 
-        # Instrumented Run
+        # Instrumented Runs: One Process per Python Layer, as the Plain Lanes Run Them, Added Into One Report
+        runs: list[tuple[str, str, list[str], Path]] = []
         if language == "rust":
+            deadline = max(rules.deadline(name, coverage=True) for name in categories)
             binaries = archive.binaries(directory, profile)
             names = sorted(set(binaries.values()))
             # The C# and C++ Plugins Are Not Among the Fixtures This Job Receives.
@@ -67,14 +68,22 @@ def run(
             store = str(scratch / "store")
             configuration.write_text(nextest.config(store, deadline, measured), encoding="utf-8")
             junit = scratch / "store" / nextest.PROFILE / "junit.xml"
-            command = nextest.coverage(profile, configuration, expression, rest)
+            runs.append((key, category or "coverage", nextest.coverage(profile, configuration, expression, rest), junit))
             cwd = directory
         elif language == "python":
             cwd = directory / project
-            junit = scratch / "junit.xml"
-            suite = f"tests/{category}" if category else "tests"
-            command = pytest.run(cwd, suite, deadline, junit, [*extra, *pytest.coverage(cwd, cobertura)])
-            environment = {**pytest.environment(directory), lanes.COVERAGE_VARIABLE: "1"}
+            for name in categories:
+                if not (cwd / "tests" / name).is_dir():
+                    continue
+                junit = scratch / name / "junit.xml"
+                arguments = [*extra, *pytest.coverage(cwd, cobertura), "--cov-append"]
+                command = pytest.run(cwd, f"tests/{name}", rules.deadline(name, coverage=True), junit, arguments)
+                runs.append((f"coverage-{name}-{language}", name, command, junit))
+            environment = {
+                **pytest.environment(directory),
+                lanes.COVERAGE_VARIABLE: "1",
+                "COVERAGE_FILE": str(scratch / "coverage.data"),
+            }
         else:
             raise policy.TestError("Run Coverage Tests: coverage is measured for rust and python")
 
@@ -85,31 +94,19 @@ def run(
                 paths.output(directory, "build", profile) / "fixtures/host" / f"harmos-conformance{'.exe' if os.name == 'nt' else ''}"
             )
         environment.pop("TEST_REPORT_DIR", None)
-        lane = lanes.record(
-            directory,
-            key,
-            category or "coverage",
-            language,
-            project,
-            profile,
-            command,
-            cwd,
-            environment,
-            junit,
-            scratch,
-        )
+        passed = True
+        for name, layer, command, junit in runs:
+            lane = lanes.record(directory, name, layer, language, project, profile, command, cwd, environment, junit, scratch)
+            passed = lane["outcome"] == "passed" and passed
         if language == "rust" and execution.execute(nextest.report(profile, cobertura), directory, environment) != 0:
-            lane["outcome"] = "failed"
+            passed = False
         if not cobertura.is_file():
             raise policy.TestError(f"Run Coverage Tests: {key}: no coverage report was written")
-        lane["kind"] = "coverage"
-        lane["arguments"] = list(extra)
-        lane["coverage"] = (report.location(directory, profile, key) / "coverage.xml").relative_to(directory).as_posix()
         report.write(
             report.location(directory, profile, key) / "coverage.xml",
             cobertura.read_text(encoding="utf-8"),
         )
-        return 0 if lane["outcome"] == "passed" else 1
+        return 0 if passed else 1
     finally:
         scratch_directory.close()
 

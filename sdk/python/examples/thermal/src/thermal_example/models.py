@@ -13,7 +13,7 @@
 # Standard Library Imports
 
 # Third Party Imports
-from dokime_sdk.templates import Field, Record, Stream
+from dokime_sdk.templates import Field, Record, Stream, UInt64
 
 # Local Imports
 
@@ -36,7 +36,7 @@ class Temperature(Stream, package="thermal"):
 class Counter(Stream, package="thermal"):
     label = "Exact Counter"
 
-    value: Field[int] = Field("Count")
+    value: Field[UInt64] = Field("Count")
 
 
 # What the Chamber Controller Logged While It Ramped, Read Back at Once.
