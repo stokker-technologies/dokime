@@ -31,6 +31,10 @@ use harmos_query::{Number, Point};
 
 /* === Constants === */
 
+/// The Fewest Display Bins [`NumericWindow::steady`] Places. From Here a Plot Draws a Line Whose Regrouping Shows as
+/// Flicker; a Smaller Request Reads a Few Values and Keeps Its Exact Budget.
+const STEADY_BINS: usize = 64;
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -63,11 +67,15 @@ pub struct NumericWindow<'a> {
     pub start_ns: i64,
     pub end_ns: i64,
     pub bins: NonZeroUsize,
+
+    /// Place Bins at Fixed Times, Not From the Window's Start, So Pages of a Growing Run Draw Their Shared Samples
+    /// Alike. Its Bins Are Never Wider, at Up to a Quarter More of Them Plus One.
+    pub steady: bool,
 }
 
 /// Fixed-Width Display Bins of a Window, Filled From Its Rows or Time Buckets.
 pub(crate) struct WindowBins {
-    start_ns: i64,
+    start_ns: i128,
     width: i128,
     bins: Vec<Option<Bucket>>,
     /// Values of Buckets Split Across Bins Beyond Their Edge and Extreme Values, Counted in Their First Value's Bin.
@@ -113,6 +121,7 @@ impl Store {
             start_ns: i64::MIN,
             end_ns: i64::MAX,
             bins: NonZeroUsize::MIN,
+            steady: false,
         };
         if let Some(envelope) = self.envelope(window)? {
             return Ok(previews::bounds(&envelope));
@@ -181,12 +190,21 @@ impl WindowBins {
         if window.end_ns < window.start_ns {
             return Err(Error::Invalid("Read Plot Window: Choose Increasing Bounds".into()));
         }
-        let span = (i128::from(window.end_ns) - i128::from(window.start_ns) + 1).max(1);
+        let (mut start_ns, mut bins) = (i128::from(window.start_ns), window.bins.get());
+        let span = (i128::from(window.end_ns) - start_ns + 1).max(1);
+        let mut width = ((span + bins as i128 - 1) / bins as i128).max(1);
+        if window.steady && bins >= STEADY_BINS {
+            // Bins of Whole Cells, Which Widen Each Time the Window Has Outgrown Them by One.
+            let cell = i128::from(previews::cell(width));
+            width = width / cell * cell;
+            start_ns = start_ns.div_euclid(width) * width;
+            bins = ((i128::from(window.end_ns) - start_ns) / width + 1) as usize;
+        }
         Ok(Self {
-            start_ns: window.start_ns,
-            width: ((span + window.bins.get() as i128 - 1) / window.bins.get() as i128).max(1),
-            bins: vec![None; window.bins.get()],
-            uncounted: vec![0; window.bins.get()],
+            start_ns,
+            width,
+            bins: vec![None; bins],
+            uncounted: vec![0; bins],
         })
     }
 
@@ -201,7 +219,7 @@ impl WindowBins {
     }
 
     fn point(&mut self, point: Point) {
-        let index = usize::try_from((i128::from(point.time_ns) - i128::from(self.start_ns)) / self.width).ok();
+        let index = usize::try_from((i128::from(point.time_ns) - self.start_ns) / self.width).ok();
         match index.and_then(|index| self.bins.get_mut(index)) {
             Some(Some(bin)) => bin.merge(&Bucket::new(point)),
             Some(empty) => *empty = Some(Bucket::new(point)),
@@ -211,7 +229,7 @@ impl WindowBins {
 
     /// Merge a Bucket Into Its Bin; One Spanning Several Bins Puts Its Edge and Extreme Values in Theirs.
     pub(crate) fn merge(&mut self, bucket: &Bucket) {
-        let index = |time: i64| usize::try_from((i128::from(time) - i128::from(self.start_ns)) / self.width).ok();
+        let index = |time: i64| usize::try_from((i128::from(time) - self.start_ns) / self.width).ok();
         let first = index(bucket.first.time_ns);
         if first != index(bucket.last.time_ns) {
             let mut points = [bucket.first, bucket.min, bucket.max, bucket.last];

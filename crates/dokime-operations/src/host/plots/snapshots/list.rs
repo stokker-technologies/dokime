@@ -107,6 +107,7 @@ struct PlotSource {
 struct PlotRead<'a> {
     store: &'a Store,
     cut: &'a ExecutionCut,
+    steady: bool,
     maximum: usize,
     now_ns: i64,
     epoch: &'a str,
@@ -218,6 +219,7 @@ pub(crate) async fn batch(
     let mut pending =
         requests.iter().enumerate().map(|(index, request)| (index, request.max_points.unwrap_or(DEFAULT_POINTS))).collect::<Vec<_>>();
     let mut replies = vec![PlotEnvelope::default(); requests.len()];
+    let mut steady = true;
     while !pending.is_empty() {
         let mut work = Vec::new();
         let mut groups = Vec::new();
@@ -260,7 +262,7 @@ pub(crate) async fn batch(
             };
             groups.push((index, points, group));
         }
-        let mut output = query(store, work, fixed, maximum, now_ns, epoch).await?.into_iter();
+        let mut output = query(store, work, fixed, steady, maximum, now_ns, epoch).await?.into_iter();
         for (index, points, group) in groups {
             let request = &requests[index];
             let runs = group.as_ref().map_or(1, |group| group.labels.len().max(1)) as u64;
@@ -275,17 +277,25 @@ pub(crate) async fn batch(
                 if points <= minimum || request.technique == Downsample::Raw as i32 {
                     return Err(Error::Bound("Query Plot: Narrow the Window or Select Fewer Runs to Fit the Reply Byte Bound".into()));
                 }
-                pending.push((index, (points / 2).max(minimum)));
+                // Steady Bins Hold More Points Than Requested. Give Those Up Before Any Detail.
+                let series = steady && matches!(request.plot_type(), PlotKind::Unspecified | PlotKind::TimeSeries);
+                let execution = request.scope.as_ref().and_then(|scope| scope.execution_id.as_deref());
+                let open = match execution.filter(|_| series) {
+                    Some(execution) => store.metadata(execution)?.state == ExecutionState::Open,
+                    None => false,
+                };
+                pending.push((index, if open { points } else { (points / 2).max(minimum) }));
             } else {
                 replies[index] = envelope;
             }
         }
+        steady = false;
     }
     Ok(replies)
 }
 
 async fn query(
-    store: &Store, requests: Vec<PlotRequest>, fixed: Option<&ExecutionCut>, maximum: usize, now_ns: i64, epoch: &str,
+    store: &Store, requests: Vec<PlotRequest>, fixed: Option<&ExecutionCut>, steady: bool, maximum: usize, now_ns: i64, epoch: &str,
 ) -> Result<Vec<PlotEnvelope>> {
     let mut sources = BTreeMap::new();
     let mut selections = BTreeMap::new();
@@ -367,6 +377,7 @@ async fn query(
                     PlotRead {
                         store: &reader,
                         cut: &cut,
+                        steady,
                         maximum,
                         now_ns,
                         epoch: &epoch,
@@ -419,6 +430,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let PlotRead {
         store,
         cut,
+        steady,
         maximum,
         now_ns,
         epoch,
@@ -723,6 +735,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             start_ns,
             end_ns,
             bins,
+            steady: steady && !overlay && cut.state == ExecutionState::Open,
         };
 
         let summarize = |window, mut summary| -> Result<_> {
@@ -1572,6 +1585,32 @@ mod tests {
         let later = snapshots_at(&reader, &cut, vec![request], 1000, 9_000_000_000, "epoch").await.unwrap();
         assert_eq!(generated(first.clone()), crate::host::projection::timestamp(3_000_000_000).to_string());
         assert_eq!(first, later);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_steady_live_plot_too_large_to_send_keeps_the_requested_detail() {
+        let (_root, store, _) = waveform(1_000_000).await;
+        let request = PlotRequest {
+            scope: Some(EvidenceScope {
+                execution_id: Some("execution".into()),
+                ..Default::default()
+            }),
+            stream: "readings".into(),
+            y_keys: vec!["value".into()],
+            plot_type: PlotKind::TimeSeries as i32,
+            max_points: Some(1200),
+            ..Default::default()
+        };
+        let draw = async |limit| super::snapshots(None, &store, vec![request.clone()], 1000, 0, "epoch", limit).await.unwrap().remove(0);
+        let points = |envelope: &super::PlotEnvelope| envelope.diagnostics.as_ref().unwrap().point_count;
+
+        // Steady Bins Exceed the Requested Points. A Reply They Overfill Returns to Those Points Instead of Half of Them.
+        let steady = draw(None).await;
+        assert!((1201..=4 * 376).contains(&points(&steady)));
+        let limit = steady.encoded_len();
+        let requested = draw(Some(limit)).await;
+        assert!((900..=1200).contains(&points(&requested)));
+        assert!(requested.encoded_len() < limit);
     }
 
     #[tokio::test(flavor = "multi_thread")]
