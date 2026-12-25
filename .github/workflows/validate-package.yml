@@ -33,7 +33,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - id: setup
@@ -58,7 +58,7 @@ jobs:
       with:
         operation: save
         restored-key: ${{ steps.cpp-cache.outputs.restored-key }}
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: package-${{ env.PROFILE }}-cpp-${{ matrix.platform }}
         path: |
@@ -76,14 +76,14 @@ jobs:
         - platform: unix
           runner: ubuntu-22.04
         - platform: windows
-          runner: windows-latest
+          runner: windows-2025-vs2026
   package_csharp:
     name: SDK / C#
     if: contains(fromJSON(inputs.sdks), 'csharp')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - id: setup
@@ -101,7 +101,7 @@ jobs:
       run: mise -C sdk/csharp run --skip-deps build
     - name: Package the C# SDK
       run: mise -C sdk/csharp run package
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: package-${{ env.PROFILE }}-csharp-any
         path: target/cs/feed/Dokime.*.nupkg
@@ -115,7 +115,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - id: setup
@@ -123,42 +123,42 @@ jobs:
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
         bootstrap: ${{ matrix.bootstrap }}
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: build-product-python-${{ env.PROFILE }}-any
         path: target/ci
       if: contains(format(',{0},', matrix.inputs), ',0,')
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: build-cli-${{ env.PROFILE }}-${{ matrix.platform }}
         path: target/ci
       if: contains(format(',{0},', matrix.inputs), ',1,')
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: build-packaging-${{ env.PROFILE }}-${{ matrix.platform }}
         path: target/ci
       if: contains(format(',{0},', matrix.inputs), ',4,')
     - run: mise run ${{ matrix.command }} --profile ${{ env.PROFILE }}
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: package-${{ env.PROFILE }}-${{ matrix.language }}-${{ matrix.platform }}
         path: target/ci/*.tar.zst
         if-no-files-found: error
         retention-days: 7
         compression-level: 0
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
         != 'true' && steps.setup.outputs.cargo_downloads-path != ''
       with:
         path: ${{ steps.setup.outputs.cargo_downloads-path }}
         key: ${{ steps.setup.outputs.cargo_downloads-cache-primary-key }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.mise-cache-hit != 'true' &&
         steps.setup.outputs.mise-path != ''
       with:
         path: ${{ steps.setup.outputs.mise-path }}
         key: ${{ steps.setup.outputs.mise-cache-primary-key }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit != 'true' &&
         steps.setup.outputs.uv-path != ''
       with:
@@ -194,7 +194,7 @@ jobs:
           language: rust
           inputs: 1,4
         - platform: windows
-          runner: windows-latest
+          runner: windows-2025-vs2026
           minutes: 120
           work: Product
           command: package -- --language rust
