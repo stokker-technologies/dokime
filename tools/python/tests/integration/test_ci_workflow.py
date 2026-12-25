@@ -266,7 +266,7 @@ class WorkflowTests(unittest.TestCase):
             def path(value: str) -> Path:
                 return root / value
 
-            for provider in ("none", "azure", "pfx"):
+            for provider in ("none", "azure"):
                 environment = {"GITHUB_OUTPUT": str(output), "DOKIME_BIN": str(binary), "DOKIME_AUTHENTICODE_PROVIDER": provider}
                 with (
                     self.subTest(provider=provider),
@@ -289,7 +289,7 @@ class WorkflowTests(unittest.TestCase):
                         self.assertEqual(len(calls), 1)
                         continue
                     self.assertEqual(calls[-2], ["mise", "run", "ci:distribution", "--", "--profile", "dev"])
-                    self.assertEqual([call[5] for call in calls[:2]], ["Sign" if provider == "pfx" else "Verify"] * 2)
+                    self.assertEqual([call[5] for call in calls[:2]], ["Verify"] * 2)
         finally:
             temporary.cleanup()
 

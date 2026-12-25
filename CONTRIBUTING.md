@@ -29,8 +29,9 @@ mise run prepare
 
 1. Branch from `dev`, named after the change: `feat/storage-engine`, `fix/plot-axis`.
 2. Keep to one topic and cover it with a test that fails without the change.
-3. Run `mise run format`, then the tests of what you touched. CI runs everything on Linux and Windows.
-4. Open a pull request into `dev`, titled as a [Conventional Commit](https://www.conventionalcommits.org).
+3. Use made-up names in examples and tests (`example`, `lab`), never a real company, customer or person.
+4. Run `mise run format`, then the tests of what you touched. CI runs everything on Linux and Windows.
+5. Open a pull request into `dev`, titled as a [Conventional Commit](https://www.conventionalcommits.org).
    Pull requests are squashed, so the title lands in the release notes.
 
 Dokime is pre-1.0. A breaking change is welcome when it leaves less code or a clearer API.
