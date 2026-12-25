@@ -34,7 +34,7 @@ runs:
   - name: Restore Binary Archives
     id: restore
     if: inputs.operation == 'restore'
-    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
     with:
       path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
       key: ${{ steps.prepare.outputs.prefix }}restore
@@ -61,7 +61,7 @@ runs:
     if: >-
       always() && inputs.operation == 'save' && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' &&
       steps.content.outputs.key != '' && steps.content.outputs.key != inputs.restored-key
-    uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
     with:
       path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
       key: ${{ steps.content.outputs.key }}

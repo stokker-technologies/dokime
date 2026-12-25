@@ -32,7 +32,7 @@ SDK_LANGUAGES = ("rust", "python", "csharp", "cpp")
 CHECKS: tuple[dict[str, Any], ...] = (
     {
         "platform": "unix",
-        "runner": "ubuntu-latest",
+        "runner": "ubuntu-26.04",
         "minutes": 120,
         "work": "Repository",
         "command": "check -- --repository",
@@ -42,7 +42,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "unix",
-        "runner": "ubuntu-latest",
+        "runner": "ubuntu-26.04",
         "minutes": 30,
         "work": "Host / Supply Chain",
         "command": "check -- --supply",
@@ -52,7 +52,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 30,
         "work": "Host / Supply Chain",
         "command": "check -- --supply",
@@ -62,7 +62,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "unix",
-        "runner": "ubuntu-latest",
+        "runner": "ubuntu-26.04",
         "minutes": 120,
         "work": "SDK / Python",
         "command": "check -- --language python",
@@ -72,7 +72,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "unix",
-        "runner": "ubuntu-latest",
+        "runner": "ubuntu-26.04",
         "minutes": 120,
         "work": "Host",
         "command": "check -- --language rust",
@@ -82,7 +82,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "Host",
         "command": "check -- --language rust",
@@ -102,7 +102,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "SDK / C#",
         "command": "ci -- sdk --language csharp",
@@ -122,7 +122,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "SDK / C++",
         "command": "ci -- sdk --language cpp",
@@ -145,7 +145,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "SDK / Python / Wheel",
         "command": "test -- --language python --wheel",
@@ -165,7 +165,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "Host / Acceptance",
         "command": "test -- --language rust --layer acceptance",
@@ -185,7 +185,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "SDK / Python / Unit",
         "command": "test -- --language python --layer unit",
@@ -205,7 +205,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "SDK / Python / Integration",
         "command": "test -- --language python --layer integration",
@@ -215,7 +215,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "unix",
-        "runner": "ubuntu-latest",
+        "runner": "ubuntu-26.04",
         "minutes": 120,
         "work": "Host / Integration",
         "command": "test -- --language rust --layer integration",
@@ -225,7 +225,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "Host / Integration",
         "command": "test -- --language rust --layer integration",
@@ -235,7 +235,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "unix",
-        "runner": "ubuntu-latest",
+        "runner": "ubuntu-26.04",
         "minutes": 120,
         "work": "Host / System",
         "command": 'test -- --language rust --layer system --select "not package(dokime-runtime)"',
@@ -245,7 +245,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "Host / System",
         "command": 'test -- --language rust --layer system --select "not package(dokime-runtime)"',
@@ -257,7 +257,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     # Minute, and the C++ One Comes From the C++ SDK Check, Which Only Nightly Waits For.
     {
         "platform": "unix",
-        "runner": "ubuntu-latest",
+        "runner": "ubuntu-26.04",
         "minutes": 120,
         "work": "Host / System / Execution",
         "nightly": False,
@@ -269,7 +269,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "Host / System / Execution",
         "nightly": False,
@@ -281,7 +281,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "unix",
-        "runner": "ubuntu-latest",
+        "runner": "ubuntu-26.04",
         "minutes": 120,
         "work": "Host / Unit",
         "command": "test -- --language rust --layer unit",
@@ -291,7 +291,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "Host / Unit",
         "command": "test -- --language rust --layer unit",
@@ -311,7 +311,7 @@ TESTS: tuple[dict[str, Any], ...] = (
     },
     {
         "platform": "windows",
-        "runner": "windows-latest",
+        "runner": "windows-2025-vs2026",
         "minutes": 120,
         "work": "SDK / Python / System",
         "command": "test -- --language python --layer system",

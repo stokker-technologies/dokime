@@ -22,10 +22,10 @@ concurrency:
 jobs:
   plan:
     name: Check / Nightly / Plan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - uses: ./.github/actions/setup
@@ -48,14 +48,14 @@ jobs:
     if: needs.freshness.outputs.build == 'true'
   freshness:
     name: Check / Nightly / Freshness
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
       actions: write
       pull-requests: read
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - uses: ./.github/actions/setup
@@ -129,9 +129,9 @@ jobs:
         - {name: Python, id: python}
         include:
         - platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
         - platform: windows
-          runner: windows-latest
+          runner: windows-2025-vs2026
     with:
       channel: nightly
       profile: release
@@ -155,9 +155,9 @@ jobs:
         platform: [unix, windows]
         include:
         - platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
         - platform: windows
-          runner: windows-latest
+          runner: windows-2025-vs2026
     with:
       channel: nightly
       profile: release
@@ -196,7 +196,7 @@ jobs:
     - plan
   docs_image:
     name: Publish / Docs Image
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     needs:
     - plan
@@ -211,12 +211,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       IMAGE: ghcr.io/stokker-technologies/dokime-docs:nightly
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/setup
       with:
         platform: unix
         prepare-arguments: --tools-only
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: build-docs-release-any
         path: target/docs
@@ -275,9 +275,9 @@ jobs:
       matrix:
         include:
         - platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
         - platform: windows
-          runner: windows-latest
+          runner: windows-2025-vs2026
     with:
       channel: nightly
       profile: release
@@ -295,7 +295,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - id: setup
@@ -303,23 +303,23 @@ jobs:
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
         bootstrap: ${{ matrix.bootstrap }}
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: build-cli-${{ env.PROFILE }}-unix
         path: target/ci
       if: contains(format(',{0},', matrix.inputs), ',0,')
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: build-product-python-${{ env.PROFILE }}-any
         path: target/ci
       if: contains(format(',{0},', matrix.inputs), ',2,')
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: build-tests-${{ env.PROFILE }}-unix
         path: target/ci
       if: contains(format(',{0},', matrix.inputs), ',3,')
     - run: mise run ${{ matrix.command }} --profile ${{ env.PROFILE }}
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
         name: results-${{ strategy.job-index }}-${{ github.job }}-${{ env.PROFILE }}-${{ matrix.platform }}
@@ -335,19 +335,19 @@ jobs:
         if-no-files-found: ignore
         retention-days: 7
         include-hidden-files: true
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
         != 'true' && steps.setup.outputs.cargo_downloads-path != ''
       with:
         path: ${{ steps.setup.outputs.cargo_downloads-path }}
         key: ${{ steps.setup.outputs.cargo_downloads-cache-primary-key }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.mise-cache-hit != 'true' &&
         steps.setup.outputs.mise-path != ''
       with:
         path: ${{ steps.setup.outputs.mise-path }}
         key: ${{ steps.setup.outputs.mise-cache-primary-key }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit != 'true' &&
         steps.setup.outputs.uv-path != ''
       with:
@@ -368,14 +368,14 @@ jobs:
       matrix:
         include:
         - platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
           minutes: 120
           work: SDK / Python / Coverage
           command: test -- --language python --coverage
           bootstrap: '["mise run ci:prerequisites -- --gui-runtime"]'
           inputs: 0,1,2,3
         - platform: unix
-          runner: ubuntu-latest
+          runner: ubuntu-26.04
           minutes: 120
           work: Host / Coverage
           command: test -- --language rust --coverage
@@ -410,10 +410,10 @@ jobs:
   preflight:
     # Advisory: Nightly Publication Never Needs This Job.
     name: Release / Preflight
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
         persist-credentials: false

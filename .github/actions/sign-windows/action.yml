@@ -54,7 +54,7 @@ runs:
     run: mise run ci:sign-select -- --profile "$env:DOKIME_PROFILE"
   - name: Sign Exported Executables with Azure Artifact Signing
     if: steps.configure.outputs.provider == 'azure'
-    uses: Azure/artifact-signing-action@29de24bf030cfee71b1ad0207ab4d69e74514a42
+    uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
     with:
       azure-tenant-id: ${{ inputs.azure-tenant-id }}
       azure-client-id: ${{ inputs.azure-client-id }}
