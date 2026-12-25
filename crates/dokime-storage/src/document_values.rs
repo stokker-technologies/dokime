@@ -114,6 +114,7 @@ impl Store {
                 start_ns: i64::MIN,
                 end_ns: i64::MAX,
                 bins: NonZeroUsize::MIN,
+                steady: false,
             };
             let moments = reader.numeric_summary(window)?;
             if moments.count == 0 {

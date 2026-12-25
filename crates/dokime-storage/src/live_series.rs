@@ -195,6 +195,7 @@ impl Store {
             start_ns: i64::MIN,
             end_ns: i64::MAX,
             bins: NonZeroUsize::MIN,
+            steady: false,
         };
         // A Projected Field's Bounds Follow Its Projection, So Only Its Fold May Serve Them.
         if self.has_projection(window)? {
@@ -366,6 +367,7 @@ impl Store {
             start_ns: i64::MIN,
             end_ns: i64::MAX,
             bins: NonZeroUsize::MIN,
+            steady: false,
         };
         if series.through.is_none()
             && let Some(envelope) = self.envelope(window)?

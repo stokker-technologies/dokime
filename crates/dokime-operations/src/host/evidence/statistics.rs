@@ -162,6 +162,7 @@ fn select(store: &Store, execution: &str, request: EvidenceStatisticsRequest) ->
         start_ns,
         end_ns,
         bins: NonZeroUsize::MIN,
+        steady: false,
     })?;
     let (mut selected_after, mut selected_through) = (after, frontier);
     if !scope_matches || !request.versions.is_empty() && !request.versions.contains(&1) {

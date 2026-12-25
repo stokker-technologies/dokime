@@ -146,6 +146,7 @@ fn numeric_at(through: u64) -> NumericWindow<'static> {
         start_ns: i64::MIN,
         end_ns: i64::MAX,
         bins: NonZeroUsize::new(16).unwrap(),
+        steady: false,
     }
 }
 
@@ -1104,6 +1105,110 @@ async fn live_plots_fold_new_rows_into_what_one_read_of_every_row_draws() -> Res
         ..numeric(10)
     };
     assert!(live.live_time_series_window(window, Downsample::Unspecified, 1)?.is_none());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_plots_keep_their_drawn_part_until_a_growing_run_widens_its_groups() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    store.create(&fixture::execution())?;
+    store.open_stream("execution", "readings")?;
+    let samples = (0..7_000_usize).map(|index| (index as i64 * 10_000_000, ((index * 7919) % 1009) as u64)).collect::<Vec<_>>();
+    let rows = samples
+        .iter()
+        .enumerate()
+        .map(|(sequence, &(source_ns, value))| Sample {
+            stream: "readings".into(),
+            source_ns,
+            sequence: sequence as u64,
+            row: Row { value, label: String::new() }.encode_to_vec(),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    // The First, Lowest, Highest and Last Sample of Each Group, Its Edges at Multiples of Its Width.
+    let grouped = |start: i64, end: i64, width: i64| {
+        samples
+            .iter()
+            .filter(|(at, _)| (start..=end).contains(at))
+            .collect::<Vec<_>>()
+            .chunk_by(|a, b| a.0 / width == b.0 / width)
+            .flat_map(|group| {
+                let value = |sample: &&&(i64, u64)| sample.1;
+                let points =
+                    [group[0], group.iter().min_by_key(value).unwrap(), group.iter().max_by_key(value).unwrap(), group[group.len() - 1]];
+                points.into_iter().copied().collect::<std::collections::BTreeSet<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+
+    // Pages Half a Second Apart of the Whole Run, Which Outgrows Its Groups of Four Cells, and of a Sliding 40 Seconds
+    let (cell, bins) = (1_i64 << 27, 100);
+    let mut drawn = [None::<(i64, i64, Vec<(i64, u64)>)>, None];
+    let mut widened = 0;
+    let mut saved = 0;
+    for through in (6_000..=rows.len()).step_by(50) {
+        store.append_samples("execution", &rows[saved..through]).await?;
+        store.flush().await?;
+        saved = through;
+        let end = samples[through - 1].0;
+        let whole = if end < 5 * cell * bins { 4 * cell } else { 5 * cell };
+        for (last, (start, width)) in drawn.iter_mut().zip([(0, whole), (end - 40_000_000_000, 5 * cell / 2)]) {
+            // Never Coarser Than the Window Split Into the Requested Bins
+            assert!(width * bins <= end - start + bins);
+            let window = NumericWindow {
+                start_ns: start,
+                end_ns: end,
+                bins: NonZeroUsize::new(bins as usize).unwrap(),
+                steady: true,
+                ..numeric_at(store.accepted_frontier("execution")?)
+            };
+            let (column, ..) = store.live_time_series_window(window, Downsample::Unspecified, 50)?.unwrap();
+            // A Page the Live Series Cannot Serve Reads Its Rows and Draws the Same Groups.
+            assert_eq!(column, store.sampled_time_series_window(window, Downsample::Unspecified, 50)?.0);
+            let page = column
+                .instants
+                .iter()
+                .zip(&column.y)
+                .map(|(at, value)| {
+                    let at = at.parse::<prost_types::Timestamp>().unwrap();
+                    (at.seconds * 1_000_000_000 + i64::from(at.nanos), value.value.unwrap() as u64)
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(page, grouped(start, end, width));
+            // Between Pages Only the Groups Cut by the Window's Ends Change, Unless the Groups Widen.
+            if let Some((until, before, points)) = last.take() {
+                let kept = |points: &[(i64, u64)]| {
+                    let from = (start + width - 1) / width * width;
+                    points.iter().copied().filter(|(at, _)| (from..until / before * before).contains(at)).collect::<Vec<_>>()
+                };
+                assert_eq!(kept(&points) == kept(&page), before == width);
+                widened += usize::from(before != width);
+            }
+            *last = Some((end, width, page));
+        }
+    }
+    assert_eq!(widened, 1);
+
+    // Steady Groups Exceed the Requested Four Points per Bin by at Most a Quarter and One Group; Fewer Than 64 Never Do.
+    let through = store.accepted_frontier("execution")?;
+    let mut exceeded = false;
+    for bins in [1, 4, 63, 64, 65, 100, 300] {
+        for end_ns in (30_000_000_000..=samples[rows.len() - 1].0).step_by(1_000_000_000) {
+            let window = NumericWindow {
+                start_ns: end_ns - 29_990_000_000,
+                end_ns,
+                bins: NonZeroUsize::new(bins).unwrap(),
+                steady: true,
+                ..numeric_at(through)
+            };
+            let (column, ..) = store.live_time_series_window(window, Downsample::Unspecified, 4 * bins)?.unwrap();
+            let most = if bins < 64 { bins } else { (5 * bins).div_ceil(4) + 1 };
+            assert!(column.y.len() <= 4 * most, "{bins} bins drew {} points", column.y.len());
+            exceeded |= column.y.len() > 4 * bins;
+        }
+    }
+    assert!(exceeded);
     Ok(())
 }
 

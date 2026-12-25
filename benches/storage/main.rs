@@ -414,6 +414,7 @@ fn window(count: u64) -> NumericWindow<'static> {
         start_ns: 1_788_220_800_000_000_000 - 86_400_000_000_000,
         end_ns: 1_788_220_800_000_000_000 + count as i64 * 1_000_000,
         bins: NonZeroUsize::new(1500).unwrap(),
+        steady: false,
     }
 }
 fn aggregate(stream: &str, kind: Aggregate) -> DataExpression {
