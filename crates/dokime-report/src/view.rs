@@ -504,7 +504,7 @@ fn nodes(r: Saved, s: Page, window: RwSignal<Option<f64>>, items: Vec<Node<'stat
                         }
                     }
                 });
-                view!{<article><header class="title"><h3>{title}</h3>{description.map(|d|view!{<small>{d}</small>})}</header>{body}</article>}.into_any()
+                view!{<article><div class="title"><h3>{title}</h3>{description.map(|d|view!{<small>{d}</small>})}</div>{body}</article>}.into_any()
             }
         };
         Some(view!{<div style=style>{body}</div>})
