@@ -75,7 +75,8 @@ td:first-child { font-weight: 500 }
 td.note { border-top: none; padding-top: 0; color: var(--muted-foreground); font-weight: 400 }
 summary { padding: 10px 14px }
 summary>* { display: inline; margin-right: 12px }
-.group>summary { padding-left: 0 }
+.group>summary { padding: 12px 16px; border-radius: var(--brand-radius) }
+.group[open]>summary { margin-bottom: 12px }
 .details,details+details { border-top: 1px solid var(--border) }
 .pager,.controls { justify-content: end; padding: 8px }
 input[type=search] { margin-bottom: 10px; width: min(100%,360px); appearance: none; -webkit-appearance: none }
@@ -160,7 +161,7 @@ canvas { width: 100%; height: clamp(270px,35vh,460px); display: block; cursor: c
 .trace td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .trace td:last-child { font-family: var(--brand-font-mono, monospace) }
 .copyable { cursor: pointer }
-.copyable:focus-visible { outline: 1px solid var(--muted-foreground); outline-offset: -1px }
+:is(summary,.copyable):focus-visible { outline: 1px solid var(--muted-foreground); outline-offset: -1px }
 .copyable td:last-child { position: relative }
 .copyable:is(:hover,:focus-visible) td:last-child:not(:has(.copied))::after { content: "⧉"; font-family: var(--brand-font-sans) }
 .copied,.copyable:is(:hover,:focus-visible) td:last-child:not(:has(.copied))::after { position: absolute; inset: 0 4px 0 auto; height: max-content; margin: auto 0; padding: 0 6px; font-size: 12px; background: var(--card); border-radius: var(--brand-radius) }
