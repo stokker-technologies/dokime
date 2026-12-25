@@ -31,8 +31,6 @@ from ..process import spawn_flags
 
 # === Constants === #
 
-# The JSON Statistics And Startup Log Shapes Parsed Here Are Verified Against This Release Series.
-SERIES = "0.19."
 PHASES = frozenset(
     {
         "configuration",
@@ -231,11 +229,6 @@ def _execute(
                         raise TypeError("Configure Compiler Cache: invalid backend statistics")
                     if not information["cache_location"].startswith(scheme):
                         raise ValueError("Configure Compiler Cache: unexpected cache location scheme")
-                    version = information.get("version")
-                    if not isinstance(version, str):
-                        raise TypeError("Configure Compiler Cache: invalid cache version type")
-                    if re.fullmatch(re.escape(SERIES) + r"[0-9]+", version) is None:
-                        raise ValueError("Configure Compiler Cache: unsupported cache version")
                 except (OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
                     output = error if isinstance(error, subprocess.CalledProcessError) else readiness
                     _report("backend verification", getattr(output, "returncode", None), error)

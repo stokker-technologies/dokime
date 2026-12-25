@@ -13,6 +13,7 @@
 import argparse
 import glob
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -135,16 +136,11 @@ def main() -> None:
 
 
 def _tar() -> str:
-    found = shutil.which("tar")
+    # Windows' Own tar Comes First on PATH, as the .NET Installer Needs; Archives Need the First GNU tar.
+    candidates = (shutil.which("tar", path=directory) for directory in os.get_exec_path())
+    found = next((path for path in candidates if path and _version(path).startswith("tar (GNU tar)")), None)
     if found is None:
         raise RuntimeError("Transfer Build Artifacts: artifact transport requires GNU tar from the configured image")
-    version = subprocess.run(
-        [found, "--version"],
-        capture_output=True,
-        text=True,
-        creationflags=spawn_flags(),
-        check=True,
-    ).stdout
     capabilities = subprocess.run(
         [found, "--help"],
         capture_output=True,
@@ -152,9 +148,13 @@ def _tar() -> str:
         creationflags=spawn_flags(),
         check=True,
     ).stdout
-    if not version.startswith("tar (GNU tar)") or not all(option in capabilities for option in ("--force-local", "--use-compress-program")):
+    if not all(option in capabilities for option in ("--force-local", "--use-compress-program")):
         raise RuntimeError("Transfer Build Artifacts: configured tar lacks required GNU archive capabilities")
     return found
+
+
+def _version(program: str) -> str:
+    return subprocess.run([program, "--version"], capture_output=True, text=True, creationflags=spawn_flags(), check=True).stdout
 
 
 def _member(member: tarfile.TarInfo, destination: str) -> tarfile.TarInfo:
