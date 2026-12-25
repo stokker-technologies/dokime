@@ -139,9 +139,10 @@ async fn stream(host: host::Session, definition: DocumentPlotDefinition, theme: 
 }
 
 impl Card {
-    /// The seconds this plot shows of a run that still takes samples.
+    /// The seconds this plot shows of a run that still takes samples, infinite for all of them.
     fn window(&self, live: bool) -> Option<f64> {
-        self.watch.as_ref()?.definition.request.as_ref()?.window_s.filter(|_| live)
+        let request = self.watch.as_ref()?.definition.request.as_ref()?;
+        live.then(|| request.window_s.unwrap_or(f64::INFINITY))
     }
 
     fn annotate(&mut self, plot: &mut Plot, markers: &[dokime_plots::Marker], new: bool) {
@@ -210,7 +211,7 @@ impl Card {
             let mut previous = None;
             cx.observe(&view, move |_, view, cx| {
                 let v = view.read(cx).viewport();
-                let held = (v.mode != Mode::Fit).then_some((v.mode, v.x));
+                let held = (v.mode != Mode::Fit).then(|| (v.mode, v.holds_x().then_some(v.x)));
                 if previous != held {
                     previous = held;
                     cx.notify();
@@ -1493,6 +1494,16 @@ mod tests {
             w.dispatch_event(PlatformInput::MouseDown(event), cx);
         });
         assert_eq!(locks(cx), [None; 4]);
+
+        // Without a time window a plot shows the whole run, which it glides along until that ends.
+        doc.update(cx, |doc, cx| {
+            let watch = doc.panels.cards.get_mut("Near").and_then(|card| card.watch.as_mut()).unwrap();
+            watch.definition.request.as_mut().unwrap().window_s = None;
+            doc.panels.sample("Near", page(160., 0.).into(), cx);
+        });
+        view(cx, "Near").read_with(cx, |view, _| assert!(view.glide.is_some_and(|glide| glide.whole())));
+        act(window, cx, |w, cx| doc.update(cx, |doc, cx| doc.panels.begin(None, false, w, cx)));
+        view(cx, "Near").read_with(cx, |view, _| assert!(view.window.is_none() && view.glide.is_none()));
     }
 
     #[gpui_kit::test]
