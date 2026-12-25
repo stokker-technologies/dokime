@@ -539,7 +539,7 @@ protobuf and OpenSSL closure with their code generators, relocatable CMake packa
 Packaging consumes the matching build and never compiles. A project sets the extracted root in `CMAKE_PREFIX_PATH`,
 or passes `DOKIME_SDK_URL` and `DOKIME_SDK_SHA256` as the starter's presets do, and
 builds without a package manager. Bundles require CMake 4.2 or newer (the starter
-pins 4.2.8); earlier CMake finders do not recognize the native dependency layout.
+pins 4.5.2); earlier CMake finders do not recognize the native dependency layout.
 Windows consumers use the MSVC toolset recorded
 in the manifest and `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL` before `project()`.
 Linux consumers use the recorded compiler major version, the C++11 libstdc++ ABI,
