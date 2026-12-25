@@ -403,6 +403,26 @@ impl Lag {
     }
 }
 
+/// Visibility bits for up to 2048 trace positions, keeping the viewport copyable.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hidden([u64; 32]);
+
+impl Hidden {
+    pub fn contains(&self, key: usize) -> bool {
+        self.0.get(key / 64).is_some_and(|bits| bits & (1 << (key % 64)) != 0)
+    }
+    pub fn only(key: usize) -> Self {
+        let mut hidden = Self([u64::MAX; 32]);
+        hidden.toggle(key);
+        hidden
+    }
+    pub fn toggle(&mut self, key: usize) {
+        if let Some(bits) = self.0.get_mut(key / 64) {
+            *bits ^= 1 << (key % 64);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -542,25 +562,5 @@ mod tests {
         assert_eq!(lag.observe(Some(Duration::from_secs(4)), at(2.1)), Some(4));
         assert_eq!(lag.observe(None, at(2.2)), Some(4));
         assert_eq!(lag.observe(None, at(5.3)), None);
-    }
-}
-
-/// Visibility bits for up to 2048 trace positions, keeping the viewport copyable.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Hidden([u64; 32]);
-
-impl Hidden {
-    pub fn contains(&self, key: usize) -> bool {
-        self.0.get(key / 64).is_some_and(|bits| bits & (1 << (key % 64)) != 0)
-    }
-    pub fn only(key: usize) -> Self {
-        let mut hidden = Self([u64::MAX; 32]);
-        hidden.toggle(key);
-        hidden
-    }
-    pub fn toggle(&mut self, key: usize) {
-        if let Some(bits) = self.0.get_mut(key / 64) {
-            *bits ^= 1 << (key % 64);
-        }
     }
 }

@@ -745,7 +745,7 @@ impl Render for PlotSettings {
                 );
             }
             if coloring {
-                let colour = trace.color.as_ref().and_then(traces::field).map(&label).unwrap_or_else(|| "No Colour".into());
+                let colour = trace.color.as_ref().and_then(traces::field).map(label).unwrap_or_else(|| "No Colour".into());
                 let mut by = vec![(String::new(), "No Colour".to_owned())];
                 by.extend(options.iter().cloned());
                 let recolor: Pick = {

@@ -264,7 +264,7 @@ impl State {
             cpu_load_gflops: cpu.as_ref().map(|load| load.load_gflops),
             memory_total_bytes: Some(integer(total_memory)),
             memory_used_bytes: Some(integer(used_memory)),
-            memory_pressure_percent: (total_memory > 0).then(|| used_memory as f64 / total_memory as f64 * PERCENT_SCALE),
+            memory_pressure_percent: (total_memory > 0).then_some(used_memory as f64 / total_memory as f64 * PERCENT_SCALE),
             memory_used_gib: Some(used_memory as f64 / BYTES_PER_GIBIBYTE),
             memory_total_gib: Some(total_memory as f64 / BYTES_PER_GIBIBYTE),
             system_uptime_s: Some(uptime as f64),
