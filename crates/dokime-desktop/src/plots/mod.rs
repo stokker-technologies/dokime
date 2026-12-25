@@ -135,7 +135,7 @@ pub struct PlotView {
     card: bool,
     playback: playback::Playback,
     viewport: Viewport,
-    /// The seconds a live plot shows; `None` for whole and ended runs.
+    /// The seconds a live plot shows, infinite for the whole run; `None` once it has ended.
     window: Option<f64>,
     glide: Option<Glide>,
     /// The beat the glide last moved the view on.
@@ -216,8 +216,8 @@ impl PlotView {
         }
     }
 
-    /// Shows the last `window` seconds of a run that is still taking samples, gliding between
-    /// pages. `None` shows all of the data, at once.
+    /// Shows the last `window` seconds of a run that is still taking samples, or all of it where
+    /// that is infinite, gliding between pages. `None` shows all of the data, at once.
     pub fn set_window(&mut self, window: Option<f64>, cx: &mut Context<Self>) {
         if self.window == window {
             return;
@@ -225,7 +225,7 @@ impl PlotView {
         self.window = window;
         let stands = self.stands();
         match (window, &mut self.glide) {
-            (Some(span), Some(glide)) => glide.span = span,
+            (Some(span), Some(glide)) if span.is_finite() && !glide.whole() => glide.span = span,
             // It still looks after the samples a locked view shows, until that is unlocked.
             (None, Some(_)) if stands => {}
             _ => self.glide = self.start(cx),
@@ -273,10 +273,11 @@ impl PlotView {
     }
 
     /// Whether a live view stands still to show the time its cursor is locked at. One without that
-    /// time, which may have left before the lock, moves on.
+    /// time, which may have left before the lock, moves on, and so does one of a whole run, which
+    /// never loses it.
     fn stands(&self) -> bool {
         let shows = |(x, _)| self.viewport.live.is_some_and(|live| live.contains(x));
-        !self.viewport.holds_x() && self.locked.is_some_and(shows)
+        !self.viewport.holds_x() && self.glide.is_some_and(|glide| !glide.whole()) && self.locked.is_some_and(shows)
     }
 
     /// Locks the cursor at the time it was locked at in another plot, or releases it as there.
@@ -338,15 +339,21 @@ impl PlotView {
         };
         let now = now(cx);
         glide.advance(now);
-        let (range, rests) = (glide.range(), glide.rests());
+        let (range, rests, whole) = (glide.range(), glide.rests(), glide.whole());
         if self.viewport.live == Some(range) && rests {
             return;
         }
         let width = f64::from(f32::from(self.area.size.width) * window.scale_factor()).max(1.0);
         let pixel = range.span() / width;
+        // The scale of a whole run changes with every move, so those move by a fraction of a pixel that
+        // holds until the run has doubled.
+        let pixel = if whole { pixel.log2().floor().exp2() } else { pixel };
         // Plots on one time scale take their pixels together, except to close a distance.
         let due = |shown: Range| {
-            beat.is_some_and(|beat| rests || (beat / pixel).floor() != (self.moved / pixel).floor() || range.max - shown.max > 2.0 * pixel)
+            let widens = whole && range.min != shown.min;
+            beat.is_some_and(|beat| {
+                rests || widens || (beat / pixel).floor() != (self.moved / pixel).floor() || range.max - shown.max > 2.0 * pixel
+            })
         };
         if self.viewport.live != Some(range) && self.viewport.live.is_none_or(due) {
             // The scene this starts repaints the plot, which moves it on for as long as it is on screen.
@@ -1413,6 +1420,129 @@ mod tests {
         frames(cx, 6);
         let left = times(cx);
         assert_eq!([left[0], left[2], left[3]], [None; 3]);
+    }
+
+    #[gpui_kit::test]
+    fn a_whole_live_run_glides_from_its_first_sample_until_it_ends(cx: &mut TestAppContext) {
+        const WHOLE: Option<f64> = Some(f64::INFINITY);
+        // A run of `end` seconds, whose value and one marker are its time.
+        let page = |end: f64| {
+            let x: Vec<f64> = (0..=(end * 2.) as u32).map(|n| f64::from(n) / 2.).collect();
+            let mut plot = TimeSeries {
+                y: vec![Trace {
+                    y: x.clone().into(),
+                    x: x.into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            plot.axes.markers = vec![dokime_plots::Marker {
+                x: end,
+                label: "Newest".into(),
+                color: Theme::light().trace(0),
+            }];
+            Plot::TimeSeries(plot)
+        };
+        let (window, plot) = open(cx, |_, _| PlotView::new(page(0.), Viewport::new(Mode::Fit), Theme::light()));
+        cx.simulate_window_resize(window.into(), size(px(800.), px(600.)));
+        // Long after the start of the clock that the plots move on.
+        cx.executor().advance_clock(Duration::from_secs(36_000));
+        let frames = |cx: &mut TestAppContext, millis: u64| -> Vec<Viewport> {
+            (0..millis / 16)
+                .map(|_| {
+                    cx.executor().advance_clock(Duration::from_millis(16));
+                    act(window, cx, |w, cx| {
+                        w.simulate_next_frame(cx);
+                    });
+                    plot.read_with(cx, |plot, _| plot.viewport())
+                })
+                .collect()
+        };
+        let moves = |frames: &[Viewport]| frames.windows(2).filter(|pair| pair[0].x != pair[1].x).count();
+        let send = |cx: &mut TestAppContext, end: f64| plot.update(cx, |plot, cx| plot.set_plot(page(end), cx));
+
+        // Its first sample shows as it does in a run that has ended.
+        let fitted = frames(cx, 200).pop().unwrap();
+        plot.update(cx, |plot, cx| plot.set_window(WHOLE, cx));
+        assert_eq!((frames(cx, 200).pop().unwrap().x, fitted.x.contains(0.)), (fitted.x, true));
+
+        let mut shown = Vec::new();
+        for end in 1..=12 {
+            send(cx, end.into());
+            shown.extend(frames(cx, 992));
+        }
+        assert!(shown[8..].iter().all(|view| view.x.min == 0.) && shown[8..].is_sorted_by(|a, b| a.x.max <= b.x.max));
+        let steps: Vec<f64> = shown[shown.len() / 2..].windows(2).map(|pair| pair[1].x.max - pair[0].x.max).collect();
+        assert!(steps.iter().all(|step| *step < 0.1), "{steps:?}");
+        assert!(steps.iter().filter(|step| **step > 0.).count() > 100, "{steps:?}");
+        // y already fits the samples about to slide in.
+        let early = shown[shown.len() - 50];
+        assert!(early.x.max < 11.5 && early.y.max > 12., "{early:?}");
+        assert_eq!(frames(cx, 2000).pop().unwrap().x, Range { min: 0., max: 12. });
+
+        // A locked cursor keeps its time, which never leaves a whole run, so the view moves on.
+        plot.update(cx, |plot, _| plot.locked = Some((5., Some(5.))));
+        send(cx, 13.);
+        assert!(moves(&frames(cx, 2000)) > 20);
+        plot.update(cx, |plot, cx| {
+            assert!(plot.locked == Some((5., Some(5.))) && plot.newest.is_none() && plot.viewport().x.max == 13.);
+            plot.unlock(cx);
+        });
+
+        // A zoomed view stays where it is, and a reset shows the whole run again.
+        plot.update(cx, |plot, _| plot.viewport.zoom(0.5, 0.5, 0.5, 1.));
+        let zoomed = frames(cx, 64).pop().unwrap().x;
+        send(cx, 14.);
+        assert_eq!((frames(cx, 2000).pop().unwrap().x, zoomed.span()), (zoomed, 6.5));
+        plot.update(cx, |plot, cx| plot.reset(cx));
+        assert_eq!(frames(cx, 200).pop().unwrap().x, Range { min: 0., max: 14. });
+
+        // Off screen it stops, and is up to date when it is back.
+        cx.simulate_window_resize(window.into(), size(px(800.), px(0.)));
+        for end in 15..=20 {
+            send(cx, end.into());
+            assert_eq!(moves(&frames(cx, 992)), 0);
+        }
+        plot.read_with(cx, |plot, _| assert!(!plot.waiting && !plot.building));
+        cx.simulate_window_resize(window.into(), size(px(800.), px(600.)));
+        assert_eq!(frames(cx, 2000).pop().unwrap().x.max, 20.);
+
+        // The longer the run, the less often a second is a pixel.
+        send(cx, 1800.);
+        frames(cx, 2000);
+        let mut shown = Vec::new();
+        for half in 1..=16 {
+            send(cx, 1800. + f64::from(half) / 2.);
+            shown.extend(frames(cx, 496));
+        }
+        assert!((2..=9).contains(&moves(&shown)), "{}", moves(&shown));
+
+        // Another time window starts on its own page, and the end of the run shows all of it at once.
+        send(cx, 1809.);
+        plot.update(cx, |plot, cx| plot.set_window(Some(10.), cx));
+        assert_eq!(frames(cx, 64).pop().unwrap().x, Range { min: 1799., max: 1809. });
+        plot.update(cx, |plot, cx| plot.set_window(WHOLE, cx));
+        send(cx, 1900.);
+        let shown = frames(cx, 64).pop().unwrap().x;
+        assert!(shown.min == 0. && shown.max < 1900., "{shown:?}");
+
+        // Also one picked while the plot is off screen, however little of the run has come since.
+        send(cx, 36_000.);
+        plot.update(cx, |plot, cx| plot.set_window(Some(10.), cx));
+        frames(cx, 2000);
+        cx.simulate_window_resize(window.into(), size(px(800.), px(0.)));
+        frames(cx, 64);
+        plot.update(cx, |plot, cx| plot.set_window(WHOLE, cx));
+        send(cx, 36_000.5);
+        cx.simulate_window_resize(window.into(), size(px(800.), px(600.)));
+        assert_eq!(frames(cx, 96).pop().unwrap().x.min, 0.);
+        send(cx, 36_100.);
+        frames(cx, 64);
+        plot.update(cx, |plot, cx| {
+            plot.locked = Some((5., Some(5.)));
+            plot.set_window(None, cx);
+        });
+        assert_eq!(frames(cx, 64).pop().unwrap().x, Range { min: 0., max: 36_100. });
     }
 
     #[gpui_kit::test]

@@ -45,7 +45,7 @@ impl Pace {
     }
 }
 
-/// A live view of the last `span` seconds.
+/// A live view of the last `span` seconds, or of the whole run where that is infinite.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Glide {
     pub span: f64,
@@ -73,8 +73,9 @@ impl Glide {
 
     /// Takes the extent of the samples held once a page arrived.
     pub fn arrive(&mut self, data: Range, now: f64) {
-        if data.max < self.edge {
-            // Other data: the view never moves back within its own.
+        // Other data: the view never moves back within its own. A whole run's lone sample has no length
+        // to move on from.
+        if data.max < self.edge || (self.whole() && self.edge <= self.data.min) {
             *self = Glide::new(self.span, data, now);
             return;
         }
@@ -96,8 +97,16 @@ impl Glide {
         self.moved = now;
     }
 
+    /// Whether it shows the run from its first sample on.
+    pub fn whole(&self) -> bool {
+        self.span.is_infinite()
+    }
+
     /// What the view shows: its span, or less while the data is shorter.
     pub fn range(&self) -> Range {
+        if self.whole() {
+            return Range { min: self.data.min, max: self.edge }.padded(0.0);
+        }
         let from = self.edge - self.span;
         // A lone sample has no length of its own to show.
         let min = if self.data.min < self.edge { from.max(self.data.min) } else { from };
@@ -113,6 +122,10 @@ impl Glide {
     /// page holds the span up to its newest sample, so a view that ends behind it starts before it.
     /// A view that stands still passes what it shows, since nothing after that is worth keeping.
     pub fn keep(&mut self, page: &mut TimeSeries, older: &TimeSeries, still: Option<Range>) {
+        if self.whole() {
+            // Its pages hold everything.
+            return;
+        }
         let shown = still.unwrap_or(Range {
             min: self.edge - self.span,
             max: f64::INFINITY,
@@ -270,6 +283,33 @@ mod tests {
         // Most of the way at once, there within the delay, then still until the next one.
         assert!(edge(20.5) > 18.5 && edge(20.5) < 20.0);
         assert_eq!((edge(21.5), edge(24.9)), (20.0, 20.0));
+    }
+
+    #[test]
+    fn a_whole_run_grows_evenly_from_its_first_sample() {
+        // On a clock since 1970, the first sample alone shows as a fitted view has it.
+        let first = 1.8e9;
+        let ending = |seconds: f64| Range { min: first, max: first + seconds };
+        let mut glide = Glide::new(f64::INFINITY, ending(0.0), 0.0);
+        assert_eq!((glide.range(), glide.rests()), (ending(0.0).padded(0.0), true));
+        // The next ones show at once, as there is nothing to move on from.
+        glide.arrive(ending(0.5), 0.5);
+        assert_eq!((glide.range(), glide.rests()), (ending(0.5), true));
+        let mut edge = 0.5;
+        for frame in 31..=1800 {
+            let now = f64::from(frame) * FRAME;
+            if frame % 30 == 0 {
+                glide.arrive(ending(now), now);
+            }
+            glide.advance(now);
+            let range = glide.range();
+            assert_eq!(range.min, first);
+            let moved = range.max - first - edge;
+            assert!((0.0..2.5 * FRAME).contains(&moved), "{moved} at {now}");
+            assert!(now < 5.0 || (moved - FRAME).abs() < 0.1 * FRAME, "{moved} at {now}");
+            edge = range.max - first;
+        }
+        assert!((30.0 - DELAY - edge).abs() < 0.1, "{edge}");
     }
 
     #[test]
