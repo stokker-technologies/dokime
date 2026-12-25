@@ -54,7 +54,7 @@ resolver = "2"
 [workspace.package]
 version = "0.1.28"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 license = "Apache-2.0"
 publish = true
 repository = "https://github.com/stokker-technologies/dokime"

@@ -9,7 +9,7 @@
 # === Tools === #
 
 [tools]
-cmake = "4.2.8"
+cmake = "4.5.2"
 ninja = "1.13.2"
 
 [tools."github:stokker-technologies/dokime"]

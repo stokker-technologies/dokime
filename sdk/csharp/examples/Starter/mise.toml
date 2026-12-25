@@ -9,7 +9,7 @@
 # === Tools === #
 
 [tools]
-dotnet = "10.0.403"
+dotnet = "11.0.101"
 
 [tools."github:stokker-technologies/dokime"]
 version = "latest"

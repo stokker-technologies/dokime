@@ -9,9 +9,8 @@
 # Fabric stand-in: OneLake and Microsoft sign-in on http://localhost:7443 for trying the Microsoft Fabric plugin.
 # Build from the repository root: docker build -f plugins/sidecars/fabric/standin/Dockerfile .
 
-FROM rust:1.100.1-bookworm AS build
-# The installed toolchain builds it; the repository's toolchain file would also fetch components the build doesn't use.
-ENV RUSTUP_TOOLCHAIN=1.100.1
+# The repository's toolchain file selects the exact Rust version.
+FROM rust:1-bookworm AS build
 WORKDIR /source
 COPY . .
 RUN cargo build --release --locked -p plugin-fabric-standin

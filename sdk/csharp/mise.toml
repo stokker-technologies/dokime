@@ -13,7 +13,7 @@
 configuration = "{{ get_env(name='DOKIME_CSHARP_CONFIGURATION', default='Release') }}"
 
 [tools]
-dotnet = "10.0.403"
+dotnet = "11.0.101"
 
 [tasks."prepare:library"]
 hide = true
