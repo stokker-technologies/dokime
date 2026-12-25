@@ -55,8 +55,8 @@ pub(crate) fn authenticode(path: &Path, tools: fn(&OsStr) -> Command) -> Result<
 pub(crate) fn authenticode_enabled(provider: Option<&str>) -> Result<bool, Error> {
     match provider {
         None | Some("" | "none") => Ok(false),
-        Some("azure" | "pfx") => Ok(true),
-        Some(_) => Err(Error::Invalid("DOKIME_AUTHENTICODE_PROVIDER must be azure, pfx or none".into())),
+        Some("azure") => Ok(true),
+        Some(_) => Err(Error::Invalid("DOKIME_AUTHENTICODE_PROVIDER must be azure or none".into())),
     }
 }
 
@@ -232,8 +232,6 @@ mod tests {
 
     #[test]
     fn authenticode_provider_selection() {
-        for provider in ["azure", "pfx"] {
-            assert!(authenticode_enabled(Some(provider)).unwrap());
-        }
+        assert!(authenticode_enabled(Some("azure")).unwrap());
     }
 }

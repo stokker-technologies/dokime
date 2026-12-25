@@ -52,8 +52,8 @@ def main(arguments: list[str] | None = None) -> int:
             encoding="utf-8",
             creationflags=spawn_flags(),
         ).strip()
-        if provider not in {"azure", "pfx", "none"}:
-            raise ValueError("Select Signing Provider: Configure Azure or PFX Credentials")
+        if provider not in {"azure", "none"}:
+            raise ValueError("Select Signing Provider: Configure Azure Credentials")
         binary = Path(f"target/build/{options.profile}/windows-x86_64/bin").resolve()
         if not all((binary / name).is_file() for name in ("dokime.exe", "dokime-gui.exe")):
             raise FileNotFoundError("Select Signing Provider: Download the Matching Desktop and CLI Product Build")
@@ -65,10 +65,9 @@ def main(arguments: list[str] | None = None) -> int:
         return 0
     provider = os.environ["DOKIME_AUTHENTICODE_PROVIDER"]
     if provider != "none":
-        operation = "Sign" if provider == "pfx" else "Verify"
         for file in sorted(Path(os.environ["DOKIME_BIN"]).glob("*.exe")):
             subprocess.run(
-                ["pwsh", "-NoProfile", "-File", "tools/powershell/authenticode.ps1", "-Operation", operation, "-Path", str(file)],
+                ["pwsh", "-NoProfile", "-File", "tools/powershell/authenticode.ps1", "-Operation", "Verify", "-Path", str(file)],
                 check=True,
                 stdout=sys.stdout,
                 stderr=sys.stderr,

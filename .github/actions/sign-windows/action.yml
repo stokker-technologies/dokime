@@ -22,18 +22,12 @@ inputs:
   azure-profile:
     description: Artifact Signing certificate profile name.
     default: ''
-  pfx-base64:
-    description: Base64-encoded PFX certificate and private key; alternative to Azure.
-    default: ''
-  pfx-password:
-    description: PFX password.
-    default: ''
   timestamp-url:
     description: RFC 3161 timestamp service URL.
     default: http://timestamp.acs.microsoft.com
 outputs:
   provider:
-    description: Selected provider (azure, pfx or none).
+    description: Selected provider (azure or none).
     value: ${{ steps.configure.outputs.provider }}
 runs:
   using: composite
@@ -49,8 +43,6 @@ runs:
       DOKIME_SIGNING_ENDPOINT: ${{ inputs.azure-endpoint }}
       DOKIME_SIGNING_ACCOUNT: ${{ inputs.azure-account }}
       DOKIME_SIGNING_PROFILE: ${{ inputs.azure-profile }}
-      DOKIME_SIGNING_PFX: ${{ inputs.pfx-base64 }}
-      DOKIME_SIGNING_PFX_PASSWORD: ${{ inputs.pfx-password }}
     run: mise run ci:sign-select -- --profile "$env:DOKIME_PROFILE"
   - name: Sign Exported Executables with Azure Artifact Signing
     if: steps.configure.outputs.provider == 'azure'
@@ -81,7 +73,5 @@ runs:
       DOKIME_SIGNING_ENDPOINT: ${{ inputs.azure-endpoint }}
       DOKIME_SIGNING_ACCOUNT: ${{ inputs.azure-account }}
       DOKIME_SIGNING_PROFILE: ${{ inputs.azure-profile }}
-      DOKIME_SIGNING_PFX: ${{ inputs.pfx-base64 }}
-      DOKIME_SIGNING_PFX_PASSWORD: ${{ inputs.pfx-password }}
       DOKIME_SIGNING_TIMESTAMP: ${{ inputs.timestamp-url }}
     run: mise run ci:sign-package -- --profile "$env:DOKIME_PROFILE"
