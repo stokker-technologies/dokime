@@ -789,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "dokime"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "dokime-derive",
  "dokime-protocol",
@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-derive"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-operations"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -857,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-packaging"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "base64 0.23.1",
  "harmos-domain",
@@ -878,7 +878,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-protocol"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "harmos-protocol",
  "num-bigint 0.4.8",
@@ -892,7 +892,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-runtime"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-storage"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
