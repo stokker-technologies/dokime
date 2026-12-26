@@ -180,9 +180,18 @@ jobs:
         path: target/nightly-reports
         run-id: ${{ inputs.nightly-run }}
         github-token: ${{ github.token }}
+    # The Organization's App Publishes Releases, So No Personal Account Shows as Publisher.
+    - name: Create the App Token
+      id: app
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ vars.STKR_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.STKR_BOT_PRIVATE_KEY }}
+        permission-contents: write
+      if: '!inputs.report && !inputs.rehearse'
     - run: mise run release:publish -- --channel ${{ inputs.channel }}
       env:
-        GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        GH_TOKEN: ${{ steps.app.outputs.token }}
         GITHUB_TOKEN: ${{ github.token }}
       if: '!inputs.report && !inputs.rehearse'
     - run: mise run release:rehearse -- --channel ${{ inputs.channel }} --profile release --target all
