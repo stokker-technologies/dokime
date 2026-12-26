@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Reports Contracts
+
+syntax = "proto3";
+
+package dokime.host.v1;
+
+// === Imports === //
+
+import "dokime/host/v1/backend.proto";
+import "dokime/host/v1/cases.proto";
+import "dokime/host/v1/content/artifacts.proto";
+import "dokime/host/v1/cycles.proto";
+import "dokime/host/v1/documents.proto";
+import "dokime/host/v1/evidence/notes.proto";
+import "dokime/host/v1/evidence/records.proto";
+import "dokime/host/v1/evidence/traceability.proto";
+import "dokime/host/v1/executions.proto";
+import "dokime/host/v1/executions/schemas.proto";
+import "dokime/host/v1/files.proto";
+import "dokime/host/v1/plots/snapshots.proto";
+import "dokime/host/v1/prompts.proto";
+import "dokime/host/v1/suites.proto";
+import "dokime/model/v1/metadata.proto";
+import "google/protobuf/timestamp.proto";
+import "harmos/model/v1/callers.proto";
+import "harmos/model/v1/file.proto";
+import "harmos/model/v1/position.proto";
+import "harmos/model/v1/receipt.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Clients";
+
+// Reads select the latest durable boundary without flushing accepted writes.
+// Issued cuts, pages and watches retain their selection; missing cuts and gaps refuse.
+// Mutation request identities replay the original receipt for the same normalized input.
+
+// === Services === //
+
+// Owns the Reports resource on the host; callers are checked before handler admission.
+service Reports {
+  // Create the Reports resource; admission and policy are owned by the executor.
+  rpc Create(.dokime.host.v1.ReportsCreateRequest) returns (.dokime.host.v1.ReportsCreateResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+}
+
+// === Requests and Responses === //
+
+// ReportsCreateRequest for Reports.Create. The selected executions must be sealed.
+// A sealed execution's report is frozen once; a cycle's report is kept until one of its executions or the cycle changes.
+message ReportsCreateRequest {
+  .dokime.host.v1.ReportSubject subject = 1;
+  reserved 2, 3;
+  reserved "document_id", "at";
+  string request_id = 4;
+}
+
+// ReportsCreateResponse for Reports.Create.
+message ReportsCreateResponse {
+  .dokime.host.v1.ReportMetadata report = 1;
+  .harmos.model.v1.FileReference file = 2;
+  .harmos.model.v1.ReadCut resolved_at = 3;
+  .harmos.model.v1.Receipt receipt = 4;
+}
+
+// === Resources === //
+
+// ReportMetadata value owned by this resource.
+message ReportMetadata {
+  string test_cycle_id = 1;
+  optional string test_execution_id = 2;
+  string identifier = 3;
+  .dokime.model.v1.Metadata metadata = 4;
+  .google.protobuf.Timestamp generated_at = 5;
+  .dokime.host.v1.ReportOrigin origin = 6;
+  repeated string warnings = 7;
+}
+
+// ReportSubject value owned by this resource.
+message ReportSubject {
+  oneof kind {
+    string execution = 1;
+    string cycle = 2;
+  }
+}
+
+// Native responses captured by Reports.Create; no alternate presentation model.
+message ReportCapture {
+  .dokime.host.v1.ReportMetadata report = 1;
+  .dokime.host.v1.CyclesGetResponse cycle = 2;
+  repeated .dokime.host.v1.ReportCase cases = 3;
+  repeated .dokime.host.v1.ReportExecution executions = 4;
+  .dokime.host.v1.DocumentsGetResponse document = 5;
+  .dokime.host.v1.BackendAppearanceResponse appearance = 6;
+  repeated .dokime.host.v1.evidence.NotesListResponse notes = 7;
+  repeated .dokime.host.v1.evidence.RecordsListResponse records = 9;
+  repeated .dokime.host.v1.content.ArtifactsGetResponse artifacts = 10;
+  repeated .dokime.host.v1.ReportFile files = 11;
+  repeated .dokime.host.v1.SuitesGetResponse suites = 12;
+  .dokime.host.v1.plots.SnapshotsListResponse plots = 14;
+  reserved 8, 13;
+  reserved "health", "overview";
+}
+
+// One case's native detail and resolved parameters.
+message ReportCase {
+  .dokime.host.v1.CasesGetResponse detail = 1;
+  .dokime.host.v1.CasesParametersResponse parameters = 2;
+}
+
+// One sealed execution's native responses, computed at its final evidence cut.
+message ReportExecution {
+  .dokime.host.v1.ExecutionsGetResponse detail = 1;
+  .dokime.host.v1.ExecutionsParametersResponse inputs = 2;
+  .dokime.host.v1.ExecutionsParametersResponse outputs = 3;
+  .dokime.host.v1.ExecutionsStepsResponse steps = 4;
+  .dokime.host.v1.DocumentsGetResponse document = 5;
+  .dokime.host.v1.plots.SnapshotsListResponse plots = 6;
+  repeated .dokime.host.v1.evidence.TraceabilityGetResponse traceability = 7;
+  repeated .dokime.host.v1.executions.SchemasGetResponse schemas = 9;
+  // Every prompt the execution raised, with its answer, as Prompts.List returns them.
+  repeated .dokime.host.v1.PromptsListResponse prompts = 10;
+  reserved 8;
+  reserved "files";
+}
+
+// Immutable file bytes delivered by the host's bounded Files.Read responses.
+message ReportFile {
+  .harmos.model.v1.FileReference file = 1;
+  repeated .dokime.host.v1.FilesReadResponse reads = 2;
+}
+
+// === Enums === //
+
+// ReportOrigin choices.
+enum ReportOrigin {
+  REPORT_ORIGIN_UNSPECIFIED = 0;
+  REPORT_ORIGIN_SEALED = 1;
+  REPORT_ORIGIN_CURRENT = 2;
+}

@@ -1,0 +1,14 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Formatting === #
+
+max_width = 140
+fn_params_layout = "Compressed"
+use_small_heuristics = "Max"
+struct_lit_width = 40

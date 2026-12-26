@@ -1,0 +1,49 @@
+[package]
+name = "dokime-report"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dokime-protocol = { path = "../dokime-protocol", default-features = false }
+prost.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+dokime-presentation.workspace = true
+dokime-plots.workspace = true
+leptos = { version = "0.8", features = ["csr"] }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+send_wrapper = "0.6"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+  "FontFace",
+  "FontFaceSet",
+  "CanvasRenderingContext2d",
+  "HtmlCanvasElement",
+  "IntersectionObserver",
+  "IntersectionObserverEntry",
+  "ResizeObserver",
+  "DomRect",
+  "WheelEvent",
+  "Blob",
+  "BlobPropertyBag",
+  "Url",
+  "TextMetrics",
+  "PointerEvent",
+  "ImageData",
+  "MediaQueryList",
+  "Navigator",
+  "Clipboard",
+] }
+
+[dev-dependencies]
+dokime-plots.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Prompts Contracts
+
+syntax = "proto3";
+
+package dokime.model.v1;
+
+// === Imports === //
+
+import "dokime/model/v1/metadata.proto";
+import "dokime/model/v1/parameters.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime";
+
+// === Services === //
+
+// === Requests and Responses === //
+
+// === Resources === //
+
+// PromptDefinition value owned by this resource: a form of fields, or a question with choices. The operator
+// submits the form or picks a choice; every prompt can also be cancelled.
+message PromptDefinition {
+  reserved 3 to 11;
+
+  .dokime.model.v1.Metadata metadata = 1;
+  string message = 2;
+  // A literal expression is the value the form opens with, and the answer when nothing else is given.
+  repeated .dokime.model.v1.Parameter fields = 12;
+  repeated string choices = 13;
+}
+
+// === Enums === //

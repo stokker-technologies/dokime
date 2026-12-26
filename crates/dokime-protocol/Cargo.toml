@@ -1,0 +1,138 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Package === #
+
+[package]
+name = "dokime-protocol"
+description = "Dokime v1 protobuf contracts and the vendored Harmos transport."
+autotests = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# === Package Targets === #
+
+# === Features === #
+
+[features]
+default = ["transport"]
+transport = ["dep:tonic", "dep:tonic-prost", "tonic/transport"]
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+
+# Git
+harmos-protocol = { workspace = true }
+
+# Error Handling
+
+# Logging
+
+# Utilities
+
+# Serialization
+prost = { workspace = true, features = ["derive", "std"] }
+prost-reflect = { workspace = true }
+prost-types = { workspace = true, features = ["std"] }
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+num-bigint = "0.4"
+
+# Concurrency
+
+# Async
+
+# Networking
+tonic = { workspace = true, optional = true, features = ["codegen"] }
+tonic-prost = { workspace = true, optional = true }
+
+# Storage
+
+# UI
+
+# Testing
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = { workspace = true }
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Local
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+
+# Serialization
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+heck = { workspace = true }
+
+# Concurrency
+
+# Async
+
+# Networking
+
+# Storage
+
+# UI
+
+# Testing
+gungraun = { workspace = true }
+
+# === Target Dependencies === #
+
+# === Test Targets === #
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+
+# === Bench Targets === #
+
+[[bench]]
+name = "protocol"
+path = "benches/protocol/main.rs"
+harness = false
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

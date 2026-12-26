@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Product Plugin Settings Contracts
+
+syntax = "proto3";
+
+package dokime.host.v1.plugins;
+
+// === Imports === //
+
+import "harmos/host/v1/plugins/settings.proto";
+import "harmos/model/v1/callers.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Clients.PluginsResources";
+
+// === Services === //
+
+// Owns product plugin persisted settings policy; library facilities do not provide administration routes.
+service Settings {
+  // List the product plugin settings; product policy owns admission and durability.
+  rpc List(.harmos.host.v1.plugins.SettingsListRequest) returns (.harmos.host.v1.plugins.SettingsListResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+  // Set the product plugin settings; product policy owns admission and durability.
+  rpc Set(.harmos.host.v1.plugins.SettingsSetRequest) returns (.harmos.host.v1.plugins.SettingsSetResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+}
+
+// === Requests and Responses === //
+
+// === Resources === //
+
+// === Enums === //

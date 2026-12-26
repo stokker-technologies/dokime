@@ -1,0 +1,101 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Build and Bundle a Plugin Project
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+// Third Party Imports
+use harmos_runtime::bundle::Identity;
+use prost::Message;
+use serde_json::Value;
+use tempfile::NamedTempFile;
+
+// Local Imports
+use crate::{Result, error::Error, settings::Settings};
+
+/* === Constants === */
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+#[derive(clap::Args)]
+pub(crate) struct Args {
+    #[arg(help = "Plugin Folder Containing dokime.toml")]
+    folder: PathBuf,
+
+    #[arg(long, help = "Bundle File to Write")]
+    out: PathBuf,
+}
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+/* === Public Functions === */
+
+pub(crate) async fn run(args: Args, _endpoint: Option<String>, settings: Settings) -> Result<()> {
+    let (project, mut description) = super::project::describe(&args.folder, &settings).await?;
+    let findings = super::check::findings(&description.id, description.declarations.as_ref());
+    for finding in &findings {
+        eprintln!("{finding}");
+    }
+    super::check::refuse_errors("Bundle Plugin", &findings)?;
+    if description.id.is_empty() || description.declarations.is_none() {
+        return Err("Bundle Plugin: Make the Plugin Describe Its Identity and Declarations".into());
+    }
+    let metadata = project.resolve_metadata(&description.version)?;
+    let identity = Identity {
+        name: description.id.clone(),
+        version: metadata
+            .version
+            .as_deref()
+            .ok_or("Bundle Plugin: Set plugin.version")?
+            .parse()
+            .map_err(|source| Error::Invalid(format!("Bundle Plugin: Set plugin.version or Describe a Valid Version: {source}")))?,
+        description: String::new(),
+        package: Default::default(),
+    };
+    let (identity, _) = project.resolve(identity)?;
+    description.version = identity.version.to_string();
+    let declarations = description.encode_to_vec();
+    let bytes = dokime_packaging::bundle::create_project(&project, identity, Some(&declarations))?;
+    let parent = args.out.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut output = NamedTempFile::new_in(parent)?;
+    output.write_all(&bytes)?;
+    output.flush()?;
+    output.as_file().sync_all()?;
+    inspect(output.path())?;
+    output.persist_noclobber(&args.out)?;
+    crate::output::line(args.out.display())?;
+    Ok(())
+}
+
+pub(super) fn inspect(path: &Path) -> Result<Value> {
+    Ok(dokime_packaging::bundle::inspect(path)?)
+}
+
+/* === Private Functions === */
+
+/* === Tests === */

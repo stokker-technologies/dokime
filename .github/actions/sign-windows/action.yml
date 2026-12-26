@@ -1,0 +1,77 @@
+name: Sign and Package Windows
+description: Sign Windows executables and the installer before updater signatures and package checksums.
+inputs:
+  profile:
+    description: Existing product build profile (dev or release).
+    required: true
+  azure-tenant-id:
+    description: Azure tenant ID.
+    default: ''
+  azure-client-id:
+    description: Azure application client ID.
+    default: ''
+  azure-client-secret:
+    description: Azure application client secret.
+    default: ''
+  azure-endpoint:
+    description: Artifact Signing regional endpoint.
+    default: ''
+  azure-account:
+    description: Artifact Signing account name.
+    default: ''
+  azure-profile:
+    description: Artifact Signing certificate profile name.
+    default: ''
+  timestamp-url:
+    description: RFC 3161 timestamp service URL.
+    default: http://timestamp.acs.microsoft.com
+outputs:
+  provider:
+    description: Selected provider (azure or none).
+    value: ${{ steps.configure.outputs.provider }}
+runs:
+  using: composite
+  steps:
+  - name: Select Signing Provider
+    id: configure
+    shell: pwsh
+    env:
+      DOKIME_PROFILE: ${{ inputs.profile }}
+      AZURE_TENANT_ID: ${{ inputs.azure-tenant-id }}
+      AZURE_CLIENT_ID: ${{ inputs.azure-client-id }}
+      AZURE_CLIENT_SECRET: ${{ inputs.azure-client-secret }}
+      DOKIME_SIGNING_ENDPOINT: ${{ inputs.azure-endpoint }}
+      DOKIME_SIGNING_ACCOUNT: ${{ inputs.azure-account }}
+      DOKIME_SIGNING_PROFILE: ${{ inputs.azure-profile }}
+    run: mise run ci:sign-select -- --profile "$env:DOKIME_PROFILE"
+  - name: Sign Exported Executables with Azure Artifact Signing
+    if: steps.configure.outputs.provider == 'azure'
+    uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+    with:
+      azure-tenant-id: ${{ inputs.azure-tenant-id }}
+      azure-client-id: ${{ inputs.azure-client-id }}
+      azure-client-secret: ${{ inputs.azure-client-secret }}
+      endpoint: ${{ inputs.azure-endpoint }}
+      signing-account-name: ${{ inputs.azure-account }}
+      certificate-profile-name: ${{ inputs.azure-profile }}
+      files-folder: ${{ steps.configure.outputs.bin }}
+      files-folder-filter: exe
+      file-digest: SHA256
+      timestamp-rfc3161: ${{ inputs.timestamp-url }}
+      timestamp-digest: SHA256
+      exclude-azure-cli-credential: 'true'
+      cache-dependencies: 'false'
+  - name: Verify Executables and Package Signed Installer
+    shell: pwsh
+    env:
+      DOKIME_PROFILE: ${{ inputs.profile }}
+      DOKIME_BIN: ${{ steps.configure.outputs.bin }}
+      DOKIME_AUTHENTICODE_PROVIDER: ${{ steps.configure.outputs.provider }}
+      AZURE_TENANT_ID: ${{ inputs.azure-tenant-id }}
+      AZURE_CLIENT_ID: ${{ inputs.azure-client-id }}
+      AZURE_CLIENT_SECRET: ${{ inputs.azure-client-secret }}
+      DOKIME_SIGNING_ENDPOINT: ${{ inputs.azure-endpoint }}
+      DOKIME_SIGNING_ACCOUNT: ${{ inputs.azure-account }}
+      DOKIME_SIGNING_PROFILE: ${{ inputs.azure-profile }}
+      DOKIME_SIGNING_TIMESTAMP: ${{ inputs.timestamp-url }}
+    run: mise run ci:sign-package -- --profile "$env:DOKIME_PROFILE"

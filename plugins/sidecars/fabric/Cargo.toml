@@ -1,0 +1,72 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Package === #
+
+[package]
+name = "plugin-fabric"
+description = "Syncs every tester's Dokime through a Microsoft Fabric lakehouse."
+autotests = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+version = { workspace = true }
+
+# === Package Targets === #
+
+[[bin]]
+name = "plugin-fabric"
+path = "src/main.rs"
+test = false
+
+# === Features === #
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+dokime = { path = "../../../sdk/rust" }
+
+# Utilities
+base64 = { workspace = true }
+sha2 = { workspace = true }
+time = { workspace = true }
+
+# Serialization
+arrow-array = { workspace = true }
+arrow-ipc = { workspace = true }
+arrow-schema = { workspace = true }
+parquet = { workspace = true }
+prost-types = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Async
+tokio = { workspace = true }
+
+# Networking
+reqwest = { workspace = true }
+rustls = { workspace = true, features = ["aws_lc_rs"] }
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+plugin-fabric-standin = { path = "standin" }
+
+# === Test Targets === #
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+
+# === Lints === #
+
+[lints]
+workspace = true

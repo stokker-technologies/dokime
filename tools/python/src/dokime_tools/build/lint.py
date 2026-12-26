@@ -1,0 +1,48 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+
+"""Lint Rust Selections That Embed the Offline Report"""
+
+# === Imports === #
+
+# Standard Library Imports
+import sys
+from collections.abc import Sequence
+
+# Third Party Imports
+# Local Imports
+from dokime_tools.build import cargo, report
+
+from . import configuration
+
+# Type Checking Imports
+
+# === Public Exports === #
+
+# === Constants === #
+
+# === Types === #
+
+# === Classes === #
+
+# === Public Functions === #
+
+
+def desktop(arguments: Sequence[str]) -> None:
+    report.generate()
+    cargo.clippy(configuration.ROOT, arguments)
+
+
+# === Private Functions === #
+
+# === Entry Point === #
+
+if __name__ == "__main__":
+    arguments = sys.argv[1:]
+    desktop(arguments[1:] if arguments[:1] == ["--"] else arguments)

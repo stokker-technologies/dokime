@@ -1,0 +1,34 @@
+[project]
+name = "dokime-tools"
+version = "0.0.0"
+requires-python = ">=3.13,<3.16"
+dependencies = ["packaging==26.4", "harmos-sdk~=0.1.45"]
+
+[dependency-groups]
+dev = ["hatchling==1.33.0", "ty==1.5.0", "ruff==0.17.8"]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.ty.environment]
+# Match the Pinned Mise Runtime, Including Native Zstandard Tar Archives.
+python-version = "3.15"
+# Share the Root Uv Workspace Environment.
+python = "../../.venv"
+
+[tool.ty.src]
+# Check the Package and Its Stories in the Same Gate.
+include = ["src", "tests"]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "N", "UP", "B", "ANN"]
+# Provider API documents and pass-through test doubles stay dynamically typed.
+ignore = ["ANN401"]
+
+[tool.uv]
+# Use the Workstation Certificate Store for Dependency Downloads.
+system-certs = true

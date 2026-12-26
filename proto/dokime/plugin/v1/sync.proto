@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Sync Contracts
+
+syntax = "proto3";
+
+package dokime.plugin.v1;
+
+// === Imports === //
+
+import "google/protobuf/timestamp.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Plugins";
+
+// === Services === //
+
+// Host-only plugin operations over a shared store, named by the plugin's dokime.model.v1.SyncTransport.
+// Paths are relative, '/'-separated and never start with '/'. Each host writes only under its own folder.
+// Application clients never receive these methods in their resource tree.
+service Sync {
+  // Write bytes at an offset; offset 0 starts the file again, and `finish` makes its whole content visible.
+  rpc Write(.dokime.plugin.v1.SyncWriteRequest) returns (.dokime.plugin.v1.SyncWriteResponse) {}
+  // Read at most `max_bytes` from an offset of a visible file.
+  rpc Read(.dokime.plugin.v1.SyncReadRequest) returns (.dokime.plugin.v1.SyncReadResponse) {}
+  // List the visible files under a prefix, one page at a time.
+  rpc List(.dokime.plugin.v1.SyncListRequest) returns (.dokime.plugin.v1.SyncListResponse) {}
+  // Move a visible file, replacing whatever the target held.
+  rpc Rename(.dokime.plugin.v1.SyncRenameRequest) returns (.dokime.plugin.v1.SyncRenameResponse) {}
+  // Delete a file; a missing file is already deleted.
+  rpc Delete(.dokime.plugin.v1.SyncDeleteRequest) returns (.dokime.plugin.v1.SyncDeleteResponse) {}
+  // Upsert rows into a reporting table such as Power BI reads; `data` is one Arrow IPC stream, and `name` is unique per publication.
+  rpc Publish(.dokime.plugin.v1.SyncPublishRequest) returns (.dokime.plugin.v1.SyncPublishResponse) {}
+}
+
+// === Requests and Responses === //
+
+// SyncWriteRequest for Sync.Write.
+message SyncWriteRequest {
+  string path = 1;
+  uint64 offset = 2;
+  bytes data = 3;
+  bool finish = 4;
+}
+
+// SyncWriteResponse for Sync.Write.
+message SyncWriteResponse {}
+
+// SyncReadRequest for Sync.Read.
+message SyncReadRequest {
+  string path = 1;
+  uint64 offset = 2;
+  uint32 max_bytes = 3;
+}
+
+// SyncReadResponse for Sync.Read.
+message SyncReadResponse {
+  bytes data = 1;
+}
+
+// SyncListRequest for Sync.List.
+message SyncListRequest {
+  string prefix = 1;
+  string page_token = 2;
+}
+
+// SyncListResponse for Sync.List.
+message SyncListResponse {
+  repeated .dokime.plugin.v1.SyncFile files = 1;
+  string next_page_token = 2;
+}
+
+// SyncRenameRequest for Sync.Rename.
+message SyncRenameRequest {
+  string from = 1;
+  string to = 2;
+}
+
+// SyncRenameResponse for Sync.Rename.
+message SyncRenameResponse {}
+
+// SyncDeleteRequest for Sync.Delete.
+message SyncDeleteRequest {
+  string path = 1;
+}
+
+// SyncDeleteResponse for Sync.Delete.
+message SyncDeleteResponse {}
+
+// SyncPublishRequest for Sync.Publish.
+// Rows replace any row with the same values in the `keys` columns.
+message SyncPublishRequest {
+  string table = 1;
+  repeated string keys = 2;
+  bytes data = 3;
+  string name = 4;
+}
+
+// SyncPublishResponse for Sync.Publish.
+message SyncPublishResponse {
+  // The store keeps no reporting tables now, so the host sends no more rows.
+  bool off = 1;
+}
+
+// === Resources === //
+
+// One visible file in the shared store.
+message SyncFile {
+  string path = 1;
+  uint64 length = 2;
+  .google.protobuf.Timestamp modified = 3;
+}
+
+// === Enums === //

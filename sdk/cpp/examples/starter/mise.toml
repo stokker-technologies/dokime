@@ -1,0 +1,35 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Tools === #
+
+[tools]
+cmake = "4.5.2"
+ninja = "1.13.2"
+
+[tools."github:stokker-technologies/dokime"]
+version = "latest"
+matching = "dokime-cli"
+
+# === Entry Points === #
+
+[tasks.build]
+description = "Build the Plugin and Client"
+run = ['cmake --preset release', 'cmake --build --preset release']
+
+[tasks.run]
+description = "Run the Test Client"
+run = "build/dokime-client"
+
+[tasks.check]
+description = "Check the Plugin's Declarations"
+run = "dokime plugin check ."
+
+[tasks.dev]
+description = "Start Plugin Development"
+run = "dokime plugin dev ."

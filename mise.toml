@@ -1,0 +1,608 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Settings === #
+
+[settings]
+lockfile = true
+
+# === Tools === #
+
+[tools]
+# Languages and Runtimes
+go = "1.27.5"
+node = "26.15.1"
+powershell = { version = "7.7.1", os = ["windows"] }
+python = "3.15.3"
+rust = { version = "1.101.0", components = "clippy,rustfmt,llvm-tools", profile = "minimal", targets = "wasm32-unknown-unknown" }
+
+# Package Managers
+pnpm = "12.30.1"
+uv = "0.14.0"
+
+# Rust Toolchain
+"github:wasm-bindgen/wasm-bindgen" = "0.2.130"
+"github:WebAssembly/binaryen" = "version_133"
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
+"github:bnjbvr/cargo-machete" = "0.10.1"
+sccache = "0.23.0"
+# Micro Benchmarks Count Instructions Under Valgrind, Which Runs Only on Linux.
+"cargo:gungraun-runner" = { version = "0.20.1", os = ["linux"] }
+
+# Formatting and Linting
+"aqua:koalaman/shellcheck" = "0.12.0"
+"go:github.com/rhysd/actionlint/cmd/actionlint" = "v1.7.13-0.20260417151945-fd33e9f582a0"
+taplo = "0.10.0"
+
+# Protocols and Code Generation
+protoc = "37.1"
+"aqua:bufbuild/buf" = "1.76.0"
+
+# Documentation
+"aqua:d2lang/d2" = "0.12.0"
+
+# Release and Signing
+"aqua:EmbarkStudios/cargo-deny" = "0.22.3"
+"aqua:anchore/syft" = "1.58.0"
+"aqua:rustsec/rustsec/cargo-audit" = "0.23.0"
+git-cliff = "2.14.2"
+"github:CycloneDX/cyclonedx-rust-cargo" = "cargo-cyclonedx-0.5.10"
+"github:EmbarkStudios/cargo-about" = "0.9.3"
+"github:rust-secure-code/cargo-auditable" = "0.7.8"
+minisign = "2.0.1"
+
+# Project Statistics
+"aqua:boyter/scc" = "4.1.0"
+
+# === Environment === #
+
+[env]
+PYTHONDONTWRITEBYTECODE = "1"
+
+# === Variables === #
+
+[vars]
+python = "uv run --no-sync --project tools/python"
+tools = "uv run --no-sync --project tools/python python -m"
+lane = "uv run --no-sync --project tools/python python -m dokime_tools.test.run test"
+
+# === Entry Points === #
+
+[tasks."prepare"]
+description = "Prepare Tools and Inputs"
+usage = 'flag "--refresh-lock" help="Refresh the Python Workspace Lock Before Synchronizing"; flag "--without-docs" help="Prepare Only Python Tooling and SDK Inputs"; flag "--tools-only" help="Prepare Only Repository Tooling"; flag "--docs-only" help="Prepare Tooling and Documentation Dependencies"'
+run = [
+  "{% if usage.refresh_lock %}uv lock{% endif %}",
+  "uv sync --locked --all-groups",
+  "{% if not usage.tools_only and not usage.docs_only %}{{vars.tools}} dokime_tools.build.protocol --inputs-only{% endif %}",
+  "{% if not usage.tools_only and not usage.docs_only %}mise run build:python{% endif %}",
+  "{% if not usage.tools_only and not usage.docs_only %}mise -C sdk/python run install{% endif %}",
+  "{% if not usage.tools_only and (usage.docs_only or not usage.without_docs) %}pnpm install --frozen-lockfile{% endif %}",
+]
+
+[tasks."generate:report"]
+description = "Build the Offline HTML Report"
+run = "{{vars.tools}} dokime_tools.build.report"
+
+[tasks."generate"]
+description = "Generate Every Checked-In Binding From the Contracts"
+usage = 'flag "--check" help="Check Instead of Writing"; flag "--language <language>" help="Only One SDK Language" { choices "rust" "python" "csharp" "cpp" }'
+run = "{{vars.tools}} dokime_tools.build.protocol{% if usage.check %} --check{% endif %}{% if usage.language %} --language {{usage.language}}{% endif %}"
+
+[tasks.format]
+description = "Format Every Language"
+run = [
+  "{{vars.tools}} dokime_tools.build.protocol --inputs-only",
+  "buf format proto --write",
+  "{{vars.tools}} dokime_tools.ci.tasks format",
+]
+
+[tasks.lint]
+description = "Lint Every Language"
+run = "{{vars.tools}} dokime_tools.ci.tasks lint"
+
+[tasks.check]
+description = "Check Languages and Repository"
+run = "{{vars.tools}} dokime_tools.ci.tasks check"
+
+[tasks.build]
+description = "Build Products or Focused Packages"
+run = "{{vars.tools}} dokime_tools.ci.tasks build"
+
+[tasks.test]
+description = "Test Layers or Focused Targets"
+run = "{{vars.tools}} dokime_tools.ci.tasks test"
+
+[tasks.bench]
+description = "Measure Prepared Benchmark Workloads"
+run = "{{vars.tools}} dokime_tools.ci.tasks bench"
+
+[tasks.package]
+description = "Package Built Artifacts"
+run = "{{vars.tools}} dokime_tools.ci.tasks package"
+
+[tasks."docs:build"]
+description = "Build the Documentation Site Entry"
+usage = 'flag "--archive"; flag "--release"'
+run = "{{vars.tools}} dokime_tools.docs.site build{% if usage.archive %} --archive{% endif %}{% if usage.release %} --release{% endif %}"
+
+[tasks."docs:serve"]
+description = "Preview the Documentation Site"
+run = "{{vars.tools}} dokime_tools.docs.site serve"
+
+[tasks."docs:image"]
+description = "Assemble Published Documentation Archives Into the Site Image"
+run = "{{vars.tools}} dokime_tools.docs.image"
+
+
+[tasks."release:prepare"]
+description = "Prepare the Release Branch"
+run = "{{vars.tools}} dokime_tools.ci.workflow release-prepare"
+
+[tasks."release:preflight"]
+description = "Rehearse Release Preparation and Its Checks, or the Tag Gate of a Merged Release Review"
+usage = 'flag "--review <number>" help="Emulate the Tag Gate for This Merged Release Review"'
+run = "{{vars.tools}} dokime_tools.release.preflight{% if usage.review %} --review {{usage.review}}{% endif %}"
+
+[tasks."release:publish"]
+description = "Publish a Tagged Release"
+run = "{{vars.tools}} dokime_tools.ci.tasks publish"
+
+[tasks."release:rehearse"]
+description = "Stage the Release Downloads and Dry-Run Every Registry Without Credentials"
+run = "{{vars.tools}} dokime_tools.ci.workflow rehearse"
+
+[tasks."release:tag"]
+description = "Tag a Merged Release Review and Fast-Forward Main"
+run = "{{vars.tools}} dokime_tools.ci.workflow release-tag"
+
+[tasks."release:verify"]
+description = "Verify Published Release Assets and Installers"
+run = "{{vars.tools}} dokime_tools.ci.workflow release-verify"
+
+# === Dev === #
+
+[tasks.dev]
+description = "Start the Desktop and the Shipped Plugins on a Disposable Root"
+run = "{{vars.tools}} dokime_tools.dev.desktop"
+
+# === Internal Steps === #
+
+[tasks."format:python"]
+hide = true
+description = "Format Python"
+usage = 'flag "--check"; flag "--project <project>" { choices "sdk/python" "tools/python" }'
+run = [
+  "{% if not usage.project or usage.project == 'sdk/python' %}{{vars.python}} ruff check --select I,F401,PYI{% if not usage.check %} --fix{% endif %} sdk/python{% endif %}",
+  "{% if not usage.project or usage.project == 'sdk/python' %}{{vars.python}} ruff format sdk/python{% if usage.check %} --check{% endif %}{% endif %}",
+  "{% if not usage.project or usage.project == 'tools/python' %}{{vars.python}} ruff check --select I,F401,PYI{% if not usage.check %} --fix{% endif %} tools/python{% endif %}",
+  "{% if not usage.project or usage.project == 'tools/python' %}{{vars.python}} ruff format tools/python{% if usage.check %} --check{% endif %}{% endif %}",
+]
+
+[tasks."format:rust"]
+hide = true
+description = "Format Rust"
+usage = '''
+flag "--check"
+flag "--package <package>" help="Limit Formatting to One Package"
+'''
+run = "cargo fmt {% if usage.package %}--package {{usage.package}}{% else %}--all{% endif %}{% if usage.check %} --check{% endif %}"
+
+[tasks."format:toml"]
+hide = true
+description = "Format TOML"
+usage = 'flag "--check"'
+run = "git ls-files -z -- '*.toml' | xargs -0 taplo fmt --config tools/config/taplo.toml --option column_width=140{% if usage.check %} --check{% endif %}"
+run_windows = '''pwsh -NoProfile -Command "taplo fmt --config tools/config/taplo.toml --option column_width=140{% if usage.check %} --check{% endif %} -- @(git ls-files -- '*.toml')"'''
+
+[tasks."format:typescript"]
+hide = true
+description = "Format TypeScript"
+usage = 'flag "--check"'
+run = [
+  "pnpm -r exec biome format{% if usage.check %}{% else %} --write{% endif %} .",
+  "pnpm exec biome format{% if usage.check %}{% else %} --write{% endif %} biome.json package.json",
+]
+
+[tasks."lint:python"]
+hide = true
+description = "Lint Python"
+run = [
+  "{{vars.python}} ruff check sdk/python",
+  "{{vars.python}} ruff check tools/python",
+  "{{vars.python}} ty check --project tools/python",
+]
+
+[tasks."lint:rust"]
+hide = true
+description = "Lint Rust"
+usage = 'flag "--package <package>" help="Limit Clippy to One Package"'
+run = "{{vars.tools}} dokime_tools.build.lint -- --locked {% if usage.package %}--package {{usage.package}}{% else %}--workspace{% endif %} --all-targets --profile dev"
+env = { CARGO_BUILD_WARNINGS = "deny" }
+
+[tasks."lint:typescript"]
+hide = true
+description = "Lint TypeScript"
+run = ["pnpm -r exec biome lint .", "pnpm exec biome lint biome.json package.json"]
+
+[tasks."typecheck:typescript"]
+hide = true
+description = "Typecheck the Documentation Site"
+usage = 'flag "--project <project>"'
+run = "{% if usage.project %}pnpm --dir {{usage.project}} run typecheck{% else %}pnpm -r --if-present run typecheck{% endif %}"
+
+[tasks.screenshots]
+hide = true
+description = "Validate Product Screenshots"
+run = "{{vars.tools}} dokime_tools.ci.tasks screenshots"
+
+[tasks."check:python"]
+hide = true
+description = "Check Python"
+run = [{ task = "format:python --check" }, { task = "lint:python" }, { task = "test:python:integration --project tools/python" }]
+
+[tasks."check:python:bindings"]
+hide = true
+description = "Check Built Python Messages and Generated Service Stubs"
+usage = 'flag "--profile <profile>" default="dev"'
+run = [
+  "{{vars.python}} ty check --project sdk/python --exit-zero-on-warning",
+  "{{vars.tools}} dokime_tools.test.wheel --profile {{usage.profile}} --stubs --generated-only",
+]
+
+[tasks."check:repository"]
+hide = true
+description = "Check Repository Configuration"
+run = [
+  { task = "format:toml --check" },
+  "{{vars.tools}} dokime_tools.build.protocol --inputs-only",
+  "buf format proto --diff --exit-code",
+  "buf lint",
+  "{{vars.tools}} dokime_tools.build.protocol_callers",
+  "{{vars.tools}} dokime_tools.ci.mise",
+  "{{vars.tools}} dokime_tools.ci.tokens",
+  "shellcheck --version",
+  "actionlint",
+]
+
+[tasks."check:rust"]
+hide = true
+description = "Check Rust"
+run = [{ task = "format:rust --check" }, { task = "lint:rust" }, "{{vars.tools}} dokime_tools.ci.rust"]
+
+[tasks."check:rust:supply"]
+hide = true
+description = "Check Dependency Advisories, Licenses and Sources"
+run = "{{vars.tools}} dokime_tools.release.sbom --check-supply"
+
+[tasks."check:typescript"]
+hide = true
+description = "Check TypeScript Formatting and Lint Without Type Checking"
+run = [{ task = "format:typescript --check" }, { task = "lint:typescript" }]
+
+[tasks."build:python"]
+hide = true
+description = "Build the Pure Python SDK Wheel"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} dokime_tools.build.python --profile {{usage.profile}}"
+
+[tasks."build:rust"]
+hide = true
+description = "Build Shipping Native Executables and Plugin Bundle"
+usage = 'flag "--profile <profile>" default="dev"'
+run = [
+  { task = "generate:report" },
+  "{{vars.tools}} dokime_tools.release.sbom --auditable {{usage.profile}} -- python -m dokime_tools.build.rust --profile {{usage.profile}}",
+]
+
+[tasks."build:rust:tests"]
+hide = true
+description = "Build Test Archive and Fixtures From Prepared Product Bytes"
+usage = 'flag "--profile <profile>" default="dev"; flag "--timings"'
+run = [
+  "{{vars.tools}} dokime_tools.build.rust.tests --profile {{usage.profile}}{% if usage.timings %} --timings{% endif %}",
+  { task = "build:host-fixtures --profile {{usage.profile}} --language rust" },
+  { task = "build:host-fixtures --profile {{usage.profile}} --language python" },
+  { task = "build:cli-fixtures --profile {{usage.profile}}" },
+  { task = "build:desktop-fixtures --profile {{usage.profile}}" },
+]
+
+[tasks."build:desktop-fixtures"]
+hide = true
+description = "Bundle the OBC Plugin for Runtime System Tests"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} dokime_tools.build.desktop_fixtures --profile {{usage.profile}}"
+
+[tasks."build:cli-fixtures"]
+hide = true
+description = "Build and Export a Command-Line Starter Fixture"
+usage = 'flag "--profile <profile>" default="dev"; flag "--language <language>" default="rust"'
+run = "{{vars.tools}} dokime_tools.build.cli_fixtures --profile {{usage.profile}} --language {{usage.language}}"
+
+[tasks."build:host-fixtures"]
+hide = true
+description = "Build and Export Execution Host SDK Fixtures"
+usage = 'flag "--profile <profile>" default="dev"; flag "--language <language>"; flag "--fixture <fixture>"; flag "--export"'
+run = "{{vars.tools}} dokime_tools.build.host_fixtures --profile {{usage.profile}}{% if usage.language %} --language {{usage.language}}{% endif %}{% if usage.fixture %} --fixture {{usage.fixture}}{% endif %}{% if usage.export %} --export{% endif %}"
+
+[tasks."build:rust:bench"]
+hide = true
+description = "Build Native Benchmarks and Matching Hosts"
+usage = 'flag "--binary <binary>" { choices "protocol" "storage" "plugins" }'
+run = "{{vars.tools}} dokime_tools.build.bench{% if usage.binary %} --binary {{usage.binary}}{% endif %}"
+
+[tasks."test:python"]
+hide = true
+description = "Test Python Layers"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--prepared"
+'''
+depends = [
+  "test:python:unit --profile {{usage.profile}}{% if usage.prepared %} --prepared{% endif %}",
+  "test:python:integration --profile {{usage.profile}} --project tools/python{% if usage.prepared %} --prepared{% endif %}",
+  "test:python:integration --profile {{usage.profile}}{% if usage.prepared %} --prepared{% endif %}",
+  "test:python:system --profile {{usage.profile}}{% if usage.prepared %} --prepared{% endif %}",
+]
+
+[tasks."test:python:unit"]
+hide = true
+description = "Test Unit Python"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--prepared"
+flag "--select <select>"
+'''
+run = [
+  '''{% if usage.prepared %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category unit --language python{% else %}{{vars.tools}} dokime_tools.test.python --profile {{usage.profile}} --category unit {% if usage.select %}-- -k "{{usage.select}}"{% endif %}{% endif %}''',
+]
+
+[tasks."test:python:integration"]
+hide = true
+description = "Test Integration Python"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--prepared"
+flag "--project <project>" default="sdk/python"
+flag "--select <select>"
+'''
+run = [
+  '''{% if usage.prepared %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category integration --language python --project {{usage.project}}{% elif usage.project == "tools/python" %}{{vars.python}} python -m unittest discover -s tools/python/tests/integration -t tools/python {% if usage.select %}-k "{{usage.select}}"{% endif %}{% else %}{{vars.tools}} dokime_tools.test.python --profile {{usage.profile}} --category integration {% if usage.select %}-- -k "{{usage.select}}"{% endif %}{% endif %}''',
+]
+
+[tasks."test:python:system"]
+hide = true
+description = "Test System Python"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--prepared"
+flag "--select <select>" help="Run Matching System Stories"
+'''
+run = [
+  '''{% if usage.prepared %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category system --language python{% else %}{{vars.tools}} dokime_tools.test.python --profile {{usage.profile}} --category system {% if usage.select %}-- -k "{{usage.select}}"{% endif %}{% endif %}''',
+]
+
+[tasks."test:python:coverage"]
+hide = true
+description = "Measure Python SDK Coverage"
+usage = 'flag "--profile <profile>" default="dev"'
+run = [
+  "{{vars.tools}} dokime_tools.test.archive --profile {{usage.profile}} --install-wheels",
+  "{{vars.tools}} dokime_tools.test.run coverage --language python --profile {{usage.profile}} --project sdk/python",
+]
+
+[tasks."test:python:wheel"]
+hide = true
+description = "Install the Pure Wheel and Run the Starter"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--stubs" help="Check Generated Messages and Service Stubs Against Protos"
+'''
+run = "{{vars.tools}} dokime_tools.test.wheel --profile {{usage.profile}}{% if usage.stubs %} --stubs{% endif %}"
+
+[tasks."test:rust"]
+hide = true
+description = "Test Rust Layers"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--prepared"
+'''
+depends = [
+  "test:rust:unit --profile {{usage.profile}}{% if usage.prepared %} --prepared{% endif %}",
+  "test:rust:integration --profile {{usage.profile}}{% if usage.prepared %} --prepared{% endif %}",
+  "test:rust:acceptance --profile {{usage.profile}}{% if usage.prepared %} --prepared{% endif %}",
+  "test:rust:system --profile {{usage.profile}}{% if usage.prepared %} --prepared{% endif %}",
+]
+
+[tasks."test:rust:unit"]
+hide = true
+description = "Test Unit Rust"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--prepared"
+flag "--select <select>" help="Narrow the Nextest Filterset"
+'''
+run = [
+  '''{% if usage.prepared %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category unit --language rust{% else %}{{vars.lane}} --profile {{usage.profile}} --category unit --language rust {% if usage.select %}-- -E "{{usage.select}}"{% endif %}{% endif %}''',
+]
+
+[tasks."test:rust:integration"]
+hide = true
+description = "Test Integration Rust"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--prepared"
+flag "--select <select>" help="Narrow the Nextest Filterset"
+'''
+run = [
+  '''{% if usage.prepared %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category integration --language rust{% else %}{{vars.lane}} --profile {{usage.profile}} --category integration --language rust {% if usage.select %}-- {% endif %}{% if usage.select %}-E "{{usage.select}}"{% endif %}{% endif %}''',
+]
+
+[tasks."test:rust:system"]
+hide = true
+description = "Test System Rust"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--prepared"
+flag "--select <select>" help="Narrow the Nextest Filterset"
+'''
+run = [
+  '''{% if usage.prepared %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category system --language rust{% else %}{{vars.tools}} dokime_tools.test.archive --install-wheels --profile {{usage.profile}}{% endif %}''',
+  '''{% if not usage.prepared %}{{vars.lane}} --profile {{usage.profile}} --category system --language rust {% if usage.select %}-- -E "{{usage.select}}"{% endif %}{% endif %}''',
+]
+
+[tasks."test:rust:coverage"]
+hide = true
+description = "Measure Rust Coverage over Instrumented Lanes"
+usage = 'flag "--profile <profile>" default="dev"'
+run = [
+  "mise run generate:report",
+  "{{vars.tools}} dokime_tools.test.archive --install-wheels --profile {{usage.profile}}",
+  "{{vars.tools}} dokime_tools.test.run coverage --language rust --profile {{usage.profile}}",
+]
+
+[tasks."test:rust:acceptance"]
+hide = true
+description = "Test Native Desktop Acceptance"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--prepared"
+flag "--select <select>"
+'''
+run = [
+  '''{% if usage.prepared %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category acceptance --language rust{% else %}{{vars.lane}} --profile {{usage.profile}} --category acceptance --language rust{% if usage.select %} -- -E "{{usage.select}}"{% endif %}{% endif %}''',
+]
+
+[tasks."bench:rust:micro"]
+hide = true
+description = "Measure Prepared Micro Benchmarks Against the dev Baseline"
+usage = '''
+flag "--binary <binary>"
+flag "--select <select>"
+flag "--refresh-baseline"
+flag "--once"
+'''
+run = '''{{vars.tools}} dokime_tools.test.run bench --tier micro{% if usage.binary %} --binary {{usage.binary}}{% endif %}{% if usage.refresh_baseline %} --refresh-baseline{% endif %}{% if usage.select or usage.once %} --{% endif %}{% if usage.once %} --test{% endif %}{% if usage.select %} "{{usage.select}}"{% endif %}'''
+
+[tasks."bench:rust:system"]
+hide = true
+description = "Measure Prepared System Benchmarks: Storage and Plugins"
+usage = '''
+flag "--binary <binary>"
+flag "--select <select>"
+flag "--refresh-baseline"
+flag "--once"
+'''
+run = [
+  '''{{vars.tools}} dokime_tools.test.run bench --tier system{% if usage.binary %} --binary {{usage.binary}}{% endif %}{% if usage.refresh_baseline %} --refresh-baseline{% endif %}{% if usage.select or usage.once %} --{% endif %}{% if usage.once %} --test{% endif %}{% if usage.select %} "{{usage.select}}"{% endif %}''',
+]
+
+[tasks."bench:soak"]
+description = "Soak a Host and the OBC Soak Run Under the Desktop's Read Load, Then Report and Fail on Loss, Stalls and Slowing Reads"
+usage = '''
+flag "--duration <duration>" help="Run Length, Such as 4h, 30m or 600s; 4h, or 20m With --quick"
+flag "--interval <interval>" default="30s" help="Time Between Probes"
+flag "--rotate <rotate>" help="Device Log Rotation, Such as 180s; 5s With --quick"
+flag "--quick" help="Early Warning: a Debug Build for 20 Minutes With Fast Log Rotation"
+flag "--output <output>" help="Report Directory; target/soak/<start>-<process> by Default"
+flag "--no-sync" help="Skip Syncing Through the Local Fabric Stand-In"
+'''
+run = [
+  "mise run generate:report",
+  "cargo build --locked --profile {% if usage.quick %}dev{% else %}bench{% endif %} --package dokime-runtime --bin dokime-host --package plugin-obc --bin plugin-obc --package plugin-fabric --bin plugin-fabric --package dokime-benches --bin soak",
+  "cargo run --locked --profile {% if usage.quick %}dev{% else %}bench{% endif %} --package dokime-benches --bin soak -- --interval {{usage.interval}}{% if usage.quick %} --quick{% endif %}{% if usage.duration %} --duration {{usage.duration}}{% endif %}{% if usage.rotate %} --rotate {{usage.rotate}}{% endif %}{% if usage.output %} --output {{usage.output}}{% endif %}{% if usage.no_sync %} --no-sync{% endif %}",
+]
+
+[tasks."package:python"]
+hide = true
+description = "Package the Pure Python SDK Distributions"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--target <target>" default="any"
+'''
+run = "{{vars.tools}} dokime_tools.package.run python --profile {{usage.profile}} --target any"
+
+[tasks."ci:distribution"]
+hide = true
+description = "Refresh the Verified Portable Distribution After Signing"
+usage = 'flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} dokime_tools.package.distribution --profile {{usage.profile}}"
+
+[tasks."package:rust"]
+hide = true
+description = "Package the Desktop Installer, Tools and Plugin Archives"
+usage = '''
+flag "--profile <profile>" default="dev"
+flag "--target <target>" default="native"
+'''
+run = [
+  "{{vars.tools}} dokime_tools.release.notices",
+  "{{vars.tools}} dokime_tools.package.run rust --profile {{usage.profile}} --target {{usage.target}}",
+  "{{vars.tools}} dokime_tools.package.distribution --profile {{usage.profile}}",
+  "{{vars.tools}} dokime_tools.package.native --profile {{usage.profile}}",
+]
+
+[tasks."ci:test"]
+hide = true
+lock = true
+description = "Test Every Layer Concurrently from Built Artifacts"
+usage = 'flag "--profile <profile>" default="dev"'
+run = [
+  "{{vars.tools}} dokime_tools.test.schedule --prepare --profile {{usage.profile}}",
+  { tasks = [
+    "test:python --profile {{usage.profile}} --prepared",
+    "test:rust --profile {{usage.profile}} --prepared",
+  ] },
+  "{{vars.tools}} dokime_tools.test.schedule --finish --profile {{usage.profile}}",
+]
+
+[tasks."release:publish:assets"]
+hide = true
+description = "Draft the Release with Its Assets and SHA256SUMS"
+run = "{{vars.tools}} dokime_tools.release.run publish"
+
+[tasks."release:publish:finalize"]
+hide = true
+description = "Verify and Publish the Drafted Release"
+run = "{{vars.tools}} dokime_tools.release.run finalize"
+
+[tasks."release:publish:python"]
+hide = true
+description = "Publish the Pure Python SDK to Its Registry"
+run = "{{vars.tools}} dokime_tools.release.run python"
+
+[tasks.ci]
+hide = true
+description = "Run One CI Workflow Step, Such as review, required or sdk"
+run = "{{vars.tools}} dokime_tools.ci.workflow"
+
+[tasks."ci:impact"]
+hide = true
+description = "Plan CI Jobs from Complete Changed Paths"
+run = "{{vars.tools}} dokime_tools.ci.impact"
+
+[tasks."ci:bootstrap"]
+hide = true
+description = "Run Declared Native Prerequisite Tasks Before Preparation"
+run = "python tools/python/src/dokime_tools/ci/bootstrap.py --commands"
+
+[tasks."ci:prerequisites"]
+hide = true
+description = "Install Selected Native CI Prerequisites"
+run = "python tools/python/src/dokime_tools/ci/bootstrap.py"
+
+[tasks."ci:sign-select"]
+hide = true
+description = "Select the Windows Signing Provider"
+run = "{{vars.tools}} dokime_tools.ci.signing select"
+
+[tasks."ci:sign-package"]
+hide = true
+description = "Verify Executables and Package the Signed Installer"
+run = "{{vars.tools}} dokime_tools.ci.signing package"

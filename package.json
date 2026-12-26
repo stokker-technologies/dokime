@@ -1,0 +1,8 @@
+{
+  "name": "dokime-docs",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11"
+  }
+}

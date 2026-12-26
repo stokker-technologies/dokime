@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.24)
+set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+project(DokimeThermalFixture LANGUAGES CXX)
+if(NOT TARGET Dokime::Client)
+  find_package(Dokime CONFIG REQUIRED)
+endif()
+add_executable(dokime-system-suite main.cpp capture.cpp)
+target_link_libraries(dokime-system-suite PRIVATE Dokime::Client)

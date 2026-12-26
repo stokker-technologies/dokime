@@ -1,0 +1,126 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Package === #
+
+[package]
+name = "dokime-benches"
+description = "System benchmarks: the shared Harmos storage workloads and plugin scenarios on the Dokime adapter, and the long-run soak."
+autotests = false
+autobenches = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# === Package Targets === #
+
+[[bin]]
+name = "soak"
+path = "soak/main.rs"
+
+# === Features === #
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+dokime = { path = "../sdk/rust" }
+dokime-client-internal = { workspace = true }
+dokime-operations = { workspace = true }
+dokime-protocol = { workspace = true }
+dokime-runtime = { workspace = true }
+dokime-storage = { workspace = true }
+dokime-test-support = { workspace = true }
+plugin-fabric = { path = "../plugins/sidecars/fabric" }
+plugin-obc = { path = "../plugins/sidecars/obc" }
+
+# Git
+harmos-protocol = { workspace = true }
+harmos-runtime = { workspace = true, features = ["grpc"] }
+harmos-storage = { workspace = true, features = ["testing"] }
+
+# Serialization
+prost = { workspace = true }
+prost-reflect = { workspace = true }
+prost-types = { workspace = true }
+serde_json = { workspace = true }
+
+# Async
+tokio = { workspace = true, features = ["process"] }
+
+# Networking
+tonic = { workspace = true, features = ["codegen", "transport"] }
+tonic-prost = { workspace = true }
+
+# Utilities
+sha2 = { workspace = true }
+
+# Storage
+rusqlite = { workspace = true }
+
+# Logging
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# Filesystem
+tempfile = { workspace = true }
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Testing
+criterion = { workspace = true }
+
+# === Target Dependencies === #
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Utilities
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+] }
+
+# === Test Targets === #
+
+[[test]]
+name = "plugins-scenario"
+path = "plugins/tests.rs"
+
+# === Bench Targets === #
+
+[[bench]]
+name = "storage"
+path = "storage/main.rs"
+harness = false
+
+[[bench]]
+name = "plugins"
+path = "plugins/main.rs"
+harness = false
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

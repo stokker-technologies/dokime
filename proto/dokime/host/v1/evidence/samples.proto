@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Samples Contracts
+
+syntax = "proto3";
+
+package dokime.host.v1.evidence;
+
+// === Imports === //
+
+import "dokime/model/v1/evidence.proto";
+import "dokime/model/v1/scalar.proto";
+import "google/protobuf/timestamp.proto";
+import "harmos/model/v1/callers.proto";
+import "harmos/model/v1/failure.proto";
+import "harmos/model/v1/page.proto";
+import "harmos/model/v1/position.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Clients.EvidenceResources";
+
+// Reads select the latest durable boundary without flushing accepted writes.
+// Issued cuts, pages and watches retain their selection; missing cuts and gaps refuse.
+// Mutation request identities replay the original receipt for the same normalized input.
+
+// === Services === //
+
+// Owns the Samples resource on the host; callers are checked before handler admission.
+service Samples {
+  // List the Samples resource; admission and policy are owned by the executor.
+  rpc List(.dokime.host.v1.evidence.SamplesListRequest) returns (.dokime.host.v1.evidence.SamplesListResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+  // Observe durable changes to the Samples resource; admission and policy are owned by the executor.
+  rpc Watch(.dokime.host.v1.evidence.SamplesWatchRequest) returns (stream .dokime.host.v1.evidence.SamplesWatchResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+  // Append the rows a running step measured to a stream its template declares without a producer.
+  rpc Append(.dokime.host.v1.evidence.SamplesAppendRequest) returns (.dokime.host.v1.evidence.SamplesAppendResponse) {
+    option (harmos.model.v1.callers) = PLUGINS;
+  }
+  // Count the samples the calling execution saved of one stream, over the whole run or one step.
+  rpc Count(.dokime.host.v1.evidence.SamplesCountRequest) returns (.dokime.host.v1.evidence.SamplesCountResponse) {
+    option (harmos.model.v1.callers) = ALL;
+  }
+}
+
+// === Requests and Responses === //
+
+// SamplesListRequest for Samples.List.
+message SamplesListRequest {
+  .dokime.model.v1.EvidenceScope scope = 1;
+  repeated string streams = 2;
+  repeated uint32 versions = 3;
+  repeated string fields = 4;
+  repeated string sources = 5;
+  repeated string signals = 6;
+  .dokime.model.v1.Window between = 7;
+  bool latest = 9;
+  optional .harmos.model.v1.ReadCut at = 90;
+  optional .harmos.model.v1.PageRequest page = 91;
+}
+
+// SamplesListResponse for Samples.List.
+message SamplesListResponse {
+  repeated .dokime.host.v1.evidence.TelemetrySample samples = 1;
+  .harmos.model.v1.ReadCut resolved_at = 90;
+  string next_page_token = 91;
+}
+
+// SamplesWatchRequest for Samples.Watch.
+message SamplesWatchRequest {
+  .dokime.model.v1.EvidenceScope scope = 1;
+  repeated string streams = 2;
+  repeated uint32 versions = 3;
+  repeated string fields = 4;
+  repeated string sources = 5;
+  repeated string signals = 6;
+  .dokime.model.v1.Window between = 7;
+  bool latest = 9;
+  optional .harmos.model.v1.ReadCut at = 90;
+  optional .harmos.model.v1.PageRequest page = 91;
+}
+
+// SamplesWatchResponse for Samples.Watch.
+message SamplesWatchResponse {
+  repeated .dokime.host.v1.evidence.TelemetrySample samples = 1;
+  .harmos.model.v1.ReadCut resolved_at = 90;
+  bool opening = 91;
+  .harmos.model.v1.Failure resync_required = 92;
+}
+
+// SamplesAppendRequest for Samples.Append.
+// A call too large for one message is sent as consecutive parts, each starting where the one before it ended.
+message SamplesAppendRequest {
+  string execution = 1;
+  string stream = 2;
+  // Time of the first row. Omitted, the last row the call holds lands now, but never before the stream's last sample.
+  optional .google.protobuf.Timestamp start_at = 3;
+  // Time between rows; zero only for a single row.
+  uint64 interval_ns = 4;
+  // Rows in this part.
+  uint64 count = 5;
+  // Rows the call still holds, this part's included. The last part returns once every row can be read.
+  uint64 remaining = 6;
+  // The rows as `harmos.columns.<row>`: every field of the row message, repeated once per row.
+  bytes columns = 7;
+  string request_id = 8;
+}
+
+// SamplesAppendResponse for Samples.Append.
+message SamplesAppendResponse {
+  // Time of this part's first row.
+  .google.protobuf.Timestamp start_at = 1;
+}
+
+// SamplesCountRequest for Samples.Count.
+message SamplesCountRequest {
+  string execution = 1;
+  string stream = 2;
+  // Omitted, the whole run counts.
+  string step = 3;
+}
+
+// SamplesCountResponse for Samples.Count.
+message SamplesCountResponse {
+  uint64 count = 1;
+}
+
+// === Resources === //
+
+// TelemetrySample value owned by this resource.
+message TelemetrySample {
+  bytes payload = 12;
+  string sample_id = 1;
+  string stream = 2;
+  uint32 schema_version = 3;
+  uint64 sequence = 4;
+  .google.protobuf.Timestamp timestamp = 5;
+  .google.protobuf.Timestamp received_at = 6;
+  string source = 7;
+  .dokime.model.v1.EvidenceScope scope = 8;
+  .dokime.model.v1.MapValue values = 9;
+  .dokime.model.v1.MapValue summary = 10;
+  .dokime.model.v1.MapValue metadata = 11;
+}
+
+// === Enums === //

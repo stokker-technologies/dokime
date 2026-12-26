@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Dokime</displayName>
+  <description>Settings an organization enforces for every Dokime user on a PC.</description>
+  <resources>
+    <stringTable>
+      <string id="Stokker">Stokker</string>
+      <string id="Dokime">Dokime</string>
+      <string id="SUPPORTED_Dokime">Dokime releases with Group Policy support</string>
+      <string id="UpdateMode">Update checks</string>
+      <string id="UpdateMode_Explain">Sets how Dokime checks for new versions. Users cannot change it while this policy is enabled.
+
+Disabled: Dokime never contacts an update source.
+Manual: users can check for updates from the update dialog.
+Automatic check: Dokime checks at start and offers new versions.
+
+Not configured: Dokime uses the organization pack beside the program, else its default (disabled).</string>
+      <string id="UpdateMode_Disabled">Disabled</string>
+      <string id="UpdateMode_Manual">Manual</string>
+      <string id="UpdateMode_AutomaticCheck">Automatic check</string>
+      <string id="UpdateManifest">Update source</string>
+      <string id="UpdateManifest_Explain">Replaces every other update source with an HTTPS update manifest your organization hosts, such as a mirror of approved releases. Releases are verified with Dokime's update signature whatever the source.
+
+Dokime refuses a URL that is not HTTPS; it then applies the locked policy (updates, remote access and plugin changes off) until the value is fixed.</string>
+      <string id="RemoteAccess">Allow remote access</string>
+      <string id="RemoteAccess_Explain">Controls whether a Dokime host on this PC may accept connections from other machines.
+
+Disabled: the remote access listener stays off, and creating listeners or pairings is refused. The desktop keeps working with its own host on this PC.
+Enabled or not configured: users can turn on remote access and pair other machines.</string>
+      <string id="PluginInstall">Allow plugin changes</string>
+      <string id="PluginInstall_Explain">Controls whether users can install, upgrade or remove Dokime plugins on this PC.
+
+Disabled: plugin installs, upgrades and removals are refused by the host, from the desktop and from any client. Plugins already installed keep running. Bundles copied into the host's plugins folder still load, so deploy approved plugins there with your software deployment tool, and restrict that folder with file permissions or application control if users must not add their own.
+Enabled or not configured: users can manage plugins.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="UpdateMode">
+        <dropdownList refId="UpdateMode" defaultItem="0">Update checks</dropdownList>
+      </presentation>
+      <presentation id="UpdateManifest">
+        <textBox refId="UpdateManifest">
+          <label>HTTPS manifest URL</label>
+        </textBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

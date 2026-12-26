@@ -1,0 +1,184 @@
+[conventions.testing]
+# Expected Lanes Are Independent of Task Names.
+expected_lanes = ["python:unit", "python:integration", "python:system", "rust:unit", "rust:integration", "rust:system", "rust:acceptance"]
+
+[conventions.testing.deadlines]
+acceptance = 1800
+integration = 240
+system = 600
+unit = 240
+
+[conventions.testing.limits]
+acceptance = 128
+integration = 256
+system = 64
+unit = 512
+
+[languages.python]
+roots = ["tools/python", "sdk/python"]
+
+[languages.rust]
+roots = ["crates", "plugins", "sdk/rust"]
+
+[languages.typescript]
+roots = ["sites/docs"]
+
+[[package.executables]]
+command = "dokime"
+installers = ["mise"]
+name = "dokime-cli"
+package = "dokime-cli"
+release = true
+verify = ["--version"]
+
+[package.executables.targets]
+linux-x86_64 = "x86_64-unknown-linux-gnu"
+windows-x86_64 = "x86_64-pc-windows-msvc"
+
+[project]
+name = "Dokime"
+platforms = ["unix", "windows"]
+
+[release]
+crates_bootstrap_secret = "CARGO_REGISTRY_TOKEN"
+nightly = true
+lock_commands = [
+  [
+    "cargo",
+    "update",
+    "--workspace",
+  ],
+  [
+    "cargo",
+    "update",
+    "--manifest-path",
+    "sdk/rust/tests/consumer/Cargo.toml",
+    "--workspace",
+  ],
+  [
+    "uv",
+    "lock",
+  ],
+  [
+    "uv",
+    "lock",
+    "--project",
+    "sdk/python",
+  ],
+  [
+    "uv",
+    "sync",
+    "--locked",
+    "--all-groups",
+  ],
+]
+plugin_extension = "dokime"
+product = "dokime"
+provider = "github"
+repository = "stokker-technologies/dokime"
+targets = ["linux-x86_64", "windows-x86_64"]
+
+[[release.assets]]
+kind = "distribution"
+name = "{product}-distribution-{version}-x86_64-unknown-linux-gnu.zip"
+path = "target/package/{profile}/{target}/rust/dokime-distribution-{version}-x86_64-unknown-linux-gnu.zip"
+target = "linux-x86_64"
+
+[[release.assets]]
+kind = "distribution"
+name = "{product}-distribution-{version}-x86_64-pc-windows-msvc.zip"
+path = "target/package/{profile}/{target}/rust/dokime-distribution-{version}-x86_64-pc-windows-msvc.zip"
+target = "windows-x86_64"
+
+[[release.assets]]
+kind = "installer"
+path = "target/package/{profile}/{target}/rust/dokime-{version}-x86_64-pc-windows-msvc-setup.exe"
+target = "windows-x86_64"
+
+[[release.assets]]
+kind = "installer"
+path = "target/package/{profile}/{target}/rust/dokime-{version}-x86_64-unknown-linux-gnu.deb"
+target = "linux-x86_64"
+
+[[release.assets]]
+kind = "installer"
+path = "target/package/{profile}/{target}/rust/dokime-{version}-x86_64-unknown-linux-gnu.rpm"
+target = "linux-x86_64"
+
+[[release.assets]]
+kind = "installer"
+path = "target/package/{profile}/{target}/rust/release.json"
+signed_only = true
+target = "windows-x86_64"
+
+[[release.assets]]
+kind = "tool"
+name = "{product}-cpp-{version}-x86_64-unknown-linux-gnu.tar.gz"
+path = "target/cp/release/dokime-cpp-{version}-x86_64-unknown-linux-gnu.tar.gz"
+sdk = "cpp"
+target = "linux-x86_64"
+
+[[release.assets]]
+kind = "tool"
+name = "{product}-cpp-{version}-x86_64-unknown-linux-gnu.tar.gz.sha256"
+path = "target/cp/release/dokime-cpp-{version}-x86_64-unknown-linux-gnu.tar.gz.sha256"
+sdk = "cpp"
+target = "linux-x86_64"
+
+[[release.assets]]
+kind = "tool"
+name = "{product}-cpp-{version}-x86_64-pc-windows-msvc.tar.gz"
+path = "target/cp/release/dokime-cpp-{version}-x86_64-pc-windows-msvc.tar.gz"
+sdk = "cpp"
+target = "windows-x86_64"
+
+[[release.assets]]
+kind = "tool"
+name = "{product}-cpp-{version}-x86_64-pc-windows-msvc.tar.gz.sha256"
+path = "target/cp/release/dokime-cpp-{version}-x86_64-pc-windows-msvc.tar.gz.sha256"
+sdk = "cpp"
+target = "windows-x86_64"
+
+[[release.plugins]]
+kind = "sidecar"
+package = "plugin-fabric"
+path = "target/package/{profile}/{target}/rust/{package}.dokime"
+requires_dokime = ">=0.1.18"
+
+[release.plugins.targets]
+linux-x86_64 = "x86_64-unknown-linux-gnu"
+windows-x86_64 = "x86_64-pc-windows-msvc"
+
+[[release.plugins]]
+kind = "sidecar"
+package = "plugin-host"
+path = "target/package/{profile}/{target}/rust/{package}.dokime"
+requires_dokime = ">=0.1.5"
+
+[release.plugins.targets]
+linux-x86_64 = "x86_64-unknown-linux-gnu"
+windows-x86_64 = "x86_64-pc-windows-msvc"
+
+[[release.plugins]]
+kind = "sidecar"
+package = "plugin-obc"
+path = "target/package/{profile}/{target}/rust/{package}.dokime"
+requires_dokime = ">=0.1.5"
+
+[release.plugins.targets]
+linux-x86_64 = "x86_64-unknown-linux-gnu"
+windows-x86_64 = "x86_64-pc-windows-msvc"
+
+[version]
+files = ["Cargo.toml", "pyproject.toml", "sdk/python/pyproject.toml"]
+value = "0.1.28"
+
+# Starters Require the Released SDK, so Their Requirements Move With the Version.
+[version.requirements]
+Dokime = ["sdk/csharp/examples/Starter/src/Example/Example.csproj"]
+dokime = ["sdk/rust/examples/starter/Cargo.toml"]
+dokime-sdk = [
+  "sdk/python/examples/client/pyproject.toml",
+  "sdk/python/examples/starter/pyproject.toml",
+  "sdk/python/examples/thermal/pyproject.toml",
+]

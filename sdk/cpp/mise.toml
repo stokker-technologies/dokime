@@ -1,0 +1,71 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Tools === #
+
+[tools]
+cmake = "4.5.2"
+ninja = "1.13.2"
+
+# === Entry Points === #
+
+[tasks.prepare]
+description = "Prepare the C++ SDK"
+usage = 'arg "[args]" var=#true'
+run = 'uv run --no-sync --project ../../tools/python python tools/sdk.py prepare {% for arg in usage.args %}"{{arg}}" {% endfor %}'
+
+[tasks.format]
+description = "Format the C++ SDK"
+usage = 'arg "[args]" var=#true'
+run = [
+  'uv run --no-sync --project ../../tools/python python tools/sdk.py format {% for arg in usage.args %}"{{arg}}" {% endfor %}',
+  'uv run --no-sync --project ../../tools/python ruff check --select I,F401 --fix tools tests/support',
+  'uv run --no-sync --project ../../tools/python ruff format tools tests/support',
+]
+
+[tasks.check]
+description = "Check the C++ SDK"
+usage = 'arg "[args]" var=#true'
+run = [
+  'uv run --no-sync --project ../../tools/python python tools/sdk.py check {% for arg in usage.args %}"{{arg}}" {% endfor %}',
+  'uv run --no-sync --project ../../tools/python python tools/sdk.py format --check',
+  'uv run --no-sync --project ../../tools/python ruff check tools tests/support',
+  'uv run --no-sync --project ../../tools/python ruff format --check tools tests/support',
+  'uv run --no-sync --project ../../tools/python ty check --python ../../.venv tools tests/support',
+]
+
+[tasks.build]
+description = "Build the C++ SDK"
+usage = 'arg "[args]" var=#true'
+run = 'uv run --no-sync --project ../../tools/python python tools/sdk.py build {% for arg in usage.args %}"{{arg}}" {% endfor %}'
+
+[tasks.test]
+description = "Test the C++ SDK"
+usage = 'arg "[args]" var=#true'
+run = 'uv run --no-sync --project ../../tools/python python tools/sdk.py test {% for arg in usage.args %}"{{arg}}" {% endfor %}'
+
+[tasks.package]
+description = "Package the C++ SDK"
+usage = 'arg "[args]" var=#true'
+run = 'uv run --no-sync --project ../../tools/python python tools/sdk.py package {% for arg in usage.args %}"{{arg}}" {% endfor %}'
+
+[tasks.consumer]
+hide = true
+description = "Build the Installed C++ Package Consumer"
+usage = 'arg "[args]" var=#true'
+run = 'uv run --no-sync --project ../../tools/python python tools/sdk.py consumer {% for arg in usage.args %}"{{arg}}" {% endfor %}'
+
+[tasks."test:host"]
+hide = true
+description = "Test One-Call Runs on a Throwaway Host From the Built Command"
+run = 'uv run --no-sync --project ../../tools/python python tests/support/run_host.py'
+
+[tasks."test:created"]
+hide = true
+description = "Run the Created C++ Project Against Prepared Product Bytes"
+run = 'uv run --no-sync --project ../../tools/python python tools/test_created.py'

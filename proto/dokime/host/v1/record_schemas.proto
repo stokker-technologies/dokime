@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// RecordSchemas Contracts
+
+syntax = "proto3";
+
+package dokime.host.v1;
+
+// === Imports === //
+
+import "dokime/model/v1/metadata.proto";
+import "dokime/model/v1/scalar.proto";
+import "harmos/model/v1/callers.proto";
+import "harmos/model/v1/position.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Clients";
+
+// Reads select the latest durable boundary without flushing accepted writes.
+// Issued cuts, pages and watches retain their selection; missing cuts and gaps refuse.
+// Mutation request identities replay the original receipt for the same normalized input.
+
+// === Services === //
+
+// Owns the RecordSchemas resource on the host; callers are checked before handler admission.
+service RecordSchemas {
+  // Read the RecordSchemas resource; admission and policy are owned by the executor.
+  rpc Get(.dokime.host.v1.RecordSchemasGetRequest) returns (.dokime.host.v1.RecordSchemasGetResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+  // List the RecordSchemas resource; admission and policy are owned by the executor.
+  rpc List(.dokime.host.v1.RecordSchemasListRequest) returns (.dokime.host.v1.RecordSchemasListResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+}
+
+// === Requests and Responses === //
+
+// RecordSchemasGetRequest for RecordSchemas.Get.
+message RecordSchemasGetRequest {
+  string name = 1;
+  string parent = 2;
+  optional .harmos.model.v1.ReadCut at = 90;
+}
+
+// RecordSchemasGetResponse for RecordSchemas.Get.
+message RecordSchemasGetResponse {
+  .dokime.host.v1.RecordSchema value = 1;
+  .harmos.model.v1.ReadCut resolved_at = 90;
+}
+
+// RecordSchemasListRequest for RecordSchemas.List.
+message RecordSchemasListRequest {
+  string parent = 1;
+  optional .harmos.model.v1.ReadCut at = 90;
+}
+
+// RecordSchemasListResponse for RecordSchemas.List.
+message RecordSchemasListResponse {
+  repeated .dokime.host.v1.RecordSchema values = 1;
+  .harmos.model.v1.ReadCut resolved_at = 90;
+}
+
+// === Resources === //
+
+// Field value owned by this resource.
+message Field {
+  string id = 1;
+  .dokime.host.v1.FieldType value_type = 2;
+  bool nullable = 3;
+  optional string unit = 4;
+}
+
+// SchemaField value shared by record fields and stream columns, derived from the declared message descriptor.
+message SchemaField {
+  .dokime.model.v1.Metadata metadata = 1;
+  .dokime.model.v1.ValueType value_type = 2;
+  bool required = 3;
+  bool nullable = 4;
+  // The declared unit; empty when the plugin declared none.
+  string unit = 5;
+}
+
+// RecordSchema value owned by this resource.
+message RecordSchema {
+  string record_type = 1;
+  uint32 schema_version = 2;
+  .dokime.model.v1.Metadata metadata = 3;
+  repeated .dokime.host.v1.SchemaField fields = 7;
+  string message_name = 11;
+}
+
+// Schema value owned by this resource.
+message Schema {
+  string identity = 1;
+  repeated uint32 versions = 2;
+  repeated .dokime.host.v1.Field fields = 3;
+}
+
+// TelemetrySchema value owned by this resource.
+message TelemetrySchema {
+  string stream = 1;
+  uint32 schema_version = 2;
+  .dokime.model.v1.Metadata metadata = 4;
+  repeated .dokime.host.v1.SchemaField columns = 7;
+  string message_name = 13;
+}
+
+// AbsoluteTimeFormat value owned by this resource.
+message AbsoluteTimeFormat {
+  string pattern = 1;
+}
+
+// ElapsedFormat value owned by this resource.
+message ElapsedFormat {
+  .dokime.host.v1.ElapsedUnit unit = 1;
+}
+
+// EngineeringFormat value owned by this resource.
+message EngineeringFormat {
+  uint32 significant_digits = 1;
+}
+
+// FixedFormat value owned by this resource.
+message FixedFormat {
+  uint32 decimals = 1;
+}
+
+// MeasurementUnit value owned by this resource.
+message MeasurementUnit {
+  .dokime.model.v1.Metadata metadata = 1;
+  .dokime.host.v1.UnitFamily family = 2;
+  string symbol = 3;
+}
+
+// NormalFormat value owned by this resource.
+message NormalFormat {
+  optional uint32 max_fraction_digits = 1;
+}
+
+// ScientificFormat value owned by this resource.
+message ScientificFormat {
+  uint32 significant_digits = 1;
+}
+
+// SiPrefixFormat value owned by this resource.
+message SiPrefixFormat {
+  uint32 significant_digits = 1;
+}
+
+// ValueFormat value owned by this resource.
+message ValueFormat {
+  .dokime.host.v1.ValueFormatKind kind = 1;
+}
+
+// ValueFormatKind value owned by this resource.
+message ValueFormatKind {
+  oneof kind {
+    .dokime.host.v1.NormalFormat normal = 1;
+    .dokime.host.v1.FixedFormat fixed = 2;
+    .dokime.host.v1.ScientificFormat scientific = 3;
+    .dokime.host.v1.EngineeringFormat engineering = 4;
+    .dokime.host.v1.SiPrefixFormat si_prefix = 5;
+    .dokime.host.v1.AbsoluteTimeFormat absolute_time = 6;
+    .dokime.host.v1.ElapsedFormat elapsed_since_run = 7;
+    .dokime.host.v1.ElapsedFormat elapsed_since_cycle = 8;
+  }
+}
+
+// === Enums === //
+
+// FieldType choices.
+enum FieldType {
+  FIELD_TYPE_UNSPECIFIED = 0;
+  FIELD_TYPE_BOOLEAN = 1;
+  FIELD_TYPE_INTEGER = 2;
+  FIELD_TYPE_INT64 = 3;
+  FIELD_TYPE_UINT64 = 4;
+  FIELD_TYPE_FLOAT64 = 5;
+  FIELD_TYPE_TEXT = 6;
+  FIELD_TYPE_DATETIME = 7;
+  FIELD_TYPE_SEVERITY = 8;
+  FIELD_TYPE_OBJECT = 9;
+  FIELD_TYPE_ARRAY = 10;
+}
+
+// ElapsedUnit choices.
+enum ElapsedUnit {
+  ELAPSED_UNIT_UNSPECIFIED = 0;
+  ELAPSED_UNIT_SECONDS = 1;
+  ELAPSED_UNIT_MILLISECONDS = 2;
+  ELAPSED_UNIT_MINUTES = 3;
+}
+
+// UnitFamily choices.
+enum UnitFamily {
+  UNIT_FAMILY_UNSPECIFIED = 0;
+  UNIT_FAMILY_COUNT = 1;
+  UNIT_FAMILY_DISTANCE = 2;
+  UNIT_FAMILY_DURATION = 3;
+  UNIT_FAMILY_FREQUENCY = 4;
+  UNIT_FAMILY_POWER = 5;
+  UNIT_FAMILY_TEMPERATURE = 6;
+  UNIT_FAMILY_VOLTAGE = 7;
+  UNIT_FAMILY_RATIO = 8;
+  UNIT_FAMILY_CUSTOM = 9;
+}

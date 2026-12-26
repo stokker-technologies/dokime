@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Files Contracts
+
+syntax = "proto3";
+
+package dokime.model.v1;
+
+// === Imports === //
+
+// === Options === //
+
+option csharp_namespace = "Dokime";
+
+// === Services === //
+
+// === Requests and Responses === //
+
+// === Resources === //
+
+// The Plugin Operation for dokime.plugin.v1.Files.Read
+message FilesContribution {
+  string read = 1;
+}
+
+// CapturedArtifact value owned by this resource.
+message CapturedArtifact {
+  string artifact = 1;
+  uint64 size_bytes = 2;
+}
+
+// CaptureGap value owned by this resource.
+message CaptureGap {
+  string path = 1;
+  uint64 offset = 2;
+  .dokime.model.v1.CaptureGapReason reason = 3;
+}
+
+// === Enums === //
+
+// CaptureGapReason choices.
+enum CaptureGapReason {
+  CAPTURE_GAP_REASON_UNSPECIFIED = 0;
+  CAPTURE_GAP_REASON_TRUNCATED = 1;
+  CAPTURE_GAP_REASON_REPLACED = 2;
+  CAPTURE_GAP_REASON_VANISHED = 3;
+  CAPTURE_GAP_REASON_INTERRUPTED = 5;
+  reserved 4;
+  reserved "CAPTURE_GAP_REASON_RESUME_UNSUPPORTED";
+}

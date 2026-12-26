@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Captures Contracts
+
+syntax = "proto3";
+
+package dokime.host.v1.files;
+
+// === Imports === //
+
+import "dokime/model/v1/files.proto";
+import "harmos/model/v1/callers.proto";
+import "harmos/model/v1/source.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Clients.FilesResources";
+
+// Reads select the latest durable boundary without flushing accepted writes.
+// Issued cuts, pages and watches retain their selection; missing cuts and gaps refuse.
+// Mutation request identities replay the original receipt for the same normalized input.
+
+// === Services === //
+
+// Owns the Captures resource on the host; every capture belongs to the calling plugin's open execution.
+service Captures {
+  // Copy the selected source files once, as they are now, into complete execution artifacts.
+  rpc Copy(.dokime.host.v1.files.CapturesCopyRequest) returns (.dokime.host.v1.files.CapturesCopyResponse) {
+    option (harmos.model.v1.callers) = PLUGINS;
+  }
+  // Append each selected source file live into one growing execution artifact until the capture stops.
+  rpc Stream(.dokime.host.v1.files.CapturesStreamRequest) returns (.dokime.host.v1.files.CapturesStreamResponse) {
+    option (harmos.model.v1.callers) = PLUGINS;
+  }
+  // Copy every new or changed source file whole into its one complete execution artifact, keeping only its latest version, until the capture stops.
+  rpc Mirror(.dokime.host.v1.files.CapturesMirrorRequest) returns (.dokime.host.v1.files.CapturesMirrorResponse) {
+    option (harmos.model.v1.callers) = PLUGINS;
+  }
+  // Stop a stream or mirror; the execution's end stops every capture still running.
+  rpc Stop(.dokime.host.v1.files.CapturesStopRequest) returns (.dokime.host.v1.files.CapturesStopResponse) {
+    option (harmos.model.v1.callers) = PLUGINS;
+  }
+}
+
+// === Requests and Responses === //
+
+// CapturesCopyRequest for Captures.Copy.
+message CapturesCopyRequest {
+  .harmos.model.v1.Source source = 1;
+  string output = 2;
+}
+
+// CapturesCopyResponse for Captures.Copy.
+message CapturesCopyResponse {
+  repeated .dokime.model.v1.CapturedArtifact artifacts = 1;
+  repeated .dokime.model.v1.CaptureGap gaps = 2;
+}
+
+// CapturesStreamRequest for Captures.Stream.
+message CapturesStreamRequest {
+  .harmos.model.v1.Source source = 1;
+  string output = 2;
+  uint32 interval_ms = 3;
+}
+
+// CapturesStreamResponse for Captures.Stream.
+message CapturesStreamResponse {
+  uint64 capture_id = 1;
+}
+
+// CapturesMirrorRequest for Captures.Mirror.
+message CapturesMirrorRequest {
+  .harmos.model.v1.Source source = 1;
+  string output = 2;
+  uint32 interval_ms = 3;
+}
+
+// CapturesMirrorResponse for Captures.Mirror.
+message CapturesMirrorResponse {
+  uint64 capture_id = 1;
+}
+
+// CapturesStopRequest for Captures.Stop.
+message CapturesStopRequest {
+  uint64 capture_id = 1;
+}
+
+// CapturesStopResponse for Captures.Stop.
+message CapturesStopResponse {
+  repeated .dokime.model.v1.CapturedArtifact artifacts = 1;
+  repeated .dokime.model.v1.CaptureGap gaps = 2;
+}
+
+// === Resources === //
+
+// === Enums === //

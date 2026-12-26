@@ -1,0 +1,184 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Workspace === #
+
+[workspace]
+
+# === Workspace Package === #
+
+# === Workspace Dependencies === #
+
+# === Package === #
+
+[package]
+name = "dokime-rust-stories"
+description = "External-consumer compilation and focused Rust SDK journeys."
+version = "0.0.0"
+edition = "2024"
+autotests = false
+publish = false
+
+# === Package Targets === #
+
+[[bin]]
+name = "dokime-rust-thermal"
+path = "../../examples/thermal.rs"
+
+[[bin]]
+name = "dokime-rust-execution"
+path = "../../examples/execution.rs"
+
+[[bin]]
+name = "dokime-rust-boundary"
+path = "../fixtures/boundary.rs"
+
+[[bin]]
+name = "dokime-rust-resources"
+path = "../fixtures/resources.rs"
+
+[[bin]]
+name = "dokime-rust-secrets"
+path = "../fixtures/secrets.rs"
+
+[[bin]]
+name = "dokime-rust-capture"
+path = "../fixtures/capture.rs"
+
+[[bin]]
+name = "dokime-rust-history"
+path = "../fixtures/history.rs"
+
+[[bin]]
+name = "dokime-sdk-consumer"
+path = "src/main.rs"
+
+[[bin]]
+name = "dokime-rust-plugin"
+path = "../fixtures/plugin.rs"
+
+# === Features === #
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+dokime = { path = "../.." }
+
+# Git
+
+# Error Handling
+
+# Logging
+
+# Utilities
+
+# Serialization
+prost-types = { version = "0.14.4" }
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+tokio = { version = "1.50.0", features = ["macros", "sync", "rt-multi-thread", "net", "time"] }
+
+# Networking
+tonic = { version = "0.14.8", features = ["transport"] }
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Local
+dokime-protocol = { path = "../../../../crates/dokime-protocol" }
+dokime-runtime = { path = "../../../../crates/dokime-runtime" }
+
+# Library
+harmos-protocol = { version = "0.1.45" }
+harmos-runtime = { version = "0.1.45", default-features = false, features = ["grpc"] }
+
+# Error Handling
+
+# Logging
+
+# Utilities
+
+# Serialization
+prost = { version = "0.14.4" }
+prost-reflect = { version = "0.16.5" }
+tonic-prost = { version = "0.14.8" }
+
+# Configuration
+
+# Filesystem
+
+# Parsing
+
+# Concurrency
+
+# Async
+futures-util = { version = "0.3.34" }
+tokio = { version = "1.50.0", features = ["io-util", "macros", "net", "process", "rt", "sync", "test-util"] }
+tokio-stream = { version = "0.1.19", features = ["net"] }
+
+# Networking
+tonic = { version = "0.14.8", features = ["codegen", "router", "transport"] }
+
+# Storage
+
+# UI
+
+# Testing
+
+# === Target Dependencies === #
+
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+# === Test Targets === #
+
+[[test]]
+name = "capture"
+path = "src/capture.rs"
+
+[[test]]
+name = "integration"
+path = "../integration/main.rs"
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+# === Profiles === #
+
+# Keep Development Plugin Binaries Within the Bundle File Bound While Retaining Story Source Locations.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# === Patches === #
+
+# === Other === #

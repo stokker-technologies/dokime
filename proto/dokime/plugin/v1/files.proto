@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Files Contracts
+
+syntax = "proto3";
+
+package dokime.plugin.v1;
+
+// === Imports === //
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Plugins";
+
+// === Services === //
+
+// Host-Only Access to Declared File Defaults
+service Files {
+  // Read a bounded byte range of a declared default file by its SHA-256.
+  rpc Read(.dokime.plugin.v1.FilesReadRequest) returns (.dokime.plugin.v1.FilesReadResponse) {}
+}
+
+// === Requests and Responses === //
+
+// FilesReadRequest for Files.Read.
+message FilesReadRequest {
+  bytes sha256 = 1;
+  uint64 offset = 2;
+  uint64 max_bytes = 3;
+}
+
+// FilesReadResponse for Files.Read.
+message FilesReadResponse {
+  bytes data = 1;
+}
+
+// === Resources === //
+
+// === Enums === //

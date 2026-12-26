@@ -1,0 +1,44 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Package === #
+
+[package]
+name = "plugin-fabric-standin"
+description = "A local stand-in for OneLake and Microsoft sign-in, for trying the Microsoft Fabric plugin without a Fabric workspace."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+version = { workspace = true }
+
+# === Package Targets === #
+
+[[bin]]
+name = "fabric-standin"
+path = "src/main.rs"
+test = false
+
+# === Dependencies === #
+
+[dependencies]
+# Utilities
+base64 = { workspace = true }
+sha2 = { workspace = true }
+
+# Serialization
+serde_json = { workspace = true }
+
+# Async
+tokio = { workspace = true }
+
+# === Lints === #
+
+[lints]
+workspace = true

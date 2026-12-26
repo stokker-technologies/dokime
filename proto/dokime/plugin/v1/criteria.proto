@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Criteria Contracts
+
+syntax = "proto3";
+
+package dokime.plugin.v1;
+
+// === Imports === //
+
+import "dokime/model/v1/execution.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Plugins";
+
+// === Services === //
+
+// Host-only plugin operations with independent Protected lifecycle bindings.
+// Application clients never receive these methods in their resource tree.
+service Criteria {
+  // Evaluate the Criteria resource; admission and policy are owned by the executor.
+  rpc Evaluate(.dokime.plugin.v1.CriteriaEvaluateRequest) returns (.dokime.plugin.v1.CriteriaEvaluateResponse) {}
+}
+
+// === Requests and Responses === //
+
+// CriteriaEvaluateRequest for Criteria.Evaluate.
+message CriteriaEvaluateRequest {
+  string execution = 1;
+
+  string criterion = 2;
+  .dokime.model.v1.TestCase test_case = 3;
+  .dokime.model.v1.Origin origin = 4;
+}
+
+// CriteriaEvaluateResponse for Criteria.Evaluate.
+message CriteriaEvaluateResponse {
+  oneof answer {
+    bool passed = 1;
+    // The host judges each one; the criterion passes when they all do.
+    .dokime.model.v1.CriterionChecks checks = 2;
+  }
+}
+
+// === Resources === //
+
+// === Enums === //

@@ -1,0 +1,34 @@
+name: Mirror
+run-name: Mirror / Synchronization
+'on':
+  push:
+    branches:
+    - dev
+    - main
+  workflow_dispatch: null
+permissions:
+  contents: read
+concurrency:
+  group: gitlab-mirror
+  cancel-in-progress: false
+jobs:
+  ci_mirror:
+    name: Release / Repository / Mirror
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - run: mise run ci -- mirror
+      env:
+        GITLAB_MIRROR_SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
+        GITLAB_MIRROR_KNOWN_HOSTS: ${{ vars.GITLAB_MIRROR_KNOWN_HOSTS }}
+env:
+  CARGO_INCREMENTAL: '0'
+  MISE_LOCKED: '1'
+  MISE_ENABLE_TOOLS: python,uv

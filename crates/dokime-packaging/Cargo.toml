@@ -1,0 +1,129 @@
+# === Package === #
+
+[package]
+name = "dokime-packaging"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Verified executable plugin bundle inspection"
+publish = false
+version = { workspace = true }
+
+# === Package Targets === #
+
+# === Features === #
+
+[features]
+default = []
+icons = ["image/ico"]
+installer = [
+  "dep:flate2",
+  "dep:handlebars",
+  "image/bmp",
+  "icons",
+  "dep:rustls",
+  "dep:tar",
+  "dep:tauri-bundler",
+  "dep:tauri-utils",
+  "dep:tempfile",
+  "dep:thiserror",
+  "dep:time",
+  "dep:windows-sys",
+  "dep:zip",
+]
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+
+# Git
+harmos-domain = { workspace = true }
+harmos-packaging = { workspace = true }
+harmos-runtime = { workspace = true }
+
+# Error Handling
+thiserror = { workspace = true, optional = true }
+
+# Logging
+
+# Utilities
+handlebars = { workspace = true, optional = true }
+semver = { workspace = true }
+sha2 = { workspace = true }
+spdx = { workspace = true }
+time = { workspace = true, optional = true }
+
+# Serialization
+base64 = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+zip = { workspace = true, optional = true }
+
+# Configuration
+
+# Filesystem
+flate2 = { workspace = true, optional = true }
+ignore = { workspace = true }
+tar = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+
+# Parsing
+roxmltree = { workspace = true }
+
+# Concurrency
+
+# Async
+
+# Networking
+reqwest = { workspace = true }
+rustls = { workspace = true, optional = true, features = ["aws_lc_rs"] }
+
+# Storage
+
+# UI
+image = { workspace = true, features = ["png"] }
+tauri-bundler = { workspace = true, optional = true }
+tauri-utils = { workspace = true, optional = true }
+
+# Testing
+
+# === Build Dependencies === #
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+# Utilities
+sha2 = { workspace = true }
+
+# Filesystem
+tar = { workspace = true }
+tempfile = { workspace = true }
+
+# === Target Dependencies === #
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Utilities
+windows-sys = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+
+# === Test Targets === #
+
+# === Bench Targets === #
+
+# === Example Targets === #
+
+# === Workspace Lints === #
+
+# === Lints === #
+
+[lints]
+workspace = true
+
+# === Profiles === #
+
+# === Patches === #
+
+# === Other === #

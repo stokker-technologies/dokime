@@ -1,0 +1,168 @@
+name: Validation / Test
+'on':
+  workflow_call:
+    inputs:
+      channel:
+        description: ci, stable or nightly
+        type: string
+        required: true
+      profile:
+        description: Build Profile
+        type: string
+        default: dev
+      platform:
+        description: Platform
+        type: string
+        required: true
+      runner:
+        description: Runner
+        type: string
+        required: true
+      work:
+        description: Work
+        type: string
+        required: true
+      command:
+        description: Command
+        type: string
+        required: true
+      bootstrap:
+        description: Bootstrap
+        type: string
+        required: true
+      archives:
+        description: Archives
+        type: string
+        required: true
+      minutes:
+        description: Job Timeout In Minutes
+        type: number
+        required: true
+      suite:
+        description: Unique Suite Identifier
+        type: string
+        required: true
+      cpp-plugin:
+        description: Run Against the C++ Test Plugin This Run's SDK Check Built
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  PROFILE: ${{ inputs.profile }}
+  MISE_LOCKED: '1'
+  MISE_EXPERIMENTAL: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+jobs:
+  test:
+    name: ${{ inputs.work }} (${{ inputs.platform }})
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.minutes }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
+        bootstrap: ${{ inputs.bootstrap }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-product-python-${{ env.PROFILE }}-any
+        path: target/ci
+      if: contains(fromJSON(inputs.archives), 'target/ci/build-product-python-{profile}-any.tar.zst')
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-cli-${{ env.PROFILE }}-${{ inputs.platform }}
+        path: target/ci
+      if: contains(fromJSON(inputs.archives), 'target/ci/build-cli-{profile}-{platform}.tar.zst')
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-tests-${{ env.PROFILE }}-${{ inputs.platform }}
+        path: target/ci
+      if: contains(fromJSON(inputs.archives), 'target/ci/build-tests-{profile}-{platform}.tar.zst')
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      if: contains(inputs.archives, 'build-bench-')
+      with:
+        name: build-bench-${{ inputs.platform }}
+        path: target/ci
+    # Without the Plugin Only Its Own Tests Fail, and They Name What Is Missing.
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      if: inputs.cpp-plugin
+      continue-on-error: true
+      with:
+        name: test-plugin-cpp-${{ env.PROFILE }}-${{ inputs.platform }}
+        path: target/ci/cpp-plugin
+    - name: Select the C++ Test Plugin
+      if: inputs.cpp-plugin
+      shell: bash
+      env:
+        PLUGIN: target/ci/cpp-plugin/dokime-system-suite${{ inputs.platform == 'windows' && '.exe' || '' }}
+      run: |
+        # Artifacts Drop the Executable Bit.
+        if [ -f "$PLUGIN" ]; then chmod +x "$PLUGIN"; fi
+        echo "DOKIME_CPP_THERMAL_PLUGIN=$GITHUB_WORKSPACE/$PLUGIN" >> "$GITHUB_ENV"
+    - id: cpp-cache
+      if: contains(inputs.command, '--language cpp')
+      uses: ./.github/actions/cpp-cache
+    - run: mise run ${{ inputs.command }} --profile ${{ env.PROFILE }}
+    # A Cold Dependency Build Resumes From Its Archives Even When This Job Fails or Times Out.
+    - uses: ./.github/actions/cpp-cache
+      if: always() && contains(inputs.command, '--language cpp')
+      with:
+        operation: save
+        restored-key: ${{ steps.cpp-cache.outputs.restored-key }}
+    - name: Save Benchmark Baselines
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.bench_baselines-path != ''
+      with:
+        path: ${{ steps.setup.outputs.bench_baselines-path }}
+        key: ${{ steps.setup.outputs.bench_baselines-cache-primary-key }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: results-test-${{ inputs.suite }}-${{ env.PROFILE }}-${{ inputs.platform }}
+        path: 'target/tests/
+
+          target/traces/
+
+          target/test-reports/
+
+          target/benchmarks/
+
+          target/coverage/'
+        if-no-files-found: ignore
+        retention-days: 7
+        include-hidden-files: true
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
+        != 'true' && steps.setup.outputs.cargo_downloads-path != ''
+      with:
+        path: ${{ steps.setup.outputs.cargo_downloads-path }}
+        key: ${{ steps.setup.outputs.cargo_downloads-cache-primary-key }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.mise-cache-hit != 'true' &&
+        steps.setup.outputs.mise-path != ''
+      with:
+        path: ${{ steps.setup.outputs.mise-path }}
+        key: ${{ steps.setup.outputs.mise-cache-primary-key }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit != 'true' &&
+        steps.setup.outputs.uv-path != ''
+      with:
+        path: ${{ steps.setup.outputs.uv-path }}
+        key: ${{ steps.setup.outputs.uv-cache-primary-key }}
+    env:
+      CI_BENCH: ${{ startsWith(inputs.command, 'bench ') && 'true' || 'false' }}
+      CI_BENCH_LAYER: ${{ inputs.suite }}
+      CI_TRANSPORT: 'true'
+      MISE_ENABLE_TOOLS: aqua:anchore/syft,aqua:koalaman/shellcheck,aqua:nextest-rs/nextest/cargo-nextest,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,go:github.com/rhysd/actionlint/cmd/actionlint,powershell,protoc,python,rust,uv,cmake,ninja,dotnet
+      CI_PROFILE: ${{ inputs.profile }}
+      CI_PLATFORM: ${{ inputs.platform }}
+      CI_INPUT_ARCHIVES: ${{ inputs.archives }}

@@ -1,0 +1,48 @@
+# ***
+#
+# Starter Project
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Tools === #
+
+[tools]
+uv = "latest"
+
+[tools."github:stokker-technologies/dokime"]
+version = "latest"
+matching = "dokime-cli"
+
+# === Prepare === #
+
+[tasks.build]
+description = "Install the Project and Its Tools"
+run = "uv sync"
+
+# === Check === #
+
+[tasks.check]
+description = "Lint, Check Formatting, Check Types and Check the Plugin's Declarations"
+run = ["uv run ruff check", "uv run ruff format --check", "uv run ty check", "dokime plugin check ."]
+
+[tasks.format]
+description = "Format and Apply Safe Lint Fixes"
+run = ["uv run ruff check --fix", "uv run ruff format"]
+
+# === Run === #
+
+[tasks.dev]
+description = "Run the Plugin in a Temporary Dokime"
+run = "dokime plugin dev ."
+
+[tasks.run]
+description = "Drive the Plugin Through a Running Dokime"
+run = "uv run python -m starter_project"
+
+# === Test === #
+
+[tasks.test]
+description = "Check the Plugin Description and Run Its Suite in a Throwaway Dokime"
+run = "uv run python -m unittest"

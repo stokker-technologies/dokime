@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Backend Contracts
+
+syntax = "proto3";
+
+package dokime.host.v1;
+
+// === Imports === //
+
+import "harmos/model/v1/callers.proto";
+import "harmos/model/v1/position.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Clients";
+
+// Reads select the latest durable boundary without flushing accepted writes.
+// Issued cuts, pages and watches retain their selection; missing cuts and gaps refuse.
+// Mutation request identities replay the original receipt for the same normalized input.
+
+// === Services === //
+
+// Owns the Backend resource on the host; callers are checked before handler admission.
+service Backend {
+  // Read the appearance of the Backend resource; admission and policy are owned by the executor.
+  rpc Appearance(.dokime.host.v1.BackendAppearanceRequest) returns (.dokime.host.v1.BackendAppearanceResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+  // Read the execution environment of the Backend resource; admission and policy are owned by the executor.
+  rpc Environment(.dokime.host.v1.BackendEnvironmentRequest) returns (.dokime.host.v1.BackendEnvironmentResponse) {
+    option (harmos.model.v1.callers) = PLUGINS;
+  }
+}
+
+// === Requests and Responses === //
+
+// BackendAppearanceRequest for Backend.Appearance.
+message BackendAppearanceRequest {
+  optional .harmos.model.v1.ReadCut at = 1;
+}
+
+// BackendAppearanceResponse for Backend.Appearance.
+message BackendAppearanceResponse {
+  .dokime.host.v1.AppearanceSnapshot appearance = 1;
+  .harmos.model.v1.ReadCut resolved_at = 2;
+}
+
+// BackendEnvironmentRequest for Backend.Environment.
+message BackendEnvironmentRequest {
+  optional .harmos.model.v1.Position at = 1;
+}
+
+// BackendEnvironmentResponse for Backend.Environment.
+message BackendEnvironmentResponse {
+  uint32 backend_pid = 1;
+  bool in_step = 2;
+  .harmos.model.v1.Position resolved_at = 3;
+}
+
+// === Resources === //
+
+// AppearanceSnapshot value owned by this resource.
+message AppearanceSnapshot {
+  string app_name = 1;
+  .dokime.host.v1.OrganizationIdentity organization = 2;
+  optional string title_template = 3;
+  repeated .dokime.host.v1.AppearanceLogo logos = 4;
+  // The pack's theme stylesheet with fonts and images inlined; absent when the pack has no theme.
+  optional string stylesheet = 11;
+  reserved 5 to 10;
+  reserved "themes", "active_theme", "theme_family_locked", "mode_policy", "mode_locked", "source_plugin_id";
+}
+
+// OrganizationIdentity value owned by this resource.
+message OrganizationIdentity {
+  string name = 1;
+  optional string unit = 2;
+  optional string website = 3;
+}
+
+// AppearanceLogo value owned by this resource; its data: URI carries the content type and bytes.
+message AppearanceLogo {
+  .dokime.host.v1.LogoVariant variant = 1;
+  reserved 2, 3;
+  reserved "asset", "alt";
+  string data_uri = 4;
+}
+
+// === Enums === //
+
+// LogoVariant choices.
+enum LogoVariant {
+  LOGO_VARIANT_UNSPECIFIED = 0;
+  LOGO_VARIANT_TRANSPARENT_ON_LIGHT = 1;
+  LOGO_VARIANT_TRANSPARENT_ON_DARK = 2;
+  LOGO_VARIANT_CONTAINED_ON_LIGHT = 3;
+  LOGO_VARIANT_CONTAINED_ON_DARK = 4;
+}

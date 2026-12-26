@@ -1,0 +1,495 @@
+name: Nightly
+run-name: Nightly / Validation
+'on':
+  schedule:
+  - cron: 0 */4 * * *
+  workflow_dispatch: {}
+permissions:
+  contents: read
+env:
+  PROFILE: release
+  MISE_LOCKED: '1'
+  MISE_EXPERIMENTAL: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+jobs:
+  plan:
+    name: Check / Nightly / Plan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+        prepare-arguments: --tools-only
+    - id: impact
+      run: mise run ci:impact -- --event nightly --base "$NIGHTLY_BASE"
+      env:
+        NIGHTLY_BASE: ${{ needs.freshness.outputs.base }}
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+    needs:
+    - freshness
+    outputs:
+      product: ${{ steps.impact.outputs.product }}
+      build_docs: ${{ steps.impact.outputs.build_docs }}
+      check_matrix: ${{ steps.impact.outputs.check_matrix }}
+      test_matrix: ${{ steps.impact.outputs.test_matrix }}
+    if: needs.freshness.outputs.build == 'true'
+  freshness:
+    name: Check / Nightly / Freshness
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+        prepare-arguments: --tools-only
+      id: setup
+    - id: freshness
+      run: mise run ci -- nightly-freshness
+      env:
+        GH_TOKEN: ${{ github.token }}
+    env:
+      CI_TRANSPORT: 'true'
+      MISE_ENABLE_TOOLS: python,uv
+    outputs:
+      base: ${{ steps.freshness.outputs.base }}
+      build: ${{ steps.freshness.outputs.build }}
+    # The Schedule Fires On dev, Which Dispatches Nightly Onto An Open release/v* Review Branch.
+    if: github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/release/v')
+  check:
+    if: needs.plan.outputs.product == 'true'
+    name: Check
+    uses: ./.github/workflows/validate-check.yml
+    with:
+      channel: nightly
+      profile: release
+      matrix: ${{ needs.plan.outputs.check_matrix }}
+    needs:
+    - plan
+  build_product:
+    if: needs.plan.outputs.product == 'true'
+    name: Build
+    uses: ./.github/workflows/validate-build-product.yml
+    with:
+      channel: nightly
+      profile: release
+    needs:
+    - plan
+  build_tests:
+    if: needs.plan.outputs.product == 'true'
+    name: Build
+    uses: ./.github/workflows/validate-build-tests.yml
+    with:
+      channel: nightly
+      profile: release
+    needs:
+    - plan
+  build_bench:
+    if: needs.plan.outputs.product == 'true'
+    name: Build
+    uses: ./.github/workflows/validate-build-tests.yml
+    needs:
+    - plan
+    with:
+      channel: nightly
+      profile: release
+      bench: true
+  bench_plugins:
+    # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
+    name: ${{ matrix.platform && 'Bench' }}
+    uses: ./.github/workflows/validate-test.yml
+    needs:
+    - build_bench
+    - build_python
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [unix, windows]
+        language:
+        - {name: Rust, id: rust}
+        - {name: Python, id: python}
+        include:
+        - platform: unix
+          runner: ubuntu-26.04
+        - platform: windows
+          runner: windows-2025-vs2026
+    with:
+      channel: nightly
+      profile: release
+      platform: ${{ matrix.platform }}
+      runner: ${{ matrix.runner }}
+      bootstrap: '[]'
+      work: Plugins / ${{ matrix.language.name }}
+      command: bench -- --tier system --binary plugins --select ${{ matrix.language.id }}
+      archives: '["target/ci/build-bench-{platform}.tar.zst","target/ci/build-product-python-{profile}-any.tar.zst"]'
+      minutes: 120
+      suite: plugins-bench-${{ matrix.language.id }}
+  bench_storage:
+    # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
+    name: ${{ matrix.platform && 'Bench' }}
+    uses: ./.github/workflows/validate-test.yml
+    needs:
+    - build_bench
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [unix, windows]
+        include:
+        - platform: unix
+          runner: ubuntu-26.04
+        - platform: windows
+          runner: windows-2025-vs2026
+    with:
+      channel: nightly
+      profile: release
+      platform: ${{ matrix.platform }}
+      runner: ${{ matrix.runner }}
+      bootstrap: '[]'
+      work: Storage
+      # The Shared Harmos Workloads, Published Beside the Harmos Reference Adapter's Rows.
+      command: bench -- --tier system --binary storage --select "workload append"
+      archives: '["target/ci/build-bench-{platform}.tar.zst"]'
+      minutes: 120
+      suite: storage-bench
+  bench_micro:
+    name: Bench
+    uses: ./.github/workflows/validate-bench-micro.yml
+    needs:
+    - freshness
+    if: needs.freshness.outputs.build == 'true'
+  build_python:
+    if: needs.plan.outputs.product == 'true'
+    name: Build
+    uses: ./.github/workflows/validate-build-python.yml
+    with:
+      channel: nightly
+      profile: release
+    needs:
+    - plan
+  build_docs:
+    if: needs.plan.outputs.build_docs == 'true'
+    name: Build
+    uses: ./.github/workflows/validate-build-docs.yml
+    with:
+      channel: nightly
+      profile: release
+    needs:
+    - plan
+  docs_image:
+    name: Publish / Docs Image
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    needs:
+    - plan
+    - build_docs
+    - report
+    if: always() && needs.plan.outputs.build_docs == 'true' && needs.build_docs.result == 'success'
+    permissions:
+      contents: read
+      packages: write
+    env:
+      MISE_ENABLE_TOOLS: python,uv
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ghcr.io/stokker-technologies/dokime-docs:nightly
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+        prepare-arguments: --tools-only
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-docs-release-any
+        path: target/docs
+    - name: Assemble Current Entry and Published Release Lines
+      run: mise run docs:image
+    - name: Authenticate to the Registry
+      run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+    - name: Build and Publish the Documentation Image
+      run: |
+        docker build --file sites/docs/Dockerfile --build-arg "REVISION=$GITHUB_SHA" --tag "$IMAGE" target/docs/image
+        docker push "$IMAGE"
+  check_generated:
+    name: Check
+    uses: ./.github/workflows/validate-check-generated.yml
+    with:
+      channel: nightly
+      profile: release
+    needs:
+    - build_python
+  test:
+    if: needs.plan.outputs.product == 'true'
+    # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
+    name: ${{ matrix.platform && 'Test' }}
+    uses: ./.github/workflows/validate-test.yml
+    with:
+      channel: nightly
+      profile: release
+      platform: ${{ matrix.platform }}
+      runner: ${{ matrix.runner }}
+      work: ${{ matrix.work }}
+      command: ${{ matrix.command }}
+      bootstrap: ${{ matrix.bootstrap }}
+      archives: ${{ matrix.archives }}
+      minutes: ${{ matrix.minutes }}
+      suite: ${{ format('{0}', strategy.job-index) }}
+    needs:
+    - plan
+    - build_product
+    - build_tests
+    - build_python
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.test_matrix) }}
+  test_host:
+    # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
+    name: ${{ matrix.platform && 'Test' }}
+    uses: ./.github/workflows/validate-test.yml
+    # The C++ SDK Check Builds the C++ Test Plugin; a Check That Fails Still Leaves the Other Host Tests to Run.
+    if: ${{ !cancelled() && needs.build_tests.result == 'success' && needs.build_python.result == 'success' }}
+    needs:
+    - check
+    - build_tests
+    - build_python
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: unix
+          runner: ubuntu-26.04
+        - platform: windows
+          runner: windows-2025-vs2026
+    with:
+      channel: nightly
+      profile: release
+      platform: ${{ matrix.platform }}
+      runner: ${{ matrix.runner }}
+      work: Host / System / Execution
+      command: test -- --artifact tests --package dokime-runtime --target system --filterset "not test(csharp_plugin)"
+      bootstrap: ${{ matrix.platform == 'unix' && '["mise run ci:prerequisites -- --gui-runtime"]' || '[]' }}
+      archives: '["target/ci/build-tests-{profile}-{platform}.tar.zst", "target/ci/build-product-python-{profile}-any.tar.zst"]'
+      minutes: 120
+      suite: execution-host
+      cpp-plugin: true
+  coverage:
+    name: Test / ${{ matrix.work }} (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
+        bootstrap: ${{ matrix.bootstrap }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-cli-${{ env.PROFILE }}-unix
+        path: target/ci
+      if: contains(format(',{0},', matrix.inputs), ',0,')
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-product-python-${{ env.PROFILE }}-any
+        path: target/ci
+      if: contains(format(',{0},', matrix.inputs), ',2,')
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-tests-${{ env.PROFILE }}-unix
+        path: target/ci
+      if: contains(format(',{0},', matrix.inputs), ',3,')
+    - run: mise run ${{ matrix.command }} --profile ${{ env.PROFILE }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: results-${{ strategy.job-index }}-${{ github.job }}-${{ env.PROFILE }}-${{ matrix.platform }}
+        path: 'target/tests/
+
+          target/traces/
+
+          target/test-reports/
+
+          target/benchmarks/
+
+          target/coverage/'
+        if-no-files-found: ignore
+        retention-days: 7
+        include-hidden-files: true
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
+        != 'true' && steps.setup.outputs.cargo_downloads-path != ''
+      with:
+        path: ${{ steps.setup.outputs.cargo_downloads-path }}
+        key: ${{ steps.setup.outputs.cargo_downloads-cache-primary-key }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.mise-cache-hit != 'true' &&
+        steps.setup.outputs.mise-path != ''
+      with:
+        path: ${{ steps.setup.outputs.mise-path }}
+        key: ${{ steps.setup.outputs.mise-cache-primary-key }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit != 'true' &&
+        steps.setup.outputs.uv-path != ''
+      with:
+        path: ${{ steps.setup.outputs.uv-path }}
+        key: ${{ steps.setup.outputs.uv-cache-primary-key }}
+    needs:
+    - build_product
+    - build_tests
+    - build_python
+    env:
+      CI_TRANSPORT: 'true'
+      MISE_ENABLE_TOOLS: aqua:bufbuild/buf,aqua:anchore/syft,aqua:koalaman/shellcheck,aqua:nextest-rs/nextest/cargo-nextest,aqua:taiki-e/cargo-llvm-cov,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:bnjbvr/cargo-machete,github:rust-secure-code/cargo-auditable,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,go,go:github.com/rhysd/actionlint/cmd/actionlint,powershell,protoc,python,rust,sccache,taplo,uv
+      CI_PROFILE: release
+      CI_PLATFORM: ${{ matrix.platform }}
+      CI_CACHE_PROFILE: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: unix
+          runner: ubuntu-26.04
+          minutes: 120
+          work: SDK / Python / Coverage
+          command: test -- --language python --coverage
+          bootstrap: '["mise run ci:prerequisites -- --gui-runtime"]'
+          inputs: 0,1,2,3
+        - platform: unix
+          runner: ubuntu-26.04
+          minutes: 120
+          work: Host / Coverage
+          command: test -- --language rust --coverage
+          bootstrap: '["mise run ci:prerequisites -- --gui-packages"]'
+          inputs: 0,1,2,3
+  package:
+    name: Package
+    uses: ./.github/workflows/validate-package.yml
+    with:
+      channel: nightly
+      profile: release
+    needs:
+    - build_product
+    - build_python
+  rehearsal:
+    # Advisory: Nightly Publication Never Needs This Job.
+    name: Release / Rehearsal
+    uses: ./.github/workflows/publish.yml
+    needs:
+    - package
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
+    secrets: inherit
+    with:
+      channel: nightly
+      profile: release
+      rehearse: true
+  preflight:
+    # Advisory: Nightly Publication Never Needs This Job.
+    name: Release / Preflight
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+        cache-backend: ''
+        cache-mode: ''
+        bootstrap: '[]'
+    - run: mise run release:preflight --
+    env:
+      MISE_ENABLE_TOOLS: git-cliff,python,rust,uv
+      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: read
+    needs:
+    - freshness
+    if: needs.freshness.outputs.build == 'true'
+  publish:
+    name: Release / Publish / GitHub
+    uses: ./.github/workflows/publish.yml
+    needs:
+    - package
+    - freshness
+    if: needs.freshness.outputs.build == 'true'
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
+    secrets: inherit
+    with:
+      channel: nightly
+  report:
+    name: Release / Report / Nightly
+    uses: ./.github/workflows/publish.yml
+    needs:
+    - freshness
+    - check
+    - build_product
+    - build_tests
+    - build_bench
+    - bench_plugins
+    - bench_storage
+    - bench_micro
+    - build_python
+    - build_docs
+    - check_generated
+    - test
+    - test_host
+    - coverage
+    - package
+    - rehearsal
+    - publish
+    - verify
+    if: always() && needs.freshness.outputs.build == 'true' && needs.publish.result == 'success'
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
+    secrets: inherit
+    with:
+      channel: nightly
+      report: true
+      results: ${{ toJSON(needs) }}
+  verify:
+    name: Release / Verify
+    uses: ./.github/workflows/verify.yml
+    needs:
+    - publish
+    permissions:
+      contents: read
+      actions: read
+    secrets: inherit
+    with:
+      channel: nightly

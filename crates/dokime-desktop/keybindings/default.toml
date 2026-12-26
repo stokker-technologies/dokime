@@ -1,0 +1,27 @@
+# Dokime default keybindings. This file is rewritten on every start, so put your own in
+# user.toml beside it: a binding there replaces the same keys here, and "" turns one off.
+#
+# Keys are written like "secondary-z": secondary is Ctrl on Windows and Linux and Cmd on macOS.
+# Values are command names. Restart Dokime after editing.
+
+[Global]
+"secondary-shift-p" = "OpenCommandPalette"
+"secondary-k" = "Search"
+"secondary-p" = "Search"
+"secondary-," = "OpenSettings"
+"secondary-q" = "Quit"
+"secondary-b" = "ToggleSidebar"
+"secondary-`" = "ToggleConsole"
+"f11" = "ToggleFocusMode"
+"secondary-=" = "IncreaseTextSize"
+"secondary-+" = "IncreaseTextSize"
+"secondary--" = "DecreaseTextSize"
+"secondary-0" = "ResetTextSize"
+"alt-left" = "GoBack"
+"alt-right" = "GoForward"
+"secondary-[" = "GoBack"
+"secondary-]" = "GoForward"
+"secondary-1" = "GoCycles"
+"secondary-2" = "GoLibrary"
+"secondary-3" = "GoNotifications"
+"secondary-/" = "ShowShortcuts"

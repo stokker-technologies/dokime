@@ -1,0 +1,21 @@
+# Project Policy
+# Native manifests own package metadata; mise owns executable recipes.
+# Defaults stay implicit. Commented sections do not declare configuration.
+
+# === === Hooks === === #
+
+[hooks]
+# Workspace repair and checks exceed one minute even with warm Cargo caches.
+step_timeout_seconds = 900
+
+# === === Conventions === === #
+
+[conventions.rust]
+generated = ["crates/dokime-protocol/src/generated/**/*.rs", "crates/dokime-protocol/src/reflection.rs", "crates/dokime-protocol/src/sources.rs", "sdk/rust/src/client/resources.rs"]
+
+[skeletons]
+# Audit Native Sources And Cargo/CI Policy Skeletons.
+include = ["**/*.rs", "**/*.py", "**/Cargo.toml", "mise.toml", ".stkr/project.toml"]
+
+[markdown]
+include = ["**/README.md", "CHANGELOG.md", "docs/CONTRIBUTING.md", "docs/SECURITY.md", "LICENSE.md", ".github/**", "docs/**/*.md"]

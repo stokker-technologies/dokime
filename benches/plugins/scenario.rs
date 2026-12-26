@@ -1,0 +1,183 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Construct and Shape the Shared SDK Scenario
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::collections::{BTreeMap, BTreeSet};
+
+// Third Party Imports
+use prost::Message;
+use prost_reflect::{DescriptorPool, Kind, MessageDescriptor};
+use prost_types::Timestamp;
+
+// Local Imports
+use dokime::{Declarations, Suites};
+
+/* === Constants === */
+
+pub const CALLS: usize = 256;
+pub const CONCURRENCY: usize = 8;
+pub const PAYLOAD: &[u8] = b"SDK Benchmark Echo";
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+#[derive(Debug, PartialEq)]
+pub struct Scenario {
+    pub channels: Vec<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Measurement {
+    pub language: String,
+    pub metric: &'static str,
+    pub unit: &'static str,
+    pub value: Option<f64>,
+    pub reason: Option<String>,
+}
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+impl Default for Scenario {
+    fn default() -> Self {
+        Self {
+            channels: (0..128).map(|index| format!("thermal.channel_{index:03}")).collect(),
+        }
+    }
+}
+
+impl Measurement {
+    pub fn new(language: &str, metric: &'static str, unit: &'static str, value: Option<f64>, reason: Option<String>) -> Self {
+        Self {
+            language: language.into(),
+            metric,
+            unit,
+            value,
+            reason,
+        }
+    }
+}
+
+/* === Public Functions === */
+
+pub fn accepted(received: Timestamp, start: Timestamp, end: Timestamp) -> bool {
+    let received = (received.seconds, received.nanos);
+    (start.seconds, start.nanos) <= received && received < (end.seconds, end.nanos)
+}
+
+pub fn percentile(values: &[f64], numerator: usize) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    let mut ordered = values.to_vec();
+    ordered.sort_by(f64::total_cmp);
+    Some(ordered[(ordered.len() * numerator).div_ceil(100).saturating_sub(1)])
+}
+
+pub fn catalog(declarations: &Declarations) -> Result<BTreeMap<String, String>, String> {
+    let types = declarations.types.clone().ok_or("Inspect Catalog: Include Row Descriptors")?;
+    let pool = DescriptorPool::from_file_descriptor_set(types).map_err(|error| error.to_string())?;
+    let mut result = BTreeMap::new();
+    for operation in &declarations.operations {
+        result.insert(
+            format!("operation/{}", operation.id),
+            format!(
+                "{}:{}:{}:{:?}",
+                schema(
+                    pool.get_message_by_name(&operation.request)
+                        .ok_or_else(|| format!("Inspect {}: Include Its Request Schema", operation.id))?,
+                    &mut Vec::new()
+                ),
+                schema(
+                    pool.get_message_by_name(&operation.response)
+                        .ok_or_else(|| format!("Inspect {}: Include Its Response Schema", operation.id))?,
+                    &mut Vec::new()
+                ),
+                operation.visibility,
+                operation.policy
+            ),
+        );
+    }
+    for stream in &declarations.streams {
+        let row = pool.get_message_by_name(&stream.row).ok_or_else(|| format!("Inspect {}: Include Its Row Schema", stream.id))?;
+        result.insert(
+            format!("stream/{}", stream.id),
+            format!("{:?}:{}:{}:{}", stream.interval, stream.interval_setting, stream.window_setting, schema(row, &mut Vec::new())),
+        );
+    }
+    for section in &declarations.sections {
+        if section.r#type.ends_with(".Suites") {
+            let suites = Suites::decode(section.payload.as_slice()).map_err(|error| error.to_string())?;
+            for suite in suites.suites {
+                for template in suite.templates {
+                    let identifier = template.metadata.as_ref().ok_or("Inspect Template: Include Its Identifier")?.identifier.clone();
+                    result.insert(
+                        format!("template/{identifier}"),
+                        format!("{:?}:{:?}", template.parameters, template.steps.iter().map(|step| &step.operation).collect::<Vec<_>>()),
+                    );
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+pub fn guard(reference: &BTreeMap<String, String>, candidate: &BTreeMap<String, String>, language: &str) -> Result<(), String> {
+    for identifier in reference.keys().chain(candidate.keys()).collect::<BTreeSet<_>>() {
+        if reference.get(identifier) != candidate.get(identifier) {
+            return Err(format!(
+                "Measure SDK: Harmonize {identifier} Between rust and {language}: rust={:?}, {language}={:?}",
+                reference.get(identifier),
+                candidate.get(identifier)
+            ));
+        }
+    }
+    Ok(())
+}
+
+/* === Private Functions === */
+
+fn schema(message: MessageDescriptor, stack: &mut Vec<String>) -> String {
+    if let Some(index) = stack.iter().position(|name| name == message.full_name()) {
+        return format!("recursive/{index}");
+    }
+    stack.push(message.full_name().into());
+    let fields = message
+        .fields()
+        .map(|field| {
+            let kind = match field.kind() {
+                Kind::Message(nested) => schema(nested, stack),
+                Kind::Enum(definition) => {
+                    format!("{:?}", definition.values().map(|value| (value.name().to_owned(), value.number())).collect::<Vec<_>>())
+                }
+                kind => format!("{kind:?}"),
+            };
+            format!("{}:{}:{:?}:{kind}", field.number(), field.name(), field.cardinality())
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    stack.pop();
+    fields
+}
+
+/* === Tests === */

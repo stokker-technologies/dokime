@@ -1,0 +1,76 @@
+/* ***
+ *
+ * dokime-rust-workspace
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Cases Get
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+
+// Third Party Imports
+
+// Local Imports
+use crate::{Result, host::Context};
+use dokime_protocol::host::CaseDetail;
+use dokime_protocol::host::CasesGetRequest;
+use dokime_protocol::host::CasesGetResponse;
+use dokime_storage::persisted::Scope;
+
+/* === Constants === */
+
+pub const ID: &str = "dokime.host.v1.Cases/Get";
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+/* === Public Functions === */
+
+pub async fn handle(context: &Context, request: CasesGetRequest) -> Result<CasesGetResponse> {
+    crate::host::complete(ID, context.settings.read_timeout, async {
+        let owner = Scope::Case(&request.name).identifier()?;
+        let (mut reply, cut) =
+            crate::host::views::read(context, owner, &format!("{ID}/{}/{}", request.parent, request.name), request.at.as_ref(), async {
+                let (case, summary) = crate::host::execution_state::planned(context, &request.parent, &request.name).await?;
+                let parameter_count = crate::host::execution_state::case(case.origin.as_ref().unwrap())?.parameters.len() as u64;
+                Ok(CasesGetResponse {
+                    value: Some(CaseDetail {
+                        summary: Some(summary),
+                        parameter_count,
+                        generation_index: case.ordinal,
+                        observed_cursor: Some(crate::host::execution_state::observed(context)),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                })
+            })
+            .await?;
+        reply.resolved_at = Some(cut);
+        Ok(reply)
+    })
+    .await
+}
+
+/* === Private Functions === */
+
+/* === Tests === */
+
+crate::native::unary!(CasesGetRequest, CasesGetResponse, context, "dokime.host.v1", "Cases", "Get");

@@ -1,0 +1,98 @@
+# Rust
+.stkr-cargo-*.lock
+.stkr-cargo-*.json
+.stkr-cargo-*.pending
+/target/
+**/*.rs.bk
+# Starters Require the Released SDK, Which a Lock Can Only Name After It Is Published
+/sdk/rust/examples/starter/Cargo.lock
+
+# Runtime outputs from dev stacks, exercises, and e2e runs
+/.run/
+.env
+
+# Python
+/.cache/
+/.venv/
+/tools/python/.venv/
+/dist/
+__pycache__/
+*.py[cod]
+*.so
+*.pyd
+*.pdb
+.pytest_cache/
+.coverage
+.ruff_cache/
+.mypy_cache/
+.pyright/
+
+# Web
+**/node_modules/
+
+/sdk/rust/tests/consumer/target/
+/examples/*/dist/
+
+# Local editor and OS noise
+.DS_Store
+Thumbs.db
+.env
+.env.local
+.env.*.local
+.mise.local.toml
+
+# Local AI and agent metadata
+.claude/settings.local.json
+.playwright-mcp/
+
+# Local validation artifacts
+/.tmp/
+/reports/
+/execution-tablet-controls.png
+/report-evidence-view.png
+/report-summary-view.png
+/report-timeline-view.png
+
+# Local git worktrees container
+.worktrees/
+
+# Ralph Wiggum loop state (session-local; must survive `git clean -fd` recovery)
+.claude/ralph-loop.local.md
+
+# Default local output root for `dokime-cli serve`
+/dokime-data/
+
+# Key material never belongs in the repository; tests generate throwaway identities.
+*.pem
+*.key
+
+# Plugin bundles are build outputs of the plugin build system, never sources.
+# They are tens of megabytes each and must never enter history; `mise run
+# check` refuses a tracked one.
+*.dokime
+
+# Private Agent Artifacts
+/.stkr/state/
+/.stkr/task/
+/.stkr/specifications/
+
+# Local Machine State
+/.stkr/generated/
+
+# Core dumps
+/core
+/core.*
+
+# Retired Private Namespace Must Never Enter History
+/.stkr/agents/
+
+# Local Machine State
+/.stkr/tests/
+/.stkr/benchmarks/
+
+# BEGIN CI
+/.cache/
+.mise/
+# END CI
+
+.astro/

@@ -1,0 +1,649 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Execution Host
+
+/* === Modules === */
+
+pub(crate) mod earlier;
+mod installation;
+pub(crate) mod plugin_folder;
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::{
+    collections::HashMap,
+    fs::{self, File, OpenOptions},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, Weak},
+};
+
+// Third Party Imports
+use harmos_operations::plugins::settings::{List as SettingsList, Set as SettingsSet};
+use harmos_operations::plugins::{Create, Delete, Watch};
+use harmos_protocol::host::plugins::{SettingsListRequest, SettingsSetRequest as PluginSettingsSetRequest};
+use harmos_protocol::host::{
+    PluginDescription, PluginEntry, PluginPlacement, PluginRemote, PluginState, PluginValue, PluginsCreateRequest, PluginsDeleteRequest,
+    PluginsWatchRequest, plugin_placement,
+};
+use harmos_protocol::model::SettingValue;
+use harmos_protocol::model::{FileMetadata, FileReference, Receipt};
+use harmos_runtime::bundle::Identity;
+use harmos_runtime::operations::StreamSettings;
+use prost::Message;
+use sha2::{Digest, Sha256};
+use tokio::sync::watch::{self, Receiver, Sender};
+use uuid::Uuid;
+
+// Local Imports
+use crate::execution_manager::ExecutionManager;
+use crate::policy::Policy;
+use crate::prompts::PromptManager;
+use crate::services::{self, Assembly, ClientSettings};
+use crate::{CaptureSettings, Cycle, Error, ExecutionCapabilities, PlacementSettings, Result, SchedulerClock, await_plugin_ready, process};
+use dokime_operations::host::content;
+use dokime_operations::host::credentials::CredentialNamespace;
+use dokime_operations::host::evidence::notes;
+use dokime_operations::host::executions::import;
+use dokime_operations::host::files::uploads::{append, create, publish};
+use dokime_operations::host::plugins::pages;
+use dokime_operations::host::settings;
+use dokime_operations::host::{PluginEdit, cycles, executions};
+use dokime_packaging::bundle;
+use dokime_protocol::host::backend::SyncStatus;
+use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, NoteWritable, NotesCreateRequest, OperatorNote};
+use dokime_protocol::host::evidence::{NotesGetRequest, NotesGetResponse, annotation_owner_owner};
+use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
+use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
+use dokime_protocol::host::plugins::{PagesActRequest, PagesActResponse, PagesGetRequest, PagesGetResponse};
+use dokime_protocol::host::{CycleWritable, CyclesCreateRequest, CyclesGetRequest, CyclesGetResponse, CyclesSealRequest, CyclesSetRequest};
+use dokime_protocol::host::{ExecutionControls, ExecutionMode, ExecutionsImportRequest, PromptsCreateRequest, PromptsCreateResponse};
+use dokime_protocol::host::{ExecutionWritable, ExecutionsGetRequest, ExecutionsGetResponse, ExecutionsSetRequest};
+use dokime_protocol::host::{SettingsGetRequest, SettingsSetRequest, SyncSettings};
+use dokime_protocol::model::{Origin, Suites, Value};
+use dokime_storage::{self, ExecutionSnapshot, OutcomeCounts, StorageSettings, Store};
+
+/* === Constants === */
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/// The Exclusive Lease on a Storage Root, Released at Shutdown or With Its Last Owner.
+pub(crate) type RootLease = Arc<Mutex<Option<File>>>;
+
+/* === Structs === */
+
+#[derive(Clone)]
+pub struct HostSettings {
+    /// Installation Folder Override; Unset Resolves Beside the Running Product Executable.
+    pub installation: Option<PathBuf>,
+
+    pub placement: PlacementSettings,
+    pub storage: StorageSettings,
+    pub clock: Arc<dyn SchedulerClock>,
+    pub capture: CaptureSettings,
+
+    /// The Prefix of Every Native Credential the Host Owns; Default `dokime`.
+    pub credentials: CredentialNamespace,
+}
+
+#[derive(Clone)]
+pub struct Host {
+    /// The Host Root: Identity, `settings.toml`, the Plugins Folder and the Evidence Folder.
+    pub(crate) root: PathBuf,
+    pub(crate) store: Store,
+    pub(crate) settings: HostSettings,
+    pub(crate) policy: Policy,
+    pub(crate) plugins: Arc<Mutex<HashMap<String, PluginEntry>>>,
+    pub(crate) plugin_admission_failures: Arc<Mutex<Vec<(String, String)>>>,
+    pub(crate) executions: ExecutionManager,
+    pub(crate) prompts: Arc<PromptManager>,
+    changed: Sender<u64>,
+    pub(crate) root_lease: RootLease,
+    pub(crate) assembly: Option<Arc<Assembly>>,
+}
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+impl Host {
+    pub async fn open(root: &Path, settings: HostSettings, operations: ClientSettings) -> Result<Self> {
+        // Every Host Entry Point Owns Its Descendants Before Any Plugin Starts.
+        process::own_descendants()?;
+        let started = std::time::Instant::now();
+        let mut host = Self::open_store(root, settings, Policy::enforced())?;
+        let stored = started.elapsed();
+        host.assembly = Some(Arc::new(Box::pin(services::assemble(&host, root, &operations)).await?));
+        let assembled = started.elapsed();
+        host.start_plugin_folders().await;
+        // Each Phase's Share of a Slow Start, Read From One Line.
+        tracing::info!(
+            store_ms = stored.as_millis() as u64,
+            services_ms = (assembled - stored).as_millis() as u64,
+            plugins_ms = (started.elapsed() - assembled).as_millis() as u64,
+            "Host Opened"
+        );
+        Ok(host)
+    }
+    fn open_store(root: &Path, mut settings: HostSettings, policy: Policy) -> Result<Self> {
+        if settings.installation.as_ref().is_some_and(|directory| !directory.is_absolute()) {
+            return Err(Error::Invalid("Configure Installation Plugins: Supply an Absolute Installation Folder".into()));
+        }
+        let root_error = |source| Error::RootIo { path: root.to_path_buf(), source };
+        fs::create_dir_all(root).map_err(root_error)?;
+        let lease = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(root.join(dokime_storage::LEASE))
+            .map_err(root_error)?;
+        match lease.try_lock() {
+            Ok(()) => (),
+            Err(fs::TryLockError::WouldBlock) => return Err(Error::OccupiedRoot(root.to_path_buf())),
+            Err(fs::TryLockError::Error(error)) => return Err(root_error(error)),
+        }
+        let root_lease: RootLease = Arc::new(Mutex::new(Some(lease)));
+        earlier::adopt(root)?;
+        let credentials = services::credential_namespace(root, &settings.credentials)?;
+        // Only a fresh identity may create a claim in an automatically selected folder.
+        let require_claim = credentials != settings.credentials && root.join(dokime_storage::IDENTITY).try_exists().map_err(root_error)?;
+        settings.credentials = credentials;
+        if let Some(folder) = settings.credentials.folder() {
+            let message = format!("Credentials in {} are not protected by the operating system", folder.display());
+            if tracing::enabled!(tracing::Level::WARN) {
+                tracing::warn!("{message}");
+            } else {
+                // Some hosts install their logging subscriber only after startup.
+                eprintln!("Warning: {message}");
+            }
+        }
+        let store = Store::open_with(root, settings.storage)?;
+        content::validate_store(&store)?;
+        services::root_claim::claim(root, store.identity(), store.host_settings(), &settings.credentials, require_claim)?;
+        let changed = watch::channel(0).0;
+        let plugins = Arc::new(Mutex::new(HashMap::new()));
+        let prompts = Arc::new(PromptManager::new(store.clone(), settings.clock.clone(), changed.clone()));
+        let executions = ExecutionManager::new(store.clone(), settings.clone(), prompts.clone(), changed.clone(), root_lease.clone())?;
+        Ok(Self {
+            root: root.to_owned(),
+            store,
+            settings,
+            policy,
+            plugins,
+            plugin_admission_failures: Arc::new(Mutex::new(Vec::new())),
+            executions,
+            prompts,
+            changed,
+            root_lease,
+            assembly: None,
+        })
+    }
+    pub async fn add_remote(&self, name: &str, endpoint: &str) -> Result<String> {
+        self.policy.require_plugin_install()?;
+        let placement = PluginPlacement {
+            kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: endpoint.into() })),
+        };
+        self.create_plugin(name.into(), placement, None).await
+    }
+    pub async fn add_managed(&self, name: &str, executable: &Path, assets: &[PathBuf]) -> Result<String> {
+        self.policy.require_plugin_install()?;
+        let identity = Identity {
+            name: name.into(),
+            version: env!("CARGO_PKG_VERSION").parse().map_err(|source| Error::Invalid(format!("Create Plugin Bundle: {source}")))?,
+            description: String::new(),
+            package: Default::default(),
+        };
+        let bytes = bundle::create(executable, assets, identity, None)
+            .map_err(|source| Error::Invalid(format!("Create Plugin Bundle: {source}")))?;
+        let context = self.plugin_context("Add Plugin")?;
+        let _edit = context.plugin_folder.clone().lock_owned().await;
+        let folder = self.plugins_folder();
+        fs::create_dir_all(&folder)?;
+        let staged = folder.join(format!(".{}.partial", Uuid::now_v7()));
+        fs::write(&staged, &bytes)?;
+        self.install_bundle(&staged, name, true).await?;
+        Ok(name.into())
+    }
+    async fn upload(&self, bytes: &[u8], metadata: FileMetadata) -> Result<FileReference> {
+        let context = self
+            .executions
+            .inner
+            .context
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| Error::Invalid("Upload File: Assemble the Host Context".into()))?;
+        let created = create::handle(
+            &context,
+            UploadsCreateRequest {
+                request_id: Uuid::now_v7().to_string(),
+                metadata: Some(metadata),
+            },
+        )
+        .await?;
+        let mut upload = created.upload.ok_or_else(|| Error::Invalid("Upload File: Create Its Upload".into()))?;
+        let mut offset = 0;
+        for chunk in bytes.chunks(created.chunk_bytes as usize) {
+            let response = append::handle(
+                &context,
+                UploadsAppendRequest {
+                    upload: Some(upload),
+                    offset,
+                    data: chunk.to_vec(),
+                    request_id: Uuid::now_v7().to_string(),
+                },
+            )
+            .await?;
+            upload = response.upload.ok_or_else(|| Error::Invalid("Upload File: Retain Its Upload".into()))?;
+            offset += chunk.len() as u64;
+        }
+        let content = publish::handle(
+            &context,
+            UploadsPublishRequest {
+                upload: Some(upload),
+                length: bytes.len() as u64,
+                sha256: Sha256::digest(bytes).to_vec(),
+                request_id: Uuid::now_v7().to_string(),
+            },
+        )
+        .await?
+        .upload
+        .ok_or_else(|| Error::Invalid("Upload File: Publish Its Content".into()))?;
+        Ok(content)
+    }
+    async fn create_plugin(&self, name: String, placement: PluginPlacement, origin: Option<String>) -> Result<String> {
+        self.admit("Add Plugin")?;
+        let context = self
+            .executions
+            .inner
+            .context
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| Error::Invalid("Add Plugin: Assemble the Host Context".into()))?;
+        context
+            .operations
+            .call_protobuf::<Create>(PluginsCreateRequest {
+                name: name.clone(),
+                placement: Some(placement.clone()),
+                value: Some(PluginValue { enabled: true }),
+                origin,
+            })
+            .await?;
+        // A Remote Entry Returns After a Restart From Its Saved Address; Development Executables Are Not Kept.
+        if let Some(plugin_placement::Kind::Remote(remote)) = placement.kind {
+            self.record_plugin(PluginEdit::Remote {
+                name: name.clone(),
+                address: Some(remote.url),
+                enabled: true,
+            })?;
+        }
+        self.await_plugin_ready(&name).await?;
+        Ok(name)
+    }
+    pub async fn await_plugin_ready(&self, name: &str) -> Result<()> {
+        let context = self
+            .executions
+            .inner
+            .context
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| Error::Invalid("Await Plugin Ready: Assemble the Host Context".into()))?;
+        let watch = context.operations.download_protobuf::<Watch>(
+            PluginsWatchRequest { name: Some(name.into()), at: None },
+            StreamSettings {
+                items: self.settings.placement.stream_window,
+                bytes: self.settings.placement.message_bytes,
+            },
+        )?;
+        let mut readiness = (context, self.plugins.clone(), name.to_owned(), watch);
+        let result = await_plugin_ready(
+            &mut readiness,
+            |(context, plugins, name, _)| {
+                Box::pin(async move {
+                    context.host.refresh_plugin_states().await?;
+                    Ok(lock(plugins)?.get(name).cloned())
+                })
+            },
+            |(_, _, _, watch)| Box::pin(async move { Ok(watch.next().await?.is_some()) }),
+            |entry| {
+                if entry.state == PluginState::Stopped as i32 {
+                    return None;
+                }
+                let Some(mut failure) = entry.failure else {
+                    return Some(Error::Invalid(format!("Add Plugin {name}: The Plugin Became Unavailable; Restart It")));
+                };
+                failure.message = format!("Add Plugin {name}: {}", failure.message);
+                Some(Error::Plugin(Box::new(failure)))
+            },
+            || Error::Invalid(format!("Add Plugin {name}: Plugin Watch Closed")),
+        )
+        .await
+        .map(|_| ());
+        readiness.3.request_cancel();
+        let _ = readiness.3.join().await;
+        result
+    }
+    fn admit(&self, action: &str) -> Result<()> {
+        if self.is_shutting_down() {
+            return Err(Error::Invalid(format!("{action}: Reconnect to a Running Host")));
+        }
+        Ok(())
+    }
+    pub fn catalog(&self, identifier: &str) -> Result<Suites> {
+        let description = self.description(identifier)?;
+        let catalog = description.declarations.ok_or_else(|| Error::Invalid("Inspect Plugin Catalog: Reconnect the Plugin".into()))?;
+        let section = catalog
+            .sections
+            .iter()
+            .find(|section| section.r#type == "dokime.model.v1.Suites")
+            .ok_or_else(|| Error::Invalid("Inspect Plugin Catalog: Declare Its Suites".into()))?;
+        Ok(Suites::decode(section.payload.as_slice())?)
+    }
+    pub fn description(&self, identifier: &str) -> Result<PluginDescription> {
+        let entry =
+            lock(&self.plugins)?.get(identifier).cloned().ok_or_else(|| Error::Invalid("Inspect Plugin: Discover Its Entry".into()))?;
+        let description = entry.description.ok_or_else(|| Error::Invalid("Inspect Plugin: Reconnect the Plugin".into()))?;
+        Ok(description)
+    }
+    pub fn entry_state(&self, identifier: &str) -> Result<PluginState> {
+        let state = lock(&self.plugins)?
+            .get(identifier)
+            .map(|entry| entry.state)
+            .ok_or_else(|| Error::Invalid("Read Plugin State: Discover Its Entry".into()))?;
+        PluginState::try_from(state).map_err(|source| Error::Invalid(format!("Read Plugin State: {source}")))
+    }
+    pub async fn remove_plugin(&self, identifier: &str) -> Result<()> {
+        if self.executions.uses_plugin(identifier)? {
+            return Err(Error::Invalid("Remove Plugin: Cancel Its Active Executions and Await Cleanup".into()));
+        }
+        let context = self
+            .executions
+            .inner
+            .context
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| Error::Invalid("Remove Plugin: Assemble the Host Context".into()))?;
+        let entry = context
+            .host
+            .plugins()
+            .await?
+            .into_iter()
+            .find(|entry| entry.name == identifier)
+            .ok_or_else(|| Error::Invalid("Remove Plugin: Select Its Entry".into()))?;
+        context
+            .operations
+            .call_protobuf::<Delete>(PluginsDeleteRequest {
+                name: identifier.into(),
+                expected_revision: entry.revision,
+            })
+            .await?;
+        context.host.refresh_plugin_states().await?;
+        Ok(())
+    }
+    pub async fn materialize(&self, plugin: &str, template: &str, parameters: HashMap<String, Value>) -> Result<Origin> {
+        self.executions.materialize(plugin, template, parameters).await
+    }
+    /// Create a Cycle of `origins` Through Cycles.Create, Then Launch All Its Executions Together.
+    pub async fn start_cycle(&self, origins: Vec<Origin>, operator: &str) -> Result<Cycle> {
+        let context = self.context("Start Cycle")?;
+        let request = CyclesCreateRequest {
+            origins,
+            operator: operator.into(),
+            request_id: Uuid::now_v7().to_string(),
+            ..Default::default()
+        };
+        let created = cycles::create::handle(&context, request).await?;
+        let cycle = created.cycle.ok_or_else(|| Error::Invalid("Start Cycle: Return the Created Cycle".into()))?;
+        let executions = self.store().cycle_executions(&cycle.cycle_id)?;
+        self.executions.start_execution_mode(&executions, ExecutionMode::Automatic, operator).await
+    }
+    pub fn capabilities(&self, execution: &str) -> Result<ExecutionCapabilities> {
+        self.executions.capabilities(execution)
+    }
+    pub fn execution_controls(&self, execution: &str) -> Result<ExecutionControls> {
+        self.executions.execution_controls(execution)
+    }
+    pub fn pause_execution(&self, execution: &str, paused: bool) -> Result<()> {
+        self.executions.pause_execution(execution, paused)
+    }
+    pub fn stop_execution(&self, execution: &str) -> Result<()> {
+        self.executions.stop_execution(execution)
+    }
+    pub async fn start_execution_mode(&self, execution: &str, mode: ExecutionMode, operator: &str) -> Result<Cycle> {
+        self.executions.start_execution_mode(&[execution.into()], mode, operator).await
+    }
+    pub async fn start_execution(&self, execution: &str, operator: &str) -> Result<Cycle> {
+        self.start_execution_mode(execution, ExecutionMode::Automatic, operator).await
+    }
+    pub async fn submit_execution_command(&self, request: CommandsCreateRequest) -> Result<ExecutionCommandReceipt> {
+        self.executions.submit_execution_command(request).await
+    }
+    /// Store the Sealed Execution Another Host Exported, Returning Its Identifier.
+    pub async fn import_execution(&self, archive: &[u8]) -> Result<String> {
+        let file = self
+            .upload(
+                archive,
+                FileMetadata {
+                    media_type: "application/zip".into(),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        let context = self
+            .executions
+            .inner
+            .context
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| Error::Invalid("Import Execution: Open the Host Before Importing Evidence".into()))?;
+        let request = ExecutionsImportRequest {
+            archive: Some(file),
+            request_id: Uuid::now_v7().to_string(),
+        };
+        let detail = import::handle(&context, request).await?.execution;
+        Ok(detail.and_then(|detail| detail.summary).map(|summary| summary.execution_id).unwrap_or_default())
+    }
+    /// Sync Through the Shared Store `sync.plugin` Offers, or Stop Syncing When It Is Empty.
+    pub async fn configure_sync(&self, sync: SyncSettings) -> Result<()> {
+        let context = self.context("Configure Sync")?;
+        let current = settings::get::handle(&context, SettingsGetRequest { at: None }).await?;
+        let mut value = current.value.ok_or_else(|| Error::Invalid("Configure Sync: Restore the Saved Settings".into()))?;
+        value.sync = Some(sync);
+        let request = SettingsSetRequest {
+            value: Some(value),
+            expected_revision: current.revision,
+            request_id: Uuid::now_v7().to_string(),
+        };
+        settings::set::handle(&context, request).await?;
+        Ok(())
+    }
+    /// A Cycle and Its Writable Fields, as Its Get Endpoint Reports Them.
+    pub async fn cycle(&self, name: &str) -> Result<CyclesGetResponse> {
+        let request = CyclesGetRequest { name: name.into(), ..Default::default() };
+        Ok(cycles::get::handle(&*self.context("Read Cycle")?, request).await?)
+    }
+    /// Edit a Cycle's Writable Fields as a Tester Would.
+    pub async fn edit_cycle(&self, name: &str, value: CycleWritable) -> Result<()> {
+        let request = CyclesSetRequest {
+            name: name.into(),
+            value: Some(value),
+            expected_revision: self.cycle(name).await?.revision,
+            request_id: Uuid::now_v7().to_string(),
+        };
+        cycles::set::handle(&*self.context("Edit Cycle")?, request).await?;
+        Ok(())
+    }
+    /// Seal a Cycle as a Tester Would; Its Sealed State Arrives Through Cycle Reads.
+    pub async fn seal_cycle(&self, name: &str) -> Result<()> {
+        let request = CyclesSealRequest {
+            name: name.into(),
+            request_id: Uuid::now_v7().to_string(),
+        };
+        cycles::seal::handle(&*self.context("Seal Cycle")?, request).await?;
+        Ok(())
+    }
+    /// Write a Note on a Cycle as a Tester Would.
+    pub async fn note_cycle(&self, cycle: &str, message: &str) -> Result<OperatorNote> {
+        let request = NotesCreateRequest {
+            owner: Some(AnnotationOwner {
+                owner: Some(AnnotationOwnerOwner {
+                    kind: Some(annotation_owner_owner::Kind::CycleId(cycle.into())),
+                }),
+            }),
+            value: Some(NoteWritable { message: message.into() }),
+            request_id: Uuid::now_v7().to_string(),
+        };
+        let created = notes::create::handle(&*self.context("Write Note")?, request).await?;
+        created.note.ok_or_else(|| Error::Invalid("Write Note: Return the Stored Note".into()))
+    }
+    /// A Note as Its Get Endpoint Reports It.
+    pub async fn note(&self, name: &str) -> Result<NotesGetResponse> {
+        let request = NotesGetRequest { name: name.into(), at: None };
+        Ok(notes::get::handle(&*self.context("Read Note")?, request).await?)
+    }
+    /// An Execution and Its Writable Fields, as Its Get Endpoint Reports Them.
+    pub async fn execution_detail(&self, name: &str) -> Result<ExecutionsGetResponse> {
+        let request = ExecutionsGetRequest { name: name.into(), ..Default::default() };
+        Ok(executions::get::handle(&*self.context("Read Execution")?, request).await?)
+    }
+    /// Edit an Execution's Writable Fields as a Tester Would.
+    pub async fn edit_execution(&self, name: &str, value: ExecutionWritable) -> Result<()> {
+        let request = ExecutionsSetRequest {
+            name: name.into(),
+            value: Some(value),
+            expected_revision: self.execution_detail(name).await?.revision,
+            request_id: Uuid::now_v7().to_string(),
+        };
+        executions::set::handle(&*self.context("Edit Execution")?, request).await?;
+        Ok(())
+    }
+    /// Save Some of a Plugin's Settings as a Tester Would on Its Page, Keeping the Others.
+    pub async fn set_plugin_settings(&self, name: &str, values: HashMap<String, SettingValue>) -> Result<()> {
+        let context = self.context("Save Plugin Settings")?;
+        let current = context.operations.call_protobuf::<SettingsList>(SettingsListRequest { name: Some(name.into()), at: None }).await?;
+        let mut value = current.value.unwrap_or_default();
+        value.values.extend(values);
+        let request = PluginSettingsSetRequest {
+            name: name.into(),
+            value: Some(value),
+            expected_revision: current.revision,
+        };
+        context.operations.call_protobuf::<SettingsSet>(request).await?;
+        Ok(())
+    }
+    /// The Settings Page a Plugin Composes, With Each Section's Status Line, as the App Reads It.
+    pub async fn plugin_page(&self, name: &str) -> Result<PagesGetResponse> {
+        Ok(pages::get::handle(&*self.context("Read Plugin Page")?, PagesGetRequest { name: name.into() }).await?)
+    }
+    /// Press a Button on a Plugin's Page as a Tester Would.
+    pub async fn act_on_plugin_page(&self, name: &str, action: &str) -> Result<PagesActResponse> {
+        let request = PagesActRequest { name: name.into(), action: action.into() };
+        Ok(pages::act::handle(&*self.context("Run Plugin Action")?, request).await?)
+    }
+    /// Whether and How This Host Syncs, as Its Runtime Overview Reports It.
+    pub fn sync_status(&self) -> Result<SyncStatus> {
+        Ok(self.context("Read Sync Status")?.sync.status())
+    }
+    fn context(&self, action: &str) -> Result<Arc<dokime_operations::host::Context>> {
+        self.executions.inner.context.get().and_then(Weak::upgrade).ok_or_else(|| Error::Invalid(format!("{action}: Open the Host First")))
+    }
+    pub fn now_ns(&self) -> i64 {
+        self.settings.clock.now_ns()
+    }
+    /// The Storage This Host Saves Through; Imports Write Through It Rather Than a Second Handle.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+    pub fn execution(&self, identifier: &str) -> Result<ExecutionSnapshot> {
+        Ok(self.store.read(identifier)?)
+    }
+    pub fn executions(&self) -> Result<Vec<String>> {
+        Ok(self.store.identifiers()?)
+    }
+    /// Replace a Cycle's Saved Summary Through Native Storage.
+    pub async fn save_cycle(&self, cycle: &dokime_protocol::host::CycleSummary) -> Result<()> {
+        let context = self.executions.context("Save Cycle")?;
+        dokime_operations::host::cycles::stored::save(&context, cycle).await?;
+        Ok(())
+    }
+    pub fn cycle_counts(&self, cycle: &str) -> Result<OutcomeCounts> {
+        let outcomes = self.store.cycle_outcomes(cycle)?;
+        Ok(OutcomeCounts::from_outcomes(&outcomes))
+    }
+    pub fn streams_closed(&self, identifier: &str) -> Result<bool> {
+        Ok(self.store.streams_closed(identifier)?)
+    }
+    pub async fn next_prompt(&self, execution: &str) -> Result<PromptsCreateRequest> {
+        self.prompts.next(execution, &self.executions).await
+    }
+    pub fn pending_prompts(&self) -> Result<Vec<(String, PromptsCreateRequest)>> {
+        self.prompts.pending_prompts()
+    }
+    pub fn answer(&self, execution: &str, answer: PromptsCreateResponse) -> Result<()> {
+        self.prompts.answer(execution, answer)
+    }
+    pub fn changes(&self) -> Receiver<u64> {
+        self.changed.subscribe()
+    }
+    pub fn is_shutting_down(&self) -> bool {
+        self.executions.is_shutting_down()
+    }
+    pub fn signal_change(&self) {
+        self.changed.send_modify(|revision| *revision += 1);
+    }
+    pub async fn record_answer(
+        &self, execution: &str, request_id: &str, fingerprint: &[u8], answer: PromptsCreateResponse,
+    ) -> Result<Receipt> {
+        self.prompts.record_answer(execution, request_id, fingerprint, answer).await
+    }
+    pub async fn shutdown(&self) -> Result<()> {
+        let mut result = self.executions.shutdown().await;
+        if let Err(error) = self.prompts.shutdown() {
+            result = Err(error);
+        }
+        if let Some(assembly) = &self.assembly {
+            if let Err(source) = assembly.runtime.stop_with_timeout(assembly.close_timeout).await {
+                result = Err(source.into());
+            }
+            if let Err(source) = assembly.backend_lease.close() {
+                result = Err(dokime_storage::Error::from(source).into());
+            }
+        }
+        // Release the Root Once Owned Work Has Settled, Whatever Handles Remain.
+        if let Err(error) = release_root(&self.root_lease) {
+            result = Err(error);
+        }
+        result
+    }
+}
+/* === Public Functions === */
+
+/// Release the Root Lease Now, Whatever Handles Remain. Unlock Before Closing: the System Releases a Lock
+/// Left on a Closed Handle Only Eventually, So the Next Owner Could Find It Held.
+pub(crate) fn release_root(lease: &RootLease) -> Result<()> {
+    if let Some(lease) = lock(lease)?.take() {
+        lease.unlock().map_err(|source| Error::Invalid(format!("Release the Root Lease: {source}")))?;
+    }
+    Ok(())
+}
+
+/* === Private Functions === */
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
+    mutex.lock().map_err(|_| Error::Invalid("Restart the Host After Its State Lock Failed".into()))
+}
+
+/* === Tests === */

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+version: v2
+modules:
+  - path: proto
+  - path: target/protocol
+    excludes:
+      - target/protocol/dokime
+    lint:
+      # The Library Owns Its Protocol Lint Policy.
+      ignore:
+        - target/protocol/harmos
+lint:
+  use:
+    - STANDARD
+    - COMMENT_SERVICE
+    - COMMENT_RPC
+    - COMMENT_MESSAGE
+  except:
+    # Resource grammar uses bare resource names.
+    - SERVICE_SUFFIX
+    # Nested resources follow the versioned executor package.
+    - PACKAGE_VERSION_SUFFIX
+    # Nested resources exchange owner-defined values in both directions. Protoc
+    # still rejects every file import cycle; packages are not dependency units.
+    - PACKAGE_NO_IMPORT_CYCLE
+  disallow_comment_ignores: true

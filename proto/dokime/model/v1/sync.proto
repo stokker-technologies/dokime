@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Sync Contracts
+
+syntax = "proto3";
+
+package dokime.model.v1;
+
+// === Imports === //
+
+import "dokime/model/v1/metadata.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime";
+
+// === Services === //
+
+// === Requests and Responses === //
+
+// === Resources === //
+
+// A shared store a plugin offers, through which every host syncs its sealed executions.
+// Each field names the plugin's operation for that dokime.plugin.v1.Sync method.
+message SyncTransport {
+  .dokime.model.v1.Metadata metadata = 1;
+  string write = 2;
+  string read = 3;
+  string list = 4;
+  string rename = 5;
+  string delete = 6;
+  // Empty when the store does not publish reporting tables.
+  string publish = 7;
+}
+
+// === Enums === //

@@ -1,0 +1,61 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Package === #
+
+[package]
+name = "dokime-mcp"
+description = "Model Context Protocol interface to a Dokime host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# === Dependencies === #
+
+[dependencies]
+# Local
+dokime-client-internal = { workspace = true }
+dokime-presentation = { workspace = true }
+dokime-protocol = { workspace = true }
+
+# Git
+harmos-protocol = { workspace = true }
+
+# Error Handling
+
+# Utilities
+getrandom = { workspace = true }
+sha2 = { workspace = true }
+uuid = { workspace = true }
+
+# Serialization
+prost = { workspace = true }
+prost-reflect = { workspace = true }
+serde_json = { workspace = true }
+
+# Async
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+
+# Networking
+axum = { workspace = true }
+rmcp = { workspace = true }
+tonic = { workspace = true }
+
+# === Dev Dependencies === #
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+# === Lints === #
+
+[lints]
+workspace = true
