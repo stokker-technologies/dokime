@@ -188,7 +188,7 @@ jobs:
         client-id: ${{ vars.STKR_BOT_CLIENT_ID }}
         private-key: ${{ secrets.STKR_BOT_PRIVATE_KEY }}
         permission-contents: write
-      if: '!inputs.report && !inputs.rehearse'
+      if: '!inputs.rehearse'
     - run: mise run release:publish -- --channel ${{ inputs.channel }}
       env:
         GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -200,6 +200,8 @@ jobs:
       if: inputs.report
       run: mise run ci -- nightly-report
       env:
+        GH_TOKEN: ${{ steps.app.outputs.token }}
+        GITHUB_TOKEN: ${{ github.token }}
         NEEDS: ${{ inputs.results }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       id: report
