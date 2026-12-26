@@ -181,6 +181,9 @@ jobs:
         run-id: ${{ inputs.nightly-run }}
         github-token: ${{ github.token }}
     - run: mise run release:publish -- --channel ${{ inputs.channel }}
+      env:
+        GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        GITHUB_TOKEN: ${{ github.token }}
       if: '!inputs.report && !inputs.rehearse'
     - run: mise run release:rehearse -- --channel ${{ inputs.channel }} --profile release --target all
       if: inputs.rehearse
