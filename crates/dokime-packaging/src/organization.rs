@@ -41,6 +41,10 @@ pub const APPLICATION_ICON_ID: u16 = 1;
 #[cfg(feature = "icons")]
 pub(crate) const ICON_SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
 
+// Largest Icon Size Drawn From the Optional Small Artwork.
+#[cfg(feature = "icons")]
+const SMALL_ICON_LIMIT: u32 = 48;
+
 const DEFAULT_INSTALLER_SIDEBAR_COLOR: [u8; 3] = [0x1b, 0x19, 0x15];
 const THEME_FILES: [&str; 4] = ["theme/typography.css", "theme/base.css", "theme/light.css", "theme/dark.css"];
 const LOGO_VARIANTS: [(&str, &str, &str); 4] = [
@@ -61,6 +65,13 @@ const LOGO_VARIANTS: [(&str, &str, &str); 4] = [
 pub struct ResolvedPack {
     pub manifest: toml::Value,
     pub files: BTreeMap<String, Vec<u8>>,
+}
+
+// One Icon's Artwork, With an Optional Simpler Drawing for Small Sizes.
+#[cfg(feature = "icons")]
+pub struct IconArtwork {
+    pub full: image::DynamicImage,
+    pub small: Option<image::DynamicImage>,
 }
 
 // The Appearance a Pack Declares, Self-Contained for Any Page That Applies It.
@@ -123,6 +134,14 @@ struct ThemeSection {
 
 /* === Implementations === */
 
+#[cfg(feature = "icons")]
+impl IconArtwork {
+    pub(crate) fn at(&self, size: u32) -> image::RgbaImage {
+        let source = self.small.as_ref().filter(|_| size <= SMALL_ICON_LIMIT).unwrap_or(&self.full);
+        source.resize_exact(size, size, image::imageops::FilterType::Lanczos3).to_rgba8()
+    }
+}
+
 impl ResolvedPack {
     pub fn asset(&self, role: &str) -> Option<(&str, &[u8])> {
         let path = self.manifest.get("app")?.get("artwork")?.get(role)?.as_str()?;
@@ -132,6 +151,15 @@ impl ResolvedPack {
     pub fn application_image(&self) -> Result<image::DynamicImage, String> {
         let (_, bytes) = self.asset("application").ok_or("organization application artwork is required")?;
         image::load_from_memory(bytes).map_err(|error| error.to_string())
+    }
+
+    /// The Icon of an Artwork Role, With Its Optional `<role>_small` Drawing.
+    #[cfg(feature = "icons")]
+    pub fn icon(&self, role: &str) -> Result<IconArtwork, String> {
+        let load = |bytes: &[u8]| image::load_from_memory(bytes).map_err(|error| error.to_string());
+        let (_, full) = self.asset(role).ok_or_else(|| format!("organization {role} artwork is required"))?;
+        let small = self.asset(&format!("{role}_small")).map(|(_, bytes)| load(bytes)).transpose()?;
+        Ok(IconArtwork { full: load(full)?, small })
     }
 
     pub fn installer_sidebar_color(&self) -> Result<[u8; 3], String> {
@@ -244,14 +272,11 @@ impl ResolvedPack {
 /* === Public Functions === */
 
 #[cfg(feature = "icons")]
-pub fn write_ico(image: &image::DynamicImage, path: &Path) -> image::ImageResult<()> {
-    use image::{
-        codecs::ico::{IcoEncoder, IcoFrame},
-        imageops::FilterType,
-    };
+pub fn write_ico(icon: &IconArtwork, path: &Path) -> image::ImageResult<()> {
+    use image::codecs::ico::{IcoEncoder, IcoFrame};
     let mut frames = Vec::new();
     for size in ICON_SIZES {
-        let pixels = image.resize_exact(size, size, FilterType::Lanczos3).to_rgba8();
+        let pixels = icon.at(size);
         let frame = IcoFrame::as_png(pixels.as_raw(), size, size, image::ExtendedColorType::Rgba8)?;
         frames.push(frame);
     }
@@ -306,7 +331,7 @@ fn validate(pack: &ResolvedPack) -> Result<(), String> {
     }
     if let Some(artwork) = app.get("artwork") {
         for (role, value) in artwork.as_table().ok_or("app.artwork must be a table")? {
-            if !["application", "tray", "installer"].contains(&role.as_str()) {
+            if !["application", "application_small", "tray", "installer", "installer_small"].contains(&role.as_str()) {
                 return Err(format!("unsupported organization artwork role: {role}"));
             }
             let path = value.as_str().ok_or("artwork paths must be strings")?;

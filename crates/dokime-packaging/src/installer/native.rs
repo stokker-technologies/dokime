@@ -97,7 +97,7 @@ pub(super) fn prepare(
     let identity = manifest.identity(&distribution.identity)?;
     // Verified Plugin Bundles Have One Installed Location Outside The Organization Pack.
     pack.files.retain(|name, _| !name.starts_with("plugins/"));
-    let application_image = pack.application_image().map_err(Error::Invalid)?;
+    let application_icon = pack.icon("application").map_err(Error::Invalid)?;
     let pack_dir = scratch.join("organization");
     pack.write_to(&pack_dir)?;
     let label = pack.label().to_owned();
@@ -113,7 +113,7 @@ pub(super) fn prepare(
         let bytes = fs::read(source.join("bin").join(&file))?;
         let destination = if windows { bin_dir.join(&file) } else { bin_dir.join("distribution").join(&file) };
         let replace_icon = name == "dokime-gui" && manifest.installer.organization.is_some();
-        super::stage_executable(&destination, &bytes, replace_icon.then_some(&application_image))?;
+        super::stage_executable(&destination, &bytes, replace_icon.then_some(&application_icon))?;
         if windows {
             if sign {
                 sign_installer(manifest, &destination, options.command)?;
@@ -204,17 +204,10 @@ pub(super) fn prepare(
     linux_files.insert(PathBuf::from(format!("/{installed_resource_prefix}installer.json")), metadata_path);
 
     let image_path = scratch.join("icon.png");
-    application_image.save_with_format(&image_path, image::ImageFormat::Png).map_err(|error| Error::Invalid(error.to_string()))?;
+    application_icon.full.save_with_format(&image_path, image::ImageFormat::Png).map_err(|error| Error::Invalid(error.to_string()))?;
     let ico_path = scratch.join("icon.ico");
-    let Some((_, installer_bytes)) = pack.asset("installer") else {
-        let error = Error::Invalid("organization installer artwork is required".into());
-        return Err(error);
-    };
-    let installer_image = image::load_from_memory(installer_bytes).map_err(|error| {
-        let message = error.to_string();
-        Error::Invalid(message)
-    })?;
-    crate::organization::write_ico(&installer_image, &ico_path).map_err(|error| Error::Invalid(error.to_string()))?;
+    let installer_icon = pack.icon("installer").map_err(Error::Invalid)?;
+    crate::organization::write_ico(&installer_icon, &ico_path).map_err(|error| Error::Invalid(error.to_string()))?;
     let hooks = scratch.join("installer-hooks.nsh");
     let sidebar = scratch.join("installer-sidebar.bmp");
     if windows {
@@ -770,8 +763,8 @@ mod tests {
         });
         let staging = scratch()?;
         let replacement = resolve_organization(&manifest, source.path())?;
-        let icon = replacement.application_image().unwrap();
-        assert_eq!(icon.to_rgb8().get_pixel(0, 0).0, [90, 80, 70]);
+        let icon = replacement.icon("application").unwrap();
+        assert_eq!(icon.full.to_rgb8().get_pixel(0, 0).0, [90, 80, 70]);
         let settings = prepare(&manifest, &kit, &BTreeMap::new(), staging.path(), &fixtures::options(), false, replacement)?;
         assert_eq!(settings.main_binary_name().unwrap(), "dokime-gui");
         #[cfg(windows)]

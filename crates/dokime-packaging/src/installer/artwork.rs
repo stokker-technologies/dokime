@@ -66,13 +66,17 @@ fn image_error(error: image::ImageError) -> Error {
 mod tests {
     use super::*;
     use crate::installer::windows::icon;
-    use crate::organization::ICON_SIZES;
+    use crate::organization::{ICON_SIZES, IconArtwork};
 
     #[test]
     fn application_icon_sizes() {
-        let pixels = RgbImage::from_pixel(32, 32, Rgb([12, 34, 56]));
-        let image = DynamicImage::ImageRgb8(pixels);
-        let icon = icon(&image).unwrap();
+        let full = RgbImage::from_pixel(32, 32, Rgb([12, 34, 56]));
+        let small = RgbImage::from_pixel(32, 32, Rgb([65, 43, 21]));
+        let icon = icon(&IconArtwork {
+            full: full.into(),
+            small: Some(small.into()),
+        })
+        .unwrap();
         assert_eq!(icon.frames.len(), ICON_SIZES.len());
         assert_eq!(icon.group.len(), 6 + 14 * ICON_SIZES.len());
         for (index, (bytes, size)) in icon.frames.iter().zip(ICON_SIZES).enumerate() {
@@ -80,7 +84,8 @@ mod tests {
             assert_eq!(decoded.color(), image::ColorType::Rgba8);
             let decoded = decoded.to_rgb8();
             assert_eq!(decoded.dimensions(), (size, size));
-            assert!(decoded.pixels().all(|pixel| pixel.0 == [12, 34, 56]));
+            let expected = if size <= 48 { [65, 43, 21] } else { [12, 34, 56] };
+            assert!(decoded.pixels().all(|pixel| pixel.0 == expected));
             let entry = &icon.group[6 + index * 14..6 + (index + 1) * 14];
             assert_eq!(entry[0], size as u8);
             assert_eq!(u16::from_le_bytes(entry[12..14].try_into().unwrap()), (index + 1) as u16);

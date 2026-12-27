@@ -21,7 +21,7 @@ fn main() {
             resources.set("ProductName", &appearance.label);
             resources.set("FileDescription", &appearance.label);
             let path = Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("application.ico");
-            let icon = pack.application_image().expect("Read application artwork");
+            let icon = pack.icon("application").expect("Read application artwork");
             organization::write_ico(&icon, &path).expect("Encode the desktop icon");
             resources.set_icon_with_id(path.to_str().unwrap(), &organization::APPLICATION_ICON_ID.to_string());
         }
