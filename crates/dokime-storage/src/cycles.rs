@@ -60,17 +60,20 @@ impl Store {
         .await?;
         self.seal(execution, at)
     }
+    /// When an Execution Began: the Receipt of Its First Fact.
+    pub fn execution_started(&self, execution: &str) -> Result<Option<i64>> {
+        self.edge(execution, false)
+    }
     pub fn execution_times(&self, execution: &str) -> Result<(Option<i64>, Option<i64>)> {
-        let connection = self.reader()?;
-        let edge = |latest| -> Result<Option<i64>> {
-            let selection = records::Selection {
-                limit: Some(1),
-                latest,
-                ..records::Selection::all(execution, i64::MAX as u64)
-            };
-            Ok(records::read(&connection, &selection)?.first().map(|entry| entry.receipt_ns))
+        Ok((self.edge(execution, false)?, self.edge(execution, true)?))
+    }
+    fn edge(&self, execution: &str, latest: bool) -> Result<Option<i64>> {
+        let selection = records::Selection {
+            limit: Some(1),
+            latest,
+            ..records::Selection::all(execution, i64::MAX as u64)
         };
-        Ok((edge(false)?, edge(true)?))
+        Ok(records::read(&*self.reader()?, &selection)?.first().map(|entry| entry.receipt_ns))
     }
     pub fn execution_presentation(&self, execution: &str) -> Result<(String, String, bool)> {
         Ok(self
