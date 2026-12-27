@@ -351,6 +351,7 @@ fn instant(s: &str) -> Option<f64> {
     Some(OffsetDateTime::parse(s, &Rfc3339).ok()?.unix_timestamp_nanos() as f64 / 1e9)
 }
 
+/// Where a time axis counts from: the run's start, or the first sample of data without one or recorded before it.
 fn capture_origin(data: &PlotPayload, start: Option<f64>) -> Option<f64> {
     let bounds = data
         .frame
@@ -366,7 +367,7 @@ fn capture_origin(data: &PlotPayload, start: Option<f64>) -> Option<f64> {
         })
         .or_else(|| data.bucket_window.map(|w| (w.from, w.to)));
     let (from, to) = bounds?;
-    Some(start.filter(|t| (from..=to).contains(t)).unwrap_or(from))
+    Some(start.filter(|&t| t <= to).unwrap_or(from))
 }
 
 fn scan_label(s: &str, summary: &str, origin: Option<f64>) -> p::GridLabel {
@@ -962,10 +963,10 @@ mod tests {
             frame: Some(PlotFrame { time: vec![1., 8.], ..Default::default() }),
             ..Default::default()
         };
-        for origin in [0., 1.8e9] {
-            assert_eq!(capture_origin(&data, Some(origin)), Some(1.));
+        // A window that opens after the run's start still counts from that start.
+        for (start, zero) in [(Some(0.), 0.), (Some(2.), 2.), (Some(1.8e9), 1.), (None, 1.)] {
+            assert_eq!(capture_origin(&data, start), Some(zero));
         }
-        assert_eq!(capture_origin(&data, Some(2.)), Some(2.));
         let scan = "1970-01-01T00:00:07Z";
         assert_eq!(scan_label(scan, "", Some(0.)), p::GridLabel::Text("7 s".into()));
         assert_eq!(scan_label(scan, "", None), p::GridLabel::Local(7000));

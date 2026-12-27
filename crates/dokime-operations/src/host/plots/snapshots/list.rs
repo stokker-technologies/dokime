@@ -70,6 +70,7 @@ use dokime_protocol::model::Reduction;
 use dokime_protocol::model::Value;
 use dokime_protocol::model::XyInterval;
 use dokime_protocol::model::data_expression;
+use dokime_protocol::model::origin;
 use dokime_protocol::model::value;
 use dokime_storage::persisted::Scope;
 use dokime_storage::plot_statistics as stats;
@@ -100,6 +101,7 @@ pub(crate) struct Bounds<'a> {
 
 struct PlotSource {
     cut: ExecutionCut,
+    started_ns: Option<i64>,
     catalog: Arc<FrozenCatalog>,
     pool: DescriptorPool,
 }
@@ -107,6 +109,7 @@ struct PlotSource {
 struct PlotRead<'a> {
     store: &'a Store,
     cut: &'a ExecutionCut,
+    started_ns: Option<i64>,
     steady: bool,
     maximum: usize,
     now_ns: i64,
@@ -318,7 +321,12 @@ async fn query(
                 .clone()
                 .ok_or_else(|| Error::Precondition("Query Plot: Restore the Frozen Stream Descriptors".into()))?
                 .map_err(Error::Precondition)?;
-            sources.insert(execution.to_owned(), Arc::new(PlotSource { cut, catalog, pool }));
+            // Imported Data Has No Run Whose Start It Could Count From.
+            let started_ns = match cut.execution.origin.as_ref().and_then(|origin| origin.kind.as_ref()) {
+                Some(origin::Kind::PluginRun(_)) => store.execution_started(execution)?,
+                _ => None,
+            };
+            sources.insert(execution.to_owned(), Arc::new(PlotSource { cut, started_ns, catalog, pool }));
         }
         let source = sources[execution].clone();
         if request.scope.as_ref().and_then(|scope| scope.cycle_id.as_ref()).is_some_and(|cycle| *cycle != source.cut.execution.cycle) {
@@ -377,6 +385,7 @@ async fn query(
                     PlotRead {
                         store: &reader,
                         cut: &cut,
+                        started_ns: source.started_ns,
                         steady,
                         maximum,
                         now_ns,
@@ -430,6 +439,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let PlotRead {
         store,
         cut,
+        started_ns,
         steady,
         maximum,
         now_ns,
@@ -672,10 +682,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         max_points: display as u64,
         window_s: request.window_s,
         generated_at: projection::timestamp(now_ns).to_string(),
-        run_started_at: cut.execution.origin.as_ref().and_then(|origin| match origin.kind.as_ref()? {
-            dokime_protocol::model::origin::Kind::PluginRun(run) => run.started_at.as_ref().map(ToString::to_string),
-            _ => None,
-        }),
+        run_started_at: started_ns.map(|at| projection::timestamp(at).to_string()),
         bucket_width_s: Some(resolution as f64 / 1e9),
         bucket_window: Some(PlotWindow {
             from: seconds(start_ns),
@@ -1328,12 +1335,13 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{
-        Bounds, DEFAULT_POINTS, PlotColumn, PlotPayload, Value, batch, order_categories, plot_analysis_result, snapshots_at, value,
+        Bounds, DEFAULT_POINTS, Digest, PlotColumn, PlotPayload, Sha256, Value, batch, order_categories, plot_analysis_result,
+        snapshots_at, value,
     };
     use dokime_protocol::host::evidence::RecordsAppendRequest;
     use dokime_protocol::host::plots::NullableNumber;
     use dokime_protocol::host::plots::{PlotRequest, PlotWindow, SnapshotsListResponse};
-    use dokime_protocol::model::{DataExpression, Downsample, EvidenceScope, FieldReference, Import, Origin, PlotKind, origin};
+    use dokime_protocol::model::{DataExpression, Downsample, EvidenceScope, FieldReference, Import, Origin, PlotKind, PluginRun, origin};
     use dokime_protocol::model::{
         FieldContract, FilterOperator, Metadata, PlotFilter, RecordContract, RecordContracts, StreamContract, StreamContracts,
     };
@@ -1524,6 +1532,66 @@ mod tests {
             actual.iter().map(|envelope| &envelope.plot_id).collect::<Vec<_>>(),
             requests.iter().map(|request| request.plot_id.as_ref().unwrap()).collect::<Vec<_>>()
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_plot_carries_the_start_of_its_run_and_not_of_its_plugin() {
+        let (_root, store) = readings(&[("value", Type::Double, "")]).await;
+        let imported = store.cut("execution").unwrap().execution;
+        let run = PluginRun {
+            test_case: Some(Default::default()),
+            plugin: "bench".into(),
+            template: "supply".into(),
+            digest: Sha256::digest(&imported.catalog).to_vec(),
+            started_at: Some(super::projection::timestamp(5_000_000_000)),
+        };
+        store
+            .create(&Execution {
+                identifier: "run".into(),
+                origin: Some(Origin { kind: Some(origin::Kind::PluginRun(run)) }),
+                ..imported
+            })
+            .unwrap();
+        store.open_stream("run", "readings").unwrap();
+        for execution in ["execution", "run"] {
+            for receipt_ns in [60_000_000_000, 70_000_000_000] {
+                let fact = Evidence {
+                    kind: "step:start".into(),
+                    step: "measure".into(),
+                    receipt_ns,
+                    ..Default::default()
+                };
+                store.append(execution, fact).await.unwrap();
+            }
+            let samples = (61..400).map(|second| Sample {
+                stream: "readings".into(),
+                source_ns: second * 1_000_000_000,
+                sequence: second as u64,
+                ..Default::default()
+            });
+            store.append_samples(execution, &samples.collect::<Vec<_>>()).await.unwrap();
+        }
+        store.flush().await.unwrap();
+        let started = async |execution: &str| {
+            let request = PlotRequest {
+                scope: Some(EvidenceScope {
+                    execution_id: Some(execution.into()),
+                    ..Default::default()
+                }),
+                stream: "readings".into(),
+                y_keys: vec!["value".into()],
+                plot_type: PlotKind::TimeSeries as i32,
+                window_s: Some(60.),
+                ..Default::default()
+            };
+            let cut = store.cut(execution).unwrap();
+            let mut page = snapshots_at(&store, &cut, vec![request], 1000, 0, "epoch").await.unwrap();
+            let payload = page.remove(0).payload.unwrap();
+            assert!(payload.frame.as_ref().unwrap().time[0] > 300.);
+            payload.run_started_at
+        };
+        assert_eq!(started("run").await.as_deref(), Some("1970-01-01T00:01:00Z"));
+        assert_eq!(started("execution").await, None);
     }
 
     #[derive(Clone, PartialEq, Message)]
