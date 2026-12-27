@@ -172,6 +172,11 @@ run = "{{vars.tools}} dokime_tools.ci.workflow release-verify"
 description = "Start the Desktop and the Shipped Plugins on a Disposable Root"
 run = "{{vars.tools}} dokime_tools.dev.desktop"
 
+[tasks.screenshots]
+description = "Take Every Picture in docs/screenshots From the Built Product, in Light and Dark"
+usage = 'flag "--check" help="Check the Committed Pictures Instead"; flag "--profile <profile>" default="dev"'
+run = "{{vars.tools}} dokime_tools.ci.tasks screenshots --profile {{usage.profile}}{% if usage.check %} --check{% endif %}"
+
 # === Internal Steps === #
 
 [tasks."format:python"]
@@ -236,11 +241,6 @@ hide = true
 description = "Typecheck the Documentation Site"
 usage = 'flag "--project <project>"'
 run = "{% if usage.project %}pnpm --dir {{usage.project}} run typecheck{% else %}pnpm -r --if-present run typecheck{% endif %}"
-
-[tasks.screenshots]
-hide = true
-description = "Validate Product Screenshots"
-run = "{{vars.tools}} dokime_tools.ci.tasks screenshots"
 
 [tasks."check:python"]
 hide = true

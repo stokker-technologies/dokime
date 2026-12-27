@@ -69,6 +69,15 @@ jobs:
         cache-backend: ''
         cache-mode: ''
         bootstrap: '[]'
+    # The Release Carries the Pictures Taken From dev's Newest Build; Without Them It Keeps the Committed Ones.
+    - name: Fetch the Newest Screenshots
+      continue-on-error: true
+      run: |
+        run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=screenshots&per_page=100" --jq '
+          [.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "dev" and .workflow_run.head_repository_id == .workflow_run.repository_id)]
+          | max_by(.created_at) | .workflow_run.id // empty')
+        test -n "$run"
+        gh run download "$run" --name screenshots --dir target/ci/screenshots
     - run: mise run release:prepare --
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
@@ -101,6 +110,7 @@ jobs:
     environment: release
     permissions:
       contents: read
+      actions: read
     needs:
     - mode
     if: needs.mode.outputs.mode == 'prepare'

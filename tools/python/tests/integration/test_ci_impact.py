@@ -110,7 +110,7 @@ class ImpactTests(unittest.TestCase):
             "sites/docs/package.json",
             "sites/docs/pnpm-lock.yaml",
             "sites/other/index.html",
-            "assets/screenshots/desktop.png",
+            "docs/screenshots/hero-light.png",
             "tools/python/src/dokime_tools/docs/image.py",
             "tools/python/src/dokime_tools/ci/impact.py",
         )

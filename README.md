@@ -31,8 +31,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hero-dark.png">
-  <img src="assets/screenshots/hero-light.png" alt="A cycle of three thermal soaks running live: two passed, the third crossing its temperature limit">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png">
+  <img src="docs/screenshots/hero-light.png" alt="A cycle of three thermal soaks running live: two passed, the third crossing its temperature limit">
 </picture>
 
 ## Test
@@ -113,8 +113,8 @@ class Bench(Plugin):
 Eleven plot kinds, live during the run and unchanged in the report.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/plots-dark.png">
-  <img src="assets/screenshots/plots-light.png" alt="Four plots from one run: a charge curve on two axes, a cell temperature heat strip, a motor efficiency map and a vibration spectrum">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/plots-dark.png">
+  <img src="docs/screenshots/plots-light.png" alt="Four plots from one run: a charge curve on two axes, a cell temperature heat strip, a motor efficiency map and a vibration spectrum">
 </picture>
 
 ```python
@@ -131,8 +131,8 @@ HeatStrip(
 Some checks need eyes. The run waits, and the answer becomes evidence.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/prompt-dark.png">
-  <img src="assets/screenshots/prompt-light.png" alt="A paused run asking the operator to inspect a charger, with a note field and Yes and No buttons">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/prompt-dark.png">
+  <img src="docs/screenshots/prompt-light.png" alt="A paused run asking the operator to inspect a charger, with a note field and Yes and No buttons">
 </picture>
 
 ## Report
@@ -140,8 +140,8 @@ Some checks need eyes. The run waits, and the answer becomes evidence.
 One HTML file. Plots stay interactive. No server, no viewer, no account.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/report-dark.png">
-  <img src="assets/screenshots/report-light.png" alt="The HTML report of the finished cycle: every case, operator answer and plot, with the overall result Failed">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/report-dark.png">
+  <img src="docs/screenshots/report-light.png" alt="The HTML report of the finished cycle: every case, operator answer and plot, with the overall result Failed">
 </picture>
 
 ## Automate

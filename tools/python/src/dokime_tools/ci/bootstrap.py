@@ -61,6 +61,8 @@ GUI_RUNTIME_PACKAGES = (
     "libfontconfig1",
     "libssl3",
 )
+# The Virtual Display, Software Renderer and Tools That Take the Screenshots
+GUI_CAPTURE_PACKAGES = (*GUI_RUNTIME_PACKAGES, "xvfb", "xdotool", "imagemagick", "mesa-vulkan-drivers")
 APT_ACQUIRE_RETRIES = 3
 APT_RETRY_DELAYS_S = (5, 15, 30)
 APT_FETCH_ATTEMPTS = len(APT_RETRY_DELAYS_S) + 1
@@ -89,8 +91,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         for command in json.loads(os.environ.get("SETUP_BOOTSTRAP", "[]")):
             subprocess.run([*shell, command], check=True, stdout=sys.stderr, creationflags=spawn_flags())
         return 0
-    if arguments.gui_packages or arguments.gui_runtime:
-        install_gui_packages(runtime=arguments.gui_runtime)
+    if arguments.gui_packages:
+        install_gui_packages(GUI_PACKAGES)
+    if arguments.gui_runtime:
+        install_gui_packages(GUI_RUNTIME_PACKAGES)
+    if arguments.gui_capture:
+        install_gui_packages(GUI_CAPTURE_PACKAGES)
     _step("bootstrap complete")
     return 0
 
@@ -111,12 +117,17 @@ def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="install only Ubuntu GUI runtime libraries for prebuilt artifacts.",
     )
+    gui.add_argument(
+        "--gui-capture",
+        action="store_true",
+        help="install the GUI runtime libraries and what takes the screenshots.",
+    )
     parser.add_argument("--commands", action="store_true", help="Run the Workflow's Declared Prerequisite Tasks Before Preparation")
     return parser.parse_args(argv)
 
 
-def install_gui_packages(*, runtime: bool = False) -> None:
-    """Install the declared GUI runtime or development packages when missing.
+def install_gui_packages(packages: Sequence[str]) -> None:
+    """Install the declared GUI packages when missing.
 
     A CI host that is missing them and cannot install them is broken, and the
     linker error it would eventually produce says nothing useful, so only a
@@ -126,8 +137,7 @@ def install_gui_packages(*, runtime: bool = False) -> None:
     if sys.platform != "linux" or shutil.which("dpkg") is None:
         _step("skipping GUI packages: no dpkg here, so this is not a Debian host")
         return
-    packages = GUI_RUNTIME_PACKAGES if runtime else GUI_PACKAGES
-    if runtime:
+    if "libssl3" in packages:
         release = platform.freedesktop_os_release()
         if release.get("ID") == "ubuntu" and tuple(map(int, release["VERSION_ID"].split("."))) >= (24, 4):
             packages = tuple(f"{package}t64" if package == "libssl3" else package for package in packages)

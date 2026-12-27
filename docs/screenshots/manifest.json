@@ -1,0 +1,90 @@
+[
+  {
+    "image": "hero-dark.png",
+    "scene": "hero",
+    "theme": "dark",
+    "size": {
+      "width": 3200,
+      "height": 1800
+    },
+    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
+    "captured_at": "2026-12-27T09:06:04+00:00"
+  },
+  {
+    "image": "hero-light.png",
+    "scene": "hero",
+    "theme": "light",
+    "size": {
+      "width": 3200,
+      "height": 1800
+    },
+    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
+    "captured_at": "2026-12-27T09:06:04+00:00"
+  },
+  {
+    "image": "plots-dark.png",
+    "scene": "plots",
+    "theme": "dark",
+    "size": {
+      "width": 3016,
+      "height": 3744
+    },
+    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
+    "captured_at": "2026-12-27T09:06:04+00:00"
+  },
+  {
+    "image": "plots-light.png",
+    "scene": "plots",
+    "theme": "light",
+    "size": {
+      "width": 3016,
+      "height": 3744
+    },
+    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
+    "captured_at": "2026-12-27T09:06:04+00:00"
+  },
+  {
+    "image": "prompt-dark.png",
+    "scene": "prompt",
+    "theme": "dark",
+    "size": {
+      "width": 2552,
+      "height": 824
+    },
+    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
+    "captured_at": "2026-12-27T09:06:04+00:00"
+  },
+  {
+    "image": "prompt-light.png",
+    "scene": "prompt",
+    "theme": "light",
+    "size": {
+      "width": 2552,
+      "height": 824
+    },
+    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
+    "captured_at": "2026-12-27T09:06:04+00:00"
+  },
+  {
+    "image": "report-dark.png",
+    "scene": "report",
+    "theme": "dark",
+    "size": {
+      "width": 3200,
+      "height": 2380
+    },
+    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
+    "captured_at": "2026-12-27T09:06:04+00:00"
+  },
+  {
+    "image": "report-light.png",
+    "scene": "report",
+    "theme": "light",
+    "size": {
+      "width": 3200,
+      "height": 2380
+    },
+    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
+    "captured_at": "2026-12-27T09:06:04+00:00"
+  }
+]

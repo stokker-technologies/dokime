@@ -13,6 +13,7 @@
 
 # Standard Library Imports
 import json
+import shutil
 import struct
 import tempfile
 import unittest
@@ -23,6 +24,7 @@ from unittest.mock import patch
 # Third Party Imports
 # Local Imports
 from dokime_tools import policy
+from dokime_tools.release import prepare
 from dokime_tools.screenshots import run
 
 # Type Checking Imports
@@ -42,7 +44,7 @@ class ScreenshotSet(unittest.TestCase):
         temporary = temporary_directory.name
         try:
             root = Path(temporary)
-            folder = root / "assets/screenshots"
+            folder = root / run.FOLDER
             folder.mkdir(parents=True)
             entries = []
             for scene in run.SCENES:
@@ -65,16 +67,39 @@ class ScreenshotSet(unittest.TestCase):
             target = folder / "hero-light.png"
             original = target.read_bytes()
 
+            # A Release Takes a Whole Captured Set and Keeps the Committed One Otherwise.
+            captured = root / "target/ci/screenshots"
+            with patch("builtins.print"):
+                prepare.pictures(root)
+                self.assertTrue(manifest.is_file())
+                shutil.copytree(folder, captured)
+                newer = png(640, 400)
+                (captured / "hero-light.png").write_bytes(newer)
+                prepare.pictures(root)
+                self.assertNotEqual((folder / "hero-light.png").read_bytes(), newer)
+                sized = [
+                    {**entry, "size": {"width": 640, "height": 400}} if entry["image"] == "hero-light.png" else entry for entry in entries
+                ]
+                (captured / "manifest.json").write_text(json.dumps(sized), encoding="utf-8")
+                prepare.pictures(root)
+                self.assertEqual((folder / "hero-light.png").read_bytes(), newer)
+            shutil.rmtree(folder)
+            folder.mkdir()
+            for scene in run.SCENES:
+                for theme in run.THEMES:
+                    (folder / f"{scene}-{theme}.png").write_bytes(png(320, 200))
+            manifest.write_text(json.dumps(entries), encoding="utf-8")
+
             # Validate Offline And Refuse Broken Image Contents.
             with patch.object(policy, "execute", side_effect=AssertionError("offline validation launched a process")):
-                run.check(root)
+                run.check(folder)
                 target.unlink()
                 with self.assertRaises(policy.ToolError):
-                    run.check(root)
+                    run.check(folder)
                 for invalid in (original[:-7], b"not a PNG", png(160, 100), original[:40] + b"broken" + original[46:]):
                     target.write_bytes(invalid)
                     with self.assertRaises(policy.ToolError):
-                        run.check(root)
+                        run.check(folder)
                 target.write_bytes(original)
 
                 # Refuse Duplicate, Missing And Inconsistent Metadata.
@@ -86,13 +111,13 @@ class ScreenshotSet(unittest.TestCase):
                 ):
                     manifest.write_text(json.dumps(invalid), encoding="utf-8")
                     with self.assertRaises(policy.ToolError):
-                        run.check(root)
+                        run.check(folder)
                 manifest.write_text(json.dumps(entries), encoding="utf-8")
                 (folder / "old-scene.png").write_bytes(original)
                 with self.assertRaises(policy.ToolError):
-                    run.check(root)
+                    run.check(folder)
                 (folder / "old-scene.png").unlink()
-                run.check(root)
+                run.check(folder)
         finally:
             temporary_directory.cleanup()
 

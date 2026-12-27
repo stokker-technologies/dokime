@@ -124,9 +124,15 @@ def main(arguments: list[str] | None = None) -> int:
     if not args.plan:
         transport.receive()
     if args.operation == "screenshots":
-        import dokime_tools.screenshots.run
+        # Only a Capture Needs the Built Python SDK.
+        if args.check:
+            from ..screenshots import run
 
-        dokime_tools.screenshots.run.check(Path.cwd())
+            run.check(Path.cwd() / run.FOLDER)
+            return 0
+        from ..screenshots import capture
+
+        capture.capture(Path.cwd(), args.profile)
         return 0
     supported = {
         "lint": {"rust", "python", "typescript"},
