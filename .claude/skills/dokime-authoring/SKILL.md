@@ -12,13 +12,13 @@ SDK dependencies stop at protocol. The host owns execution sequencing and cleanu
 - [Plugins](references/plugins.md): SDKs, catalog operations and bundle admission.
 - [Suites](references/suites.md): materialization, lifecycle and evidence ownership.
 
-The [Rust SDK](../../../docs/sdks/rust.md), [Python SDK](../../../sdk/python/README.md),
-[C# SDK](../../../docs/sdks/csharp.md) and [C++ SDK](../../../docs/sdks/cpp.md) own
+The [Rust SDK](../../../docs/guides/sdks/rust.md), [Python SDK](../../../docs/guides/sdks/python.md),
+[C# SDK](../../../docs/guides/sdks/csharp.md) and [C++ SDK](../../../docs/guides/sdks/cpp.md) own
 language examples. Generate projects with `dokime plugin new <path> --lang <language>`
 and run `dokime plugin check` (each starter's `mise run check`) before bundling.
 Use explicit invocation scope and operation visibility, pure materialization,
 execution-local resources and required cleanup. Query and document values retain
-protocol values; supported variants are documented in the execution-host guide.
+protocol values; supported variants are documented in the [reference](../../../docs/reference/python-authoring.md).
 
 ## API Style
 

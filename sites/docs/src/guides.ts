@@ -1,11 +1,11 @@
 // Dokime — SPDX-License-Identifier: Apache-2.0
 // Read the Maintained Guides and Generated References in Place, Without Copies.
 
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { glob, type Loader } from "astro/loaders";
-import type { Definition, Link, Root } from "mdast";
+import type { Definition, Image, Link, Root } from "mdast";
 import { visit } from "unist-util-visit";
 
 /** Guide Roots Relative to the Site Project; Generated References Live Under target/. */
@@ -55,7 +55,7 @@ export function guides(): Loader {
   };
 }
 
-/** Drop the Leading Heading That Became the Page Title and Route Relative Links. */
+/** Drop the Leading Heading That Became the Page Title, Route Relative Links and Pair Screenshots With Their Dark Variant. */
 export function remarkGuides(routes: Routes) {
   const docs = resolve(routes.root, "docs");
   return () => (tree: Root, file: { path?: string }) => {
@@ -71,7 +71,21 @@ export function remarkGuides(routes: Routes) {
       const target = node as Link | Definition;
       target.url = route(routes, docs, from, target.url);
     });
+    visit(tree, "image", (node, index, parent) => {
+      const dark = node.url.replace(/-light\.png$/, "-dark.png");
+      if (dark === node.url || !parent || index === undefined || !existsSync(resolve(from, dark))) {
+        return;
+      }
+      const variants = [themed(node, node.url, "dark:sl-hidden"), themed(node, dark, "light:sl-hidden")];
+      parent.children.splice(index, 1, ...variants);
+      return index + variants.length;
+    });
   };
+}
+
+/** One Theme's Picture, Hidden While the Other Theme Shows. */
+function themed(image: Image, url: string, hidden: string): Image {
+  return { ...image, url, data: { ...image.data, hProperties: { class: hidden } } };
 }
 
 function route(routes: Routes, docs: string, from: string, url: string): string {

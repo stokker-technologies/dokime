@@ -16,6 +16,8 @@ const source = process.env.DOCS_SOURCE ?? "https://github.com/stokker-technologi
 
 export default defineConfig({
   base,
+  // Product Pages Link Here.
+  redirects: { "/getting-started": `${base}getting-started/installation/` },
   outDir: `../../target/docs/${entry}`,
   markdown: {
     processor: unified({ remarkPlugins: [remarkGuides({ root, base, source }), remarkDiagrams()] }),
@@ -29,9 +31,6 @@ export default defineConfig({
         replacesTitle: false,
       },
       customCss: ["./src/theme.css"],
-      components: {
-        ThemeProvider: "./src/components/ThemeProvider.astro",
-      },
       expressiveCode: {
         customizeTheme(theme) {
           theme.fg = "var(--foreground)";
@@ -69,10 +68,57 @@ export default defineConfig({
       sidebar: [
         { label: "Overview", items: ["index"] },
         {
-          label: "Reference",
+          label: "Getting Started",
+          items: ["getting-started/installation", "getting-started/quickstart", "getting-started/how-dokime-works"],
+        },
+        { label: "Tutorials", items: ["tutorials/first-test", "tutorials/automate", "tutorials/analyze-evidence"] },
+        {
+          label: "Guides",
           items: [
+            {
+              label: "Use the App",
+              items: ["guides/app/run-tests", "guides/app/compare-runs", "guides/app/reports-and-evidence", "guides/app/assistants"],
+            },
+            {
+              label: "Write Tests",
+              items: [
+                "guides/tests/parameters",
+                "guides/tests/measurements",
+                "guides/tests/criteria",
+                "guides/tests/prompts",
+                "guides/tests/plots",
+                "guides/tests/documents",
+                "guides/tests/files-and-logs",
+              ],
+            },
+            {
+              label: "Build Plugins",
+              items: ["guides/plugins/project", "guides/plugins/operations", "guides/plugins/connect-devices", "guides/plugins/package"],
+            },
+            {
+              label: "Run a Host",
+              items: ["guides/hosts/remote-access", "guides/hosts/fabric", "guides/hosts/organizations", "guides/hosts/backup-and-upgrade"],
+            },
+            { label: "SDKs", items: ["guides/sdks/python", "guides/sdks/rust", "guides/sdks/csharp", "guides/sdks/cpp"] },
+            "guides/troubleshooting",
+          ],
+        },
+        {
+          label: "Reference",
+          collapsed: true,
+          items: [
+            "reference/cli",
+            "reference/python-authoring",
+            "reference/python-client",
+            "reference/plots",
+            "reference/manifest",
+            "reference/configuration",
+            "reference/evidence-archive",
+            "reference/assistant-tools",
+            "reference/shortcuts",
+            "reference/glossary",
             { label: "Rust API", link: "https://docs.rs/dokime", attrs: { target: "_blank" } },
-            { label: "Benchmarks", link: "/benchmarks/" },
+            { label: "Project", items: ["project/architecture", "project/contributing", { label: "Benchmarks", link: "/benchmarks/" }] },
           ],
         },
         { label: "Changelog", items: [{ label: "Releases", link: "https://github.com/stokker-technologies/dokime/releases" }] },
