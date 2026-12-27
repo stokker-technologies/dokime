@@ -24,6 +24,7 @@ from pathlib import Path
 from .. import policy
 from ..package.changelog import notes
 from ..process import spawn_flags
+from ..screenshots import run as screenshots
 from . import context, registry, version
 
 # Type Checking Imports
@@ -102,6 +103,22 @@ def review(directory: Path, settings: dict) -> None:
         check=False,
     ).returncode:
         raise policy.ToolError(f"Open Release Review: opening the release review failed; {branch} is pushed and can be reviewed by hand")
+
+
+def pictures(directory: Path, settings: dict) -> None:
+    """Bring the Pictures of the Published Release to dev Through a Pull Request That Merges Itself."""
+    tag = context.release_tag(directory)
+    screenshots.check(directory / screenshots.FOLDER)
+    policy.execute(directory, ["git", "add", str(screenshots.FOLDER)])
+    if not policy.execute(directory, ["git", "diff", "--cached", "--name-only"], capture=True).strip():
+        print(f"{tag}: the committed pictures already show this release")
+        return
+    # git-cliff Skips This Scope, so New Pictures Alone Never Plan Another Release.
+    branch, title = f"chore/{tag}-screenshots", f"chore(release): show {tag} in the screenshots"
+    commit_review(directory, settings, branch, title)
+    body = f"Pictures of the published {tag}, taken by `mise run screenshots`."
+    policy.execute(directory, ["gh", "pr", "create", "--base", "dev", "--head", branch, "--title", title, "--body", body])
+    policy.execute(directory, ["gh", "pr", "merge", branch, "--squash", "--auto", "--delete-branch"])
 
 
 def commit_review(directory: Path, settings: dict, branch: str, title: str) -> None:

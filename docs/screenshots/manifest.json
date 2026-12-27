@@ -1,5 +1,159 @@
 [
   {
+    "image": "artifacts-dark.png",
+    "scene": "artifacts",
+    "theme": "dark",
+    "size": {
+      "width": 2176,
+      "height": 1072
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "artifacts-light.png",
+    "scene": "artifacts",
+    "theme": "light",
+    "size": {
+      "width": 2176,
+      "height": 1072
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "assistants-dark.png",
+    "scene": "assistants",
+    "theme": "dark",
+    "size": {
+      "width": 1716,
+      "height": 1244
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "assistants-light.png",
+    "scene": "assistants",
+    "theme": "light",
+    "size": {
+      "width": 1716,
+      "height": 1244
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "commands-dark.png",
+    "scene": "commands",
+    "theme": "dark",
+    "size": {
+      "width": 1692,
+      "height": 1020
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "commands-light.png",
+    "scene": "commands",
+    "theme": "light",
+    "size": {
+      "width": 1692,
+      "height": 1020
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "comparison-dark.png",
+    "scene": "comparison",
+    "theme": "dark",
+    "size": {
+      "width": 2206,
+      "height": 1064
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "comparison-light.png",
+    "scene": "comparison",
+    "theme": "light",
+    "size": {
+      "width": 2206,
+      "height": 1064
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "configure-dark.png",
+    "scene": "configure",
+    "theme": "dark",
+    "size": {
+      "width": 1692,
+      "height": 588
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "configure-light.png",
+    "scene": "configure",
+    "theme": "light",
+    "size": {
+      "width": 1692,
+      "height": 588
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "cycles-dark.png",
+    "scene": "cycles",
+    "theme": "dark",
+    "size": {
+      "width": 2720,
+      "height": 1700
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "cycles-light.png",
+    "scene": "cycles",
+    "theme": "light",
+    "size": {
+      "width": 2720,
+      "height": 1700
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "execution-dark.png",
+    "scene": "execution",
+    "theme": "dark",
+    "size": {
+      "width": 2720,
+      "height": 1700
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "execution-light.png",
+    "scene": "execution",
+    "theme": "light",
+    "size": {
+      "width": 2720,
+      "height": 1700
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
     "image": "hero-dark.png",
     "scene": "hero",
     "theme": "dark",
@@ -7,8 +161,8 @@
       "width": 3200,
       "height": 1800
     },
-    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
-    "captured_at": "2026-12-27T09:06:04+00:00"
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
   },
   {
     "image": "hero-light.png",
@@ -18,8 +172,30 @@
       "width": 3200,
       "height": 1800
     },
-    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
-    "captured_at": "2026-12-27T09:06:04+00:00"
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "library-dark.png",
+    "scene": "library",
+    "theme": "dark",
+    "size": {
+      "width": 2720,
+      "height": 1700
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "library-light.png",
+    "scene": "library",
+    "theme": "light",
+    "size": {
+      "width": 2720,
+      "height": 1700
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
   },
   {
     "image": "plots-dark.png",
@@ -29,8 +205,8 @@
       "width": 3016,
       "height": 3744
     },
-    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
-    "captured_at": "2026-12-27T09:06:04+00:00"
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
   },
   {
     "image": "plots-light.png",
@@ -40,8 +216,30 @@
       "width": 3016,
       "height": 3744
     },
-    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
-    "captured_at": "2026-12-27T09:06:04+00:00"
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "plugins-dark.png",
+    "scene": "plugins",
+    "theme": "dark",
+    "size": {
+      "width": 1716,
+      "height": 1244
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "plugins-light.png",
+    "scene": "plugins",
+    "theme": "light",
+    "size": {
+      "width": 1716,
+      "height": 1244
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
   },
   {
     "image": "prompt-dark.png",
@@ -51,8 +249,8 @@
       "width": 2552,
       "height": 824
     },
-    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
-    "captured_at": "2026-12-27T09:06:04+00:00"
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
   },
   {
     "image": "prompt-light.png",
@@ -62,8 +260,30 @@
       "width": 2552,
       "height": 824
     },
-    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
-    "captured_at": "2026-12-27T09:06:04+00:00"
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "records-dark.png",
+    "scene": "records",
+    "theme": "dark",
+    "size": {
+      "width": 2176,
+      "height": 1140
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "records-light.png",
+    "scene": "records",
+    "theme": "light",
+    "size": {
+      "width": 2176,
+      "height": 1140
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
   },
   {
     "image": "report-dark.png",
@@ -73,8 +293,8 @@
       "width": 3200,
       "height": 2380
     },
-    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
-    "captured_at": "2026-12-27T09:06:04+00:00"
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
   },
   {
     "image": "report-light.png",
@@ -84,7 +304,51 @@
       "width": 3200,
       "height": 2380
     },
-    "revision": "6afd357d0db9101d5f0ed184808ee7d1b08cd4b7",
-    "captured_at": "2026-12-27T09:06:04+00:00"
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "search-dark.png",
+    "scene": "search",
+    "theme": "dark",
+    "size": {
+      "width": 1692,
+      "height": 640
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "search-light.png",
+    "scene": "search",
+    "theme": "light",
+    "size": {
+      "width": 1692,
+      "height": 640
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "sweep-dark.png",
+    "scene": "sweep",
+    "theme": "dark",
+    "size": {
+      "width": 1692,
+      "height": 892
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
+  },
+  {
+    "image": "sweep-light.png",
+    "scene": "sweep",
+    "theme": "light",
+    "size": {
+      "width": 1692,
+      "height": 892
+    },
+    "revision": "214b3e2823f8d354c372c1cf935decacf3ae7619",
+    "captured_at": "2026-12-27T09:37:35+00:00"
   }
 ]

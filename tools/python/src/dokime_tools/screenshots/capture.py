@@ -44,7 +44,8 @@ SCALE = 2
 SCREEN = "3200x5280x24"
 SETTLE_S = 2.0
 READY_S = 60.0
-# How Many Pixels an Opened Section Changes at Least.
+# How Many Pixels a Ticked Box and an Opened Section Change at Least.
+CLICKED = 200
 OPENED = 200_000
 # A Headless Page Never Scrolls, so Everything Counts as Seen, and the Plot Sections Open Once They Exist.
 SHOWN = """<script>
@@ -68,11 +69,14 @@ const opening = setInterval(() => {
 class Desktop:
     """One Desktop of One Theme on a Virtual Display of Its Own, Driven by Its Keyboard Shortcuts."""
 
-    def __init__(self, owner: Owner, theme: str, application: Path, endpoint: str, root: Path) -> None:
+    def __init__(self, owner: Owner, theme: str, application: Path, endpoint: str, root: Path, staged: Path) -> None:
         self.theme = theme
+        self.staged = staged
         self.home = root / theme
         self.home.mkdir()
-        (self.home / "settings.toml").write_text(f'theme = "{theme}"\n[updates]\nautomatic = false\n', encoding="utf-8")
+        # Both Desktops Serve Assistants, Each on a Port of Its Own.
+        settings = f'theme = "{theme}"\n[updates]\nautomatic = false\n[assistants]\nport = {7338 + THEMES.index(theme)}\n'
+        (self.home / "settings.toml").write_text(settings, encoding="utf-8")
         reader, writer = os.pipe()
         owner.start(
             ["Xvfb", "-displayfd", str(writer), "-screen", "0", SCREEN, "-nolisten", "tcp"],
@@ -113,25 +117,34 @@ class Desktop:
     async def press(self, *keys: str) -> None:
         await self.tool("key", "--clearmodifiers", *keys)
 
-    async def open(self, title: str) -> None:
-        """Open a Cycle or Execution Through Search."""
-        await self.press("ctrl+k")
-        await asyncio.sleep(SETTLE_S)
-        await self.tool("type", "--delay", "30", title)
-        await asyncio.sleep(SETTLE_S)
-        await self.press("Return")
+    async def type(self, text: str) -> None:
+        await self.tool("type", "--delay", "30", text)
         await asyncio.sleep(SETTLE_S)
 
-    async def expand(self, x: int, y: int) -> None:
-        """Click the Collapsed Section at a Logical Position, and Fail When Nothing Opens There."""
+    async def show(self, *keys: str) -> None:
+        """Press Keys and Wait for What They Open."""
+        await self.press(*keys)
+        await asyncio.sleep(SETTLE_S)
+
+    async def open(self, title: str) -> None:
+        """Open a Cycle or Execution Through Search."""
+        await self.show("ctrl+k")
+        await self.type(title)
+        await self.show("Return")
+
+    async def click(self, x: int, y: int, least: int = CLICKED) -> None:
+        """Click a Logical Position, and Fail When Fewer Pixels Change Than What Belongs There Would."""
         with tempfile.TemporaryDirectory(dir=self.home) as folder:
             before, after = Path(folder) / "before.png", Path(folder) / "after.png"
             await self.capture(before)
             await self.tool("mousemove", str(x * SCALE), str(y * SCALE), "click", "1", "mousemove", "2", "2")
             await asyncio.sleep(SETTLE_S)
             await self.capture(after)
-            if await asyncio.to_thread(changed, before, after) < OPENED:
-                raise policy.ToolError(f"Capture Screenshots: No Section Opened at {x}, {y}; Its Place Moved")
+            if await asyncio.to_thread(changed, before, after) < least:
+                raise policy.ToolError(f"Capture Screenshots: Nothing Opened at {x}, {y}; Its Place Moved")
+
+    async def scene(self, name: str, crop: tuple[int, int, int, int] | None = None) -> None:
+        await self.capture(self.staged / f"{name}-{self.theme}.png", crop)
 
     async def capture(self, target: Path, crop: tuple[int, int, int, int] | None = None) -> None:
         """Save the Window, or the Logical Left, Top, Width and Height of It, Without an Alpha Channel."""
@@ -200,13 +213,10 @@ async def take(directory: Path, application: Path, browser: str, owner: Owner, r
     thermal = demo.readme(directory)
     await client.plugins.register(thermal.Bench())
     await client.plugins.register(demo.ChargerBench())
-    desktops = [Desktop(owner, theme, application, endpoint, root) for theme in THEMES]
+    desktops = [Desktop(owner, theme, application, endpoint, root, staged) for theme in THEMES]
 
     async def every(action: Callable[[Desktop], Awaitable[None]]) -> None:
         await asyncio.gather(*(action(desktop) for desktop in desktops))
-
-    async def scene(name: str, crop: tuple[int, int, int, int] | None = None) -> None:
-        await every(lambda desktop: desktop.capture(staged / f"{name}-{desktop.theme}.png", crop))
 
     async def intact(question: PromptQuestion) -> PromptAnswer:
         return PromptAnswer(choice="Yes")
@@ -214,8 +224,13 @@ async def take(directory: Path, application: Path, browser: str, owner: Owner, r
     await asyncio.wait_for(every(Desktop.ready), READY_S)
     client.on_prompt(intact)
 
-    # The Charger's Run Is Photographed Once Finished, so It Runs Beside the Soaks.
+    # A Swept Test: Its Evidence, and Everything Around It That Needs No Longer Run.
     charger = await client.cycle(label="Charger Rev B")
+    for case in await client.cases.create(demo.LoadRegulation):
+        await finish(await charger.execution(case))
+    await every(tour)
+
+    # The Charger's Run Is Photographed Once Finished, so It Runs Beside the Soaks.
     (drive,) = await client.cases.create(demo.DriveUnit)
     driving = asyncio.create_task(finish(await charger.execution(drive)))
 
@@ -226,10 +241,10 @@ async def take(directory: Path, application: Path, browser: str, owner: Owner, r
     *earlier, last = [await soaks.execution(case) for case in await client.cases.create(thermal.ThermalSoak)]
     for execution in earlier:
         await finish(execution)
-    await every(lambda desktop: desktop.expand(1000, 480))
+    await every(lambda desktop: desktop.click(1000, 480, OPENED))
     running = asyncio.create_task(finish(last))
     await asyncio.sleep(15)
-    await scene("hero")
+    await every(lambda desktop: desktop.scene("hero"))
     await running
     await soaks.seal()
 
@@ -242,8 +257,8 @@ async def take(directory: Path, application: Path, browser: str, owner: Owner, r
     await every(lambda desktop: desktop.open("Drive Unit"))
     await every(lambda desktop: desktop.press("ctrl+b"))
     await every(lambda desktop: desktop.resize(1600, 2640))
-    await every(lambda desktop: desktop.expand(800, 692))
-    await scene("plots", (56, 710, 1508, 1872))
+    await every(lambda desktop: desktop.click(800, 692, OPENED))
+    await every(lambda desktop: desktop.scene("plots", (56, 710, 1508, 1872)))
 
     # A Run Waiting for Its Operator; Nobody Answers, so the Owner Stops It With the Host.
     client.on_prompt(None)
@@ -252,8 +267,60 @@ async def take(directory: Path, application: Path, browser: str, owner: Owner, r
     await waiting.start()
     await every(lambda desktop: desktop.resize(1360, 850))
     await every(lambda desktop: desktop.open("Single Phase"))
-    await scene("prompt", (56, 50, 1276, 412))
+    await every(lambda desktop: desktop.scene("prompt", (56, 50, 1276, 412)))
+    await every(lambda desktop: desktop.press("ctrl+b"))
+    await every(lambda desktop: desktop.show("ctrl+1"))
+    await every(lambda desktop: desktop.scene("cycles"))
     await client.close()
+
+    # Flat Interface Colors Fit a Palette, Which Halves What Every Release Adds to the Repository.
+    pictures = sorted(staged.glob("*.png"))
+    palette = ["mogrify", "-colors", "256", "-define", "png:compression-level=9", "-strip"]
+    await asyncio.gather(*(asyncio.to_thread(run, [*palette, str(path)], dict(os.environ)) for path in pictures))
+
+
+async def tour(desktop: Desktop) -> None:
+    """Walk Through a Finished Sweep's Evidence, the Library and the Dialogs."""
+    await desktop.resize(1360, 850)
+    await desktop.open("Charger Rev B")
+    # The Third Run, Which Failed.
+    await desktop.click(120, 331)
+    await desktop.scene("execution")
+    await desktop.resize(1360, 2200)
+    await desktop.click(387, 917)
+    await desktop.scene("artifacts", (256, 660, 1088, 536))
+    await desktop.scene("records", (256, 1350, 1088, 570))
+    await desktop.resize(1360, 850)
+    await desktop.show("ctrl+1")
+    for row in (322, 378, 434):
+        await desktop.click(315, row)
+    await desktop.click(1160, 152)
+    await desktop.scene("comparison", (257, 50, 1103, 560))
+    # No Picture Names a Real Machine, so Its Row Goes.
+    comparison = desktop.staged / f"comparison-{desktop.theme}.png"
+    await asyncio.to_thread(run, ["mogrify", "-chop", f"0x{28 * SCALE}+0+{257 * SCALE}", str(comparison)], desktop.environment)
+    await desktop.show("ctrl+2")
+    await desktop.scene("library")
+    # Taken Over the Library, Which Looks the Same in Every Run, These Stay Unchanged Until the App Changes.
+    await desktop.show("ctrl+k")
+    await desktop.type("load")
+    await desktop.scene("search", (257, 50, 846, 320))
+    await desktop.show("Escape")
+    await desktop.show("ctrl+shift+p")
+    await desktop.scene("commands", (257, 50, 846, 510))
+    await desktop.show("Escape")
+    await desktop.show("ctrl+comma")
+    for name, row in (("plugins", 584), ("assistants", 293)):
+        await desktop.click(305, row)
+        await desktop.scene(name, (251, 86, 858, 622))
+    await desktop.show("Escape")
+    await desktop.click(330, 465)
+    await desktop.click(860, 430)
+    await desktop.type("10, 20, 40")
+    await desktop.scene("configure", (257, 278, 846, 294))
+    await desktop.show("Return")
+    await desktop.scene("sweep", (257, 201, 846, 446))
+    await desktop.show("Escape")
 
 
 async def finish(execution: Execution) -> None:

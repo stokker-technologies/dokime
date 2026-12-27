@@ -31,7 +31,24 @@ from .. import policy
 FOLDER = Path("docs/screenshots")
 PNG = b"\x89PNG\r\n\x1a\n"
 MAX_BYTES = 4 * 1024 * 1024
-SCENES = ("hero", "prompt", "plots", "report")
+SCENES = (
+    "hero",
+    "plots",
+    "prompt",
+    "report",
+    "library",
+    "configure",
+    "sweep",
+    "cycles",
+    "execution",
+    "artifacts",
+    "records",
+    "comparison",
+    "search",
+    "commands",
+    "plugins",
+    "assistants",
+)
 THEMES = ("light", "dark")
 
 # === Types === #

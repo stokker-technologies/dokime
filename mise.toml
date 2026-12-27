@@ -158,6 +158,10 @@ run = "{{vars.tools}} dokime_tools.ci.tasks publish"
 description = "Stage the Release Downloads and Dry-Run Every Registry Without Credentials"
 run = "{{vars.tools}} dokime_tools.ci.workflow rehearse"
 
+[tasks."release:screenshots"]
+description = "Propose the Pictures of a Published Release to dev"
+run = "{{vars.tools}} dokime_tools.release.run screenshots"
+
 [tasks."release:tag"]
 description = "Tag a Merged Release Review and Fast-Forward Main"
 run = "{{vars.tools}} dokime_tools.ci.workflow release-tag"
@@ -173,6 +177,7 @@ description = "Start the Desktop and the Shipped Plugins on a Disposable Root"
 run = "{{vars.tools}} dokime_tools.dev.desktop"
 
 [tasks.screenshots]
+hide = true
 description = "Take Every Picture in docs/screenshots From the Built Product, in Light and Dark"
 usage = 'flag "--check" help="Check the Committed Pictures Instead"; flag "--profile <profile>" default="dev"'
 run = "{{vars.tools}} dokime_tools.ci.tasks screenshots --profile {{usage.profile}}{% if usage.check %} --check{% endif %}"
