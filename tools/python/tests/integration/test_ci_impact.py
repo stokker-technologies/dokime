@@ -123,7 +123,7 @@ class ImpactTests(unittest.TestCase):
                     mixed = impact.plan(impact.classify([*paths, "crates/dokime-runtime/src/lib.rs"]), event)
                     self.assertTrue(mixed["build_product"])
                     self.assertTrue(mixed["check"])
-                    self.assertEqual(mixed["test"], event != "push")
+                    self.assertTrue(mixed["test"])
 
     def test_event_metadata_selects_full_release_and_safe_fallback(self) -> None:
         cases = (

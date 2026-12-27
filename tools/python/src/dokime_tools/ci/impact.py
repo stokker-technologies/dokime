@@ -47,7 +47,8 @@ JOBS = (
 )
 # A Push To dev Also Counts Micro Instructions, Which Becomes The Baseline Pull Requests Gate Against.
 # dev Pushes Run Every Job Whose Caches Reviews Restore, Since Only dev May Write Them.
-DEVELOPMENT = {"check", "build_product", "build_tests", "build_python", "build_docs", "bench_micro"}
+# They Also Run the Tests, Since Merging a Review Cancels Its Own Run.
+DEVELOPMENT = {"check", "build_product", "build_tests", "build_python", "build_docs", "bench_micro", "test"}
 CLASSES = {"docs", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", "package", "all"}
 # Matrix Languages CI Runs; Rows of SDKs Outside SDK_LANGUAGES Are Never Selected.
 LANGUAGES = frozenset({"repository", *SDK_LANGUAGES})
