@@ -225,7 +225,7 @@ Metadata metadata(string identifier, string label) {
   value.set_label(move(label));
   return value;
 }
-string build_identifier(string name, optional<string> explicit_identifier, string prefix, bool class_name) {
+string build_identifier(string name, optional<string> explicit_identifier, string prefix, bool class_name, const string &plugin) {
   string local;
   if (explicit_identifier) {
     local = *explicit_identifier;
@@ -244,7 +244,9 @@ string build_identifier(string name, optional<string> explicit_identifier, strin
   }
   if (local.empty() || local.find_first_not_of(" \t\r\n") == string::npos)
     throw invalid_argument("Build Plugin: Supply a Nonempty Declaration Identifier");
-  return prefix.empty() ? local : prefix + "." + local;
+  if (prefix.empty() || local.starts_with((plugin.empty() ? prefix : plugin) + "."))
+    return local;
+  return prefix + "." + local;
 }
 string build_label(string name) {
   for (const auto &suffix : {string("TestTemplate"), string("Plugin"), string("Suite")}) {
@@ -371,8 +373,9 @@ private:
         throw invalid_argument(action + ": Pass the Arguments Its Method Takes, as in .arguments = {2}");
       if (!runs_as(item, *source))
         throw invalid_argument(action + ": State How It Runs on the Template's " + kind + ", Not on the Case's");
-      const auto identity = item.identifier ? templates::build_identifier(item.name, item.identifier, bindings->template_id)
-                                            : bindings->identifiers.at(item.key);
+      const auto identity = item.identifier
+                                ? templates::build_identifier(item.name, item.identifier, bindings->template_id, false, bindings->plugin)
+                                : bindings->identifiers.at(item.key);
       if (!bound.emplace(identity, item).second)
         throw invalid_argument(action + ": Give It an identifier No Other " + kind + " of the Case Has, Not " + identity);
       selected.push_back({identity, item.label, &*source});
@@ -539,11 +542,11 @@ void Plugin::store(const templates::AnyRecord &record) {
 
 // An Identifier Already Under the Plugin Stays as Written.
 string Plugin::member(const string &local) const {
-  return local.starts_with(identifier() + ".") ? local : build_identifier({}, local, identifier());
+  return build_identifier({}, local, identifier());
 }
 
 void Plugin::suite(Suite suite) {
-  const auto suite_id = build_identifier(suite.name, suite.identifier, {}, true);
+  const auto suite_id = build_identifier(suite.name, suite.identifier, identifier(), true);
   for (const auto &existing : suites_.suites())
     if (existing.metadata().identifier() == suite_id)
       throw invalid_argument("Build Plugin: Supply Unique Suite Identifiers");
@@ -552,7 +555,7 @@ void Plugin::suite(Suite suite) {
   set<string> templates;
   vector<shared_ptr<templates::detail::Bindings>> bound;
   for (const auto &value : suite.templates) {
-    const auto id = build_identifier(value.name, value.identifier, suite_id, true);
+    const auto id = build_identifier(value.name, value.identifier, suite_id, true, identifier());
     if (!templates.insert(id).second)
       throw invalid_argument("Build Plugin: Supply Unique Template Identifiers");
     for (const auto &existing : suites_.suites())
@@ -560,12 +563,13 @@ void Plugin::suite(Suite suite) {
         if (previous.metadata().identifier() == id)
           throw invalid_argument("Build Plugin: Supply Unique Template Identifiers");
     auto bindings = make_shared<templates::detail::Bindings>();
+    bindings->plugin = identifier();
     bindings->template_id = id;
     set<string> names;
     for (const auto &name : {"materialize", "initialize", "cleanup"})
       names.insert(build_identifier(name, {}, id));
     auto bind = [&](const Declaration &member, const string &owner) {
-      const auto identity = build_identifier(member.name, member.identifier, owner);
+      const auto identity = build_identifier(member.name, member.identifier, owner, false, identifier());
       if (!names.insert(identity).second || !bindings->identifiers.emplace(member.key, identity).second)
         throw invalid_argument("Build Plugin: Give Every Template Member a Unique Declaration and Identifier: " + identity);
     };

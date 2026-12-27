@@ -320,7 +320,7 @@ impl Assembled {
     }
     // Register the Observers and Records the Suite's Templates List, Once Each, Beside the Plugin's Own.
     fn suite(mut self, suite: Suite) -> Self {
-        let mut bound = suite.bind();
+        let mut bound = suite.bind(&self.assembly.identifier);
         for template in &mut bound.templates {
             self = mem::take(&mut template.observers).into_iter().fold(self, Assembled::observer);
             self = mem::take(&mut template.records).into_iter().fold(self, Assembled::record);
@@ -366,7 +366,7 @@ impl Assembled {
         self
     }
     fn operation(mut self, operation: Operation) -> Self {
-        match operation.registration() {
+        match operation.registration(&self.assembly.identifier) {
             Ok(registration) => self.assembly.registrations.push(registration),
             Err(error) => self.assembly.errors.push(error.to_string()),
         }
@@ -738,9 +738,10 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{HostOperation, Lifecycle, Plugin, Visibility};
+    use super::{HostOperation, Lifecycle, Plugin, Suite, Visibility};
     use crate::operations::{Context, Operation};
-    use crate::{Error, Lane, Result};
+    use crate::templates::{Criterion, Step, Template};
+    use crate::{Error, Lane, Result, Suites};
     use dokime_protocol::descriptor_pool;
     use harmos_protocol::{
         model::{Protobuf, lane_declaration},
@@ -808,6 +809,67 @@ mod tests {
             ..Plugin::of::<()>("1.0.0")
         };
         assert!(plugin.declarations().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn identifiers_take_the_plugin_prefix_exactly_once() -> Result<()> {
+        struct ClimateSuite;
+        struct ThermalSoakTestTemplate;
+
+        let template = |prefix: &str| Template {
+            identifier: format!("{prefix}thermal_soak"),
+            steps: vec![Step {
+                identifier: format!("{prefix}heat"),
+                ..Step::new("Heat", async |_: &crate::templates::Context| Ok(()))
+            }],
+            criteria: vec![Criterion {
+                identifier: format!("{prefix}cool"),
+                ..Criterion::new("Cool", async |_: &crate::templates::Context| Ok(true))
+            }],
+            ..Template::of::<ThermalSoakTestTemplate>()
+        };
+        let declared = |suite: Suite, operation: &str| -> Result<(Suites, Vec<String>)> {
+            let declarations = Plugin {
+                identifier: "bench".into(),
+                suites: vec![suite],
+                operations: vec![Operation::new(operation, Visibility::Public, async |_: &Context, value: f64| Ok(value))],
+                ..Plugin::of::<()>("1.0.0")
+            }
+            .declarations()?;
+            let section = declarations.sections.iter().find(|section| section.r#type.ends_with(".Suites")).expect("Declared Suites");
+            let suites = <Suites as prost::Message>::decode(section.payload.as_slice()).expect("Suites");
+            Ok((suites, declarations.operations.into_iter().map(|operation| operation.id).collect()))
+        };
+        let identifier = |metadata: &Option<crate::Metadata>| metadata.as_ref().expect("Metadata").identifier.clone();
+
+        // The Identifier a Type Gives and One Stated in Full Name the Same Suite.
+        for stated in [None, Some("bench.climate")] {
+            let mut suite = Suite {
+                templates: vec![template("")],
+                ..Suite::of::<ClimateSuite>()
+            };
+            if let Some(stated) = stated {
+                suite.identifier = stated.into();
+            }
+            let (suites, operations) = declared(suite, "measure")?;
+            assert_eq!(identifier(&suites.suites[0].metadata), "bench.climate");
+            assert_eq!(identifier(&suites.suites[0].templates[0].metadata), "bench.climate.thermal_soak");
+            assert_eq!(identifier(&suites.suites[0].templates[0].steps[0].metadata), "bench.climate.thermal_soak.heat");
+            assert!(operations.contains(&"bench.climate.thermal_soak.cool".into()));
+            assert!(operations.contains(&"bench.measure".into()));
+        }
+
+        // Templates, Members and Operations Stated in Full Stay as Written.
+        let suite = Suite {
+            templates: vec![template("bench.")],
+            ..Suite::of::<ClimateSuite>()
+        };
+        let (suites, operations) = declared(suite, "bench.measure")?;
+        assert_eq!(identifier(&suites.suites[0].templates[0].metadata), "bench.thermal_soak");
+        for operation in ["bench.heat", "bench.cool", "bench.measure"] {
+            assert!(operations.contains(&operation.into()), "{operation} in {operations:?}");
+        }
         Ok(())
     }
 

@@ -154,10 +154,11 @@ struct ResourceEntry {
   std::mutex gate;
   std::shared_ptr<operations::Resource> value;
 };
-// The Names a Plugin Stores Its Streams and Records Under, by the Identifiers Their Structs State.
+// The Names a Plugin Stores Its Streams and Records and Serves Its Operations Under, by the Identifiers They State.
 struct StoredNames {
   std::unordered_map<std::string, std::string> streams;
   std::unordered_map<std::string, std::string> records;
+  std::unordered_map<std::string, std::string> operations;
   // Renames What a Document Reads From This Plugin; Other Plugins' Streams and Records Keep Their Names.
   void qualify(google::protobuf::Message &message) const;
 };
@@ -321,6 +322,7 @@ private:
 
 // An Operation a Plugin Serves, or a Client or Another Operation Calls; Leave the Handler Empty to Only Call It.
 template <class Q, class R> struct OperationValue {
+  // Served Under the Plugin's Identifier, Which It May Leave Out; a Client States It in Full.
   std::string identifier;
   Visibility visibility = Visibility::Public;
   std::function<R(Context &, Q)> handler{};
@@ -351,6 +353,10 @@ template <class Q, class R> class BoundOperation {
 public:
   BoundOperation(Context &context, OperationValue<Q, R> operation)
       : invoke_([context, operation](const Q &request, std::optional<OperationPolicy> policy) mutable {
+          // An Operation of This Plugin May Leave Out Its Prefix.
+          const auto &served = context.plugin_->names.operations;
+          if (const auto found = served.find(operation.identifier); found != served.end())
+            operation.identifier = found->second;
           const auto native = operation.native(context.plugin_);
           const auto selected = policy ? std::optional(detail::encode_policy(*policy)) : std::nullopt;
           const auto result = context.transport_.operation(native, templates::detail::pack<Q>(request), selected).get();

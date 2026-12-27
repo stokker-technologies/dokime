@@ -40,6 +40,7 @@ pub(crate) type Action<T> = Handler<T>;
 
 // An Ordinary Plugin Operation Composed by Value.
 /// A plugin operation; compose it with `..Operation::new(identifier, visibility, handler)`.
+/// It is served under the plugin's identifier, which `identifier` may leave out.
 pub struct Operation {
     pub handler: Wired,
     pub description: String,
@@ -96,14 +97,17 @@ impl Operation {
             policy: None,
         }
     }
-    pub(crate) fn registration(self) -> Result<Registration> {
+    pub(crate) fn registration(self, plugin: &str) -> Result<Registration> {
+        let plugin = plugin.to_owned();
         Ok(Box::new(move |registrar, executions, _| {
+            let operation = (self.handler.0)(executions);
             registrar.register(plugin::Operation {
+                id: authoring::plugin_member(&plugin, &operation.id),
                 description: self.description,
                 lane: self.lane,
                 policy: self.policy.map(Into::into),
                 replay_safe: self.replay_safe,
-                ..(self.handler.0)(executions)
+                ..operation
             })
         }))
     }

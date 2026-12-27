@@ -287,6 +287,41 @@ TEST_CASE("Grouped Templates Bind Independently and Explicit Identifiers Win") {
   REQUIRE_FALSE(local.identifier.has_value());
 }
 
+TEST_CASE("Identifiers Take the Plugin Prefix Exactly Once") {
+  const auto declare = [](const string &prefix, std::optional<string> suite) {
+    Template value("ThermalSoakTestTemplate", {}, prefix.empty() ? std::optional<string>{} : prefix + "thermal_soak");
+    value.members.steps.push_back(Step("heat", "Heat",
+                                       [](Context &) {
+                                       },
+                                       {.identifier = prefix + "heat"}));
+    const OperationValue<string, string> echo{.identifier = prefix + "echo", .handler = [](dokime::operations::Context &, string request) {
+                                                return request;
+                                              }};
+    return Plugin(
+               "bench", "1.0.0",
+               {.suites = {Suite::from<AccuracySuite>({}, {.identifier = std::move(suite), .templates = {value}})}, .operations = {echo}})
+        .describe();
+  };
+  const auto serves = [](const auto &described, const string &identifier) {
+    return std::ranges::any_of(described.operations, [&](const auto &operation) {
+      return operation.identifier == identifier;
+    });
+  };
+  // The Identifier a Class Gives and One Stated in Full Name the Same Suite.
+  for (const auto &stated : {std::optional<string>{}, std::optional<string>("accuracy"), std::optional<string>("bench.accuracy")}) {
+    const auto described = declare("", stated);
+    REQUIRE(described.suites.at(0).identifier == "bench.accuracy");
+    REQUIRE(described.suites.at(0).templates.at(0).identifier == "bench.accuracy.thermal_soak");
+    REQUIRE(described.suites.at(0).templates.at(0).steps.at(0).identifier == "bench.accuracy.thermal_soak.heat");
+    REQUIRE(serves(described, "bench.echo"));
+  }
+  // Templates, Members and Operations Stated in Full Stay as Written.
+  const auto full = declare("bench.", {});
+  REQUIRE(full.suites.at(0).templates.at(0).identifier == "bench.thermal_soak");
+  REQUIRE(full.suites.at(0).templates.at(0).steps.at(0).identifier == "bench.heat");
+  REQUIRE(serves(full, "bench.echo"));
+}
+
 TEST_CASE("Duplicate and Empty Template Identifiers Are Refused") {
   const auto value = VoltageTestTemplate::definition();
   REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {value, value}}}}), invalid_argument);

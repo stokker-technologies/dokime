@@ -22,7 +22,7 @@
 // Local Imports
 use crate::plugin::Template;
 use crate::template::Composed;
-use crate::{Metadata, exports};
+use crate::{Metadata, authoring, exports};
 
 /* === Constants === */
 
@@ -34,6 +34,7 @@ use crate::{Metadata, exports};
 
 /// A named group of templates; compose it with `..Suite::of::<T>()`.
 pub struct Suite {
+    /// Stored under the plugin's identifier, which it may leave out.
     pub identifier: String,
     pub label: String,
     pub description: String,
@@ -66,12 +67,13 @@ impl Suite {
         }
     }
 
-    pub(crate) fn bind(self) -> Bound {
-        let templates = self.templates.into_iter().map(|template| template.compose().bind(&self.identifier)).collect();
+    pub(crate) fn bind(self, plugin: &str) -> Bound {
+        let identifier = authoring::plugin_member(plugin, &self.identifier);
+        let templates = self.templates.into_iter().map(|template| template.compose().bind(plugin, &identifier)).collect();
         Bound {
             definition: exports::Suite {
                 metadata: Some(Metadata {
-                    identifier: self.identifier,
+                    identifier,
                     label: self.label,
                     description: self.description,
                     ..Default::default()

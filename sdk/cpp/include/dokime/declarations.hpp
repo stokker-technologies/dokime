@@ -40,6 +40,7 @@ struct Declaration {
 namespace detail {
 struct Bindings {
   std::unordered_map<std::shared_ptr<const int>, std::string> identifiers;
+  std::string plugin;
   std::string template_id;
 };
 // Compiler Signatures Supply Code Names Until C++ Has Static Reflection.
@@ -86,7 +87,8 @@ template <class T, class R, class... A> T member_owner(R (T::*)(A...));
 /* === Public Declarations === */
 
 namespace dokime::templates {
+// Builds an Identifier Under `prefix`; One Already Under `plugin`, or Else Under the Prefix, Stays as Written.
 std::string build_identifier(std::string name, std::optional<std::string> explicit_identifier = {}, std::string prefix = {},
-                             bool class_name = false);
+                             bool class_name = false, const std::string &plugin = {});
 std::string build_label(std::string name);
 } // namespace dokime::templates
