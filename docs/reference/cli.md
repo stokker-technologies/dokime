@@ -17,7 +17,7 @@ These options work with every command that reaches a host:
 | `--connect-timeout <seconds>` | How long to try to connect |
 | `--credential-namespace <NAME>` | Where credentials are kept: a name in the system's credential store, or `file:<absolute folder>` |
 
-Set `DOKIME_REMOTE` to the path of an access file to leave out `--remote`. To reach a host by its address, pass `--endpoint`.
+Set `DOKIME_REMOTE` to an access file or an address to leave out `--remote` and `--endpoint`.
 `dokime --version` prints the version, and `--version --json` the full build identity.
 
 ## `server`
@@ -257,7 +257,7 @@ dokime plan preview [OPTIONS] --input-file <INPUT_FILE>
 
 | | |
 | --- | --- |
-| `--input-file <INPUT_FILE>` | Canonical Protobuf JSON Request |
+| `--input-file <INPUT_FILE>` | Read the Request From This Protobuf JSON File |
 | `--out <OUT>` | Save the Protobuf Reply for Cycle Creation |
 | `--json` | Print the Result as JSON |
 
@@ -271,7 +271,7 @@ dokime plan register [OPTIONS] --input-file <INPUT_FILE>
 
 | | |
 | --- | --- |
-| `--input-file <INPUT_FILE>` | Canonical Protobuf JSON Request |
+| `--input-file <INPUT_FILE>` | Read the Request From This Protobuf JSON File |
 | `--out <OUT>` | Save the Protobuf Reply for Cycle Creation |
 | `--json` | Print the Result as JSON |
 

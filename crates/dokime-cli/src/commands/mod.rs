@@ -103,6 +103,15 @@ pub(crate) enum Command {
 /* === Implementations === */
 
 impl Command {
+    /// Whether the Command Works Without Connecting to a Host.
+    pub fn local(&self) -> bool {
+        match self {
+            Self::Installer(_) | Self::Completions(_) | Self::Server(_) | Self::Doctor(_) | Self::Proto(_) => true,
+            Self::Plugin(command) => command.local(),
+            _ => false,
+        }
+    }
+
     pub fn action(&self) -> &'static str {
         match self {
             Self::Server(_) => "Start Host",
@@ -125,15 +134,10 @@ impl Command {
 /* === Public Functions === */
 
 pub(crate) async fn run(command: Command, endpoint: Option<String>, mut settings: Settings) -> Result<()> {
-    let local = match &command {
-        Command::Installer(_) | Command::Completions(_) | Command::Server(_) | Command::Doctor(_) | Command::Proto(_) => true,
-        Command::Plugin(command) => {
-            command.admit(&dokime_runtime::policy::Policy::enforced())?;
-            command.local()
-        }
-        _ => false,
-    };
-    if !local {
+    if let Command::Plugin(command) = &command {
+        command.admit(&dokime_runtime::policy::Policy::enforced())?;
+    }
+    if !command.local() {
         settings.pairing = settings.remote.as_deref().map(pairing::read).transpose()?;
     }
     match command {

@@ -37,8 +37,7 @@ The test has no criteria. Add [one](tests/criteria.md).
 
 - The access file is older than the listener's address or certificate. Create a new one.
 - A firewall blocks the port. On Windows, **Settings > Sharing** checks this and can allow it.
-- `DOKIME_REMOTE` points somewhere else. The `dokime` command takes only an access file there. For an address, use
-  `--endpoint http://127.0.0.1:7000`.
+- `DOKIME_REMOTE` points somewhere else. It takes an access file or an address such as `http://127.0.0.1:7000`.
 
 ## Dokime Does Not Open Its Data
 

@@ -46,7 +46,7 @@ pub(crate) struct Args {
     #[arg(long, help = "Template Identifier")]
     template: String,
 
-    #[arg(long, help = "JSON Object Mapping Parameters to Arrays of Dokime Values")]
+    #[arg(long, help = "JSON File Holding an Object That Maps Parameters to Arrays of Dokime Values")]
     parameters: Option<PathBuf>,
 
     #[arg(long, help = "Write the Registered Cases File for cycle create")]
