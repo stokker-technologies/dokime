@@ -121,12 +121,16 @@ impl Previews {
 
     /// Save the Pyramids of the Chunks This Write Closed Once; They Never Change Afterwards.
     pub(super) fn save(&mut self, connection: &Connection) -> Result<()> {
-        let mut insert = connection.prepare_cached("INSERT INTO chunk_buckets VALUES(?1,?2,?3,?4)").map_err(db)?;
+        let mut buckets = connection.prepare_cached("INSERT INTO chunk_buckets VALUES(?1,?2,?3,?4)").map_err(db)?;
+        let mut totals = connection.prepare_cached("INSERT INTO chunk_totals VALUES(?1,?2,?3,?4)").map_err(db)?;
         for (chunk, built) in self.building.drain(..) {
             let built = built.recv().map_err(|source| Error::backend("Build Chunk Previews", BackendFailure::Corrupt, source))?;
             for (field, pyramid) in built.map_err(product)? {
-                for (width, payload) in pyramid {
-                    insert.execute(params![chunk, field, width, payload]).map_err(db)?;
+                if let Some((finest, _)) = pyramid.levels.first() {
+                    totals.execute(params![chunk, field, previews::totals_width(*finest), pyramid.totals]).map_err(db)?;
+                }
+                for (width, payload) in pyramid.levels {
+                    buckets.execute(params![chunk, field, width, payload]).map_err(db)?;
                 }
             }
         }

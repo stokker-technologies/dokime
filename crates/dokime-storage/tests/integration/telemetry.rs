@@ -1029,6 +1029,82 @@ async fn live_series_match_full_reads_after_late_samples_and_resolution_changes(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_new_live_span_totals_closed_chunks_without_reading_their_rows() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let settings = StorageSettings {
+        flush_rows: NonZeroUsize::new(4096).unwrap(),
+        ..storage_defaults()
+    };
+    let (store, attached) = Store::open_attached_with(root.path(), settings).await?;
+    store.create(&fixture::execution())?;
+    store.open_stream("execution", "readings")?;
+    // Integers Past an Exact Float, a Long Gap and Samples Saved Long After Their Source Time
+    let rows = 100_000_usize;
+    let samples = (0..rows)
+        .map(|index| {
+            let gap = if index < 40_000 { 0 } else { 7_654_321_000 };
+            let late = if index % 5003 == 5002 { 6_000_000_000 } else { 0 };
+            Sample {
+                stream: "readings".into(),
+                source_ns: 1_788_220_800_123_456_789 + index as i64 * 1_000_000 + gap - late,
+                sequence: index as u64,
+                row: Row {
+                    value: (1 << 54) + ((index * 7919) % 1009) as u64,
+                    label: String::new(),
+                }
+                .encode_to_vec(),
+                ..Default::default()
+            }
+        })
+        .collect::<Vec<_>>();
+    for batch in samples.chunks(5000) {
+        store.append_samples("execution", batch).await?;
+        store.flush().await?;
+    }
+    let through = store.accepted_frontier("execution")?;
+    let last = samples[rows - 1].source_ns;
+    let gap = samples[40_000].source_ns;
+
+    // Ends Within Cells, on a Sample, Beside and Inside the Gap
+    let ends = [last - 1, last - 12_345_678, gap + 30_000_000_000, gap, gap - 1, gap - 3_000_000_000];
+    for (end_ns, seconds) in ends.into_iter().flat_map(|end| [10, 25, 60].map(|seconds| (end, seconds))) {
+        let window = NumericWindow {
+            start_ns: end_ns - seconds * 1_000_000_000,
+            end_ns,
+            bins: NonZeroUsize::new(100).unwrap(),
+            steady: true,
+            ..numeric_at(through)
+        };
+        // Each Longer Span Outgrows the Cells Kept for Shorter Ones.
+        assert_eq!(store.live_bounds("execution", "readings", "value", through)?.unwrap().unwrap().1, last);
+        let before = attached.work().await?.source_rows;
+        let (column, summary, count) = store.live_time_series_window(window, Downsample::Auto, 50)?.unwrap();
+        let read = attached.work().await?.source_rows - before;
+
+        let mut selected = samples
+            .iter()
+            .filter(|sample| (window.start_ns..=end_ns).contains(&sample.source_ns))
+            .map(|sample| Row::decode(sample.row.as_slice()).unwrap().value)
+            .collect::<Vec<_>>();
+        let (expected, whole, expected_count) = store.sampled_time_series_window(window, Downsample::Auto, 50)?;
+        assert_eq!((count, expected_count), (selected.len() as u64, selected.len() as u64));
+        // Integer Extremes and Means Are Exact.
+        assert_eq!((column, &summary.min, &summary.max, &summary.mean), (expected, &whole.min, &whole.max, &whole.mean));
+        selected.sort_unstable();
+        let mean = selected.iter().map(|value| u128::from(*value) - (1 << 54)).sum::<u128>() as f64 / count as f64;
+        let deviation = selected.iter().map(|value| ((value - (1 << 54)) as f64 - mean).powi(2)).sum::<f64>() / count as f64;
+        let relative = |left: f64, right: f64| (left - right).abs() <= 1e-9 * right.abs();
+        assert!(relative(summary.rms.unwrap(), whole.rms.unwrap()));
+        // Deviations Lose Their Last Digits Beside 2^54.
+        assert!((summary.std.unwrap() - deviation.sqrt()).abs() < 4.0);
+        if seconds == 60 && end_ns > gap {
+            assert!(read < selected.len() as u64 / 2, "{read} of {} rows read", selected.len());
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn live_plots_fold_new_rows_into_what_one_read_of_every_row_draws() -> Result<()> {
     // One Store Refreshed as Rows Arrive, and at Each Refresh a Fresh Store Saving the Same Rows at Once
     let open = async |rows: &[Sample]| -> Result<((tempfile::TempDir, dokime_storage::Attached), Store)> {

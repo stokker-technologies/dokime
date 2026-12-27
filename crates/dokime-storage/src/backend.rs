@@ -1000,6 +1000,7 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE TABLE IF NOT EXISTS arrow_batches(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id) ON DELETE CASCADE,first INTEGER NOT NULL,last INTEGER NOT NULL,start_ns INTEGER,end_ns INTEGER,offset INTEGER NOT NULL,metadata INTEGER NOT NULL,body INTEGER NOT NULL,rows INTEGER NOT NULL,digest BLOB NOT NULL,PRIMARY KEY(chunk,last)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS stream_previews(file INTEGER NOT NULL REFERENCES storage_stream_files(id),field TEXT NOT NULL,through INTEGER NOT NULL,start_ns INTEGER NOT NULL,end_ns INTEGER NOT NULL,encoding INTEGER NOT NULL CHECK(encoding=1),payload BLOB NOT NULL,PRIMARY KEY(file,field));
             CREATE TABLE IF NOT EXISTS chunk_buckets(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id) ON DELETE CASCADE,field TEXT NOT NULL,width INTEGER NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(chunk,field,width)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS chunk_totals(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id) ON DELETE CASCADE,field TEXT NOT NULL,width INTEGER NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(chunk,field)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS deleted_files(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_files(id TEXT PRIMARY KEY, scope TEXT, metadata BLOB NOT NULL, length INTEGER NOT NULL, finished BLOB);
             CREATE INDEX IF NOT EXISTS storage_file_scope ON storage_files(scope,id);
