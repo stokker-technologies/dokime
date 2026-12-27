@@ -70,6 +70,39 @@ fn decode(uri: &str) -> Option<std::sync::Arc<Image>> {
     Some(std::sync::Arc::new(Image::from_bytes(format, bytes)))
 }
 
+/// An SVG logo drawn at exactly the device pixels `height` covers, so its fine lines stay crisp.
+enum Drawing {}
+
+impl Asset for Drawing {
+    type Source = (std::sync::Arc<Image>, DevicePixels);
+    type Output = Result<std::sync::Arc<RenderImage>, ImageCacheError>;
+
+    fn load((logo, height): Self::Source, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
+        let renderer = cx.svg_renderer();
+        async move { draw(&renderer, logo.bytes(), height) }
+    }
+}
+
+fn draw(renderer: &SvgRenderer, svg: &[u8], height: DevicePixels) -> Result<std::sync::Arc<RenderImage>, ImageCacheError> {
+    let svg = renderer.parse_svg(svg)?;
+    // GPUI tells a drawing's shape only once drawn, so a small one of a fixed width measures it.
+    let shape = renderer.render_parsed(&svg, SvgSize::Size(size(DevicePixels(256), height)))?.size(0);
+    let width = (height.0 as f32 * shape.width.0 as f32 / shape.height.0 as f32).round().max(1.) as i32;
+    Ok(renderer.render_parsed(&svg, SvgSize::ExactSize(size(DevicePixels(width), height)))?)
+}
+
+/// `logo` at `height`, as wide as its shape asks up to `width`.
+fn mark(logo: std::sync::Arc<Image>, height: Pixels, width: Pixels) -> Img {
+    let source = match logo.format() {
+        ImageFormat::Svg => ImageSource::from(move |window: &mut Window, cx: &mut App| {
+            let height = DevicePixels((f32::from(height) * window.scale_factor()).round().max(1.) as i32);
+            window.use_asset::<Drawing>(&(logo.clone(), height), cx)
+        }),
+        _ => logo.into(),
+    };
+    img(source).h(height).max_w(width).flex_none().object_fit(ObjectFit::Contain)
+}
+
 fn percent_decode(text: &str) -> Vec<u8> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -165,18 +198,26 @@ impl Shell {
             .tooltip(super::shortcut_tooltip(if collapsed { "Expand Sidebar" } else { "Collapse Sidebar" }, "ToggleSidebar", cx))
             .on_click(cx.listener(|this, _, w, cx| this.toggle_sidebar(w, cx)));
         let head = if collapsed {
-            v_flex()
-                .items_center()
-                .gap_1()
-                .children(logo.map(|logo| img(logo).size(row_height(cx) - px(8.)).object_fit(ObjectFit::Contain)))
-                .child(toggle)
+            let side = row_height(cx);
+            v_flex().items_center().gap_1().children(logo.map(|logo| mark(logo, side, side))).child(toggle)
         } else {
+            // Equal sides centre the logo and name; a long name takes the empty side before it wraps.
             h_flex()
-                .gap_2()
-                .pl(slot(cx) + px(4.))
-                .children(logo.map(|logo| img(logo).h(px(20.)).max_w(px(96.)).object_fit(ObjectFit::Contain)))
-                .child(div().flex_1().min_w_0().truncate().text_sm().font_weight(FontWeight::SEMIBOLD).child(brand.name))
-                .child(toggle)
+                .child(div().flex_1())
+                .child(
+                    h_flex().min_w_0().gap_2p5().children(logo.map(|logo| mark(logo, cx.theme().font_size * 2.25, px(96.)))).child(
+                        div()
+                            .min_w_0()
+                            .line_clamp(2)
+                            .text_ellipsis()
+                            .text_lg()
+                            .line_height(relative(1.2))
+                            .font_family(crate::fonts::heading(cx))
+                            .font_weight(FontWeight::BOLD)
+                            .child(brand.name),
+                    ),
+                )
+                .child(h_flex().flex_1().min_w(row_height(cx)).justify_end().child(toggle))
         };
         let head = head.id("sidebar-brand").flex_shrink_0().p_2().border_b_1().border_color(cx.theme().border).test_support();
         v_flex()
@@ -201,5 +242,13 @@ mod tests {
         assert_eq!(super::decode(svg).unwrap().bytes(), b"<svg xmlns='http://www.w3.org/2000/svg'/>");
         assert_eq!(super::decode("data:image/png;base64,iVBORw==").unwrap().bytes(), [0x89, b'P', b'N', b'G']);
         assert!(super::decode("data:text/plain,hello").is_none());
+    }
+
+    #[gpui_kit::test]
+    fn a_wide_logo_keeps_its_shape(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{DevicePixels, size};
+        let svg = b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 40'/>";
+        let drawn = super::draw(&cx.update(|cx| cx.svg_renderer()), svg, DevicePixels(68)).unwrap();
+        assert_eq!(drawn.size(0), size(DevicePixels(272), DevicePixels(68)));
     }
 }

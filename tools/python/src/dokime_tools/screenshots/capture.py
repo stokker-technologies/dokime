@@ -284,7 +284,7 @@ async def tour(desktop: Desktop) -> None:
     await desktop.resize(1360, 850)
     await desktop.open("Charger Rev B")
     # The Third Run, Which Failed.
-    await desktop.click(120, 331)
+    await desktop.click(120, 337)
     await desktop.scene("execution")
     await desktop.resize(1360, 2200)
     await desktop.click(387, 917)
