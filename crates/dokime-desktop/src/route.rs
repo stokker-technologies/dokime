@@ -179,6 +179,7 @@ pub(crate) fn commands() -> impl Iterator<Item = Entry> {
 /// Binds the shipped keybindings, with the user's from `folder` laid over them.
 pub fn install(folder: Option<&std::path::Path>, cx: &mut App) {
     crate::keymap::bind(folder, cx);
+    crate::components::dialog::bind(cx);
     let menus: Vec<_> = MENUS
         .into_iter()
         .map(|name| {

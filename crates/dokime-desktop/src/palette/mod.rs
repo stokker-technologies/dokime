@@ -8,6 +8,7 @@
 
 use super::{Projection, Shell, sidebar};
 use crate::{
+    components::dialog::Form,
     connection::host,
     keymap::Shortcuts,
     library::context,
@@ -29,6 +30,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
+use std::rc::Rc;
 
 pub(super) struct Palette {
     /// Commands only (Ctrl+Shift+P), or commands with cycles, executions and tests (Search).
@@ -116,28 +118,28 @@ impl Shell {
         let palette = self.palette.as_ref()?;
         let query = palette.state.read(cx).query(cx).to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();
+        // An exact title leads, then titles as the commands rank them, then matches in the detail.
         let rank = |title: &str, detail: &str| {
             let title = title.to_lowercase();
-            if words.iter().all(|word| title.contains(word)) {
-                Some(if title == query.trim() { 0 } else { 1 })
-            } else {
-                let detail = detail.to_lowercase();
-                words.iter().all(|word| title.contains(word) || detail.contains(word)).then_some(2)
+            if title == query.trim() {
+                return Some(0);
             }
+            score(&title, &words).map(|score| score + 1).or_else(|| {
+                let detail = detail.to_lowercase();
+                words.iter().all(|word| title.contains(word) || detail.contains(word)).then_some(4)
+            })
         };
         let shortcuts = cx.try_global::<Shortcuts>();
         let bound = |name: &str| -> Vec<&'static str> { shortcuts.map(|s| s.keys(name).collect()).unwrap_or_default() };
         if palette.commands_only {
-            // Kastalia's palette: every command with its menu and keys, word starts ranked first.
-            let entries: Vec<_> = commands().filter(|e| self.available(e.command, cx) && e.command != Command::Palette).collect();
-            let titles: Vec<String> = entries.iter().map(|e| format!("{} {}", e.menu, e.title)).collect();
-            let (items, picks): (Vec<_>, Vec<_>) = filter(&titles, &query)
-                .into_iter()
-                .map(|i| {
-                    let e = &entries[i];
-                    (item(e.title.into(), e.menu.into(), e.icon, bound(e.name), true), e.command)
-                })
-                .unzip();
+            // Kastalia's palette: every command with its menu and keys, the best matches first.
+            let mut entries: Vec<_> = commands()
+                .filter(|e| self.available(e.command, cx) && e.command != Command::Palette)
+                .filter_map(|e| Some((score(&format!("{} {}", e.menu, e.title).to_lowercase(), &words)?, e)))
+                .collect();
+            entries.sort_by_key(|(score, _)| *score);
+            let (items, picks): (Vec<_>, Vec<_>) =
+                entries.into_iter().map(|(_, e)| (item(e.title.into(), e.menu.into(), e.icon, bound(e.name), true), e.command)).unzip();
             let owner = cx.weak_entity();
             let list = List::new(&palette.state)
                 .filterable(false)
@@ -304,21 +306,16 @@ fn keys(bindings: &[&'static str]) -> impl IntoElement + use<> {
     h_flex().gap_1().children(parsed.into_iter().map(Kbd::new))
 }
 
-/// The indices of `titles` that hold every word of `query`, in any case: those whose words start
-/// with the query's words first, then the rest, each group in menu order (Kastalia's ranking).
-fn filter(titles: &[String], query: &str) -> Vec<usize> {
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let (mut leading, mut inside) = (Vec::new(), Vec::new());
-    for (index, title) in titles.iter().enumerate() {
-        let lower = title.to_lowercase();
-        if !words.iter().all(|word| lower.contains(word.as_str())) {
-            continue;
-        }
-        let starts = words.iter().all(|word| lower.split(|c: char| !c.is_alphanumeric()).any(|each| each.starts_with(word.as_str())));
-        if starts { leading.push(index) } else { inside.push(index) }
+/// How well `title` holds every one of `words`, both in lower case: 0 when it has them one after the
+/// other, 1 when each starts a word of it, 2 otherwise (Kastalia's ranking).
+fn score(title: &str, words: &[&str]) -> Option<u8> {
+    if !words.iter().all(|word| title.contains(word)) {
+        return None;
     }
-    leading.extend(inside);
-    leading
+    let parts: Vec<&str> = title.split(|c: char| !c.is_alphanumeric()).filter(|part| !part.is_empty()).collect();
+    let row = parts.windows(words.len().max(1)).any(|run| run.iter().zip(words).all(|(part, word)| part.starts_with(word)));
+    let starts = words.iter().all(|word| parts.iter().any(|part| part.starts_with(word)));
+    Some(u8::from(!row) + u8::from(!starts))
 }
 
 /// One palette row; `path` puts the detail (the command's menu) before the title, as Kastalia does.
@@ -343,23 +340,29 @@ fn item(title: String, detail: String, icon: &'static str, bindings: Vec<&'stati
 /// Help > About: the app's name and version, with a button that copies the version for support.
 fn about(w: &mut Window, cx: &mut App) {
     let version = env!("CARGO_PKG_VERSION");
-    w.open_dialog(cx, move |dialog, _, cx| {
-        let body = v_flex()
-            .gap_1()
-            .items_center()
-            .py_4()
-            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child("Dokime"))
-            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(format!("Version {version}")))
-            .child(
-                component::button::Button::new("copy-version")
-                    .small()
-                    .mt_3()
-                    .icon(gpui_kit::assets::IconName::Copy)
-                    .label("Copy Version")
-                    .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("Dokime {version}")))),
-            );
-        dialog.centered().width(px(360.)).title("About").child(body)
-    });
+    Form {
+        title: "About".into(),
+        width: 24.,
+        body: Rc::new(move |_, cx| {
+            v_flex()
+                .gap_1()
+                .items_center()
+                .py_4()
+                .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child("Dokime"))
+                .child(div().text_sm().text_color(cx.theme().muted_foreground).child(format!("Version {version}")))
+                .child(
+                    component::button::Button::new("copy-version")
+                        .small()
+                        .mt_3()
+                        .icon(gpui_kit::assets::IconName::Copy)
+                        .label("Copy Version")
+                        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("Dokime {version}")))),
+                )
+                .into_any_element()
+        }),
+        ..Default::default()
+    }
+    .open(w, cx);
 }
 
 fn shortcuts(w: &mut Window, cx: &mut App) {
@@ -451,4 +454,18 @@ pub(super) async fn tests(host: host::Session) -> Result<Vec<ResultRow>, tonic::
         }
     }
     Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::score;
+
+    #[test]
+    fn words_in_a_row_lead_then_word_starts() {
+        assert_eq!(score("view toggle sidebar", &["toggle", "side"]), Some(0));
+        assert_eq!(score("view toggle sidebar", &["side", "toggle"]), Some(1));
+        assert_eq!(score("view toggle sidebar", &["bar"]), Some(2));
+        assert_eq!(score("view toggle sidebar", &["toggle", "console"]), None);
+        assert_eq!(score("view toggle sidebar", &[]), Some(0));
+    }
 }

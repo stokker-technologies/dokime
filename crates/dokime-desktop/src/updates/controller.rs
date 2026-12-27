@@ -10,17 +10,22 @@ use super::{
     Install, Key, Preferences, Release, Source, Version,
     policy::{self, PolicySource},
 };
-use crate::{client, paths::ApplicationPaths, settings_page::file};
+use crate::{
+    client,
+    components::dialog::{Form, Submit},
+    paths::ApplicationPaths,
+    settings_page::file,
+};
 use component::scroll::ScrollableElement as _;
 use gpui_kit::{
     component::{
         WindowExt,
         button::{Button, ButtonVariants},
-        h_flex, v_flex,
+        v_flex,
     },
     *,
 };
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 fn automatic_check(automatic: bool, development: bool) -> bool {
     automatic && !development
@@ -224,72 +229,72 @@ impl Updates {
         if check {
             self.check(true, cx)
         }
-        let owner = cx.entity();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let state = owner.read(cx);
-            let message = div().child(state.message.clone());
-            #[cfg(test)]
-            let message = {
-                use gpui_kit::test::TestSupportExt;
-                message.id(SharedString::from(state.message.clone())).test_support()
-            };
-            let mut body = v_flex().gap_3().child(message);
-            let mut actions = h_flex().gap_2().flex_wrap();
-            if state.waiting {
-                let reason = div().child("Waiting for the local execution to finish before restarting.");
-                #[cfg(test)]
-                let reason = {
-                    use gpui_kit::test::TestSupportExt;
-                    reason.id("execution-wait").test_support()
-                };
-                body = body.child(reason)
-            }
-            if let Some(release) = &state.offer {
-                if !release.notes.is_empty() {
-                    body = body.child(div().id("release-notes").max_h(px(240.)).overflow_y_scrollbar().child(release.notes.clone()));
-                }
+        let (body, state, others, owner) = (cx.entity(), cx.entity(), cx.entity(), cx.entity());
+        Form {
+            title: "Software Update".into(),
+            width: 42.,
+            body: Rc::new(move |_, cx| body.read(cx).body()),
+            submit: Rc::new(move |cx| {
+                let state = state.read(cx);
                 if state.ready {
-                    let owner = owner.clone();
-                    actions = actions.child(
-                        Button::new("restart")
-                            .primary()
-                            .label("Restart Now")
-                            .on_click(move |_, _, cx| owner.update(cx, |_, cx| cx.emit(Restart))),
-                    );
-                } else if !state.busy {
-                    if release.asset.is_some() {
-                        let owner = owner.clone();
-                        actions = actions.child(
-                            Button::new("download")
-                                .primary()
-                                .label("Download and Install")
-                                .on_click(move |_, _, cx| owner.update(cx, |this, cx| this.download(cx))),
-                        );
-                    }
-                    if let Some(url) = release.page.clone().filter(|url| url.starts_with("https://") || url.starts_with("http://")) {
-                        actions = actions
-                            .child(Button::new("open-release").label("Open Download Page").on_click(move |_, _, cx| cx.open_url(&url)));
-                    }
-                    let owner = owner.clone();
-                    let version = release.version.to_string();
-                    actions = actions.child(Button::new("skip").ghost().label("Skip This Version").on_click(move |_, window, cx| {
-                        owner.update(cx, |this, cx| match file::save(&this.paths.root, |s| s.updates.skip = Some(version.clone())) {
-                            Ok(_) => {
-                                this.badge = None;
-                                this.offer = None;
-                                cx.notify();
-                                window.close_dialog(cx);
-                            }
-                            Err(e) => {
-                                this.message = e.to_string();
-                                cx.notify();
-                            }
-                        });
-                    }));
+                    return Some(Submit::new("Restart Now", true));
                 }
-            }
-            dialog.title("Software Update").w(px(640.)).child(body.child(actions))
+                let offered = state.offer.as_ref().is_some_and(|release| release.asset.is_some());
+                (offered && !state.busy).then(|| Submit::new("Download and Install", true))
+            }),
+            others: Rc::new(move |cx| Self::others(&others, cx)),
+            accept: Rc::new(move |_, cx| owner.update(cx, |this, cx| if this.ready { cx.emit(Restart) } else { this.download(cx) })),
+            keep_open: true,
+        }
+        .open(window, cx);
+    }
+
+    fn body(&self) -> AnyElement {
+        let message = div().child(self.message.clone());
+        #[cfg(test)]
+        let message = {
+            use gpui_kit::test::TestSupportExt;
+            message.id(SharedString::from(self.message.clone())).test_support()
+        };
+        let mut body = v_flex().gap_3().child(message);
+        if self.waiting {
+            let reason = div().child("Waiting for the local execution to finish before restarting.");
+            #[cfg(test)]
+            let reason = {
+                use gpui_kit::test::TestSupportExt;
+                reason.id("execution-wait").test_support()
+            };
+            body = body.child(reason)
+        }
+        if let Some(release) = self.offer.as_ref().filter(|release| !release.notes.is_empty()) {
+            body = body.child(div().id("release-notes").max_h(px(240.)).overflow_y_scrollbar().child(release.notes.clone()));
+        }
+        body.into_any_element()
+    }
+
+    /// What else an offered release allows: skipping it, or fetching it by hand.
+    fn others(this: &Entity<Self>, cx: &App) -> Vec<Button> {
+        let state = this.read(cx);
+        let Some(release) = state.offer.as_ref().filter(|_| !state.ready && !state.busy) else { return vec![] };
+        let owner = this.clone();
+        let version = release.version.to_string();
+        let skip = Button::new("skip").ghost().label("Skip This Version").on_click(move |_, window, cx| {
+            owner.update(cx, |this, cx| match file::save(&this.paths.root, |s| s.updates.skip = Some(version.clone())) {
+                Ok(_) => {
+                    this.badge = None;
+                    this.offer = None;
+                    cx.notify();
+                    window.close_dialog(cx);
+                }
+                Err(e) => {
+                    this.message = e.to_string();
+                    cx.notify();
+                }
+            });
         });
+        let page = release.page.clone().filter(|url| url.starts_with("https://") || url.starts_with("http://"));
+        let page = page.map(|url| Button::new("open-release").label("Open Download Page").on_click(move |_, _, cx| cx.open_url(&url)));
+        std::iter::once(skip).chain(page).collect()
     }
 }
 
@@ -322,7 +327,7 @@ mod tests {
         }
         act(handle, cx, |w, cx| {
             assert!(w.find("Dokime 2.0.0 is available.").visible());
-            assert!(w.try_find("download").is_none());
+            assert!(w.try_find("dialog-submit").is_none());
             w.click("open-release", cx);
 
             w.click("skip", cx);

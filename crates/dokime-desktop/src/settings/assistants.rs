@@ -114,10 +114,11 @@ impl Settings {
         let interface = self.interface.read(cx);
         let toggle = Self::action(cx, move |this, _, cx| this.save(|p| p.assistants.enabled = !enabled, cx));
         let status = interface.error.clone().unwrap_or_else(|| "Let AI assistants on this computer run tests and read evidence.".into());
-        let mut rows = vec![row("Assistant Access", status, (enabled != default.enabled).then(|| toggle.clone()), move |_| {
+        let access = row("Assistant Access", status, (enabled != default.enabled).then(|| toggle.clone()), move |_| {
             let toggle = toggle.clone();
             Switch::new("assistants-enabled").checked(enabled).on_click(move |_, w, cx| toggle(w, cx))
-        })];
+        });
+        let mut rows = vec![also_found_by(access, &["mcp", "ai", "agent"])];
         if !enabled {
             return rows;
         }

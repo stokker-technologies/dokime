@@ -28,6 +28,12 @@ pub struct Shortcuts(pub Vec<(String, &'static str)>);
 
 impl Global for Shortcuts {}
 
+/// What went wrong reading the keybindings, for the window to show.
+#[derive(Default)]
+pub struct Problems(pub Vec<String>);
+
+impl Global for Problems {}
+
 impl Shortcuts {
     /// The keys bound to `name`, in file order.
     pub fn keys<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'static str> + 'a {
@@ -78,6 +84,7 @@ pub fn bind(folder: Option<&Path>, cx: &mut App) {
     for problem in &problems {
         tracing::warn!(%problem, "keybindings");
     }
+    cx.set_global(Problems(problems));
     cx.set_global(Shortcuts(shown));
 }
 

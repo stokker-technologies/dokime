@@ -7,7 +7,7 @@
 // ***
 
 use crate::{
-    components::{Width, body_row, cell, empty_state, frame, header_row},
+    components::{Width, body_row, cell, dialog::Form, empty_state, frame, header_row},
     state::Session,
 };
 use component::scroll::ScrollableElement as _;
@@ -24,7 +24,7 @@ const TONE: Width = Width::Rems(1.75);
 const TITLE: Width = Width::Part(0.28);
 const TIME: Width = Width::Rems(10.5);
 use serde::{Deserialize, Serialize};
-use std::{collections::VecDeque, path::PathBuf};
+use std::{collections::VecDeque, path::PathBuf, rc::Rc};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Tone {
@@ -45,8 +45,9 @@ pub struct Notice {
 impl Notice {
     fn show(&self, window: &mut Window, cx: &mut App) {
         let notice = self.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            dialog.centered().title(notice.title.clone()).child(
+        Form {
+            title: notice.title.clone().into(),
+            body: Rc::new(move |_, cx| {
                 v_flex()
                     .id("details")
                     .max_h(rems(28.))
@@ -54,9 +55,12 @@ impl Notice {
                     .overflow_y_scrollbar()
                     .gap_3()
                     .child(SelectableText::new("notice-message", notice.message.clone()))
-                    .children(notice.details.clone().map(|text| crate::components::path_pill(text, cx))),
-            )
-        });
+                    .children(notice.details.clone().map(|text| crate::components::path_pill(text, cx)))
+                    .into_any_element()
+            }),
+            ..Default::default()
+        }
+        .open(window, cx);
     }
 }
 

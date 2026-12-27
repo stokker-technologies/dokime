@@ -46,6 +46,11 @@ fn dialog(cx: &mut TestAppContext) {
         assert!(w.find("Density").visible());
         assert!(w.try_find("automatic").is_none());
         w.press("secondary-a", cx);
+        w.input("zoom", cx);
+    });
+    act(handle, cx, |w, cx| {
+        assert!(w.find("row-Text Size").visible(), "a row is found by its extra words");
+        w.press("secondary-a", cx);
         w.press("backspace", cx);
     });
     cx.simulate_window_resize(handle.into(), size(px(840.), px(560.)));

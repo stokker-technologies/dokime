@@ -63,7 +63,8 @@ impl Settings {
             this.notice = saved.err().map(|e| format!("Could not save the operator: {e}"));
             cx.notify();
         });
-        vec![row("Operator", "Who runs the tests from this computer. Leave empty to use the signed-in user.", None, control)]
+        let operator = row("Operator", "Who runs the tests from this computer. Leave empty to use the signed-in user.", None, control);
+        vec![also_found_by(operator, &["name", "tester"])]
     }
 
     pub(super) fn preferences(&self, section: Section, cx: &Context<Self>) -> Vec<SettingItem> {

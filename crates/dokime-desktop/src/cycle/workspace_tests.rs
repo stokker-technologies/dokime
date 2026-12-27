@@ -277,7 +277,7 @@ fn workspace_grouping(cx: &mut TestAppContext) {
         w.click(row.path().last().unwrap().clone(), cx);
         field(w, cx, "Default · 14400 (4 h)", "bad");
         w.press("enter", cx);
-        assert!(w.find("next").visible());
+        assert_eq!(w.find("dialog-submit").label(), Some("Next"));
         w.click(("reset", 0usize), cx);
         field(w, cx, "Default · 14400 (4 h)", "20");
         w.press("enter", cx);
@@ -285,13 +285,13 @@ fn workspace_grouping(cx: &mut TestAppContext) {
     wait(handle, cx, |w, _| w.try_find("empty-cycles").is_some());
     act(handle, cx, |w, cx| {
         assert!(w.find("cases-to-add").visible());
-        assert_eq!(w.find("finish").disabled(), Some(true));
+        assert_eq!(w.find("dialog-submit").disabled(), Some(true));
         assert!(w.find("new-cycle").visible());
         w.click("back", cx);
-        assert!(w.find("next").visible());
+        assert_eq!(w.find("dialog-submit").label(), Some("Next"));
         w.press("escape", cx);
     });
-    wait(handle, cx, |w, _| w.try_find("next").is_none());
+    wait(handle, cx, |w, _| w.try_find("dialog-submit").is_none());
     let desktop = session.read_with(cx, |s, _| s.desktop.clone());
     runtime.block_on(desktop.shutdown()).unwrap();
     runtime.block_on(plugin.kill()).unwrap();
@@ -305,7 +305,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| w.click("new", cx));
     act(handle, cx, |w, cx| {
         field(w, cx, "Default · 20", "OBC");
-        w.click("create", cx);
+        w.click("dialog-submit", cx);
     });
     wait(handle, cx, |w, _| w.try_find_by_label("No Cases").is_some());
     let host = session.read_with(cx, |s, _| s.client.clone().unwrap());
@@ -324,10 +324,10 @@ fn workspace_flow(cx: &mut TestAppContext) {
         w.click("suite-obc.benchmark", cx);
         let row = w.find_by_label("Plot Bench");
         w.within(row.path().last().unwrap().clone()).click("configure", cx);
-        assert!(w.try_find("create").is_none());
-        w.click("next", cx);
+        assert_eq!(w.find("dialog-submit").label(), Some("Next"));
+        w.click("dialog-submit", cx);
     });
-    wait(handle, cx, |w, _| w.try_find("finish").is_some_and(|e| e.disabled() != Some(true)));
+    wait(handle, cx, |w, _| w.try_find("dialog-submit").is_some_and(|e| e.disabled() != Some(true)));
     let cycles = || runtime.block_on(super::sidebar::cycles(host.clone())).unwrap();
     assert_eq!(cycles().len(), 1);
     assert_eq!(cycles()[0].case_count, 0);
@@ -335,22 +335,21 @@ fn workspace_flow(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| {
         assert!(w.try_find("cases-to-add").is_none());
         field(w, cx, "Search Open Cycles", "no matching cycle");
-        assert_eq!(w.find("finish").disabled(), Some(true));
+        assert_eq!(w.find("dialog-submit").disabled(), Some(true));
         w.click("new-cycle", cx);
         field(w, cx, "Default · 20", "Plot Bench");
         w.click(("flag", 1usize), cx);
         // One footer row: its primary action creates the cycle and adds the cases to it.
-        assert!(w.try_find("create").is_none());
-        assert_eq!(w.find("finish").label(), Some("Create and Add"));
-        assert_eq!(w.find("finish").bounds().size.height, w.find("back").bounds().size.height);
-        w.click("finish", cx)
+        assert_eq!(w.find("dialog-submit").label(), Some("Create and Add"));
+        assert_eq!(w.find("dialog-submit").bounds().size.height, w.find("back").bounds().size.height);
+        w.click("dialog-submit", cx)
     });
     wait(handle, cx, |w, _| w.try_find("open-cycle").is_some());
     cx.executor().advance_clock(Duration::from_millis(500));
     wait(handle, cx, |w, _| w.try_find("open-cycle").is_some_and(|e| e.visible()));
     act(handle, cx, |w, cx| {
         assert!(w.try_find("suite-obc.benchmark").is_some());
-        assert!(w.try_find("finish").is_none());
+        assert!(w.try_find("dialog-submit").is_none());
         w.click("open-cycle", cx);
     });
     let attempt =

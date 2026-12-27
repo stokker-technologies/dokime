@@ -85,6 +85,13 @@ pub(super) fn row<E: IntoElement + 'static>(
     .keywords(keywords)
 }
 
+/// Finds `item` by `words` too, besides its title and description.
+pub(super) fn also_found_by(mut item: SettingItem, words: &[&'static str]) -> SettingItem {
+    let (SettingItem::Item { keywords, .. } | SettingItem::Element { keywords, .. }) = &mut item;
+    keywords.extend(words.iter().map(|&word| word.into()));
+    item
+}
+
 /// A row action as an icon with its name in a tooltip, for actions repeated on every row.
 pub(super) fn icon_button(cx: &App, label: &'static str, icon: IconName, action: RowAction) -> Button {
     Button::new(label)

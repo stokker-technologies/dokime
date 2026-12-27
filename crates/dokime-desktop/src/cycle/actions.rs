@@ -8,11 +8,11 @@
 
 use super::*;
 use component::{
-    WindowExt,
-    checkbox::Checkbox,
     input::{Input, InputState},
     menu::DropdownMenu,
+    switch::Switch,
 };
+use components::dialog::{Form, Submit};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -205,29 +205,36 @@ impl Cycle {
         let input = cx.new(|cx| InputState::new(w, cx).default_value(name));
         let auto = Rc::new(Cell::new(automatic));
         let owner = cx.weak_entity();
-        w.open_dialog(cx, move |dialog, _, cx| {
-            let (owner, id, input, auto) = (owner.clone(), id.clone(), input.clone(), auto.clone());
-            let checked = auto.clone();
-            dialog
-                .title(if id.is_some() { "Execution Settings" } else { "Cycle Settings" })
-                .child(components::form_row("Title", Input::new(&input).min_h(crate::settings_page::control_height(cx))))
-                .when(id.is_none(), |d| {
-                    d.child(Checkbox::new("automatic").label("Continue Automatically").checked(auto.get()).on_click(move |b, w, _| {
-                        checked.set(*b);
-                        w.refresh()
-                    }))
-                })
-                .child(Button::new("save-settings").min_h(crate::settings_page::control_height(cx)).label("Save").primary().on_click(
-                    move |_, w, cx| {
-                        let name = input.read(cx).value().trim().to_owned();
-                        if name.is_empty() {
-                            return;
-                        }
-                        let _ = owner.update(cx, |this, cx| this.edit(id.clone(), Some(name), Some(auto.get()), None, cx));
-                        w.close_dialog(cx)
-                    },
-                ))
-        });
+        let (title, whole) = if id.is_some() { ("Execution Settings", false) } else { ("Cycle Settings", true) };
+        let (name, checked) = (input.clone(), auto.clone());
+        Form {
+            title: title.into(),
+            body: Rc::new(move |_, cx| {
+                let checked = checked.clone();
+                let on = checked.get();
+                v_flex()
+                    .gap_3()
+                    .child(components::form_row("Title", Input::new(&name).min_h(crate::settings_page::control_height(cx))))
+                    .when(whole, |body| {
+                        let switch = Switch::new("automatic").checked(on).on_click(move |on, w, _| {
+                            checked.set(*on);
+                            w.refresh()
+                        });
+                        body.child(components::form_row("Continue Automatically", switch))
+                    })
+                    .into_any_element()
+            }),
+            submit: {
+                let input = input.clone();
+                Rc::new(move |cx| Some(Submit::new("Save", !input.read(cx).value().trim().is_empty())))
+            },
+            accept: Rc::new(move |_, cx| {
+                let name = input.read(cx).value().trim().to_owned();
+                let _ = owner.update(cx, |this, cx| this.edit(id.clone(), Some(name), Some(auto.get()), None, cx));
+            }),
+            ..Default::default()
+        }
+        .open(w, cx);
     }
 
     fn edit(&mut self, id: Option<String>, label: Option<String>, automatic: Option<bool>, archive: Option<bool>, cx: &mut Context<Self>) {

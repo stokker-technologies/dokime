@@ -31,7 +31,7 @@ use crate::{
     state::{Change, Projection, Session},
 };
 use component::{
-    ActiveTheme, Disableable, Icon, Sizable,
+    ActiveTheme, Disableable, Icon, Sizable, WindowExt,
     button::{Button, ButtonVariants},
     h_flex,
     menu::AppMenuBar,
@@ -75,6 +75,13 @@ impl Shell {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // A focused button that goes away, such as Seal Cycle once it is done, would take the shortcuts with it.
+        cx.on_focus_lost(window, |this, window, cx| {
+            if !window.has_active_dialog(cx) {
+                window.focus(&this.focus, cx);
+            }
+        })
+        .detach();
         let tests = Projection::load(&session, &[Change::Library], palette::tests, cx);
         let brand = Projection::load(&session, &[Change::Settings], sidebar::brand, cx);
         cx.observe(&brand, |_, _, cx| cx.notify()).detach();
@@ -162,6 +169,19 @@ impl Shell {
         })
         .detach();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        let problems = std::mem::take(&mut cx.default_global::<crate::keymap::Problems>().0);
+        if !problems.is_empty() {
+            // The window shows notices only once it has opened.
+            cx.defer_in(window, move |this, window, cx| {
+                let notice = Notice {
+                    title: "Keybindings Need Attention".into(),
+                    message: problems.join("\n"),
+                    details: None,
+                    tone: Tone::Warning,
+                };
+                this.notify(notice, window, cx);
+            });
+        }
         let connection = cx.new(|cx| Connection::new(session.clone(), paths.clone(), cx));
         let history = History::default();
         let (page, header) = page::open(history.current.clone(), session.clone(), window, cx);
