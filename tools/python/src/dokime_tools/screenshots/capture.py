@@ -210,7 +210,7 @@ async def take(directory: Path, application: Path, browser: str, owner: Owner, r
     if not endpoint:
         raise policy.ToolError(f"Capture Screenshots: the Host Exited With {server.wait()}")
     client = await connect(endpoint)
-    thermal = demo.readme(directory)
+    thermal = demo.thermal(directory)
     await client.plugins.register(thermal.Bench())
     await client.plugins.register(demo.ChargerBench())
     desktops = [Desktop(owner, theme, application, endpoint, root, staged) for theme in THEMES]
@@ -234,7 +234,7 @@ async def take(directory: Path, application: Path, browser: str, owner: Owner, r
     (drive,) = await client.cases.create(demo.DriveUnit)
     driving = asyncio.create_task(finish(await charger.execution(drive)))
 
-    # The README's Cycle: Photographed While Its Third Case Crosses the Limit.
+    # The Thermal Soak: Photographed While Its Third Case Crosses the Limit.
     soaks = await client.cycle(label="Enclosure Rev C")
     await every(lambda desktop: desktop.resize(1600, 900))
     await every(lambda desktop: desktop.open("Enclosure Rev C"))

@@ -497,8 +497,8 @@ Outside execution scopes, records are written to plugin stderr for host diagnost
 ## Captures and Followed Files
 
 `Source` selects files: `Source.plugin(path)` on the plugin's machine, `Source.host(path)`
-on the host's, and `Source.ftp(url, secret=...)` or `Source.ssh(host, path, secret=...)`
-reached from the host, each taking `include=(...)` and `exclude=(...)` globs. SSH sources
+on the host's, and `Source.ftp(url, secret="api_token")` or `Source.ssh(host, path, secret="api_token")`
+reached from the host, where `secret` is a declared secret's identifier. Each takes `include=(...)` and `exclude=(...)` globs. SSH sources
 need a host built with the library's `ssh` feature, which Dokime builds do not enable for
 now; other hosts refuse them. A path without includes is one file. An excluded file is
 never listed or read, even when an include matches it, and an exclude needs an include.
@@ -740,12 +740,13 @@ programmatic registration call supplies an address. Keep secrets in Secret Stora
 ## Examples
 
 - [Starter](https://github.com/stokker-technologies/dokime/tree/dev/sdk/python/examples/starter/): confirmation suite, public echo operation and client flow.
+- [Thermal Soak](https://github.com/stokker-technologies/dokime/blob/dev/sdk/python/examples/thermal_soak.py): the whole test in the main README's pictures, in one file.
 - [Thermal](https://github.com/stokker-technologies/dokime/tree/dev/sdk/python/examples/thermal/): parameterized procedure, records, observers and window sampling.
 - [Client](https://github.com/stokker-technologies/dokime/blob/dev/sdk/python/examples/client/src/client_example/__main__.py): browse bound cycle handles.
 
 ## Development
 
-From a [checkout of this repository](https://github.com/stokker-technologies/dokime#contributing):
+From a [checkout of this repository](https://github.com/stokker-technologies/dokime#build):
 
 ```sh
 mise -C sdk/python run prepare

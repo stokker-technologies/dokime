@@ -518,7 +518,7 @@ details, diagnostics and host retry evidence.
 
 ## Development
 
-From a [checkout of this repository](https://github.com/stokker-technologies/dokime#contributing):
+From a [checkout of this repository](https://github.com/stokker-technologies/dokime#build):
 
 ```sh
 mise -C sdk/cpp run prepare

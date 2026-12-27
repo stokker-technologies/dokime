@@ -6,20 +6,19 @@
 #
 # ***
 
-"""The Demo Bench in the Screenshots: the README's Own Thermal Soak and a Simulated Charger."""
+"""The Demo Bench in the Screenshots: the Python SDK's Thermal Soak Example and a Simulated Charger."""
 
 # === Imports === #
 
 # Standard Library Imports
 import math
 import random
-import re
 import subprocess
 import sys
 import tempfile
-import time
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 
 # Third Party Imports
 from dokime_sdk import Plugin, Suite, TraceabilityEntry, operations
@@ -56,7 +55,6 @@ from ..process import spawn_flags
 
 # === Constants === #
 
-AMBIENT_C = 23.0
 CHARGE_S = 16.0
 METER_S = 0.01
 ACCELEROMETER_S = 0.005
@@ -68,31 +66,6 @@ RIPPLE_LIMIT_MV = 50.0
 # === Types === #
 
 # === Classes === #
-
-
-class Chamber:
-    """A Part That Approaches Its Target as in a Climate Chamber."""
-
-    def __init__(self) -> None:
-        self.cooled()
-
-    @property
-    def target(self) -> float:
-        return self._target
-
-    @target.setter
-    def target(self, value: float) -> None:
-        self._target, self._since = value, time.monotonic()
-
-    def cooled(self) -> None:
-        self.target = AMBIENT_C
-
-    async def cool(self) -> None:
-        self.cooled()
-
-    def read(self) -> float:
-        rise = 1 - math.exp(-(time.monotonic() - self._since) / 3.6)
-        return AMBIENT_C + (self._target - AMBIENT_C) * rise + random.gauss(0, 0.15)
 
 
 class Charge(Stream):
@@ -313,15 +286,14 @@ def scope(ripple: float) -> bytes:
         return target.read_bytes()
 
 
-def readme(directory: Path) -> ModuleType:
-    """Run the README's Test as Its `thermal` Module, So the Pictures Always Show the Code Beside Them."""
-    text = (directory / "README.md").read_text(encoding="utf-8")
-    blocks = re.findall(r"```python\n(.*?)```", text, re.DOTALL)
-    source = next(block for block in blocks if "class ThermalSoak(" in block)
-    sys.modules["chamber"] = SimpleNamespace(chamber=Chamber())  # ty: ignore[invalid-assignment]
-    module = ModuleType("thermal")
+def thermal(directory: Path) -> ModuleType:
+    """Load the Example the README Links Beside Its Pictures."""
+    spec = spec_from_file_location("thermal", directory / "sdk/python/examples/thermal_soak.py")
+    assert spec is not None and spec.loader is not None
+    module = module_from_spec(spec)
+    # Dokime Resolves the Example's Annotations Through Its Module.
     sys.modules["thermal"] = module
-    exec(compile(source, "README.md", "exec"), vars(module))
+    spec.loader.exec_module(module)
     return module
 
 

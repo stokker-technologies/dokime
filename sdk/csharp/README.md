@@ -277,7 +277,7 @@ exclude the duplicate clock facade and retain the library dependencies.
 
 ## Development
 
-From `sdk/csharp` in a [checkout of this repository](https://github.com/stokker-technologies/dokime#contributing):
+From `sdk/csharp` in a [checkout of this repository](https://github.com/stokker-technologies/dokime#build):
 
 ```sh
 mise run build
