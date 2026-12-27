@@ -1544,7 +1544,6 @@ mod tests {
             template: "supply".into(),
             digest: Sha256::digest(&imported.catalog).to_vec(),
             started_at: Some(super::projection::timestamp(5_000_000_000)),
-            ..Default::default()
         };
         store
             .create(&Execution {
