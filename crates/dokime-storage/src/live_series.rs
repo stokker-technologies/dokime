@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::{BTreeMap, HashMap, btree_map::Entry};
+use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -28,7 +28,7 @@ use prost::Message;
 use crate::plot_windows;
 use crate::stream_windows::{self, WindowBins};
 use crate::telemetry::aggregates::NumericSummary;
-use crate::telemetry::previews::{self, Bucket};
+use crate::telemetry::previews::{self, Bucket, CellTotals, Cells};
 use crate::{Error, NumericWindow, Result, Store};
 use crate::{HistogramRead, TimeSummary};
 use dokime_protocol::host::plots::PlotColumn;
@@ -78,22 +78,17 @@ struct Folded {
     bounds: Option<(i64, i64)>,
 }
 
-/// Power-of-Two Time Cells Holding Every Value From `floor` On; With `totals`, Each Cell Also Totals Its Values.
+/// Power-of-Two Time Cells Holding Every Value From `floor` On, and Their Totals in Cells of the Wider
+/// [`previews::totals_width`].
 #[derive(Clone)]
 struct Grid {
     width: i64,
     floor: i64,
     /// Inclusive. An Inactive Grid Stops Growing Even If Other Views Keep Advancing the Series.
     ceiling: i64,
-    totals: bool,
-    cells: BTreeMap<i64, Cell>,
+    cells: Cells,
+    totals: CellTotals,
     read: u64,
-}
-
-#[derive(Clone)]
-struct Cell {
-    bucket: Bucket,
-    totals: Totals,
 }
 
 /* === Enums === */
@@ -138,45 +133,27 @@ impl Grid {
         if time_ns < self.floor || time_ns > self.ceiling {
             return;
         }
-        let bucket = Bucket::new(Point { time_ns, position, value: value.float() });
-        match self.cells.entry(time_ns.div_euclid(self.width)) {
-            Entry::Occupied(mut cell) => {
-                let cell = cell.get_mut();
-                cell.bucket.merge(&bucket);
-                if self.totals {
-                    cell.totals.push(position, value);
-                }
-            }
-            Entry::Vacant(cell) => {
-                let mut totals = Totals::default();
-                if self.totals {
-                    totals.push(position, value);
-                }
-                cell.insert(Cell { bucket, totals });
-            }
-        }
+        let point = Point { time_ns, position, value: value.float() };
+        previews::gather(&mut self.cells, time_ns.div_euclid(self.width), Bucket::new(point));
+        self.totals.entry(time_ns.div_euclid(previews::totals_width(self.width))).or_default().push(position, value);
     }
 
     /// Merge Every Cell, Including the First Partial One. The Coverage Bounds Stay Exact.
     fn coarsen(&self, width: i64, read: u64) -> Self {
-        let ratio = width / self.width;
-        let mut cells = BTreeMap::<i64, Cell>::new();
-        for (ordinal, cell) in &self.cells {
-            match cells.entry(ordinal.div_euclid(ratio)) {
-                Entry::Occupied(mut merged) => {
-                    let merged = merged.get_mut();
-                    merged.bucket.merge(&cell.bucket);
-                    merged.totals.merge(&cell.totals);
-                }
-                Entry::Vacant(merged) => _ = merged.insert(cell.clone()),
-            }
+        let (mut cells, mut totals) = (Cells::new(), CellTotals::new());
+        for (ordinal, bucket) in &self.cells {
+            previews::gather(&mut cells, ordinal.div_euclid(width / self.width), *bucket);
+        }
+        let ratio = previews::totals_width(width) / previews::totals_width(self.width);
+        for (ordinal, part) in &self.totals {
+            totals.entry(ordinal.div_euclid(ratio)).or_default().merge(part);
         }
         Self {
             width,
             floor: self.floor,
             ceiling: self.ceiling,
-            totals: self.totals,
             cells,
+            totals,
             read,
         }
     }
@@ -232,11 +209,12 @@ impl Store {
         if whole && (boolean || series.totals.count() <= limit as u64) {
             return Ok(None);
         }
-        let grid = self.grid(&mut series, window, width, !whole)?;
+        let grid = self.grid(&mut series, window, width)?;
 
-        // Cells Wholly Inside the Window Come From the Grid; the Cells the Window Cuts Are Gathered From Their Rows.
+        // Totals Wholly Inside the Window and the Cells They Span Come From the Grid; Those the Window Cuts Are Gathered
+        // From Their Rows.
         let start = i128::from(window.start_ns);
-        let (cell, end) = (i128::from(width), i128::from(window.end_ns));
+        let (cell, end) = (i128::from(previews::totals_width(width)), i128::from(window.end_ns));
         // No Earlier Row Can Belong to the Leading Cell When the Window Starts at the Field's First Value.
         let low = if first >= window.start_ns { start.div_euclid(cell) } else { (start + cell - 1).div_euclid(cell) };
         let high = if last <= window.end_ns { i128::from(i64::MAX) } else { (end + 1).div_euclid(cell) - 1 };
@@ -244,8 +222,8 @@ impl Store {
             width,
             floor: window.start_ns,
             ceiling: window.end_ns,
-            totals: !whole,
-            cells: BTreeMap::new(),
+            cells: Cells::new(),
+            totals: CellTotals::new(),
             read: 0,
         };
         let head = end.min(low * cell - 1);
@@ -267,14 +245,16 @@ impl Store {
             })?;
         }
         let grid = &series.grids[grid];
-        let inside = (low <= high).then(|| grid.cells.range(low as i64..=high.min(i128::from(i64::MAX)) as i64)).into_iter().flatten();
         let mut totals = Totals::default();
-        let mut cells = inside.chain(&cut.cells).collect::<Vec<_>>();
-        cells.sort_by_key(|(ordinal, _)| **ordinal);
-        for (_, cell) in cells {
-            bins.merge(&cell.bucket);
-            totals.merge(&cell.totals);
+        if low <= high {
+            let (from, to) = (low * cell, (high + 1) * cell - 1);
+            let ordinal = |at: i128, width: i128| at.min(i128::from(i64::MAX)).div_euclid(width) as i64;
+            let width = i128::from(width);
+            grid.cells.range(ordinal(from, width)..=ordinal(to, width)).for_each(|(_, bucket)| bins.merge(bucket));
+            grid.totals.range(ordinal(from, cell)..=ordinal(to, cell)).for_each(|(_, part)| totals.merge(part));
         }
+        cut.cells.values().for_each(|bucket| bins.merge(bucket));
+        cut.totals.values().for_each(|part| totals.merge(part));
         let moments = NumericSummary::of(if whole { &series.totals } else { &totals })?;
         let count = moments.count;
         if count <= limit as u64 {
@@ -394,21 +374,22 @@ impl Store {
     }
 
     /// The Series' Grid of `width` Cells Holding the Window's Start, Kept Within Twice the Window Before It: Kept,
-    /// Merged From a Finer Grid, or Gathered Once From Closed Chunks' Pyramids or, to Total Its Cells, Its Rows.
-    fn grid(&self, series: &mut Series, window: NumericWindow<'_>, width: i64, totals: bool) -> Result<usize> {
+    /// Merged From a Finer Grid, or Gathered Once From Closed Chunks' Previews and the Rows Saved Since.
+    fn grid(&self, series: &mut Series, window: NumericWindow<'_>, width: i64) -> Result<usize> {
         series.reads += 1;
         let read = series.reads;
-        let floor = window.start_ns.div_euclid(width) * width;
+        let edge = previews::totals_width(width);
+        let floor = window.start_ns.div_euclid(edge) * edge;
         let span = window.end_ns.saturating_sub(window.start_ns);
-        let ceiling = window.end_ns.saturating_add(span);
-        let usable = |grid: &Grid| grid.floor <= window.start_ns && grid.ceiling >= window.end_ns && (grid.totals || !totals);
+        let ceiling = (window.end_ns.saturating_add(span).div_euclid(edge) * edge).saturating_add(edge - 1);
+        let usable = |grid: &Grid| grid.floor <= window.start_ns && grid.ceiling >= window.end_ns;
         let index = match series.grids.iter().position(|grid| grid.width == width && usable(grid)) {
             Some(index) => index,
             None => {
                 let finer = series.grids.iter().filter(|grid| grid.width < width && usable(grid)).max_by_key(|grid| grid.width);
                 let grid = match finer {
                     Some(finer) => finer.coarsen(width, read),
-                    None => self.gather(series, window, width, floor, totals, ceiling)?,
+                    None => self.gather(series, window, width, floor, ceiling)?,
                 };
                 if series.grids.len() >= GRIDS
                     && let Some(oldest) = series.grids.iter().enumerate().min_by_key(|(_, grid)| grid.read).map(|(index, _)| index)
@@ -426,46 +407,32 @@ impl Store {
             grid.ceiling = ceiling.max(grid.ceiling);
         }
         // A Sliding Window Keeps Twice Its Span of Cells, So Its Grid Stays as Small as the Window.
-        let keep = window.start_ns.saturating_sub(span).div_euclid(width) * width;
+        let keep = window.start_ns.saturating_sub(span).div_euclid(edge) * edge;
         if keep > grid.floor {
             grid.cells = grid.cells.split_off(&keep.div_euclid(width));
+            grid.totals = grid.totals.split_off(&keep.div_euclid(edge));
             grid.floor = keep;
         }
         Ok(index)
     }
 
-    fn gather(&self, series: &Series, window: NumericWindow<'_>, width: i64, floor: i64, totals: bool, ceiling: i64) -> Result<Grid> {
-        let mut grid = Grid {
-            width,
-            floor,
-            ceiling,
-            totals,
-            cells: BTreeMap::new(),
-            read: series.reads,
-        };
-        let Some((_, last)) = series.bounds else { return Ok(grid) };
+    fn gather(&self, series: &Series, window: NumericWindow<'_>, width: i64, floor: i64, ceiling: i64) -> Result<Grid> {
         let rows = NumericWindow {
             after: 0,
             through: series.through.unwrap_or_default(),
             start_ns: floor,
-            end_ns: last.min(ceiling).max(floor),
+            end_ns: ceiling,
             ..window
         };
-        if totals {
-            self.numeric_batches(rows, |batch, column| {
-                stream_windows::visit_numbers(batch, column, |position, time, value| {
-                    grid.push(position, time, value);
-                    Ok(())
-                })
-            })?;
-        } else {
-            grid.cells = self
-                .preview_cells(rows, width)?
-                .into_iter()
-                .map(|(ordinal, bucket)| (ordinal, Cell { bucket, totals: Totals::default() }))
-                .collect();
-        }
-        Ok(grid)
+        let (cells, totals) = self.preview_cells(rows, width, true)?;
+        Ok(Grid {
+            width,
+            floor,
+            ceiling,
+            cells,
+            totals,
+            read: series.reads,
+        })
     }
 }
 
