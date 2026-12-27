@@ -340,7 +340,7 @@ struct whose fields are declared like parameters. `ctx.prompt` opens it with the
 values submitted:
 
 ```rust
-#[derive(Default, dokime::Prompt)]
+#[derive(dokime::Prompt)]
 #[dokime(label = "Charger Inspection", description = "Look at the Charger")]
 struct Inspection {
     #[dokime(label = "Note", default = "")]

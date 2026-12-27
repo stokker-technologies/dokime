@@ -66,3 +66,5 @@ Whatever happens, `cleanup` runs last. Turn off supplies there, not in the final
     async def cleanup(self, ctx):
         bench.output_off()
 ```
+
+There, `ctx.termination` says how the run ended, such as `Termination.STOPPED` from `dokime_sdk.templates`.

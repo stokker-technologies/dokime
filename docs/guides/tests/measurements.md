@@ -21,6 +21,15 @@ class LoadPoint(Record):
 
 Labels and units are written here once. Plots, tables and reports read them.
 
+| A field holds | Written as |
+| --- | --- |
+| Numbers | `float`, `int`, or `UInt64` past the range of a signed 64-bit integer |
+| Yes or no, text, bytes | `bool`, `str`, `bytes` |
+| One of a few values | A text `Enum`, a whole-number `Enum` with a member for zero, or `Literal["idle", "charging"]` |
+| Times | `datetime` with a time zone, `date`, `timedelta` |
+| Several values | `list[T]`, `dict[str, T]`, or a `Model` with fields of its own |
+| Possibly nothing | `T \| None` |
+
 ## Sample a Stream
 
 An **observer** samples in the background for as long as the test runs. List it on the template, and its streams come with

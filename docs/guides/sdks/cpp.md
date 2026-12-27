@@ -102,10 +102,9 @@ or just the selected case's runs. Plots draw a trace per run and summaries show
 a row per run. Reuse the same document for both scopes to share the layout.
 Use `ctx.document(section, "confirmation")` to extend the execution document.
 
-The suite is `capture`, the template is `capture.confirmation`, and its record is
-`confirmation`, each stored under the plugin's identifier. Class names lose their `Plugin`, `Suite`
-or `TestTemplate` suffix. Identifiers use snake case, while labels use Title Case.
-Explicit identifiers and labels override the derived values. Empty identifiers
+Class names lose their `Plugin`, `Suite` or `TestTemplate` suffix. Identifiers use snake case, while labels use Title Case.
+Explicit identifiers and labels override the derived values. A suite's identifier starts with the plugin's, as in
+`my_project.power`, and a host refuses a plugin where it doesn't, so state it in the options. Empty identifiers
 and duplicate declarations fail when the plugin is built.
 
 `PluginContents` accepts `label`, `description`, `tags` and `attributes` before
@@ -475,7 +474,7 @@ selections. `read()` without a limit loads every selected row into memory.
 `client.run<T>(parameters, answers)` does all of the above for one case and returns the sealed execution:
 
 ```cpp
-const dokime::Answers answers{.named = {{"Is the Door Closed?", {.choice = "Yes"}}, {"Look at the Indicator", {.values = {{"passed", true}}}}}};
+const dokime::Answers answers{.named = {{"Is the Door Closed?", {.choice = "Yes"}}, {"Look at the Indicator", {.values = {{"passed", {true}}}}}}};
 auto run = client.run<LoadSweepTestTemplate>({.loads = {0.0, 1.0}}, answers);
 const auto passed = run.outcome().status == dokime::ResultStatus::Passed;
 ```
