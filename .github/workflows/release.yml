@@ -281,6 +281,21 @@ jobs:
     concurrency:
       group: release-nuget-publication
       cancel-in-progress: false
+  publish_docs:
+    name: Release / Publish
+    needs:
+    - validated
+    - publish
+    if: always() && needs.validated.result == 'success' && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/publish-docs.yml
+    with:
+      channel: stable
+      profile: ${{ needs.validated.outputs.review_profile }}
+      build-run: ${{ needs.validated.outputs.review_run }}
+    permissions:
+      actions: read
+      contents: read
+      packages: write
   screenshots:
     # Pictures of the Published Build Reach dev in a Pull Request of Their Own; Nothing Waits for Them or Fails With Them.
     name: Release / Screenshots
