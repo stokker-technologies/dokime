@@ -257,12 +257,11 @@ fn main() -> Result<()> {
         required: false,
     };
     let suite = Suite {
-        identifier: "thermal.thermal".into(),
         templates: vec![template, load],
         ..Suite::of::<ThermalSuite>()
     };
     let plugin = Plugin {
-        operations: vec![Operation::new("thermal.echo", Visibility::Public, echo)],
+        operations: vec![Operation::new("echo", Visibility::Public, echo)],
         settings: vec![load_interval],
         suites: vec![suite],
         ..Plugin::of::<ThermalPlugin>("1.0.0")

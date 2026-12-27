@@ -9,7 +9,6 @@ using File = System.IO.File;
 // The Capture Scenarios Every SDK's Test Plugin Declares, So the Host Tests Hold All of Them to One Table of Results.
 public sealed class CaptureSuite : Suite
 {
-  public override string Identifier => "thermal.capture";
   public override IReadOnlyList<Type> Templates =>
     [typeof(CopyTestTemplate), typeof(WindowTestTemplate), typeof(MirrorTestTemplate), typeof(WatchTestTemplate), typeof(InspectTestTemplate)];
 }

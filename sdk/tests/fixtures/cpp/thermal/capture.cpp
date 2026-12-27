@@ -242,7 +242,7 @@ public:
 /* === Public Functions === */
 
 Suite capture_suite() {
-  return {"thermal.capture",
+  return {"capture",
           {CopyTestTemplate::definition(), WindowTestTemplate::definition(), MirrorTestTemplate::definition(),
            WatchTestTemplate::definition(), InspectTestTemplate::definition()},
           "Capture"};
