@@ -49,7 +49,7 @@ const OFFERED: &[(&str, Effect, &str)] = {
         (
             "Cycles/Create",
             Change,
-            "Create a cycle from the origin of each case Cases/Create returned, with a metadata.label. Set continue_automatically to run its executions one after the other.",
+            "Create a cycle from the origin of each case Cases/Create returned, with a metadata.label. Set continue_automatically to start its executions right away. They all run at the same time, so leave it off when cases share equipment and start each with Executions/Start once the one before has ended.",
         ),
         ("Cycles/List", Read, "List the test cycles."),
         ("Cycles/Get", Read, "Read one cycle by its id, including its executions."),

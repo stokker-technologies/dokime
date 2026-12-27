@@ -24,7 +24,7 @@ The tools an [assistant](../guides/app/assistants.md) gets when it connects. Eac
 | Tool | |
 | --- | --- |
 | `Cases/Create` | Makes cases from a test and its parameters |
-| `Cycles/Create`, `Cycles/Seal` | Creates a cycle, closes it for good |
+| `Cycles/Create`, `Cycles/Seal` | Creates a cycle, closes it for good. A cycle that continues automatically starts all its runs at the same time |
 | `Executions/Create`, `Executions/Start` | Adds a run, starts it |
 | `executions.Commands/Create` | Runs the next step of an execution that waits before each one |
 | `Executions/Stop` | Stops a run. Cleanup still runs |
