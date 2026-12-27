@@ -1,9 +1,11 @@
 # Dokime Python SDK
 
+**Prove it works, in Python.**
+Write hardware tests for [Dokime](https://github.com/stokker-technologies/dokime) and run them on any host, in async Python 3.13 or later.
+
 [![PyPI](https://img.shields.io/pypi/v/dokime-sdk)](https://pypi.org/project/dokime-sdk/)
 
-Write hardware tests for [Dokime](https://github.com/stokker-technologies/dokime) and run them on any host, in async
-Python 3.13 or later.
+[Install](#install) · [Write a Test](#write-a-test) · [Guide](https://github.com/stokker-technologies/dokime/blob/dev/docs/guides/sdks/python.md) · [Docs](https://github.com/stokker-technologies/dokime/blob/dev/docs/index.md) · [Releases](https://github.com/stokker-technologies/dokime/releases)
 
 ## Install
 

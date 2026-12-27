@@ -1,9 +1,12 @@
 # Dokime Rust SDK
 
+**Prove it works, in Rust.**
+Write hardware tests for [Dokime](https://github.com/stokker-technologies/dokime) and run them on any host. Needs Rust 1.101 or later.
+
 [![crates.io](https://img.shields.io/crates/v/dokime)](https://crates.io/crates/dokime)
 [![docs.rs](https://img.shields.io/docsrs/dokime)](https://docs.rs/dokime)
 
-Write hardware tests for [Dokime](https://github.com/stokker-technologies/dokime) and run them on any host. Needs Rust 1.101 or later.
+[Install](#install) · [Write a Test](#write-a-test) · [Guide](https://github.com/stokker-technologies/dokime/blob/dev/docs/guides/sdks/rust.md) · [Docs](https://github.com/stokker-technologies/dokime/blob/dev/docs/index.md) · [Releases](https://github.com/stokker-technologies/dokime/releases)
 
 ## Install
 
