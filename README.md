@@ -27,6 +27,7 @@
   <a href="#assistants">MCP</a> ·
   <a href="#any-language">SDKs</a> ·
   <a href="#install">Install</a> ·
+  <a href="docs/index.md">Docs</a> ·
   <a href="https://stokkertechnologies.ch/en/open-source/dokime">Website</a>
 </p>
 
