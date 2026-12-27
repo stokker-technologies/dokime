@@ -37,12 +37,13 @@ label = "Dokime"
 # `{app}` is substituted with `label`.
 title_template = "{app}"
 
+# The `_small` drawings are optional.
 [app.artwork]
 application = "icons/icon.png"
-application_small = "icons/icon-small.png" # Optional.
+application_small = "icons/icon-small.png"
 tray = "icons/icon.png"
 installer = "icons/icon.png"
-installer_small = "icons/icon-small.png" # Optional.
+installer_small = "icons/icon-small.png"
 
 [app.organization]
 name = "Stokker Technologies"
