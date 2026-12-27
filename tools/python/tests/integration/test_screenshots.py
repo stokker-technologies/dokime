@@ -13,7 +13,6 @@
 
 # Standard Library Imports
 import json
-import shutil
 import struct
 import tempfile
 import unittest
@@ -24,7 +23,7 @@ from unittest.mock import patch
 # Third Party Imports
 # Local Imports
 from dokime_tools import policy
-from dokime_tools.release import prepare
+from dokime_tools.release import review
 from dokime_tools.screenshots import run
 
 # Type Checking Imports
@@ -67,28 +66,24 @@ class ScreenshotSet(unittest.TestCase):
             target = folder / "hero-light.png"
             original = target.read_bytes()
 
-            # A Release Takes a Whole Captured Set and Keeps the Committed One Otherwise.
-            captured = root / "target/ci/screenshots"
-            with patch("builtins.print"):
-                prepare.pictures(root)
-                self.assertTrue(manifest.is_file())
-                shutil.copytree(folder, captured)
-                newer = png(640, 400)
-                (captured / "hero-light.png").write_bytes(newer)
-                prepare.pictures(root)
-                self.assertNotEqual((folder / "hero-light.png").read_bytes(), newer)
-                sized = [
-                    {**entry, "size": {"width": 640, "height": 400}} if entry["image"] == "hero-light.png" else entry for entry in entries
-                ]
-                (captured / "manifest.json").write_text(json.dumps(sized), encoding="utf-8")
-                prepare.pictures(root)
-                self.assertEqual((folder / "hero-light.png").read_bytes(), newer)
-            shutil.rmtree(folder)
-            folder.mkdir()
-            for scene in run.SCENES:
-                for theme in run.THEMES:
-                    (folder / f"{scene}-{theme}.png").write_bytes(png(320, 200))
-            manifest.write_text(json.dumps(entries), encoding="utf-8")
+            # A Published Release Proposes Its Pictures to dev, Unless They Already Show It.
+            commands = []
+            staged = ["docs/screenshots/hero-light.png", ""]
+
+            def execute(_directory: Path, command: list[str], **_options: object) -> str:
+                commands.append(command)
+                return staged.pop(0) if command[:2] == ["git", "diff"] else ""
+
+            with (
+                patch("builtins.print"),
+                patch.object(review.context, "release_tag", return_value="v0.1.4"),
+                patch.object(review, "commit_review") as commit,
+                patch.object(policy, "execute", side_effect=execute),
+            ):
+                review.pictures(root, {})
+                review.pictures(root, {})
+            commit.assert_called_once_with(root, {}, "chore/v0.1.4-screenshots", "chore(release): show v0.1.4 in the screenshots")
+            self.assertEqual([command[2] for command in commands if command[0] == "gh"], ["create", "merge"])
 
             # Validate Offline And Refuse Broken Image Contents.
             with patch.object(policy, "execute", side_effect=AssertionError("offline validation launched a process")):

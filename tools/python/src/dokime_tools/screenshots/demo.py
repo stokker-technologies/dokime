@@ -14,14 +14,17 @@
 import math
 import random
 import re
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 # Third Party Imports
-from dokime_sdk import Plugin, Suite, operations
+from dokime_sdk import Plugin, Suite, TraceabilityEntry, operations
 from dokime_sdk.templates import (
+    Check,
     Context,
     Contour,
     Document,
@@ -30,7 +33,9 @@ from dokime_sdk.templates import (
     HeatStrip,
     Observer,
     Parameter,
+    Parameters,
     Prompt,
+    Record,
     Section,
     Stream,
     TestTemplate,
@@ -38,10 +43,12 @@ from dokime_sdk.templates import (
     Trace,
     TraceAxis,
     Window,
+    criterion,
     step,
 )
 
 # Local Imports
+from ..process import spawn_flags
 
 # Type Checking Imports
 
@@ -55,6 +62,8 @@ METER_S = 0.01
 ACCELEROMETER_S = 0.005
 MODULES = "ABCD"
 CELLS = 10
+SETPOINT_V = 12.0
+RIPPLE_LIMIT_MV = 50.0
 
 # === Types === #
 
@@ -180,8 +189,70 @@ class SinglePhase(TestTemplate):
         await ctx.prompt(Inspection(note="Indicator steady, no fault shown"))
 
 
+class Load(Parameters):
+    supply: Parameter[str] = Parameter("Supply", default="230 V, 50 Hz", choices=["230 V, 50 Hz", "120 V, 60 Hz"])
+    current: Parameter[float] = Parameter("Load Current", unit="A", sweep=[10.0, 20.0, 40.0], min=0, max=60)
+    dwell: Parameter[float] = Parameter("Dwell per Point", unit="s", default=0.2, min=0.1, max=60)
+    fan: Parameter[bool] = Parameter("Fan Running", default=True)
+
+
+class LoadPoint(Record):
+    """One Settled Reading at One Load."""
+
+    load: Field[float] = Field("Load", unit="A")
+    voltage: Field[float] = Field("Output", unit="V")
+    ripple: Field[float] = Field("Ripple", unit="mV")
+    efficiency: Field[float] = Field("Efficiency", unit="%")
+
+
+class LoadRegulation(TestTemplate):
+    """Steps the load up to its target and checks that the output stays regulated and quiet."""
+
+    label = "Load Regulation"
+    parameters: Load
+    records = (LoadPoint,)
+
+    async def initialize(self, ctx: Context) -> None:
+        for entry in unit():
+            await ctx.traceability(entry)
+
+    @step("Settle Supply")
+    async def settle(self, ctx: Context) -> None:
+        await ctx.sleep(self.parameters.dwell)
+
+    @step("Sweep Load")
+    async def sweep(self, ctx: Context) -> None:
+        self.points = [point(self.parameters.current * share / 4) for share in range(1, 5)]
+        for reading in self.points:
+            await ctx.sleep(self.parameters.dwell)
+            await ctx.record(reading)
+
+    @step("Capture Ripple")
+    async def capture(self, ctx: Context) -> None:
+        for row in self.points:
+            await ctx.artifact(f"scope/ripple-{row.load:g}a.png", scope(row.ripple), caption=f"Output Ripple at {row.load:g} A")
+        rows = [f"{row.load},{row.voltage:.3f},{row.ripple:.1f},{row.efficiency:.1f}" for row in self.points]
+        await ctx.artifact(
+            "load-points.csv", "\n".join(["load_a,output_v,ripple_mv,efficiency_pct", *rows]).encode(), caption="Load Points"
+        )
+        await ctx.artifact("load/settings.json", b'{"mode": "CC", "slew_a_per_us": 0.5}\n', caption="Electronic Load Settings")
+        await ctx.note(f"Ripple probe on the output connector, 20 MHz bandwidth limit. Fan {'on' if self.parameters.fan else 'off'}.")
+
+    @criterion("Output Regulated")
+    async def regulated(self, ctx: Context) -> Check:
+        return Check("Lowest Output", min(row.voltage for row in self.points), min=11.88, max=12.12, unit="V")
+
+    @criterion("Ripple Within Limit")
+    async def quiet(self, ctx: Context) -> Check:
+        return Check("Highest Ripple", max(row.ripple for row in self.points), max=RIPPLE_LIMIT_MV, unit="mV")
+
+    @criterion("Efficient at Full Load")
+    async def efficient(self, ctx: Context) -> Check:
+        return Check("Efficiency", self.points[-1].efficiency, min=92, unit="%")
+
+
 class Charger(Suite):
-    templates = [DriveUnit, SinglePhase]
+    templates = [DriveUnit, SinglePhase, LoadRegulation]
 
 
 class ChargerBench(Plugin):
@@ -212,6 +283,34 @@ def efficiency() -> list[Efficiency]:
         loss = 5 * ((speed - 4200) / 3800) ** 2 + 5 * ((torque - 130) / 150) ** 2 + 500 / speed
         rows.append(Efficiency(speed=speed, torque=torque, efficiency=96.5 - loss))
     return rows
+
+
+def point(load: float) -> LoadPoint:
+    """A Reading Whose Ripple Crosses Its Limit Only at the Highest Load."""
+    return LoadPoint(load=load, voltage=SETPOINT_V - 0.0016 * load, ripple=11 + 0.028 * load**2, efficiency=95.8 - 60 / (load + 12))
+
+
+def unit() -> list[TraceabilityEntry]:
+    return [
+        TraceabilityEntry("Serial Number", "CH-0042", identifier="serial", section="Charger"),
+        TraceabilityEntry("Hardware Revision", "B", identifier="hardware", section="Charger"),
+        TraceabilityEntry("Firmware", "1.4.2", identifier="firmware", section="Charger", source="Read From Unit"),
+        TraceabilityEntry("Electronic Load", "EL-9080", identifier="load", section="Instruments"),
+        TraceabilityEntry("Oscilloscope", "MSO-4", identifier="scope", section="Instruments"),
+    ]
+
+
+def scope(ripple: float) -> bytes:
+    """An Oscilloscope's Screen Showing the Output Ripple."""
+    width, height = 960, 540
+    grid = [f"line {x},0 {x},{height}" for x in range(0, width, 96)] + [f"line 0,{y} {width},{y}" for y in range(0, height, 90)]
+    trace = " ".join(f"{x},{height / 2 - ripple * 2.4 * (2 * abs((x / 120) % 1 - 0.5) - 0.5):.1f}" for x in range(0, width, 2))
+    with tempfile.TemporaryDirectory(prefix="dokime-scope-") as folder:
+        target = Path(folder) / "ripple.png"
+        command = ["convert", "-size", f"{width}x{height}", "xc:#0c1118", "-fill", "none", "-stroke", "#263241", "-draw", " ".join(grid)]
+        command += ["-stroke", "#f5c542", "-strokewidth", "3", "-draw", f"polyline {trace}", f"PNG8:{target}"]
+        subprocess.run(command, check=True, stdin=subprocess.DEVNULL, creationflags=spawn_flags())
+        return target.read_bytes()
 
 
 def readme(directory: Path) -> ModuleType:

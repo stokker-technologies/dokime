@@ -51,6 +51,7 @@ VERBS = [
     "verify",
     "guard",
     "assets",
+    "screenshots",
 ]
 
 # === Types === #
@@ -121,6 +122,9 @@ def run(
         return
     if verb == "verify":
         verify.verify(directory, settings)
+        return
+    if verb == "screenshots":
+        review.pictures(directory, settings)
         return
     if verb == "guard":
         registry.provider.require_tag(directory, context.release_tag(directory))
