@@ -36,7 +36,6 @@ supply = Section("Supply", cards=[rails])
 ## Documentation
 
 - Use documentation in `docs/` as a source of truth for the project.
-- Never edit documentation in `docs/`. This is user managed.
 - Do not add tests for docs and the related sites and frontends.
 
 ## Plugins

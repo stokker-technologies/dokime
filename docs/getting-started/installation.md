@@ -1,0 +1,52 @@
+# Installation
+
+Install the desktop app to run tests, and an SDK to write them.
+
+## Desktop App
+
+Download the file for your system from the
+[latest release](https://github.com/stokker-technologies/dokime/releases/latest):
+
+| System | File |
+| --- | --- |
+| Windows x64 | `dokime-<version>-x86_64-pc-windows-msvc-setup.exe` |
+| Debian, Ubuntu x64 | `dokime-<version>-x86_64-unknown-linux-gnu.deb` |
+| Fedora, RHEL x64 | `dokime-<version>-x86_64-unknown-linux-gnu.rpm` |
+
+The Windows installer needs no administrator rights. The app brings its own host and the `dokime` command, so nothing else
+is required to run tests. There are no builds for macOS or ARM.
+
+`SHA256SUMS` in the same release holds the checksum of every file.
+
+## Command Only
+
+A build server or a bench PC without a screen needs only the `dokime` command. Install it with
+[mise](https://mise.jdx.dev):
+
+```sh
+mise use -g "github:stokker-technologies/dokime[matching=dokime-cli]"
+```
+
+Without mise, unpack `dokime-cli-<version>` from the release and put `dokime` on your `PATH`. Check it:
+
+```sh
+dokime --version
+```
+
+`dokime completions <shell>` prints completions for your shell.
+
+## SDK
+
+Add the SDK to the project that holds your tests:
+
+| Language | Command | Requires |
+| --- | --- | --- |
+| [Python](../guides/sdks/python.md) | `uv add "dokime-sdk[polars]"` | Python 3.13 |
+| [Rust](../guides/sdks/rust.md) | `cargo add dokime` | |
+| [C#](../guides/sdks/csharp.md) | `dotnet add package Dokime` | .NET 10 |
+| [C++](../guides/sdks/cpp.md) | `dokime plugin new my-project --lang cpp` | C++20 |
+
+The Python package is `dokime-sdk`. The `dokime` package on PyPI is an unrelated project.
+
+You can skip this step for now: `dokime plugin new` creates a project with the SDK already in it, as the
+[Quickstart](quickstart.md) shows.
