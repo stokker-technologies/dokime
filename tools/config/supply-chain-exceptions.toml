@@ -151,3 +151,14 @@ fixed = "replace upstream dependency or license"
 reason = "Reviewed 2026-12-21. gpui-component requires it through enum-iterator. The permissive 0BSD license has no alternative; its text ships in the notices."
 owner = "orchestrator"
 expires = 2027-01-08
+
+[[advisory]]
+ecosystem = "cargo"
+id = "RUSTSEC-2026-0724"
+package = "zbus"
+version = "5.19.0"
+fixed = ">=6.9.0"
+category = "vulnerability"
+reason = "Reviewed 2026-12-27. No patched zbus 5. keyring 4.2.0 (latest stable) -> zbus-secret-service-keyring-store ^1 and GPUI's Linux accessibility and portal crates still require zbus 5. Linux desktop only. A program that may send messages to Dokime over the session bus can cut its connection, which stops credentials, accessibility and portal calls until a restart; it reads and changes nothing. Remove when both adopt zbus 6."
+owner = "orchestrator"
+expires = 2027-01-08
