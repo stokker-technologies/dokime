@@ -121,6 +121,7 @@ export default defineConfig({
             { label: "Project", items: ["project/architecture", "project/contributing", { label: "Benchmarks", link: "/benchmarks/" }] },
           ],
         },
+        { label: "Roadmap", items: ["roadmap"] },
         { label: "Changelog", items: [{ label: "Releases", link: "https://github.com/stokker-technologies/dokime/releases" }] },
       ],
     }),
