@@ -14,11 +14,13 @@
 # Standard Library Imports
 import os
 import re
+import shutil
 from pathlib import Path
 
 # Third Party Imports
 # Local Imports
 from .. import policy
+from ..screenshots import run as screenshots
 from . import context, registry, version
 
 # Type Checking Imports
@@ -86,6 +88,19 @@ def refresh(directory: Path, settings: dict, planned: str) -> None:
             commands.append(["uv", "lock", "--project", str(directory / Path(lock).parent)])
     for command in commands:
         policy.execute(directory, policy.command(command, "release.lock_commands"))
+    pictures(directory)
+
+
+def pictures(directory: Path) -> None:
+    """Carry the Newest Screenshots Into the Release; Missing or Broken Ones Leave the Committed Set in Place."""
+    captured = directory / "target/ci/screenshots"
+    try:
+        screenshots.check(captured)
+    except policy.ToolError as error:
+        print(f"warning: the release keeps the committed screenshots: {error}")
+        return
+    shutil.rmtree(directory / screenshots.FOLDER, ignore_errors=True)
+    shutil.copytree(captured, directory / screenshots.FOLDER)
 
 
 def policy_version(directory: Path, value: str) -> None:

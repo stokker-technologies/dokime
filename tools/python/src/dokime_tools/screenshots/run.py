@@ -6,7 +6,7 @@
 #
 # ***
 
-"Validate Its Published Images."
+"""Check the Pictures in docs/screenshots, Which capture.py Takes."""
 
 # === Imports === #
 
@@ -28,6 +28,7 @@ from .. import policy
 
 # === Constants === #
 
+FOLDER = Path("docs/screenshots")
 PNG = b"\x89PNG\r\n\x1a\n"
 MAX_BYTES = 4 * 1024 * 1024
 SCENES = ("hero", "prompt", "plots", "report")
@@ -74,9 +75,8 @@ def dimensions(data: bytes) -> tuple[int, int]:
     return size
 
 
-def check(directory: Path, _: str = "check") -> None:
-    """Check the Complete Published Set Without Starting Any Processes."""
-    folder = directory / "assets/screenshots"
+def check(folder: Path) -> None:
+    """Check a Complete Set Without Starting Any Processes."""
     try:
         manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
         if not isinstance(manifest, list):

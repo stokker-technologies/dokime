@@ -162,6 +162,44 @@ jobs:
     - build_product
     - build_python
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.package == 'true'
+  screenshots:
+    # Advisory: the Release Carries the Newest Pictures, and Nothing Waits for Them or Fails With Them.
+    name: Release / Screenshots
+    needs:
+    - impact
+    - build_product
+    - build_python
+    if: github.ref == 'refs/heads/dev' && !cancelled() && needs.build_product.result == 'success' && needs.build_python.result == 'success'
+    continue-on-error: true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+        bootstrap: '["mise run ci:prerequisites -- --gui-capture"]'
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-cli-dev-unix
+        path: target/ci
+    - run: mise run screenshots
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: screenshots
+        path: docs/screenshots/
+        if-no-files-found: error
+        retention-days: 90
+        compression-level: 0
+    env:
+      CI_TRANSPORT: 'true'
+      MISE_ENABLE_TOOLS: protoc,python,uv
+      CI_PLATFORM: unix
+      CI_INPUT_ARCHIVES: '["target/ci/build-cli-dev-unix.tar.zst"]'
   required:
     name: Check / CI / Required
     runs-on: ubuntu-26.04
