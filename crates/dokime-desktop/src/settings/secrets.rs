@@ -7,7 +7,10 @@
 // ***
 
 use super::*;
-use crate::connection::host::Session as Host;
+use crate::{
+    components::dialog::{Form, Submit},
+    connection::host::Session as Host,
+};
 use dokime_client_internal::{
     SecretImportAction, SecretImportChoice, SecretsExportOptions, SecretsImportOptions, SecretsListOptions, SecretsSetOptions,
 };
@@ -123,53 +126,55 @@ impl Settings {
         }
         let owner = cx.weak_entity();
         let generation_id = self.session.read(cx).status.connection.generation.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let body = v_flex().gap_3().child(Input::new(&name).id("secret-name")).child(Input::new(&value).id("secret-value"));
-            let (owner, name, value, metadata, host, id) =
-                (owner.clone(), name.clone(), value.clone(), metadata.clone(), host.clone(), generation_id.clone());
-            dialog.title(if metadata.is_some() { "Edit Secret" } else { "Add Secret" }).child(body).child(button(
-                cx,
-                "Store Secret",
-                Rc::new(move |w, cx| {
-                    let label = name.read(cx).value().trim().to_owned();
-                    if label.is_empty() || value.read(cx).value().is_empty() {
+        let (shown, filled) = ((name.clone(), value.clone()), (name.clone(), value.clone()));
+        Form {
+            title: if metadata.is_some() { "Edit Secret" } else { "Add Secret" }.into(),
+            body: Rc::new(move |_, _| {
+                let (name, value) = &shown;
+                let body = v_flex().gap_3().child(Input::new(name).id("secret-name")).child(Input::new(value).id("secret-value"));
+                body.into_any_element()
+            }),
+            submit: Rc::new(move |cx| {
+                let (name, value) = &filled;
+                Some(Submit::new("Store Secret", !name.read(cx).value().trim().is_empty() && !value.read(cx).value().is_empty()))
+            }),
+            accept: Rc::new(move |w, cx| {
+                let label = name.read(cx).value().trim().to_owned();
+                let mut m = metadata.clone().unwrap_or_else(|| Metadata {
+                    identifier: label.to_lowercase().split_whitespace().collect::<Vec<_>>().join("."),
+                    ..Default::default()
+                });
+                m.label = label;
+                let secret = value.read(cx).value().to_string();
+                value.update(cx, |v, cx| v.set_value("", w, cx));
+                let host = host.clone();
+                let _ = owner.update(cx, |this, cx| {
+                    if this.session.read(cx).status.connection.generation != generation_id {
                         return;
                     }
-                    let mut m = metadata.clone().unwrap_or_else(|| Metadata {
-                        identifier: label.to_lowercase().split_whitespace().collect::<Vec<_>>().join("."),
-                        ..Default::default()
-                    });
-                    m.label = label;
-                    let secret = value.read(cx).value().to_string();
-                    value.update(cx, |v, cx| v.set_value("", w, cx));
-                    w.close_dialog(cx);
-                    let host = host.clone();
-                    let _ = owner.update(cx, |this, cx| {
-                        if this.session.read(cx).status.connection.generation != id {
-                            return;
-                        }
-                        this.run(
-                            async move {
-                                let options = SecretsSetOptions {
-                                    request_id: None,
-                                    context: context(&host)?,
-                                };
-                                host.client()
-                                    .secrets
-                                    .set_with(
-                                        m.identifier.clone(),
-                                        SecretWritable { metadata: Some(m), value: Some(secret) },
-                                        generation.to_be_bytes().to_vec(),
-                                        options,
-                                    )
-                                    .await?;
-                                Ok(())
-                            },
-                            cx,
-                        );
-                    });
-                }),
-            ))
-        });
+                    this.run(
+                        async move {
+                            let options = SecretsSetOptions {
+                                request_id: None,
+                                context: context(&host)?,
+                            };
+                            host.client()
+                                .secrets
+                                .set_with(
+                                    m.identifier.clone(),
+                                    SecretWritable { metadata: Some(m), value: Some(secret) },
+                                    generation.to_be_bytes().to_vec(),
+                                    options,
+                                )
+                                .await?;
+                            Ok(())
+                        },
+                        cx,
+                    );
+                });
+            }),
+            ..Default::default()
+        }
+        .open(window, cx);
     }
 }

@@ -24,8 +24,8 @@ use gpui_kit::{
     assets::IconName,
     base::TestTextExt,
     component::{
-        ActiveTheme, Disableable, Selectable, Sizable, ThemeMode, WindowExt, button::Button, button::ButtonVariants, h_flex,
-        menu::DropdownMenu, v_flex,
+        ActiveTheme, Disableable, Selectable, Sizable, ThemeMode, button::Button, button::ButtonVariants, h_flex, menu::DropdownMenu,
+        v_flex,
     },
     prelude::FluentBuilder as _,
     *,
@@ -877,7 +877,12 @@ impl Render for Toolbar {
             IconName::Settings,
             Rc::new(move |window, cx| {
                 let view = cx.new(|cx| PlotSettings::new(doc.clone(), key.clone(), original.clone(), target.clone(), cx));
-                window.open_dialog(cx, move |d, _, _| d.centered().title("Plot Settings").child(view.clone()));
+                crate::components::dialog::Form {
+                    title: "Plot Settings".into(),
+                    body: Rc::new(move |_, _| view.clone().into_any_element()),
+                    ..Default::default()
+                }
+                .open(window, cx);
             }),
         ));
         if let Some(view) = &view {

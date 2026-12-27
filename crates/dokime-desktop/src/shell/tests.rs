@@ -30,7 +30,7 @@ fn update_badge_and_restart(cx: &mut TestAppContext) {
         });
         act(handle, cx, |w, cx| {
             assert!(w.find(phase).visible());
-            assert_eq!(w.try_find("download").is_some(), phase == "Update Available");
+            assert_eq!(w.try_find("dialog-submit").is_some(), phase == "Update Available");
             if phase == "Update Available" {
                 w.click("skip", cx);
             } else {
@@ -45,9 +45,27 @@ fn update_badge_and_restart(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| w.click("update-badge", cx));
     act(handle, cx, |w, cx| {
         assert!(w.find("execution-wait").visible());
-        assert!(w.find("restart").visible());
+        assert_eq!(w.find("dialog-submit").label(), Some("Restart Now"));
         assert!(!updates.read(cx).restart);
         assert!(!shell.read(cx).stopping);
+    });
+    let desktop = session.read_with(cx, |s, _| s.desktop.clone());
+    runtime.block_on(desktop.shutdown()).unwrap();
+}
+
+#[gpui_kit::test]
+fn a_wrong_keybinding_is_shown(cx: &mut TestAppContext) {
+    let dir = dokime_test_support::credentials::tempdir().unwrap();
+    let paths = ApplicationPaths::new(dir.path());
+    let (transport, session, runtime) = cx.update(|cx| connected(dir.path(), cx));
+    std::fs::write(dir.path().join("user.toml"), "[Global]\n\"secondary-j\" = \"Unknown\"\n").unwrap();
+    let (handle, _) = open(cx, |w, cx| {
+        crate::keymap::bind(Some(dir.path()), cx);
+        Shell::new(session.clone(), transport, paths, Default::default(), w, cx)
+    });
+    act(handle, cx, |w, cx| {
+        assert_eq!(session.read(cx).inbox.read(cx).unread(), 1);
+        assert!(w.try_find("notification").is_some());
     });
     let desktop = session.read_with(cx, |s, _| s.desktop.clone());
     runtime.block_on(desktop.shutdown()).unwrap();

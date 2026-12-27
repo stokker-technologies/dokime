@@ -13,31 +13,36 @@
 use super::context;
 use crate::{
     client,
+    components::dialog,
     parameters::Editor,
     route::Route,
     state::{Change, Session},
 };
 use component::{
-    ActiveTheme, Disableable, WindowExt,
-    button::{Button, ButtonVariants},
-    h_flex,
+    ActiveTheme, WindowExt,
     input::{Textarea, TextareaState},
     v_flex,
 };
 use dokime_client_internal as api;
 use dokime_sdk::{Metadata, Parameter, ParameterExpression, Value, ValueType, parameter_expression, value::Kind};
 use gpui_kit::*;
+use std::rc::Rc;
 
 pub(crate) fn new_cycle(session: Entity<Session>, window: &mut Window, cx: &mut App) {
     let form = cx.new(|cx| Form::new(session, false, window, cx));
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let owner = form.clone();
-        let footer = form.update(cx, |form, cx| form.footer(cx));
-        dialog.centered().title("New Cycle").child(form.clone()).footer(footer).on_ok(move |_, w, cx| {
-            owner.update(cx, |form, cx| form.create(w, cx));
-            false
-        })
-    });
+    let (body, state) = (form.clone(), form.clone());
+    dialog::Form {
+        title: "New Cycle".into(),
+        body: Rc::new(move |_, _| body.clone().into_any_element()),
+        submit: Rc::new(move |cx| {
+            let form = state.read(cx);
+            (!form.disconnected).then(|| dialog::Submit::new("Create Cycle", !form.busy))
+        }),
+        accept: Rc::new(move |w, cx| form.update(cx, |form, cx| form.create(w, cx))),
+        keep_open: true,
+        ..Default::default()
+    }
+    .open(window, cx);
 }
 
 /// Emitted by an embedded form once its cycle exists.
@@ -109,22 +114,6 @@ impl Form {
 
     pub(super) fn busy(&self) -> bool {
         self.busy
-    }
-
-    fn footer(&self, cx: &Context<Self>) -> Div {
-        let height = crate::settings_page::control_height(cx);
-        h_flex()
-            .justify_end()
-            .gap_2()
-            .child(Button::new("cancel").min_h(height).label("Cancel").on_click(|_, w, cx| w.close_dialog(cx)))
-            .child(
-                Button::new("create")
-                    .min_h(height)
-                    .primary()
-                    .disabled(self.busy || self.disconnected)
-                    .label("Create Cycle")
-                    .on_click(cx.listener(|this, _, w, cx| this.create(w, cx))),
-            )
     }
 
     pub(super) fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {

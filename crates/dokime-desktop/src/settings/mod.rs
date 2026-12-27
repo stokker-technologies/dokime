@@ -332,9 +332,9 @@ impl Settings {
             }
         });
         vec![
-            theme,
-            self.text_size(cx),
-            density,
+            also_found_by(theme, &["dark mode", "light", "color", "appearance"]),
+            also_found_by(self.text_size(cx), &["zoom", "font"]),
+            also_found_by(density, &["compact", "touch", "layout"]),
             row("Personal Settings", "Changes to settings.toml are applied automatically.", None, move |cx| {
                 button(cx, "Open Settings File", open.clone())
             }),
@@ -377,7 +377,6 @@ impl Settings {
                 )
                 .child(button("zoom-in", "icons/plus.svg", "Increase Text Size", size == 200, plus.clone()))
         })
-        .keywords(["Text Size", "Scales all text in the app.", "zoom", "font"])
     }
     fn update_rows(&self, cx: &Context<Self>) -> Vec<SettingItem> {
         use component::Disableable;

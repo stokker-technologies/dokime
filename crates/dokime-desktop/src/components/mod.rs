@@ -30,8 +30,8 @@ mod form_row;
 pub use form_row::*;
 mod error_card;
 pub use error_card::*;
-mod confirm;
-pub use confirm::*;
+pub mod dialog;
+pub use dialog::Confirm;
 mod pill;
 pub use pill::*;
 

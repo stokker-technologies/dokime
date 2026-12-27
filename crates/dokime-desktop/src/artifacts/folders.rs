@@ -11,7 +11,8 @@
 //! A folder is only the leading part of its files' names, so an empty one lives here until a file lands in it.
 
 use super::*;
-use component::input::{Input, InputEvent, InputState};
+use crate::components::dialog;
+use component::input::{Input, InputState};
 use dokime_sdk::ArtifactState;
 use std::collections::{BTreeSet, HashMap};
 
@@ -154,15 +155,6 @@ impl Render for Form {
             .gap_3()
             .child(crate::components::form_row("Name", Input::new(&self.name).id("folder-name").min_h(height)))
             .children(self.error.map(|error| div().text_sm().text_color(cx.theme().danger).child(error).test_text(error)))
-            .child(
-                h_flex().justify_end().child(
-                    Button::new("create-folder")
-                        .min_h(height)
-                        .label("Create")
-                        .primary()
-                        .on_click(cx.listener(|this, _, window, cx| this.create(window, cx))),
-                ),
-            )
     }
 }
 
@@ -195,21 +187,22 @@ impl Artifacts {
         let title = if folder.is_empty() { "New Folder".to_owned() } else { format!("New Folder in {folder}") };
         let name = cx.new(|cx| InputState::new(window, cx));
         let owner = cx.weak_entity();
-        let form = cx.new(|cx| {
-            cx.subscribe_in(&name, window, |form: &mut Form, _, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    form.create(window, cx)
-                }
-            })
-            .detach();
-            Form {
-                owner,
-                folder,
-                name: name.clone(),
-                error: None,
-            }
+        let form = cx.new(|_| Form {
+            owner,
+            folder,
+            name: name.clone(),
+            error: None,
         });
-        window.open_dialog(cx, move |dialog, _, _| dialog.centered().title(title.clone()).child(form.clone()));
+        let body = form.clone();
+        dialog::Form {
+            title: title.into(),
+            body: Rc::new(move |_, _| body.clone().into_any_element()),
+            submit: Rc::new(|_| Some(dialog::Submit::new("Create Folder", true))),
+            accept: Rc::new(move |window, cx| form.update(cx, |form, cx| form.create(window, cx))),
+            keep_open: true,
+            ..Default::default()
+        }
+        .open(window, cx);
         name.update(cx, |name, cx| name.focus(window, cx));
     }
 

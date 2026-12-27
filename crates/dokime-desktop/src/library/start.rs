@@ -12,14 +12,14 @@ use super::{
 };
 use crate::{
     client,
-    components::{FoldTitle, Line},
+    components::{FoldTitle, Line, dialog},
     cycles::Picker,
     parameters::{self, Editor, files::Files},
     state::{Change, Session},
 };
 use component::{
     ActiveTheme, Disableable, Sizable, WindowExt,
-    button::{Button, ButtonVariants},
+    button::Button,
     h_flex,
     input::{Input, InputEvent, InputState},
     v_flex,
@@ -107,22 +107,19 @@ pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mu
             error: None,
             busy: false,
             disconnected: false,
-            width: px(0.),
         }
     });
-    window.open_dialog(cx, move |dialog, window, cx| {
-        let footer = form.update(cx, |form, cx| form.footer(cx));
-        let owner = form.clone();
-        let width = (window.rem_size() * 56.).min(window.viewport_size().width - px(48.));
-        form.update(cx, |form, _| form.width = width);
-        dialog.centered().width(width).title(title.clone()).child(form.clone()).footer(footer).on_ok(move |_, w, cx| {
-            owner.update(cx, |form, cx| match form.review {
-                Some(_) if form.creating.is_some() => form.finish(w, cx),
-                _ => form.next(w, cx),
-            });
-            false
-        })
-    });
+    let (body, state, back) = (form.clone(), form.clone(), form.clone());
+    dialog::Form {
+        title: title.into(),
+        width: WIDTH,
+        body: Rc::new(move |_, _| body.clone().into_any_element()),
+        submit: Rc::new(move |cx| state.read(cx).submit(cx)),
+        others: Rc::new(move |cx| Form::back(&back, cx).into_iter().collect()),
+        accept: Rc::new(move |w, cx| form.update(cx, |form, cx| if form.review.is_some() { form.finish(w, cx) } else { form.next(w, cx) })),
+        keep_open: true,
+    }
+    .open(window, cx);
 }
 
 struct Form {
@@ -142,8 +139,6 @@ struct Form {
     busy: bool,
     disconnected: bool,
     error: Option<String>,
-    /// The dialog's width, which decides how many columns the fields take.
-    width: Pixels,
 }
 impl Form {
     fn toggle_new_cycle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -287,11 +282,11 @@ impl Form {
         }
     }
 
-    fn configure(&self, error: Option<(&str, &str)>, cx: &Context<Self>) -> Div {
+    fn configure(&self, error: Option<(&str, &str)>, window: &Window, cx: &Context<Self>) -> Div {
         let t = &self.template;
         let mut body = v_flex().gap_3().child(t.metadata.description.clone());
         if !t.parameters.is_empty() {
-            body = body.child(self.parameters(error, cx));
+            body = body.child(self.parameters(error, window, cx));
         }
         body
     }
@@ -321,7 +316,7 @@ impl Form {
 
     /// The parameter fields, grouped by their declared group (each group folds), with a search
     /// and a Changed Only switch once a template has more than a handful.
-    fn parameters(&self, error: Option<(&str, &str)>, cx: &Context<Self>) -> Div {
+    fn parameters(&self, error: Option<(&str, &str)>, window: &Window, cx: &Context<Self>) -> Div {
         let count = self.template.parameters.len();
         let query = if count > SEARCHABLE { self.filter.read(cx).value().to_string() } else { String::new() };
         let changed_only = self.changed_only && count > SEARCHABLE;
@@ -336,7 +331,7 @@ impl Form {
             return out.child(crate::components::notice_card(crate::components::Notice::Empty("No Parameters Match".into()), cx));
         }
         let titled = groups.len() > 1 || groups.iter().any(|(g, _)| !g.is_empty());
-        let columns = self.columns(cx);
+        let columns = self.columns(window, cx);
         for (group, shown) in groups {
             let open = !query.is_empty() || !self.closed.contains(&group);
             if titled {
@@ -380,64 +375,49 @@ impl Form {
 
     /// Two columns of fields while the dialog is wide enough and the density isn't Touch, three
     /// for many parameters.
-    fn columns(&self, cx: &App) -> u16 {
+    fn columns(&self, window: &Window, cx: &App) -> u16 {
+        let width = dialog::width(WIDTH, window);
         let touch = matches!(cx.try_global::<crate::settings_page::file::Density>(), Some(crate::settings_page::file::Density::Touch));
         let rem = cx.theme().font_size;
         match self.editor.parameters().count() {
-            _ if touch || self.width < rem * 44. => 1,
+            _ if touch || width < rem * 44. => 1,
             0 | 1 => 1,
-            7.. if self.width >= rem * 54. => 3,
+            7.. if width >= rem * 54. => 3,
             _ => 2,
         }
     }
-    fn footer(&self, cx: &Context<Self>) -> Div {
-        let footer = h_flex().justify_end().gap_2();
+
+    fn submit(&self, cx: &App) -> Option<dialog::Submit> {
         if self.disconnected {
-            return footer;
+            return None;
         }
-        if self.review.is_some()
-            && let Some(picker) = &self.picker
-        {
-            let working = self.working(cx);
-            let creating = self.creating.is_some();
-            let disabled = working || !creating && picker.read(cx).target(cx).is_none();
-            footer
-                .child(Button::new("back").min_h(crate::settings_page::control_height(cx)).label("Back").disabled(working).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.review = None;
-                        this.error = None;
-                        cx.notify()
-                    }),
-                ))
-                .child(
-                    Button::new("finish")
-                        .min_h(crate::settings_page::control_height(cx))
-                        .primary()
-                        .icon(IconName::Plus)
-                        .label(if creating { "Create and Add" } else { "Add to Cycle" })
-                        .disabled(disabled)
-                        .on_click(cx.listener(|this, _, w, cx| this.finish(w, cx))),
-                )
-        } else {
-            footer
-                .child(
-                    Button::new("cancel")
-                        .min_h(crate::settings_page::control_height(cx))
-                        .label("Cancel")
-                        .on_click(|_, w, cx| w.close_dialog(cx)),
-                )
-                .child(
-                    Button::new("next")
-                        .min_h(crate::settings_page::control_height(cx))
-                        .primary()
-                        .label("Next")
-                        .icon(IconName::ArrowRight)
-                        .disabled(self.busy || self.files.read(cx).uploading())
-                        .on_click(cx.listener(|this, _, w, cx| this.next(w, cx))),
-                )
-        }
+        Some(match &self.picker {
+            Some(picker) if self.review.is_some() => {
+                let creating = self.creating.is_some();
+                let ready = creating || picker.read(cx).target(cx).is_some();
+                dialog::Submit::new(if creating { "Create and Add" } else { "Add to Cycle" }, ready && !self.working(cx))
+            }
+            _ => dialog::Submit::new("Next", !self.busy && !self.files.read(cx).uploading()),
+        })
+    }
+
+    /// Returns from choosing the cycle to the parameters.
+    fn back(this: &Entity<Self>, cx: &App) -> Option<Button> {
+        let form = this.read(cx);
+        let owner = this.clone();
+        (form.review.is_some() && !form.disconnected).then(|| {
+            Button::new("back").label("Back").disabled(form.working(cx)).on_click(move |_, _, cx| {
+                owner.update(cx, |this, cx| {
+                    this.review = None;
+                    this.error = None;
+                    cx.notify()
+                })
+            })
+        })
     }
 }
+/// The dialog's width in rems.
+const WIDTH: f32 = 56.;
 /// Templates with more parameters than this get a search and a Changed Only switch.
 const SEARCHABLE: usize = 8;
 /// The fold key of the Files group, which no declared group can have.
@@ -489,7 +469,7 @@ impl Render for Form {
             if field_error.is_some() {
                 error = None
             }
-            self.configure(field_error.as_ref().map(|(id, msg)| (*id, msg.as_str())), cx)
+            self.configure(field_error.as_ref().map(|(id, msg)| (*id, msg.as_str())), window, cx)
         };
         // Steps and search stay put while the fields scroll, so long templates keep their bearings.
         let toolbar = if reviewing { None } else { self.toolbar(cx) };

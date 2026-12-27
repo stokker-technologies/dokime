@@ -128,7 +128,7 @@ fn folders(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| w.click("new-folder", cx));
     act(handle, cx, |w, cx| {
         w.input("logs", cx);
-        w.click("create-folder", cx);
+        w.click("dialog-submit", cx);
         assert!(shown(w, "An item with this name already exists here."));
         w.input(" 2", cx);
         w.press("enter", cx)
@@ -139,7 +139,7 @@ fn folders(cx: &mut TestAppContext) {
     });
     act(handle, cx, |w, cx| {
         w.input("inner", cx);
-        w.click("create-folder", cx)
+        w.click("dialog-submit", cx)
     });
     act(handle, cx, |w, _| assert!(w.find("/logs 2/inner").bounds().top() > w.find("/logs 2").bounds().top()));
     // Each transfer has its own notice by the path it goes to, so a drop on a folder and one beside it leave two.
