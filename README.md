@@ -37,16 +37,13 @@
 
 ## Test
 
-Streams, steps, prompts, limits. This file is the test in the picture above.
+A stream, a step and a limit.
 
 ```python
 from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Check, Document, Field, Observer, Parameter, Parameters, ReferenceLine
-from dokime_sdk.templates import Section, Stream, TestTemplate, TimeSeries, criterion, step
+from dokime_sdk.templates import Check, Field, Observer, Stream, TestTemplate, criterion, step
 
 from chamber import chamber  # your instrument driver
-
-LIMIT = 95.0
 
 
 class Temperature(Stream):
@@ -61,40 +58,18 @@ class Thermocouple(Observer):
         return Temperature(part=chamber.read())
 
 
-class Soak(Parameters):
-    target: Parameter[float] = Parameter("Target", unit="°C", sweep=[60.0, 85.0, 105.0])
-
-
-limit = ReferenceLine(LIMIT, label="Limit")
-plot = TimeSeries("Part Temperature", y=[Temperature.part], reference_lines=[limit])
-report = Document("Thermal Soak", sections=[Section("Chamber", cards=[plot])])
-
-
 class ThermalSoak(TestTemplate):
-    parameters: Soak
     observers = (Thermocouple,)
-    execution_document = cycle_document = report
 
     @step("Soak")
     async def soak(self, ctx):
-        chamber.target = self.parameters.target
+        chamber.heat(85.0)
         await ctx.sleep(25)
-
-    @step("Inspect")
-    async def inspect(self, ctx):
-        self.answer = await ctx.prompt("Is the enclosure intact?", choices=["Yes", "No"])
 
     @criterion("Stays Below Limit")
     async def below_limit(self, ctx):
         part = await ctx.statistics(Temperature.part, step=self.soak)
-        return Check("Highest Temperature", part.max, max=LIMIT, unit="°C")
-
-    @criterion("Enclosure Intact")
-    async def intact(self, ctx):
-        return self.answer == "Yes"
-
-    async def cleanup(self, ctx):
-        await chamber.cool()
+        return Check("Highest Temperature", part.max, max=95.0, unit="°C")
 
 
 class Climate(Suite):
@@ -106,29 +81,41 @@ class Bench(Plugin):
     suites = [Climate]
 ```
 
-`sweep` turned one template into three cases.
+The [whole test in the picture](sdk/python/examples/thermal_soak.py) adds the three things below, and a simulated chamber so you can run it.
+
+## Sweep
+
+Three temperatures, three cases.
+
+```python
+class Soak(Parameters):
+    target: Parameter[float] = Parameter("Target", unit="°C", sweep=[60.0, 85.0, 105.0])
+```
 
 ## Plot
 
-Eleven plot kinds, live during the run and unchanged in the report.
+Eleven kinds, live during the run and unchanged in the report.
+
+```python
+limit = ReferenceLine(95.0, label="Limit")
+plot = TimeSeries("Part Temperature", y=[Temperature.part], reference_lines=[limit])
+report = Document("Thermal Soak", sections=[Section("Chamber", cards=[plot])])
+```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/plots-dark.png">
   <img src="docs/screenshots/plots-light.png" alt="Four plots from one run: a charge curve on two axes, a cell temperature heat strip, a motor efficiency map and a vibration spectrum">
 </picture>
 
-```python
-HeatStrip(
-    "Cell Temperature",
-    y=[Cells.temperature],
-    cells=Cells.cell,
-    facet=Cells.module,
-)
-```
-
 ## Ask
 
 Some checks need eyes. The run waits, and the answer becomes evidence.
+
+```python
+answer = await ctx.prompt("Is the enclosure intact?", choices=["Yes", "No"])
+```
+
+Or ask for a whole form:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/prompt-dark.png">
@@ -160,7 +147,7 @@ async def main():
     client = await connect()  # DOKIME_REMOTE: a host address or .pair file
     await client.plugins.register(Bench())
     cycle = await client.cycle(label="Enclosure Rev C")
-    cases = await client.cases.create(ThermalSoak)
+    cases = await client.cases.create(ThermalSoak)  # one per swept value
     for execution in [await cycle.execution(case) for case in cases]:
         async for progress in execution.run():
             print(progress.phase)
@@ -283,6 +270,7 @@ Dokime is pre-1.0: a release can change APIs and the storage format. Export what
 ```sh
 git clone https://github.com/stokker-technologies/dokime.git && cd dokime
 mise trust && mise install
+mise run prepare
 mise run build
 ```
 
