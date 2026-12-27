@@ -204,6 +204,62 @@ public sealed class AuthorDeclaresQualifiedMembers
   }
 
   [Fact]
+  public void IdentifiersTakeThePluginPrefixExactlyOnce()
+  {
+    var description = new BenchPlugin().Describe();
+    Assert.Equal(["bench.climate", "bench.storage"], description.Suites.Select(suite => suite.Identifier));
+    var local = Assert.Single(description.Suites[0].Templates);
+    Assert.Equal("bench.climate.local", local.Identifier);
+    Assert.Equal("bench.climate.local.heat", Assert.Single(local.Steps));
+    // Templates, Members and Operations Stated in Full Stay as Written.
+    var full = Assert.Single(description.Suites[1].Templates);
+    Assert.Equal("bench.full", full.Identifier);
+    Assert.Equal("bench.heat", Assert.Single(full.Steps));
+    Assert.Equal("bench.cool", Assert.Single(full.Criteria));
+    var operations = description.Operations.Select(operation => operation.Identifier).ToArray();
+    Assert.Contains("bench.measure", operations);
+    Assert.Contains("bench.reset", operations);
+  }
+
+  private sealed class BenchPlugin : Dokime.Plugin
+  {
+    public override string Version => "1.0.0";
+    public override IReadOnlyList<System.Type> Suites => [typeof(ClimateSuite), typeof(StorageSuite)];
+    public override IReadOnlyList<Delegate> Operations => [Measure, Reset];
+
+    [Dokime.Operations.Operation("measure")]
+    public static Task<double> Measure(Dokime.Operations.Context context, double value) => Task.FromResult(value);
+    [Dokime.Operations.Operation("bench.reset")]
+    public static Task<double> Reset(Dokime.Operations.Context context, double value) => Task.FromResult(value);
+  }
+
+  public sealed class ClimateSuite : Suite
+  {
+    public override IReadOnlyList<System.Type> Templates => [typeof(LocalTestTemplate)];
+  }
+
+  public sealed class StorageSuite : Suite
+  {
+    public override string Identifier => "bench.storage";
+    public override IReadOnlyList<System.Type> Templates => [typeof(FullTestTemplate)];
+  }
+
+  public sealed class LocalTestTemplate : TestTemplate
+  {
+    [Step("Heat")]
+    public Task Heat(Dokime.Templates.Context context) => Task.CompletedTask;
+  }
+
+  public sealed class FullTestTemplate : TestTemplate
+  {
+    public override string Identifier => "bench.full";
+    [Step("Heat", Identifier = "bench.heat")]
+    public Task Heat(Dokime.Templates.Context context) => Task.CompletedTask;
+    [Criterion("Cool", Identifier = "bench.cool")]
+    public Task<bool> Cool(Dokime.Templates.Context context) => Task.FromResult(true);
+  }
+
+  [Fact]
   public void PlainPayloadsPreserveTypedValues()
   {
     RoundTrip(true);

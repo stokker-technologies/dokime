@@ -16,6 +16,7 @@ using Google.Protobuf.WellKnownTypes;
 
 namespace Dokime.Operations;
 
+/// <summary>Serves a method under the plugin's identifier, which <paramref name="identifier"/> may leave out.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class OperationAttribute(string identifier) : PolicyAttribute
 {
@@ -168,7 +169,7 @@ internal static class OperationRegistration
 
   private static void RegisterTyped<TRequest, TResponse>(Plugins.Plugin plugin, Delegate handler, OperationAttribute attribute, Lane? lane)
   {
-    var operation = new Operation<TRequest, TResponse>(attribute.Identifier, attribute.Visibility, attribute.Resolve(handler.Method.DeclaringType!), attribute.ReplaySafe, lane);
+    var operation = new Operation<TRequest, TResponse>(plugin.Names.Member(attribute.Identifier), attribute.Visibility, attribute.Resolve(handler.Method.DeclaringType!), attribute.ReplaySafe, lane);
     if (handler.Method.GetParameters().Length == 3)
     {
       var body = handler.Method.CreateDelegate<Func<Context, TRequest, CancellationToken, Task<TResponse>>>();

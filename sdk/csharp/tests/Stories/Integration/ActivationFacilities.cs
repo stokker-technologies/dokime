@@ -58,7 +58,7 @@ public sealed class ActivationFacilities
       Assert.Same(first, second);
     }
     public override IReadOnlyList<Delegate> Operations => [Fail];
-    [Operation("example.fail")]
+    [Operation("facility.fail")]
     public static async Task<bool> Fail(Context context, bool value)
     {
       await context.Resource<Disconnected>();
@@ -97,10 +97,10 @@ public sealed class ActivationFacilities
     var plugin = new FacilityPlugin();
     await using var server = await PluginServer.StartAsync(plugin);
     var description = await server.Wire.DescribeAsync();
-    var failure = await Assert.ThrowsAsync<OperationException>(() => server.Wire.InvokeAsync<BoolValue>(description, "example.fail", new BoolValue()));
+    var failure = await Assert.ThrowsAsync<OperationException>(() => server.Wire.InvokeAsync<BoolValue>(description, "facility.fail", new BoolValue()));
     Assert.Equal(Classification.Transient, failure.Failure.Classification);
     Assert.Equal("Reconnect the Device", failure.Failure.Action);
-    Assert.Equal("example.fail", failure.Failure.Operation);
+    Assert.Equal("facility.fail", failure.Failure.Operation);
     await server.Wire.InvokeAsync<Empty>(description, $"{plugin.Identifier}.finalize", new Empty());
   }
 }

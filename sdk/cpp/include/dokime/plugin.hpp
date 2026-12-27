@@ -68,6 +68,7 @@ struct PluginDescription : DeclarationDescription {
 };
 // The Members a Suite Composes; Suite::from<T> Takes Them as Named Fields.
 struct SuiteOptions {
+  // Stored Under the Plugin's Identifier, Which It May Leave Out.
   std::optional<std::string> identifier{};
   std::vector<templates::Template> templates{};
 };
@@ -178,7 +179,10 @@ private:
         registrar.add(declaration);
     });
   }
-  template <class Q, class R> void operation(const operations::OperationValue<Q, R> &operation) {
+  template <class Q, class R> void operation(operations::OperationValue<Q, R> operation) {
+    const auto stated = operation.identifier;
+    operation.identifier = member(stated);
+    plugin_->names.operations.emplace(stated, operation.identifier);
     Registrar registrar(catalogs_);
     registrar.add(operation.native(plugin_));
   }

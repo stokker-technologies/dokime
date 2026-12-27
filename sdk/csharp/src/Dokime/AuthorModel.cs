@@ -61,21 +61,23 @@ public abstract class Plugin
     {
       if (adapter is not null)
         return adapter;
+      var identifier = Identifier;
       var suites = new List<Plugins.SuiteBinding>();
       foreach (var type in Suites)
       {
         if (Activator.CreateInstance(type) is not Suite suite)
           throw new ArgumentException("Describe Plugin: Declare Suite Classes");
+        var identity = Identifiers.Build("", suite.Identifier, identifier);
         var templates = new List<Template>();
         foreach (var template in suite.Templates)
         {
           if (!typeof(TestTemplate).IsAssignableFrom(template))
             throw new ArgumentException("Describe Suite: Declare TestTemplate Classes");
-          templates.Add(new Template(template, Identifiers.Build("", suite.Identifier)));
+          templates.Add(new Template(template, identity, identifier));
         }
-        suites.Add(new Plugins.SuiteBinding(new Metadata { Identifier = suite.Identifier, Label = suite.Label }, templates));
+        suites.Add(new Plugins.SuiteBinding(new Metadata { Identifier = identity, Label = suite.Label }, templates));
       }
-      var value = new Plugins.Plugin(this, Identifier, Version, suites.ToArray());
+      var value = new Plugins.Plugin(this, identifier, Version, suites.ToArray());
       foreach (var lane in Lanes)
         value.Lane(lane);
       foreach (var setting in Settings)
@@ -132,6 +134,7 @@ public abstract class Plugin
 
 public abstract class Suite
 {
+  /// <summary>Stored under the plugin's identifier, which it may leave out.</summary>
   public virtual string Identifier => Identifiers.Build(GetType().Name, type: true);
   public virtual string Label => AuthorNames.Label(GetType().Name, "Suite");
   public abstract IReadOnlyList<Type> Templates

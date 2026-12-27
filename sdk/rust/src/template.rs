@@ -34,7 +34,7 @@ use crate::plugin::{
 use crate::wire::model;
 use crate::{
     Context, Error, OperationPolicy, Parameters, Result,
-    authoring::{build_identifier, code_name, function, plugin_member},
+    authoring::{build_identifier, code_name, function, member, plugin_member},
     context::Executions,
     message::Wire,
     operation::{self, Action, Handler},
@@ -381,10 +381,11 @@ impl Procedure {
                 return Err(Error::Invalid(format!("{action}: Pass a Function the Template Declares as a {kind}")));
             };
             let identifier = item.identifier();
-            if identifier.is_empty() || !seen.insert(identifier.clone()) {
-                return Err(Error::Invalid(format!("{action}: Give It an identifier No Other {kind} of the Case Has, Not {identifier:?}")));
+            let stated = identifier.clone();
+            *identifier = member(&self.plugin, &self.template, &stated);
+            if stated.is_empty() || !seen.insert(identifier.clone()) {
+                return Err(Error::Invalid(format!("{action}: Give It an identifier No Other {kind} of the Case Has, Not {stated:?}")));
             }
-            *identifier = build_identifier(&self.template, identifier, false);
             selected.push((source, item));
         }
         Ok(selected)
@@ -620,7 +621,7 @@ impl Composed {
         &self.definition.metadata.as_ref().expect("Template Metadata").identifier
     }
 
-    pub(crate) fn bind(mut self, suite: &str) -> Self {
+    pub(crate) fn bind(mut self, plugin: &str, suite: &str) -> Self {
         if let Err(error) = validate_names([self.identifier()], "Template") {
             self.errors.push(error.to_string());
         }
@@ -637,15 +638,15 @@ impl Composed {
         let invalid = self.definition.parameters.iter().filter_map(|parameter| parameters::validate(parameter).err());
         self.errors.extend(invalid.map(|error| error.to_string()));
         let local = self.identifier().to_owned();
-        let identifier = build_identifier(suite, &local, false);
+        let identifier = member(plugin, suite, &local);
         self.definition.metadata.as_mut().expect("Template Metadata").identifier = identifier.clone();
         self.definition.materialize = build_identifier(&identifier, "materialize", false);
         self.definition.cleanup = Some(build_identifier(&identifier, "cleanup", false));
         for step in &mut self.steps {
-            step.identifier = build_identifier(&identifier, &step.identifier, false);
+            step.identifier = member(plugin, &identifier, &step.identifier);
         }
         for criterion in &mut self.criteria {
-            criterion.identifier = build_identifier(&identifier, &criterion.identifier, false);
+            criterion.identifier = member(plugin, &identifier, &criterion.identifier);
         }
         self
     }

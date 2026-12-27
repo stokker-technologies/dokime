@@ -85,9 +85,13 @@ pub(crate) fn build_identifier(parent: &str, name: &str, generated: bool) -> Str
     if parent.is_empty() { local } else { format!("{parent}.{local}") }
 }
 
-// Streams Belong to the Plugin; an Identifier Already Under the Plugin Stays as Written.
+/// The Identifier a Declaration Has Under `parent`; One Already Under the Plugin, or Empty, Stays as Written.
+pub(crate) fn member(plugin: &str, parent: &str, local: &str) -> String {
+    if local.is_empty() || local.starts_with(&format!("{plugin}.")) { local.into() } else { build_identifier(parent, local, false) }
+}
+
 pub(crate) fn plugin_member(plugin: &str, local: &str) -> String {
-    if local.starts_with(&format!("{plugin}.")) { local.into() } else { build_identifier(plugin, local, false) }
+    member(plugin, plugin, local)
 }
 
 pub(crate) fn type_label<T>() -> String {
@@ -161,7 +165,7 @@ fn short_name<T>() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_identifier, code_name, type_label};
+    use super::{build_identifier, code_name, member, plugin_member, type_label};
     struct HTTPAccuracySuite;
     struct VoltageAccuracyTestTemplate;
     struct NumberOfRowsPlugin;
@@ -179,6 +183,13 @@ mod tests {
             assert_eq!(build_identifier("accuracy.voltage", name, true), "accuracy.voltage.read_voltage");
         }
         assert_eq!(build_identifier("chosen", "RMS", false), "chosen.RMS");
+        // The Plugin's Prefix Is Added Once, Also for a Suite Named Like Its Plugin.
+        assert_eq!(plugin_member("bench", "climate"), "bench.climate");
+        assert_eq!(plugin_member("bench", "bench.climate"), "bench.climate");
+        assert_eq!(plugin_member("bench", "bench"), "bench.bench");
+        assert_eq!(plugin_member("bench", "bench_two.climate"), "bench.bench_two.climate");
+        assert_eq!(member("bench", "bench.climate", "soak"), "bench.climate.soak");
+        assert_eq!(member("bench", "bench.climate", "bench.climate.soak"), "bench.climate.soak");
         fn name_of<H>(_: &H) -> String {
             code_name::<H>(false)
         }

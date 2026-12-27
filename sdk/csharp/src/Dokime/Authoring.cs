@@ -74,7 +74,10 @@ public sealed class CriterionAttribute(string label) : Dokime.Operations.PolicyA
 
 internal static class Identifiers
 {
-  internal static string Build(string name, string? identifier = null, string prefix = "", bool type = false)
+  /// <summary>
+  /// An identifier under <paramref name="prefix"/>. One already under <paramref name="plugin"/>, or else under the prefix, stays as written.
+  /// </summary>
+  internal static string Build(string name, string? identifier = null, string prefix = "", bool type = false, string? plugin = null)
   {
     if (identifier is null)
     {
@@ -86,7 +89,7 @@ internal static class Identifiers
     }
     if (string.IsNullOrWhiteSpace(identifier))
       throw new ArgumentException("Build Plugin: Supply a Nonempty Declaration Identifier");
-    return prefix.Length == 0 ? identifier : $"{prefix}.{identifier}";
+    return prefix.Length == 0 || identifier.StartsWith($"{plugin ?? prefix}.", StringComparison.Ordinal) ? identifier : $"{prefix}.{identifier}";
   }
 }
 
@@ -94,9 +97,11 @@ internal static class Identifiers
 internal sealed class Template
 {
   private readonly System.Type author;
+  private readonly string plugin;
 
-  internal Template(System.Type type, string suite)
+  internal Template(System.Type type, string suite, string plugin)
   {
+    this.plugin = plugin;
     author = type;
     var instance = Create();
     Observers = instance.Observers;
@@ -107,7 +112,7 @@ internal sealed class Template
     Streams = instance.Streams;
     ExecutionDocument = instance.ExecutionDocument;
     CycleDocument = instance.CycleDocument;
-    var identifier = Identifiers.Build("", instance.Identifier, suite);
+    var identifier = Identifiers.Build("", instance.Identifier, suite, plugin: plugin);
     Definition = new TestCaseTemplate { Metadata = new Metadata { Identifier = identifier, Label = instance.Label } };
     if (instance.ParametersType is { } parameters)
       Definition.Parameters.Add(Parameters.Declare(parameters));
@@ -131,7 +136,7 @@ internal sealed class Template
 
     string Name(string name, string? stated)
     {
-      var identity = Identifiers.Build(name, stated, identifier);
+      var identity = Identifiers.Build(name, stated, identifier, plugin: plugin);
       return unique.Add(identity) ? identity : throw new ArgumentException($"Build Plugin: Rename Duplicate Declaration {identity}");
     }
   }
@@ -215,7 +220,7 @@ internal sealed class Template
       var action = $"Materialize {kind} {label}";
       var source = declared.Find(item => item.Method.MethodHandle == method.MethodHandle)
         ?? throw new ArgumentException($"{action}: Pass a Method of {author.Name} Marked [{kind}]");
-      var identity = identifier is null ? source.Identifier : Identifiers.Build("", identifier, Definition.Metadata.Identifier);
+      var identity = identifier is null ? source.Identifier : Identifiers.Build("", identifier, Definition.Metadata.Identifier, plugin: plugin);
       if (selected.Any(item => item.Identifier == identity))
         throw new ArgumentException($"{action}: Give It an Identifier No Other {kind} of the Case Has, Not {identity}");
       selected.Add((identity, label, source, Call(action, source.Method, arguments)));
@@ -296,7 +301,7 @@ internal sealed class StoredNames(string plugin)
   };
 
   /// <summary>An identifier under this plugin; one that already is stays as written.</summary>
-  private string Member(string local) => local.StartsWith($"{plugin}.", StringComparison.Ordinal) ? local : Identifiers.Build("", local, plugin);
+  internal string Member(string local) => Identifiers.Build("", local, plugin);
 
   /// <summary>Renames what a document reads from this plugin; other plugins' streams and records keep their names.</summary>
   internal T Qualify<T>(T message) where T : IMessage
