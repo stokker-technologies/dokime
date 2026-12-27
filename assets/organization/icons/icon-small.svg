@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+  <title>Dokime — Small, Contained On Light</title>
+  <circle cx="256" cy="256" r="250" fill="#161616"/>
+  <circle cx="256" cy="256" r="230" fill="#EFECDF"/>
+  <g id="instrument" fill="#161616" stroke-linecap="round" stroke-linejoin="round">
+    <path id="base" d="M112 352H400A8 8 0 0 1 408 360V392H384V412H344V392H168V412H128V392H104V360A8 8 0 0 1 112 352Z"/>
+    <path id="cylinder" d="M134 240A36 14 0 0 1 206 240V338H134Z"/>
+    <path id="drum" d="M306 132V102H350V132ZM262 158Q262 142 328 142Q394 142 394 158V326H262Z" stroke="#161616" stroke-width="22"/>
+    <path d="M273 168Q273 156 328 156Q383 156 383 168V318H273Z" fill="#EFECDF"/>
+    <path d="M206 150C256 120 262 196 306 222" fill="none" stroke="#EFECDF" stroke-width="54" stroke-linecap="butt"/>
+    <path id="arm" d="M170 236V190C174 128 232 128 254 164C268 188 276 208 308 226" fill="none" stroke="#161616" stroke-width="28"/>
+    <path id="recorded-trace" d="M302 294V218C338 220 332 256 360 266V294Z" stroke="#161616" stroke-width="8"/>
+  </g>
+</svg>

@@ -21,11 +21,9 @@ pub(crate) use tests::executable;
 // Standard Library Imports
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
-// Third Party Imports
-use image::DynamicImage;
-
 // Local Imports
 use super::Error;
+use crate::organization::IconArtwork;
 
 /* === Constants === */
 
@@ -46,7 +44,7 @@ use super::Error;
 pub(crate) fn scratch() -> Result<tempfile::TempDir, Error> {
     Ok(tempfile::tempdir()?)
 }
-pub(crate) fn stage_executable(path: &Path, bytes: &[u8], _image: Option<&DynamicImage>) -> Result<(), Error> {
+pub(crate) fn stage_executable(path: &Path, bytes: &[u8], _artwork: Option<&IconArtwork>) -> Result<(), Error> {
     fs::write(path, bytes)?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
     Ok(())

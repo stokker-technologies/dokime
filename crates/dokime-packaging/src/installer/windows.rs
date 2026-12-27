@@ -21,7 +21,7 @@ use std::slice;
 use std::{io, os::windows::ffi::OsStrExt, path::Path, ptr};
 
 // Third Party Imports
-use image::{DynamicImage, ImageFormat, imageops::FilterType};
+use image::ImageFormat;
 use windows_sys::Win32::{
     Foundation::{FreeLibrary, HANDLE, HMODULE},
     System::LibraryLoader::{
@@ -32,7 +32,7 @@ use windows_sys::Win32::{
 
 // Local Imports
 use super::Error;
-use crate::organization::{APPLICATION_ICON_ID, ICON_SIZES};
+use crate::organization::{APPLICATION_ICON_ID, ICON_SIZES, IconArtwork};
 
 /* === Constants === */
 
@@ -102,11 +102,11 @@ impl Name {
 
 /* === Public Functions === */
 
-pub(super) fn icon(image: &DynamicImage) -> Result<Icon, Error> {
+pub(super) fn icon(artwork: &IconArtwork) -> Result<Icon, Error> {
     let mut group = vec![0, 0, 1, 0, ICON_SIZES.len() as u8, 0];
     let mut frames = Vec::new();
     for (index, size) in ICON_SIZES.into_iter().enumerate() {
-        let frame = image.resize_exact(size, size, FilterType::Lanczos3).to_rgba8();
+        let frame = artwork.at(size);
         let mut encoded = Cursor::new(Vec::new());
         frame.write_to(&mut encoded, ImageFormat::Png).map_err(|error| Error::Invalid(error.to_string()))?;
         let bytes = encoded.into_inner();
@@ -123,10 +123,10 @@ pub(crate) fn scratch() -> Result<tempfile::TempDir, Error> {
     Ok(tempfile::Builder::new().prefix("dokime-installer-").tempdir_in(env::current_dir()?)?)
 }
 
-pub(crate) fn stage_executable(path: &Path, bytes: &[u8], image: Option<&image::DynamicImage>) -> Result<(), Error> {
+pub(crate) fn stage_executable(path: &Path, bytes: &[u8], artwork: Option<&IconArtwork>) -> Result<(), Error> {
     fs::write(path, bytes)?;
-    if let Some(image) = image {
-        let icon = icon(image)?;
+    if let Some(artwork) = artwork {
+        let icon = icon(artwork)?;
         replace(path, &icon)?;
     }
     Ok(())
@@ -424,15 +424,14 @@ mod tests {
         update.0 = ptr::null_mut();
         check(result)?;
         let pixels = image::RgbImage::from_pixel(2, 2, image::Rgb([12, 34, 56]));
-        let image = DynamicImage::ImageRgb8(pixels);
-        let expected = icon(&image)?;
+        let expected = icon(&IconArtwork { full: pixels.into(), small: None })?;
         replace(&path, &expected)?;
         verify(&path, &expected)?;
         let preserved = resources(&path, &[10])?;
         assert_eq!(preserved.len(), 1);
         assert_eq!(preserved[0].bytes, b"preserved resource");
         let pixels = image::RgbImage::from_pixel(2, 2, image::Rgb([56, 34, 12]));
-        let different = icon(&DynamicImage::ImageRgb8(pixels))?;
+        let different = icon(&IconArtwork { full: pixels.into(), small: None })?;
         assert!(verify(&path, &different).is_err());
         Ok(())
     }

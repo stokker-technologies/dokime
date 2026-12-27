@@ -9,7 +9,8 @@
 #
 #   organization.toml    this manifest — display identity, artwork, corner geometry
 #   logos/        app marks, named `<treatment>-on-<surface>.<ext>`
-#   icons/        OS app-icon sources (icon.png is the desktop icon master)
+#   icons/        OS app-icon sources (icon.png is the desktop icon master,
+#                 icon-small.png a simpler drawing for sizes up to 48 px)
 #   theme/        authored CSS: typography.css, base.css, light.css, dark.css
 #   fonts/        vendored woff2 faces (offline; never fetched at runtime)
 #
@@ -38,8 +39,10 @@ title_template = "{app}"
 
 [app.artwork]
 application = "icons/icon.png"
+application_small = "icons/icon-small.png" # Optional.
 tray = "icons/icon.png"
 installer = "icons/icon.png"
+installer_small = "icons/icon-small.png" # Optional.
 
 [app.organization]
 name = "Stokker Technologies"
