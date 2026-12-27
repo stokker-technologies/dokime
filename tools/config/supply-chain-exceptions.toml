@@ -151,3 +151,14 @@ fixed = "replace upstream dependency or license"
 reason = "Reviewed 2026-12-21. gpui-component requires it through enum-iterator. The permissive 0BSD license has no alternative; its text ships in the notices."
 owner = "orchestrator"
 expires = 2027-01-08
+
+[[advisory]]
+ecosystem = "cargo"
+id = "RUSTSEC-2026-0724"
+package = "zbus"
+version = "5.19.0"
+fixed = ">=6.9.0"
+category = "vulnerability"
+reason = "Reviewed 2026-12-27. No patched zbus 5. keyring 4.2.0 (latest stable) -> zbus-secret-service-keyring-store ^1 and GPUI's Linux accessibility and portal crates still require zbus 5; keyring 5.0.0-alpha.2 already uses zbus 6. The host plugin uses zbus 5 for its blocking API, which zbus 6 removed. Linux only. A local program can cut a D-Bus connection: the desktop loses credentials, accessibility and portal calls until a restart, and the host plugin loses one Bluetooth reading or radio change, because it reconnects. Nothing is read or changed. Remove when keyring and GPUI adopt zbus 6, and port the host plugin then."
+owner = "orchestrator"
+expires = 2027-01-08
