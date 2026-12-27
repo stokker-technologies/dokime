@@ -23,7 +23,7 @@ from unittest.mock import patch
 
 # Third Party Imports
 # Local Imports
-from dokime_tools.ci import impact, required
+from dokime_tools.ci import impact, required, review
 from dokime_tools.test import policy
 
 # Type Checking Imports
@@ -205,6 +205,74 @@ class ImpactTests(unittest.TestCase):
             self.assertEqual(command.call_args.args[-3:], (expected_base, head, "--"))
             commands = [call.args[1] for call in command.call_args_list]
             self.assertEqual(commands.count("merge-base"), int(name == "pull_request"))
+
+    def test_dev_push_covers_every_commit_since_the_last_validated_one(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        try:
+            directory = Path(temporary.name)
+
+            def git(*arguments: str) -> str:
+                identity = ("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false")
+                command = ["git", *identity, *arguments]
+                return subprocess.run(command, cwd=directory, check=True, capture_output=True, text=True).stdout.strip()
+
+            def commit(path: str) -> str:
+                file = directory / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(path)
+                git("add", "--all")
+                git("commit", "--quiet", "--message", path)
+                return git("rev-parse", "HEAD")
+
+            def run(sha: str, conclusion: str = "success", event: str = "push") -> dict[str, str]:
+                return {"head_sha": sha, "conclusion": conclusion, "event": event}
+
+            git("init", "--quiet")
+            start = commit("README.md")
+            code = commit("crates/dokime-runtime/src/lib.rs")
+            docs = commit("docs/guide.md")
+            head = commit("docs/other.md")
+            code_jobs = impact.plan(impact.classify(["crates/dokime-runtime/src/lib.rs", "docs/guide.md"]), "push")["selected"]
+            everything = impact.plan(impact.classify(None), "push")["selected"]
+            cases: tuple[tuple[str, str, list[dict[str, str]], list[str]], ...] = (
+                ("cancelled code run", docs, [run(code, "cancelled"), run(start)], code_jobs),
+                ("failed code run", docs, [run(code, "failure"), run(start)], code_jobs),
+                ("cancelled code and docs runs", head, [run(docs, "cancelled"), run(code, "cancelled"), run(start)], code_jobs),
+                ("validated code run", docs, [run(code), run(start)], ["build_docs"]),
+                ("nearest commit in any run order", docs, [run(start), run(code)], ["build_docs"]),
+                ("scheduled run", docs, [run(code, event="schedule")], ["build_docs"]),
+                ("docs run that covered the code", head, [run(docs), run(code, "cancelled")], ["build_docs"]),
+                ("review from a branch named dev", docs, [run(code, event="pull_request"), run(start)], code_jobs),
+                ("rerun of a validated commit", docs, [run(docs), run(start)], code_jobs),
+                ("rewritten history", docs, [run("f" * 40)], everything),
+                ("no validated run", docs, [], everything),
+            )
+            payload, output = directory / "event.json", directory / "output"
+            environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_EVENT_PATH": str(payload), "GITHUB_OUTPUT": str(output)}
+            for name, after, runs, expected in cases:
+                with (
+                    self.subTest(name=name),
+                    patch.dict(os.environ, environment),
+                    patch.object(Path, "cwd", return_value=directory),
+                    patch.object(review, "request", return_value={"workflow_runs": runs}),
+                ):
+                    payload.write_text(json.dumps({"before": git("rev-parse", after + "^"), "after": after}))
+                    output.unlink(missing_ok=True)
+                    self.assertEqual(impact.main([]), 0)
+                    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                    self.assertEqual(json.loads(outputs["selected"]), expected)
+        finally:
+            temporary.cleanup()
+
+    def test_unreadable_run_list_leaves_no_validated_base(self) -> None:
+        for failure in (
+            OSError("offline"),
+            subprocess.CalledProcessError(1, ["gh"]),
+            subprocess.TimeoutExpired(["gh"], 1),
+            KeyError("runs"),
+        ):
+            with self.subTest(failure=failure), patch.object(review, "request", side_effect=failure):
+                self.assertIsNone(impact.validated_base({"after": "a" * 40}, Path("checkout")))
 
     def test_comparison_failures_select_every_eligible_job(self) -> None:
         event = {"before": "a" * 40, "after": "b" * 40}

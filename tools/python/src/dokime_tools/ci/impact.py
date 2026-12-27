@@ -52,6 +52,8 @@ CLASSES = {"docs", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", 
 # Matrix Languages CI Runs; Rows of SDKs Outside SDK_LANGUAGES Are Never Selected.
 LANGUAGES = frozenset({"repository", *SDK_LANGUAGES})
 NATIVE_SDKS = frozenset({"csharp", "cpp"})
+# Runs on dev Whose Success Validates Their Commit; a Fork's Review From a Branch Named dev Is Not One of Them.
+VALIDATING = frozenset({"push", "schedule", "workflow_dispatch"})
 # Consumers Name Every Required Artifact Producer, Including Optional Test Inputs.
 PRODUCERS = {
     "check_generated": {"build_python"},
@@ -247,6 +249,29 @@ def changed_paths(event: Mapping[str, Any], name: str, directory: Path) -> list[
         return None
 
 
+def validated_base(event: Mapping[str, Any], directory: Path) -> str | None:
+    """Find the Nearest Ancestor of a dev Push Whose dev Run Succeeded; None Selects Every Eligible Job.
+
+    A Newer Push Cancels the Older Run, so the Previous Commit May Never Have Been Validated. Each Successful Run Covered
+    Everything Since the One Before It, so Comparing Against the Last One Leaves No Commit Behind.
+    """
+    # Imported Here, Since Only a dev Push Reads the Provider.
+    from .review import request
+
+    try:
+        runs = request("actions/workflows/ci.yml/runs?branch=dev&status=success&per_page=100")["workflow_runs"]
+        validated = {run["head_sha"] for run in runs if run["event"] in VALIDATING and run["conclusion"] == "success"}
+        ancestors = _git(directory, "rev-list", "--first-parent", event["after"] + "^", "--").decode("ascii").split()
+    except (KeyError, TypeError, OSError, UnicodeError, ValueError, subprocess.SubprocessError) as error:
+        print(f"Plan CI Impact: Last Validated Commit Unavailable; Selecting Every Eligible Job ({error})")
+        return None
+    base = next((commit for commit in ancestors if commit in validated), None)
+    print(
+        f"Plan CI Impact: Last Validated Commit Is {base}" if base else "Plan CI Impact: No Validated Commit; Selecting Every Eligible Job"
+    )
+    return base
+
+
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--event", choices=("review", "push", "release", "nightly", "full", "draft", "closed"))
@@ -262,6 +287,8 @@ def main(arguments: list[str] | None = None) -> int:
             pass
     name = os.environ.get("GITHUB_EVENT_NAME", "")
     selected_event = options.event or _event(name, event)
+    if selected_event == "push":
+        event = {**event, "before": validated_base(event, Path.cwd())}
     paths = changed_paths(event, name, Path.cwd()) if selected_event in {"review", "push", "release"} else None
     if selected_event == "nightly" and options.base:
         paths = changed_paths({"before": options.base, "after": os.environ.get("GITHUB_SHA")}, "push", Path.cwd())
