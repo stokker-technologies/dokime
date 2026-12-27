@@ -83,9 +83,14 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Option<Conne
     if remote.is_some() && endpoint.is_some() {
         return Err("--remote and --endpoint are mutually exclusive".into());
     }
-    if let Some(pairing_file) = remote.or_else(|| std::env::var("DOKIME_REMOTE").ok().filter(|value| !value.is_empty()))
+    if remote.is_none()
         && endpoint.is_none()
+        && let Some(selected) = std::env::var("DOKIME_REMOTE").ok().filter(|value| !value.is_empty())
     {
+        let slot = if selected.ends_with(".pair") { &mut remote } else { &mut endpoint };
+        *slot = Some(selected);
+    }
+    if let Some(pairing_file) = remote {
         return Ok(Some(ConnectRequest {
             target: ConnectionTarget::Remote { pairing_file },
             expected_backend_id: None,

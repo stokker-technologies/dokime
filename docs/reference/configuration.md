@@ -6,7 +6,7 @@ Where settings live, for the app, the host and your scripts.
 
 | Variable | |
 | --- | --- |
-| `DOKIME_REMOTE` | The host to use. SDKs take an access file or an address and also read a `.env` file; the command takes an access file |
+| `DOKIME_REMOTE` | The host to use. An access file or an address such as `http://127.0.0.1:7000`. The SDKs also read it from a `.env` file |
 | `DOKIME_CREDENTIAL_NAMESPACE` | Where secrets are kept, to separate two hosts on one PC |
 | `DOKIME_APPLICATION_ROOT` | The app's data folder |
 | `DOKIME_PLUGIN_ROOT` | The folder of installed plugins |

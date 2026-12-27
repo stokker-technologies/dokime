@@ -100,6 +100,10 @@ fn operator_pairs_with_host() -> Result<(), Box<dyn Error>> {
             assert_eq!(call["status"]["identity"], status["status"]["identity"]);
             let environment = super::command().env("DOKIME_REMOTE", &path).args(["status", "--json"]).output().await?;
             assert!(environment.status.success());
+            let address = super::command().env("DOKIME_REMOTE", &host.endpoint).args(["status", "--json"]).output().await?;
+            assert!(address.status.success());
+            let refused = super::command().env("DOKIME_REMOTE", "lab.json").args(["status", "--json"]).output().await?;
+            assert_eq!(refused.status.code(), Some(2));
 
             // Continue Past an Endpoint With Different TLS Trust
             let other = super::HostProcess::start().await?;

@@ -48,7 +48,7 @@ In Python:
 client = await connect("lab.pair")
 ```
 
-Or set `DOKIME_REMOTE=lab.pair` in the environment or in a `.env` file, and leave it out everywhere.
+Or set `DOKIME_REMOTE=lab.pair` in the environment and leave it out everywhere. The SDKs also read it from a `.env` file.
 
 ## Withdraw Access
 

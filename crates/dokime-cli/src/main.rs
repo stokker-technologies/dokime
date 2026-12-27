@@ -24,7 +24,7 @@ mod throwaway;
 /* === Imports === */
 
 // Standard Library Imports
-use std::{env, io::ErrorKind::BrokenPipe, process::ExitCode, result};
+use std::{env, io::ErrorKind::BrokenPipe, path::Path, process::ExitCode, result};
 
 // Third Party Imports
 use clap::{CommandFactory, Parser, error::ErrorKind};
@@ -80,7 +80,22 @@ fn main() -> ExitCode {
     result
 }
 
-async fn run(cli: cli::Cli, command: commands::Command) -> ExitCode {
+async fn run(mut cli: cli::Cli, command: commands::Command) -> ExitCode {
+    if cli.remote.is_none()
+        && cli.endpoint.is_none()
+        && !command.local()
+        && let Some(selected) = env::var_os("DOKIME_REMOTE").filter(|value| !value.is_empty())
+    {
+        // The SDKs Read the Variable the Same Way: a Pairing File, or Else the Address of a Host.
+        if Path::new(&selected).extension().is_some_and(|extension| extension == "pair") {
+            cli.remote = Some(selected.into());
+        } else if let Some(address) = selected.to_str().filter(|address| address.starts_with("http://")) {
+            cli.endpoint = Some(address.to_owned());
+        } else {
+            eprintln!("Read DOKIME_REMOTE: Name a .pair File or an Address Such as http://127.0.0.1:7000");
+            return ExitCode::from(2);
+        }
+    }
     let mut settings = match settings::Settings::load(cli.config.as_deref(), cli.connect_timeout) {
         Ok(settings) => settings,
         Err(error) => {
@@ -95,9 +110,7 @@ async fn run(cli: cli::Cli, command: commands::Command) -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    settings.remote = cli.remote.or_else(|| {
-        if cli.endpoint.is_none() { env::var_os("DOKIME_REMOTE").filter(|value| !value.is_empty()).map(Into::into) } else { None }
-    });
+    settings.remote = cli.remote;
     let action = command.action();
     match Box::pin(commands::run(command, cli.endpoint.or(settings.endpoint.clone()), settings)).await {
         Ok(()) => ExitCode::SUCCESS,

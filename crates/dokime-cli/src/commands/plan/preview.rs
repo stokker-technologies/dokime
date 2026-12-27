@@ -36,7 +36,7 @@ use dokime_protocol::host::CasesCreateRequest;
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
-    #[arg(long, help = "Canonical Protobuf JSON Request")]
+    #[arg(long, help = "Read the Request From This Protobuf JSON File")]
     input_file: PathBuf,
 
     #[arg(long, help = "Save the Protobuf Reply for Cycle Creation")]

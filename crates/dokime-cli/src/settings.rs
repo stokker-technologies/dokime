@@ -243,7 +243,7 @@ impl Settings {
             return pairing::channel(pairing, self).await;
         }
         let endpoint = endpoint
-            .ok_or_else(|| Error::Invalid("Supply --remote FILE, Set DOKIME_REMOTE, or Supply --endpoint http://HOST:PORT".into()))?;
+            .ok_or_else(|| Error::Invalid("Supply --remote FILE or --endpoint http://HOST:PORT, or Set DOKIME_REMOTE to Either".into()))?;
         let channel = Endpoint::from_shared(endpoint)?.connect_timeout(Duration::from_secs(self.connect_timeout_s)).connect().await?;
         Ok(channel)
     }
