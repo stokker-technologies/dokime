@@ -34,6 +34,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,6 +47,9 @@ jobs:
         prepare-arguments: --tools-only
     - id: impact
       run: mise run ci:impact
+      env:
+        # A dev Push Compares Against the Last Validated dev Commit, Which the Run List Names.
+        GH_TOKEN: ${{ github.token }}
     env:
       MISE_ENABLE_TOOLS: python,uv
     outputs:
@@ -250,6 +254,7 @@ jobs:
     - run: echo "Closed Review Cancels Earlier Validation Through Workflow Concurrency"
 concurrency:
   # A Newer dev Commit Supersedes the Last dev Run, So Pushes Cancel Like Review Updates; the Run That Finishes Saves the Caches.
+  # Impact Plans Each dev Push From the Last Validated Commit, So the Newer Run Also Covers What the Cancelled One Left Untested.
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' && !(github.event.action == 'closed' && github.event.pull_request.merged
     && startsWith(github.head_ref, 'release/v')) }}
