@@ -30,7 +30,8 @@ export default defineConfig({
         dark: "../../assets/organization/logos/transparent-on-dark.svg",
         replacesTitle: false,
       },
-      customCss: ["./src/theme.css"],
+      customCss: ["./src/theme.css", "./src/dokime.css"],
+      // Code Takes Its Colours From the Theme File.
       expressiveCode: {
         customizeTheme(theme) {
           theme.fg = "var(--foreground)";
