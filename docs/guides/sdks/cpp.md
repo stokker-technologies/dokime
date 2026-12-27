@@ -103,9 +103,9 @@ a row per run. Reuse the same document for both scopes to share the layout.
 Use `ctx.document(section, "confirmation")` to extend the execution document.
 
 Class names lose their `Plugin`, `Suite` or `TestTemplate` suffix. Identifiers use snake case, while labels use Title Case.
-Explicit identifiers and labels override the derived values. A suite's identifier starts with the plugin's, as in
-`my_project.power`, and a host refuses a plugin where it doesn't, so state it in the options. Empty identifiers
-and duplicate declarations fail when the plugin is built.
+Explicit identifiers and labels override the derived values. The SDK puts the plugin's identifier in front of a suite's, so
+`power` and `my_project.power` name the same one. Up to version 0.1.28 it doesn't, so state the full form there. Empty
+identifiers and duplicate declarations fail when the plugin is built.
 
 `PluginContents` accepts `label`, `description`, `tags` and `attributes` before
 `suites`. Omit `label` to derive it from the class name or, for the direct
