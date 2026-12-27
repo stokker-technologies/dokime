@@ -16,6 +16,8 @@ build-backend = "hatchling.build"
 python-version = "3.15"
 # Share the Root Uv Workspace Environment.
 python = "../../.venv"
+# The Demo Bench Uses the Python SDK, Which Tools-Only Environments Read From Its Sources.
+extra-paths = ["../../sdk/python/src"]
 
 [tool.ty.src]
 # Check the Package and Its Stories in the Same Gate.
