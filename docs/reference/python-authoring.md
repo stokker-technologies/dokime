@@ -76,6 +76,7 @@ runs however the test ends.
 | `BinaryObserver` | Receives the new bytes of a file: `source`, `sample(ctx, data)` |
 | `Source` | `plugin(path)`, `host(path)`, `ftp(url)`, each with `include`, `exclude`; `.newest()` |
 | `UInt64` | A counter past the range of a signed 64-bit integer |
+| `Termination` | `COMPLETED`, `FAILED`, `INTERRUPTED`, `NOT_RUN`, `STOPPED`. In `ctx.termination` during `cleanup` |
 
 ### Documents
 

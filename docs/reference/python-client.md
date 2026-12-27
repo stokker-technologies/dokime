@@ -89,9 +89,25 @@ for run in evidence.executions:
 `run.outcome`, `run.criteria`, `run.parameters`, `run.notes` and `run.artifacts` are plain attributes, and
 `run.samples(Rail).to_polars()`, `run.records(Trip).read()` and `run.statistics(Rail.voltage)` need no `await`.
 
+Without the plugin's code, ask for data by its saved name. `run.record_types` and `run.streams` list the names, and the rows
+are dictionaries. To get typed rows, declare a class with the same fields as the saved ones and pass it as `row_type`:
+
+```python
+from dokime_sdk.templates import Field, Record
+
+
+class Trip(Record):
+    reason: Field[str] = Field("Reason")
+
+
+rows = run.records("bench.trip").read()
+trips = run.records("bench.trip", row_type=Trip).read()
+```
+
 ## Results
 
 | Type | Values |
 | --- | --- |
 | `ResultStatus` | `PENDING`, `PASSED`, `FAILED`, `BLOCKED` |
+| `Termination` | How the run ended: `COMPLETED`, `FAILED`, `INTERRUPTED`, `NOT_RUN`, `STOPPED`. `run.outcome.termination` holds it for a run without a result |
 | `CriterionStatus` | `PENDING`, `PASSED`, `FAILED`, `ERRORED`, `NOT_EVALUATED` |

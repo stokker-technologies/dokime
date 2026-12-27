@@ -95,6 +95,21 @@ from dokime_sdk.operations import OperationError
 raise OperationError("transient", message="The supply did not answer", action="Check the Cable")
 ```
 
+A driver raises its own exceptions. Turn them into an `OperationError` in one place, on the plugin:
+
+```python
+def explain(error: Exception) -> OperationError | None:
+    if isinstance(error, ConnectionError):
+        return OperationError("transient", message=str(error), action="Reconnect the Supply")
+    return None
+
+
+class BenchPlugin(Plugin):
+    failure = explain
+```
+
+An exception it returns `None` for is not tried again, and its text is the message.
+
 ## Settings
 
 ```python

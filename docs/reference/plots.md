@@ -108,6 +108,7 @@ pressure = GridChart("Pressure", y=[Pad.pressure], grid=layout)
 | Summaries | `count()` `sum()` `min()` `max()` `mean()` `median()` `std()` `rms()` `first()` `last()` `percentile(rank)` |
 | Conditions | `==` `!=` `<` `<=` `>` `>=` `.contains(text)` `.exists()` |
 | At an event | `.at(Trip, within=0.5)`: the value held when each `Trip` was written, at most half a second old |
+| Time between events | `Ended.time_since(Began)`: the seconds from the latest `Began` record to each `Ended` |
 | Title | `.label("Output Power")` |
 | Several runs | `.per_case()` keeps the runs of a cycle document apart by case |
 | Another plugin's data | `field("bench.rail", "voltage")` |
