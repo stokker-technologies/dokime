@@ -1,8 +1,11 @@
 # Dokime C# SDK
 
+**Prove it works, in C#.**
+Write hardware tests for [Dokime](https://github.com/stokker-technologies/dokime) and run them on any host, on .NET 10.
+
 [![NuGet](https://img.shields.io/nuget/v/Dokime)](https://www.nuget.org/packages/Dokime)
 
-Write hardware tests for [Dokime](https://github.com/stokker-technologies/dokime) and run them on any host, on .NET 10.
+[Install](#install) · [Write a Test](#write-a-test) · [Guide](https://github.com/stokker-technologies/dokime/blob/dev/docs/guides/sdks/csharp.md) · [Docs](https://github.com/stokker-technologies/dokime/blob/dev/docs/index.md) · [Releases](https://github.com/stokker-technologies/dokime/releases)
 
 ## Install
 

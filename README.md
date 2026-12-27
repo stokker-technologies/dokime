@@ -15,20 +15,15 @@
 <p align="center">
   <a href="https://github.com/stokker-technologies/dokime/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/stokker-technologies/dokime"></a>
   <a href="https://github.com/stokker-technologies/dokime/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/stokker-technologies/dokime/ci.yml?branch=dev&label=CI"></a>
-  <a href="https://pypi.org/project/dokime-sdk/"><img alt="PyPI" src="https://img.shields.io/pypi/v/dokime-sdk"></a>
-  <a href="https://crates.io/crates/dokime"><img alt="crates.io" src="https://img.shields.io/crates/v/dokime"></a>
   <a href="LICENSE"><img alt="Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/stokker-technologies/dokime/releases/latest"><b>Download</b></a> ·
-  <a href="#test">Test</a> ·
-  <a href="#automate">Automate</a> ·
-  <a href="#assistants">MCP</a> ·
+  <a href="docs/getting-started/quickstart.md">Quickstart</a> ·
   <a href="#any-language">SDKs</a> ·
-  <a href="#install">Install</a> ·
-  <a href="docs/index.md">Docs</a> ·
-  <a href="https://stokkertechnologies.ch/en/open-source/dokime">Website</a>
+  <a href="#assistants">MCP</a> ·
+  <a href="docs/index.md">Docs</a>
 </p>
 
 <picture>
@@ -82,7 +77,8 @@ class Bench(Plugin):
     suites = [Climate]
 ```
 
-The [whole test in the picture](sdk/python/examples/thermal_soak.py) adds the three things below, and a simulated chamber so you can run it.
+The [whole test in the picture](sdk/python/examples/thermal_soak.py) brings a simulated chamber, so you can run it.
+[Write your first test →](docs/tutorials/first-test.md)
 
 ## Sweep
 
@@ -93,9 +89,28 @@ class Soak(Parameters):
     target: Parameter[float] = Parameter("Target", unit="°C", sweep=[60.0, 85.0, 105.0])
 ```
 
+Or type the values in the app. [Parameters →](docs/guides/tests/parameters.md)
+
+<table>
+<tr>
+<td width="50%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/configure-dark.png">
+  <img src="docs/screenshots/configure-light.png" alt="A test's parameters, with 10, 20 and 40 A typed as its load current">
+</picture>
+</td>
+<td width="50%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sweep-dark.png">
+  <img src="docs/screenshots/sweep-light.png" alt="The three cases those values make, ready to join a cycle">
+</picture>
+</td>
+</tr>
+</table>
+
 ## Plot
 
-Eleven kinds, live during the run and unchanged in the report.
+Eleven kinds, live during the run and unchanged in the report. [Plots →](docs/guides/tests/plots.md)
 
 ```python
 limit = ReferenceLine(95.0, label="Limit")
@@ -110,7 +125,7 @@ report = Document("Thermal Soak", sections=[Section("Chamber", cards=[plot])])
 
 ## Ask
 
-Some checks need eyes. The run waits, and the answer becomes evidence.
+Some checks need eyes. The run waits, and the answer becomes evidence. [Prompts →](docs/guides/tests/prompts.md)
 
 ```python
 answer = await ctx.prompt("Is the enclosure intact?", choices=["Yes", "No"])
@@ -125,16 +140,25 @@ Or ask for a whole form:
 
 ## Report
 
-One HTML file. Plots stay interactive. No server, no viewer, no account.
+One HTML file. Plots stay interactive. No server, no viewer, no account. [Reports and evidence →](docs/guides/app/reports-and-evidence.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/report-dark.png">
   <img src="docs/screenshots/report-light.png" alt="The HTML report of the finished cycle: every case, operator answer and plot, with the overall result Failed">
 </picture>
 
+## Compare
+
+Tick two runs or more. What differs stands out. [Compare runs →](docs/guides/app/compare-runs.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/comparison-dark.png">
+  <img src="docs/screenshots/comparison-light.png" alt="Three runs side by side, with their currents and results highlighted">
+</picture>
+
 ## Automate
 
-Run the same test from a script or CI. The desktop app follows along.
+Run the same test from a script or CI. The desktop app follows along. [Automate a test →](docs/tutorials/automate.md)
 
 ```python
 import asyncio
@@ -161,7 +185,9 @@ async def main():
 asyncio.run(main())
 ```
 
-Then read the evidence offline, as [Polars](https://pola.rs) frames:
+## Analyze
+
+Read the evidence offline, as [Polars](https://pola.rs) frames.
 
 ```python
 from dokime_sdk import Evidence
@@ -173,33 +199,25 @@ for execution in evidence.executions:
     print(execution.samples(Temperature).to_polars())
 ```
 
-Inside the ZIP: SQLite, Arrow and your files. Nothing proprietary.
+Inside the ZIP: SQLite, Arrow and your files. Nothing proprietary. [Evidence archive →](docs/reference/evidence-archive.md)
 
 ## Assistants
 
-Your AI assistant can run the bench too. The desktop app is an [MCP](https://modelcontextprotocol.io) server:
-
-```json
-{
-  "mcpServers": {
-    "dokime": {
-      "type": "http",
-      "url": "http://127.0.0.1:7338/mcp",
-      "headers": { "Authorization": "Bearer <key>" }
-    }
-  }
-}
-```
-
-**Settings > Assistants > Copy Setup** fills in the key. Then ask:
+The desktop app is an [MCP](https://modelcontextprotocol.io) server, so Claude Code, Cursor or any other client can run the bench.
 
 > Run Thermal Soak at 60, 85 and 105 °C. Which one crossed the limit, and when?
 
-It plans cases, starts runs, answers prompts and reads samples on whichever host the app is connected to. Public plugin operations become tools as well. Secrets, installs, settings and deletions stay with you.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/assistants-dark.png">
+  <img src="docs/screenshots/assistants-light.png" alt="The Assistants page in Settings, with assistant access switched on and a Copy Setup button">
+</picture>
+
+**Copy Setup** gives your assistant the address and its key. Secrets, installs, settings and deletions stay with you.
+[Assistants →](docs/guides/app/assistants.md)
 
 ## Any Language
 
-Python is one of four. Every SDK writes tests and drives hosts.
+Every SDK writes tests and drives hosts.
 
 | | | |
 | --- | --- | --- |
@@ -210,7 +228,7 @@ Python is one of four. Every SDK writes tests and drives hosts.
 
 ## Plugins
 
-Package a test once, install it on any bench.
+Package a test once, install it on any bench. [Package and install →](docs/guides/plugins/package.md)
 
 ```sh
 dokime plugin new my-project     # a working starter
@@ -221,7 +239,7 @@ dokime plugin bundle . --out ../my-project.dokime
 
 ## Remote
 
-Leave the host at the bench, open it at its network address and hand out an access file:
+Leave the host at the bench. Hand out one access file.
 
 ```sh
 dokime server --endpoint 127.0.0.1:7000 --storage ./data
@@ -229,22 +247,21 @@ dokime --endpoint http://127.0.0.1:7000 access listen 192.168.1.20:7443
 dokime --endpoint http://127.0.0.1:7000 access pairing export --label Lab --out lab.pair
 ```
 
-Then work from anywhere on the network:
+Then work from anywhere on the network, encrypted and pinned to that host:
 
 ```sh
 dokime --remote lab.pair execution list
-dokime --remote lab.pair execution start <execution>
 ```
 
-The connection is encrypted and pinned to that host. Python takes the same file: `connect("lab.pair")`. The desktop shares its own host under **Settings > Sharing**.
+The app and every SDK open the same file. [Remote access →](docs/guides/hosts/remote-access.md)
 
 ## And
 
-- **Files and logs** followed over FTP or from disk, with patterns that turn log lines into records.
-- **Traceability** of versions and operator, stored with every run.
-- **Sealed evidence**: a finished run is read-only.
-- **Microsoft Fabric** sync, as a bundled plugin.
-- **Command palette**, touch layout, light and dark.
+- **Files and logs** followed over FTP or from disk, with patterns that turn log lines into records. [→](docs/guides/tests/files-and-logs.md)
+- **Traceability** of versions and operator, stored with every run. [→](docs/guides/plugins/connect-devices.md)
+- **Sealed evidence**: a finished run is read-only. [→](docs/guides/app/reports-and-evidence.md)
+- **Microsoft Fabric** sync, as a bundled plugin. [→](docs/guides/hosts/fabric.md)
+- **Command palette**, editable shortcuts, touch layout, light and dark. [→](docs/reference/shortcuts.md)
 
 ## Install
 
@@ -262,9 +279,7 @@ It includes the `dokime` command. For the command alone, use [mise](https://mise
 mise use -g "github:stokker-technologies/dokime[matching=dokime-cli]"
 ```
 
-`dokime completions` prints completions for your shell.
-
-Dokime is pre-1.0: a release can change APIs and the storage format. Export what you need before you upgrade.
+Dokime is pre-1.0: a release can change APIs and the storage format. [Back up before you upgrade →](docs/guides/hosts/backup-and-upgrade.md)
 
 ## Build
 
@@ -275,6 +290,6 @@ mise run prepare
 mise run build
 ```
 
-`mise tasks` lists the rest. [Contributing](CONTRIBUTING.md) · [Security](.github/SECURITY.md) · [Notice](NOTICE)
+`mise tasks` lists the rest. [Contributing](CONTRIBUTING.md) · [Architecture](docs/project/architecture.md) · [Security](.github/SECURITY.md) · [Notice](NOTICE)
 
 <sub>From Greek δοκιμή, a test that proves. Built by [Stokker Technologies](https://stokkertechnologies.ch), [Apache-2.0](LICENSE).</sub>

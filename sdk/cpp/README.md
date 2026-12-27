@@ -1,6 +1,9 @@
 # Dokime C++ SDK
 
+**Prove it works, in C++.**
 Write hardware tests for [Dokime](https://github.com/stokker-technologies/dokime) and run them on any host, in C++20.
+
+[Install](#install) · [Write a Test](#write-a-test) · [Guide](https://github.com/stokker-technologies/dokime/blob/dev/docs/guides/sdks/cpp.md) · [Docs](https://github.com/stokker-technologies/dokime/blob/dev/docs/index.md) · [Releases](https://github.com/stokker-technologies/dokime/releases)
 
 ## Install
 
