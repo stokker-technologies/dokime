@@ -12,7 +12,7 @@ public sealed class ThermalPlugin : Dokime.Plugin
   public override IReadOnlyList<Delegate> Operations => [(Func<Dokime.Operations.Context, byte[], Task<byte[]>>)Echo];
   public override IReadOnlyList<Type> Settings => [typeof(ThermalSettings)];
 
-  [Dokime.Operations.Operation("thermal.echo", Visibility = Dokime.Operations.Visibility.Public)]
+  [Dokime.Operations.Operation("echo", Visibility = Dokime.Operations.Visibility.Public)]
   public static Task<byte[]> Echo(Dokime.Operations.Context context, byte[] request) => Task.FromResult(request);
 }
 
@@ -27,7 +27,6 @@ public sealed class ThermalSettings : Dokime.Operations.Settings
 
 public sealed class ThermalSuite : Suite
 {
-  public override string Identifier => "thermal.thermal";
   public override IReadOnlyList<Type> Templates => [typeof(CycleTestTemplate), typeof(LoadTestTemplate)];
 }
 

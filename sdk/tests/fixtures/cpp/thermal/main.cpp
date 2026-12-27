@@ -219,15 +219,14 @@ private:
 int main() {
   int result = 0;
   try {
-    const OperationValue<BytesValue, BytesValue> echo{.identifier = "thermal.echo",
+    const OperationValue<BytesValue, BytesValue> echo{.identifier = "echo",
                                                       .handler = [](dokime::operations::Context &, BytesValue request) {
                                                         return request;
                                                       }};
-    Plugin plugin(
-        "thermal", "1.0.0",
-        {.suites = {{"thermal.thermal", {CycleTestTemplate::definition(), LoadTestTemplate::definition()}, "Thermal"}, capture_suite()},
-         .operations = {echo},
-         .settings = {PluginSettings::of<ThermalSettings>()}});
+    Plugin plugin("thermal", "1.0.0",
+                  {.suites = {{"thermal", {CycleTestTemplate::definition(), LoadTestTemplate::definition()}, "Thermal"}, capture_suite()},
+                   .operations = {echo},
+                   .settings = {PluginSettings::of<ThermalSettings>()}});
     plugin.serve();
   } catch (const exception &error) {
     cerr << error.what() << '\n';
