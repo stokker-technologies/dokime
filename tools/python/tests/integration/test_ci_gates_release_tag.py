@@ -76,7 +76,7 @@ class ReleaseTagTests(unittest.TestCase):
 
     def test_shared_publication_never_selects_pypi(self) -> None:
         cases = (
-            ([], ["release:publish:assets", "release:publish:finalize"]),
+            ([], ["release:publish:stage", "release:publish:sign", "release:publish:assets", "release:publish:finalize"]),
             (["--stage", "assets"], ["release:publish:assets"]),
             (["--registry", "pypi"], ["release:publish:python"]),
         )

@@ -46,7 +46,7 @@ def select(args: argparse.Namespace, parser: argparse.ArgumentParser) -> list[tu
 
         nightly.publish(policy.root())
         return None
-    for tasks_stage in [args.stage] if args.stage else ["assets", "finalize"]:
+    for tasks_stage in [args.stage] if args.stage else ["stage", "sign", "assets", "finalize"]:
         tasks.append((f"release:publish:{tasks_stage}", []))
     return tasks
 

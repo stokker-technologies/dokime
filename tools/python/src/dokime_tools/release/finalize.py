@@ -19,7 +19,7 @@ from pathlib import Path
 # Local Imports
 from .. import policy, temporary
 from ..package.changelog import notes
-from . import context, layout, registry
+from . import context, layout, registry, signing
 
 # Type Checking Imports
 
@@ -51,6 +51,7 @@ def finalize(directory: Path, settings: dict) -> None:
     try:
         for item in state["files"].values():
             (downloads / item["name"]).write_bytes(registry.provider.verify_download(settings, item["endpoint"], item))
+        signing.verify(directory, settings, downloads)
         registry.provider.verify_signatures(directory, settings, downloads, list(inventory))
     finally:
         downloads_directory.close()

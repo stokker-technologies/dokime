@@ -69,6 +69,10 @@ jobs:
         cache-backend: ''
         cache-mode: ''
         bootstrap: '[]'
+    # A Wrong Signing Key Shows Here, Before a Release Is Offered.
+    - run: mise run release:key
+      env:
+        STKR_SIGNING_KEY: ${{ secrets.STKR_SIGNING_KEY }}
     # A Pull Request Opened With the Job's Own Token Would Not Start CI.
     - name: Create the App Token
       id: app
@@ -136,6 +140,9 @@ jobs:
         cache-backend: ''
         cache-mode: ''
         bootstrap: '["mise run ci:prerequisites -- --gui-packages"]'
+    - run: mise run release:key
+      env:
+        STKR_SIGNING_KEY: ${{ secrets.STKR_SIGNING_KEY }}
     - id: crates
       uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       if: env.CARGO_REGISTRY_TOKEN == ''

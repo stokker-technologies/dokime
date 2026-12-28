@@ -19,7 +19,7 @@ from pathlib import Path
 import dokime_tools.package.verification
 
 from .. import policy
-from . import context, layout, registry, staging, version
+from . import context, layout, registry, signing, staging, version
 
 # Type Checking Imports
 
@@ -62,9 +62,10 @@ def rehearse(
             policy.execute(directory, ["mise", "run", "build", "--", "--profile", profile])
             policy.execute(directory, ["mise", "run", "package", "--", "--profile", profile, "--target", targets[0]])
         revision = context.revision(directory) if stage_only else None
-        # Rehearsed Packages Are Unsigned; Signing Belongs to the Tag's Own Publication.
+        # Rehearsed Packages Are Unsigned; Signing Them Belongs to the Tag's Own Publication.
         stage(directory, settings, profile=profile, source_revision=revision, targets=targets, channel=channel)
         if not stage_only:
+            signing.rehearse(directory, settings)
             # On Stable the Crate Dry Run Refuses Git Pins; Nightly Reports Them as Pending.
             registry.crates.rehearse(directory, skip_published=False, channel=channel)
             registry.python.publish(directory, settings, dry_run=True)

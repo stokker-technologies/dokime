@@ -16,7 +16,16 @@ Download the file for your system from the
 The Windows installer needs no administrator rights. The app brings its own host and the `dokime` command, so nothing else
 is required to run tests. There are no builds for macOS or ARM.
 
-`SHA256SUMS` in the same release holds the checksum of every file.
+`SHA256SUMS` in the same release holds the checksum of every file. Releases after v0.1.28 also hold its signature,
+`SHA256SUMS.minisig`. To check a download on Linux, save both files beside it and run
+[minisign](https://jedisct1.github.io/minisign/):
+
+```sh
+minisign -Vm SHA256SUMS -P RWRe8Q6mgoOQfRrmgCHjIKyCuz7rWG8PdnPiffl/XED88VzbGDWEo1f0 \
+  && sha256sum --check --ignore-missing SHA256SUMS
+```
+
+The first command checks that the checksums come from Stokker Technologies, the second that your download matches them.
 
 ## Command Only
 
