@@ -27,6 +27,7 @@ from . import (
     registry,
     rehearse,
     review,
+    signing,
     staging,
     tag,
     verify,
@@ -45,6 +46,8 @@ VERBS = [
     "identity",
     "tag",
     "crates",
+    "stage",
+    "sign",
     "publish",
     "python",
     "finalize",
@@ -110,6 +113,12 @@ def run(
         return
     if verb == "crates":
         registry.crates.publish(directory)
+        return
+    if verb == "stage":
+        publish.stage(directory, settings)
+        return
+    if verb == "sign":
+        signing.sign(directory, settings)
         return
     if verb == "publish":
         publish.publish(directory, settings)

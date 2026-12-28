@@ -21,7 +21,7 @@ from pathlib import Path
 # Local Imports
 from .. import policy
 from ..process import spawn_flags
-from . import context, git, pins, registry
+from . import context, git, pins, registry, signing
 
 # Type Checking Imports
 
@@ -42,6 +42,7 @@ def tag(directory: Path, settings: dict) -> None:
     sha = context.revision(directory)
     event = tag_event(directory, settings, sha)
     pins.check(directory)
+    signing.require(settings)
     review = registry.reviews.find(settings, sha, registry.reviews.RELEASE_BRANCH + context.release_tag(directory))
     if review is None:
         raise policy.ToolError("Tag Release: the revision has no merged release review")

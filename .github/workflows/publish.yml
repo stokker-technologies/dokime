@@ -181,11 +181,28 @@ jobs:
         private-key: ${{ secrets.STKR_BOT_PRIVATE_KEY }}
         permission-contents: write
       if: '!inputs.rehearse'
-    - run: mise run release:publish -- --channel ${{ inputs.channel }}
+    - run: mise run release:publish -- --channel nightly
       env:
         GH_TOKEN: ${{ steps.app.outputs.token }}
         GITHUB_TOKEN: ${{ github.token }}
-      if: '!inputs.report && !inputs.rehearse'
+      if: '!inputs.report && !inputs.rehearse && inputs.channel == ''nightly'''
+    - run: mise run release:publish -- --channel stable --stage stage
+      env:
+        GH_TOKEN: ${{ steps.app.outputs.token }}
+        GITHUB_TOKEN: ${{ github.token }}
+      if: '!inputs.report && !inputs.rehearse && inputs.channel == ''stable'''
+    # No Other Step Sees the Signing Key.
+    - run: mise run release:publish:sign
+      env:
+        STKR_SIGNING_KEY: ${{ secrets.STKR_SIGNING_KEY }}
+      if: '!inputs.report && !inputs.rehearse && inputs.channel == ''stable'''
+    - run: |
+        mise run release:publish:assets
+        mise run release:publish:finalize
+      env:
+        GH_TOKEN: ${{ steps.app.outputs.token }}
+        GITHUB_TOKEN: ${{ github.token }}
+      if: '!inputs.report && !inputs.rehearse && inputs.channel == ''stable'''
     - run: mise run release:rehearse -- --channel ${{ inputs.channel }} --profile release --target all
       if: inputs.rehearse
     - name: Complete Nightly Reports

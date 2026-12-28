@@ -19,7 +19,7 @@ from pathlib import Path
 import dokime_tools.package.installation
 
 from .. import policy, temporary
-from . import context, layout, registry, staging
+from . import context, layout, registry, signing, staging
 
 # Type Checking Imports
 
@@ -74,6 +74,7 @@ def verify(directory: Path, settings: dict, *, channel: str = "stable") -> None:
             policy.inside(root, name).write_bytes(data)
         staging.checksums(root / context.SUMS, inventory)
         if channel == "stable":
+            signing.verify(directory, settings, root)
             registry.provider.verify_signatures(directory, settings, root, list(inventory))
         native = context.native_target(settings)
         dokime_tools.package.installation.installed(directory, {**settings, "tag": tag}, root, native)

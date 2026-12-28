@@ -18,7 +18,7 @@ from pathlib import Path
 # Local Imports
 from .. import policy
 from ..package.changelog import notes
-from . import context, layout, pins, registry, staging, version
+from . import context, layout, pins, registry, signing, staging, version
 
 # Type Checking Imports
 
@@ -34,10 +34,9 @@ from . import context, layout, pins, registry, staging, version
 # === Public Functions === #
 
 
-def publish(directory: Path, settings: dict) -> None:
-    """Stage and Publish Exactly the Manifest's Downloads From the Protected Release Tag."""
+def stage(directory: Path, settings: dict) -> None:
+    """Stage the Downloads of the Protected Release Tag."""
     tag = context.release_tag(directory)
-    sha = context.revision(directory)
     version.run(directory, "check")
     registry.provider.require_tag(directory, tag)
     pins.check(directory)
@@ -45,8 +44,16 @@ def publish(directory: Path, settings: dict) -> None:
     targets = list(settings.get("targets", []))
     if not targets:
         raise policy.ToolError("Publish Release: release.targets must declare the required OS/architecture targets")
-    root = context.root(directory)
     staging.stage(directory, settings, tag, targets, signed=True)
+
+
+def publish(directory: Path, settings: dict) -> None:
+    """Upload Exactly the Staged Manifest's Downloads to the Draft of the Protected Release Tag."""
+    tag = context.release_tag(directory)
+    sha = context.revision(directory)
+    registry.provider.require_tag(directory, tag)
+    root = context.root(directory)
+    signing.verify(directory, settings, root / context.SHARED)
     files = layout.uploads(directory, staged=True)
     state = {"sha": sha, "tag": tag, "name": tag, "files": {}}
     if settings["provider"] == "github":

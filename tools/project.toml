@@ -76,6 +76,7 @@ plugin_extension = "dokime"
 product = "dokime"
 provider = "github"
 repository = "stokker-technologies/dokime"
+# Declaring signing_public_key, the Key Line of a minisign Public Key, Signs SHA256SUMS With STKR_SIGNING_KEY.
 targets = ["linux-x86_64", "windows-x86_64"]
 
 [[release.assets]]

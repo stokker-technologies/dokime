@@ -35,6 +35,7 @@ from dokime_tools.release import (
     registry,
     rehearse,
     sbom,
+    signing,
     staging,
     version,
 )
@@ -64,11 +65,13 @@ class StageTests(unittest.TestCase):
                 mock.patch.object(context, "refuse_overrides"),
                 mock.patch.object(policy, "execute", return_value=""),
                 mock.patch.object(rehearse, "stage") as stage,
+                mock.patch.object(signing, "rehearse") as signature,
                 mock.patch.object(registry.crates, "rehearse") as crates,
                 mock.patch.object(registry.python, "publish") as python_registry,
             ):
                 rehearse.rehearse(Path.cwd(), settings, target="all", channel=channel)
                 self.assertEqual(stage.call_args.kwargs["channel"], channel)
+                signature.assert_called_once_with(Path.cwd(), settings)
                 crates.assert_called_once_with(Path.cwd(), skip_published=False, channel=channel)
                 python_registry.assert_called_once_with(Path.cwd(), settings, dry_run=True)
 
@@ -100,6 +103,7 @@ class StageTests(unittest.TestCase):
             mock.patch.object(context, "refuse_overrides"),
             mock.patch.object(policy, "execute", side_effect=execute),
             mock.patch.object(rehearse, "stage", side_effect=verify_packages) as verify,
+            mock.patch.object(signing, "rehearse"),
             mock.patch.object(registry.crates, "rehearse"),
             mock.patch.object(registry.python, "publish"),
         ):
