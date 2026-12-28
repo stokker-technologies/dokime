@@ -1,0 +1,39 @@
+name: Validation / macOS
+'on':
+  pull_request:
+    paths:
+    - .github/workflows/validate-macos.yml
+    - plugins/sidecars/host/src/platform/macos/**
+  workflow_call:
+    inputs:
+      profile:
+        description: Build Profile
+        type: string
+        default: dev
+permissions:
+  contents: read
+env:
+  MISE_LOCKED: '1'
+  MISE_EXPERIMENTAL: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+concurrency:
+  group: macos-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    name: Probe (macos)
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      MISE_ENABLE_TOOLS: aqua:bufbuild/buf,aqua:anchore/syft,aqua:nextest-rs/nextest/cargo-nextest,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,protoc,python,rust,uv
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - run: mise run generate:report
+    - run: cargo check --locked --workspace --all-targets --keep-going
