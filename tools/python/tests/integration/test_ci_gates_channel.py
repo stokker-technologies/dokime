@@ -174,13 +174,12 @@ class ChannelTests(unittest.TestCase):
         for event, ref in (
             ("schedule", "refs/heads/dev"),
             ("workflow_dispatch", "refs/heads/dev"),
-            ("workflow_dispatch", "refs/heads/release/v0.2.0"),
         ):
             environment = {**base, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref}
             with self.subTest(event=event, ref=ref), patch.dict(os.environ, environment, clear=True):
                 self.assertEqual(nightly._source(True), expected)
 
-        for event, ref in (("workflow_dispatch", "refs/heads/feature"), ("push", "refs/heads/dev")):
+        for event, ref in (("workflow_dispatch", "refs/heads/release/v0.2.0"), ("push", "refs/heads/dev")):
             environment = {**base, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref}
             with self.subTest(event=event, ref=ref), patch.dict(os.environ, environment, clear=True), self.assertRaises(policy.ToolError):
                 nightly._source(True)

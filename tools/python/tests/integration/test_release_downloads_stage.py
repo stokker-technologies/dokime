@@ -54,9 +54,9 @@ from .release_downloads_fixtures import SETTINGS
 
 
 class StageTests(unittest.TestCase):
-    def test_rehearsal_dry_runs_every_registry_and_signs_only_hosted_stable(self) -> None:
+    def test_rehearsal_dry_runs_every_registry_with_unsigned_packages(self) -> None:
         settings = {"targets": ["windows-x86_64"]}
-        for hosted, channel, signed in ((True, "stable", True), (True, "nightly", False), (False, "stable", False)):
+        for hosted, channel in ((True, "stable"), (True, "nightly"), (False, "stable")):
             with (
                 self.subTest(hosted=hosted, channel=channel),
                 mock.patch.object(context, "continuous_integration", return_value=hosted),
@@ -68,7 +68,7 @@ class StageTests(unittest.TestCase):
                 mock.patch.object(registry.python, "publish") as python_registry,
             ):
                 rehearse.rehearse(Path.cwd(), settings, target="all", channel=channel)
-                self.assertEqual((stage.call_args.kwargs["channel"], stage.call_args.kwargs["signed"]), (channel, signed))
+                self.assertEqual(stage.call_args.kwargs["channel"], channel)
                 crates.assert_called_once_with(Path.cwd(), skip_published=False, channel=channel)
                 python_registry.assert_called_once_with(Path.cwd(), settings, dry_run=True)
 

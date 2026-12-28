@@ -119,7 +119,7 @@ class ReleaseReviewsTests(unittest.TestCase):
         completed = {**pending, "status": "completed", "conclusion": "failure"}
         jobs_for = Mock()
         run_for = Mock(return_value=completed)
-        with self.assertRaisesRegex(ValueError, "review run is not green validation"):
+        with self.assertRaisesRegex(ValueError, "release run is not green validation"):
             dokime_tools.ci.review.github_validation_run([older, pending], jobs_for, run_for, sleep=Mock(), clock=lambda: 0)
         run_for.assert_called_once_with(9)
         jobs_for.assert_not_called()
@@ -138,7 +138,7 @@ class ReleaseReviewsTests(unittest.TestCase):
         pending = {"id": 9, "head_sha": "a" * 40, "display_title": "CI / Validation", "status": "in_progress"}
         jobs_for = Mock()
         for changed in ({"id": 10}, {"head_sha": "b" * 40}):
-            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "review run identity changed"):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "release run identity changed"):
                 dokime_tools.ci.review.github_validation_run(
                     [pending], jobs_for, Mock(return_value={**pending, **changed}), sleep=Mock(), clock=lambda: 0
                 )

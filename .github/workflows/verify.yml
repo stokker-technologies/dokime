@@ -14,14 +14,6 @@ name: Release / Verify
         description: Run Containing Unsigned Packages
         type: string
         default: ''
-      build-sha:
-        description: Validated Review Revision
-        type: string
-        default: ''
-      build-version:
-        description: Validated Review Version
-        type: string
-        default: ''
 permissions:
   contents: read
   actions: read
@@ -94,9 +86,6 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: aqua:anchore/syft,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,powershell,python,rust,uv
       PROFILE: ${{ inputs.profile }}
-      RELEASE_BUILD_RUN_ID: ${{ inputs.build-run }}
-      RELEASE_BUILD_SHA: ${{ inputs.build-sha }}
-      RELEASE_BUILD_VERSION: ${{ inputs.build-version }}
       CI_TRANSPORT: 'true'
       RELEASE_PROFILE: ${{ inputs.profile }}
       RELEASE_TARGET_SHA: ''

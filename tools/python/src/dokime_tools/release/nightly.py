@@ -114,7 +114,7 @@ def verify(directory: Path) -> None:
 
 
 def _source(github: bool) -> tuple[str, str, str]:
-    """The Commit, Run Identifier and Run URL of a Scheduled or Manual Run on `dev` or a `release/v*` Review Branch."""
+    """The Commit, Run Identifier and Run URL of a Scheduled or Manual Run on `dev`."""
     if github:
         return _github_source()
     source = os.environ.get("PIPELINE_SOURCE") or os.environ.get("CI_PIPELINE_SOURCE")
@@ -127,10 +127,8 @@ def _source(github: bool) -> tuple[str, str, str]:
 def _github_source() -> tuple[str, str, str]:
     event = os.environ.get("GITHUB_EVENT_NAME")
     reference = os.environ.get("GITHUB_REF", "")
-    if event not in ("schedule", "workflow_dispatch") or (
-        reference != "refs/heads/dev" and not reference.startswith("refs/heads/release/v")
-    ):
-        raise policy.ToolError("Publish Nightly: nightly publishes only scheduled or dispatched runs on dev or a release review branch")
+    if event not in ("schedule", "workflow_dispatch") or reference != "refs/heads/dev":
+        raise policy.ToolError("Publish Nightly: nightly publishes only scheduled or dispatched runs on dev")
     identifier = os.environ["GITHUB_RUN_ID"]
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
     url = f"{server}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{identifier}"

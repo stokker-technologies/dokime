@@ -86,7 +86,7 @@ class ImpactTests(unittest.TestCase):
         for classes in (impact.classify(["README.md"]), impact.classify(["unknown"])):
             for event in ("full",) if classes == frozenset({"docs"}) else ("release", "nightly", "full"):
                 with self.subTest(event=event, classes=classes):
-                    # Only a Release Review Rehearses Publication.
+                    # Only a Merged Release Review Rehearses Publication.
                     expected = set(impact.JOBS) if event == "release" else set(impact.JOBS) - {"rehearsal"}
                     self.assertEqual(set(impact.plan(classes, event)["selected"]), expected)
             for event in ("closed", "draft"):
@@ -133,7 +133,11 @@ class ImpactTests(unittest.TestCase):
             ("pull_request", {"pull_request": None}, "review"),
             ("pull_request", {"pull_request": {"head": None}}, "review"),
             ("pull_request", {"pull_request": {"draft": True}}, "draft"),
-            ("pull_request", {"pull_request": {"head": {"ref": "release/v1.2.3"}}}, "release"),
+            # A Release Review Holds Only the Version and Changelog; Its Merge Is Validated in Full.
+            ("pull_request", {"pull_request": {"head": {"ref": "release/v1.2.3"}}}, "draft"),
+            ("push", {"head_commit": {"message": "chore(release): prepare v1.2.3 (#7)"}}, "release"),
+            ("push", {"head_commit": {"message": "chore(release): show v1.2.3 in the screenshots (#8)"}}, "push"),
+            ("push", {"head_commit": None}, "push"),
             ("pull_request", {"action": "closed", "pull_request": {"draft": True}}, "closed"),
         )
         for name, event, expected in cases:
@@ -296,14 +300,16 @@ class ImpactTests(unittest.TestCase):
         finally:
             temporary.cleanup()
 
-    def test_release_review_still_compares_paths_before_selecting_product_work(self) -> None:
+    def test_merged_release_review_selects_every_job_whatever_it_changed(self) -> None:
         with (
-            patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}, clear=True),
+            patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}, clear=True),
             patch.object(impact, "_event", return_value="release"),
-            patch.object(impact, "changed_paths", return_value=["README.md"]) as compare,
+            patch.object(impact, "changed_paths") as compare,
+            patch.object(impact, "plan", wraps=impact.plan) as plan,
         ):
             self.assertEqual(impact.main([]), 0)
-            compare.assert_called_once_with({}, "pull_request", Path.cwd())
+            compare.assert_not_called()
+            plan.assert_called_once_with(frozenset({"all"}), "release")
 
     def test_nightly_uses_the_product_tag_base_for_docs_and_subsequent_product_changes(self) -> None:
         base, head = "a" * 40, "b" * 40

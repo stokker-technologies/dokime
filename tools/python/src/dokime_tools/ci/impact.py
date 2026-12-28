@@ -55,6 +55,8 @@ LANGUAGES = frozenset({"repository", *SDK_LANGUAGES})
 NATIVE_SDKS = frozenset({"csharp", "cpp"})
 # Runs on dev Whose Success Validates Their Commit; a Fork's Review From a Branch Named dev Is Not One of Them.
 VALIDATING = frozenset({"push", "schedule", "workflow_dispatch"})
+# The Squash Title of a Release Review, Which ci.yml Also Matches to Build With the Release Profile.
+RELEASE = "chore(release): prepare v"
 # Consumers Name Every Required Artifact Producer, Including Optional Test Inputs.
 PRODUCERS = {
     "check_generated": {"build_python"},
@@ -185,7 +187,7 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
                 if "build-cli-" in archive:
                     selected.add("build_product")
     if event != "release":
-        # Only a Release Review Rehearses Publication, So Its Merge Is All That Remains Before Publishing.
+        # Only a Merged Release Review Rehearses Publication, Right Before Its Tag.
         selected.discard("rehearsal")
     while True:
         expanded = selected | set().union(*(PRODUCERS.get(job, set()) for job in selected))
@@ -290,7 +292,7 @@ def main(arguments: list[str] | None = None) -> int:
     selected_event = options.event or _event(name, event)
     if selected_event == "push":
         event = {**event, "before": validated_base(event, Path.cwd())}
-    paths = changed_paths(event, name, Path.cwd()) if selected_event in {"review", "push", "release"} else None
+    paths = changed_paths(event, name, Path.cwd()) if selected_event in {"review", "push"} else None
     if selected_event == "nightly" and options.base:
         paths = changed_paths({"before": options.base, "after": os.environ.get("GITHUB_SHA")}, "push", Path.cwd())
     result = plan(classify(paths), selected_event)
@@ -313,7 +315,9 @@ def _git(directory: Path, *arguments: str) -> bytes:
 
 def _event(name: str, event: Mapping[str, Any]) -> str:
     if name == "push":
-        return "push"
+        commit = event.get("head_commit")
+        merged = isinstance(commit, Mapping) and str(commit.get("message", "")).startswith(RELEASE)
+        return "release" if merged else "push"
     if name == "pull_request":
         if event.get("action") == "closed":
             return "closed"
@@ -324,7 +328,8 @@ def _event(name: str, event: Mapping[str, Any]) -> str:
             return "draft"
         head = pull.get("head", {})
         if isinstance(head, Mapping) and str(head.get("ref", "")).startswith("release/v"):
-            return "release"
+            # It Holds Only the Version and Changelog; dev Validates the Merge in Full Before Tagging It.
+            return "draft"
         return "review"
     return "full"
 

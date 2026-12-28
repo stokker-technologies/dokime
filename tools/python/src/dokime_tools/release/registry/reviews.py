@@ -70,7 +70,8 @@ def close(settings: dict, review: dict) -> None:
 
 def update(settings: dict, review: dict, title: str, body: str) -> None:
     if settings["provider"] == "github":
-        provider.document(settings, f"pulls/{review['number']}", "PATCH", {"title": title, "body": body})
+        # Restarting the Branch From dev Leaves Nothing to Review for a Moment, Which Makes GitHub Close the Pull Request.
+        provider.document(settings, f"pulls/{review['number']}", "PATCH", {"title": title, "body": body, "state": "open"})
     else:
         provider.document(settings, f"merge_requests/{review['iid']}", "PUT", {"title": title, "description": body})
 
@@ -111,32 +112,17 @@ def find(settings: dict, sha: str, branch: str) -> dict | None:
 
 
 def validated(directory: Path, settings: dict, review: dict, sha: str) -> None:
-    """The Release Review Head Passed Its Validation and Its Tree Is Exactly the Merged Tree."""
+    """GitHub Validates the Merged Commit Itself; GitLab the Review Head, Whose Tree Must Be Exactly the Merged Tree."""
     head = review["head"]
     if settings["provider"] == "github":
-        pull = provider.document(settings, f"pulls/{review['number']}")
-        runs = provider.pages(settings, f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}", "workflow_runs")
         try:
-            if not isinstance(pull, dict) or pull.get("number") != review["number"] or pull.get("head", {}).get("sha") != head:
-                raise ValueError("Verify Release Review: review identity or head differs")
-            candidates = []
-            for candidates_run in runs:
-                if not dokime_tools.ci.review.github_review_run(candidates_run, pull):
-                    continue
-                candidates.append(candidates_run)
-
-            def jobs_for(identifier: int) -> list[dict]:
-                return provider.pages(settings, f"actions/runs/{identifier}/jobs?filter=latest", "jobs")
-
-            def run_for(identifier: int) -> dict:
-                return provider.document(settings, f"actions/runs/{identifier}")
-
-            dokime_tools.ci.review.github_validation_run(candidates, jobs_for, run_for)
+            dokime_tools.ci.review.github_validation_run(
+                provider.pages(settings, dokime_tools.ci.review.merge_runs(sha), "workflow_runs"),
+                lambda identifier: provider.pages(settings, f"actions/runs/{identifier}/jobs?filter=latest", "jobs"),
+                lambda identifier: provider.document(settings, f"actions/runs/{identifier}"),
+            )
         except (KeyError, TypeError, ValueError) as error:
-            raise policy.ToolError(
-                f"Verify Release Review: release PR #{review['number']} head {head} has no green validation: {error}"
-            ) from error
-        _same_tree(directory, head, sha)
+            raise policy.ToolError(f"Verify Release Review: merged commit {sha} has no green validation: {error}") from error
         return
     # The merge request's latest pipeline ran on its head and must have succeeded there.
     merged_review = provider.document(settings, f"merge_requests/{review['number']}")

@@ -7,12 +7,7 @@
 # ***
 
 
-"""Decide Whether Nightly Builds, And Which Branch It Builds.
-
-Nightly builds the standing `release/v*` review branch when one is open: it is the latest green `dev` plus the
-version bump, so a stable release can reuse that nightly's results unchanged. The schedule fires on `dev`, which
-dispatches Nightly onto the review branch and builds nothing itself; without an open review, `dev` builds.
-"""
+"""Decide Whether Nightly Builds: dev Has Moved Since the Published Nightly, and No Earlier Run Builds It."""
 
 # === Imports === #
 
@@ -33,7 +28,6 @@ from ..process import spawn_flags
 # === Constants === #
 
 DEV = "refs/heads/dev"
-REVIEW = "refs/heads/release/v"
 
 # === Types === #
 
@@ -45,35 +39,12 @@ REVIEW = "refs/heads/release/v"
 def run() -> None:
     from .review import pages
 
-    reference = os.environ["GITHUB_REF"]
-    if reference != DEV and not reference.startswith(REVIEW):
-        raise ValueError("Prepare Nightly: nightly requires dev or a release review branch")
+    if os.environ["GITHUB_REF"] != DEV:
+        raise ValueError("Prepare Nightly: nightly requires dev")
     # The Published Product Tag Is Also the Documentation-Only Comparison Base.
     base = _published()
     head = os.environ["GITHUB_SHA"]
     build = base != head
-    if reference == DEV:
-        reviews = [
-            review for review in pages("pulls?state=open&base=dev", None) if review.get("head", {}).get("ref", "").startswith("release/v")
-        ]
-        if len(reviews) == 1:
-            branch, head = reviews[0]["head"]["ref"], reviews[0]["head"]["sha"]
-            if base != head:
-                subprocess.run(
-                    [
-                        "gh",
-                        "api",
-                        "-X",
-                        "POST",
-                        f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/nightly.yml/dispatches",
-                        "-f",
-                        f"ref={branch}",
-                    ],
-                    check=True,
-                    creationflags=spawn_flags(),
-                )
-                print(f"Nightly dispatched onto {branch} at {head}")
-            build = False
     for status in ("in_progress", "queued"):
         runs = pages(f"actions/workflows/nightly.yml/runs?head_sha={head}&status={status}", "workflow_runs")
         if any(int(run["id"]) < int(os.environ["GITHUB_RUN_ID"]) for run in runs):
