@@ -69,9 +69,19 @@ jobs:
         cache-backend: ''
         cache-mode: ''
         bootstrap: '[]'
+    # A Pull Request Opened With the Job's Own Token Would Not Start CI.
+    - name: Create the App Token
+      id: app
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ vars.STKR_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.STKR_BOT_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
+        permission-workflows: write
     - run: mise run release:prepare --
       env:
-        GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        GH_TOKEN: ${{ steps.app.outputs.token }}
         GITHUB_TOKEN: ${{ github.token }}
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
@@ -336,9 +346,17 @@ jobs:
         run-id: ${{ needs.validated.outputs.review_run }}
         github-token: ${{ github.token }}
     - run: mise run screenshots -- --profile "$PROFILE"
+    - name: Create the App Token
+      id: app
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ vars.STKR_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.STKR_BOT_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
     - run: mise run release:screenshots
       env:
-        GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        GH_TOKEN: ${{ steps.app.outputs.token }}
     env:
       CI_TRANSPORT: 'true'
       MISE_ENABLE_TOOLS: protoc,python,uv
