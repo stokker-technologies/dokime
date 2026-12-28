@@ -316,12 +316,11 @@ def verify_temporary_exclusions(roots: list[Path]) -> None:
 
 
 def macos() -> None:
-    """Prefer GNU tar, Which Every Archive Step Expects, and Hide the Image's rustup, Whose Links Break Under Another CARGO_HOME."""
+    """Prefer the Hosted Image's GNU tar, Which Every Archive Step Expects, Over the System's."""
     gnu = Path("/opt/homebrew/opt/gnu-tar/libexec/gnubin")
     if not gnu.is_dir():
         raise RuntimeError("Prepare Native Prerequisites: Install GNU tar With brew install gnu-tar")
-    entries = [entry for entry in os.environ["PATH"].split(os.pathsep) if entry and not (Path(entry) / "rustup").exists()]
-    export({"PATH": os.pathsep.join([str(gnu), *entries])})
+    export({"PATH": os.pathsep.join([str(gnu), os.environ["PATH"]])})
 
 
 def unix() -> None:
@@ -374,6 +373,9 @@ def atomic_available() -> bool:
 
 
 def rustup() -> None:
+    if sys.platform == "darwin":
+        # Homebrew's rustup Is a Launcher That Breaks When Copied; mise Installs Its Own.
+        return
     # Mise Reuses The Existing Rustup Installation Instead Of Bootstrapping A Competing One.
     proxies = Path(os.environ["CARGO_HOME"]) / "bin"
     existing_rustup = shutil.which("rustup")
