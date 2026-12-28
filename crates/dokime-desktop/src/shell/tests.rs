@@ -108,7 +108,7 @@ fn palette(cx: &mut TestAppContext) {
         assert!(w.find("Settings").visible());
         w.press("escape", cx);
     });
-    act(handle, cx, |w, cx| w.press("ctrl-k", cx));
+    act(handle, cx, |w, cx| w.press("secondary-k", cx));
     act(handle, cx, |w, cx| {
         assert!(w.find("command").visible());
         w.press("down", cx);
@@ -130,13 +130,13 @@ fn palette(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| {
         assert!(w.try_find("command").is_none());
         assert!(shell.read(cx).focus.is_focused(w));
-        w.press("ctrl-p", cx);
+        w.press("secondary-p", cx);
     });
     act(handle, cx, |w, cx| w.click("console", cx));
     act(handle, cx, |w, cx| {
         assert!(w.try_find("command").is_none());
         assert!(w.find("follow").visible());
-        w.press("ctrl-p", cx);
+        w.press("secondary-p", cx);
     });
     act(handle, cx, |w, cx| w.input("keyboard shortcuts", cx));
     act(handle, cx, |w, cx| w.press("enter", cx));
@@ -148,7 +148,7 @@ fn palette(cx: &mut TestAppContext) {
         cx.run_until_parked();
         std::thread::yield_now();
     }
-    act(handle, cx, |w, cx| w.press("ctrl-k", cx));
+    act(handle, cx, |w, cx| w.press("secondary-k", cx));
     act(handle, cx, |w, cx| w.input("ramp THERM", cx));
     act(handle, cx, |w, cx| {
         let row = w.elements().into_iter().find(|e| e.label() == Some("Thermal Ramp")).unwrap();
@@ -222,12 +222,12 @@ fn text_size_and_touch(cx: &mut TestAppContext) {
     let (transport, session, runtime) = cx.update(|cx| connected(dir.path(), cx));
     let (handle, _) = open(cx, |w, cx| Shell::new(session.clone(), transport, paths, Default::default(), w, cx));
     cx.simulate_window_resize(handle.into(), size(px(1280.), px(800.)));
-    for (key, percent) in [("ctrl-+", 110), ("ctrl-=", 120), ("ctrl--", 110), ("ctrl-0", 100)] {
+    for (key, percent) in [("secondary-+", 110), ("secondary-=", 120), ("secondary--", 110), ("secondary-0", 100)] {
         act(handle, cx, |w, cx| w.press(key, cx));
         assert_eq!(file::load(dir.path()).unwrap().text_size, percent);
         act(handle, cx, |w, _| assert_eq!(w.rem_size(), px(15. * f32::from(percent) / 100.)));
     }
-    act(handle, cx, |w, cx| w.press("ctrl-,", cx));
+    act(handle, cx, |w, cx| w.press("secondary-,", cx));
     act(handle, cx, |w, cx| w.click("zoom-in", cx));
     act(handle, cx, |w, cx| {
         assert!(w.find("changed-Text Size").visible());

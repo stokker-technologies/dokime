@@ -15,7 +15,7 @@ permissions:
   contents: read
 env:
   PROFILE: ${{ inputs.profile || 'dev' }}
-  MISE_ENABLE_TOOLS: aqua:bufbuild/buf,aqua:anchore/syft,aqua:nextest-rs/nextest/cargo-nextest,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,protoc,python,rust,uv
+  MISE_ENABLE_TOOLS: aqua:bufbuild/buf,aqua:anchore/syft,aqua:nextest-rs/nextest/cargo-nextest,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,minisign,protoc,python,rust,uv
   MISE_LOCKED: '1'
   MISE_EXPERIMENTAL: '1'
   CARGO_INCREMENTAL: '0'

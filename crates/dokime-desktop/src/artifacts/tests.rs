@@ -87,7 +87,7 @@ fn file_tree(cx: &mut TestAppContext) {
         assert!(w.find("find-text").bounds().top() > w.find("close-view").bounds().bottom());
         w.simulate_next_frame(cx);
         w.render_frame(cx);
-        w.press("ctrl-f", cx);
+        w.press("secondary-f", cx);
         w.input("query", cx);
         assert_eq!(w.find("find-text").value(), Some("query"));
         w.press("escape", cx);
