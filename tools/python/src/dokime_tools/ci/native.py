@@ -316,11 +316,11 @@ def verify_temporary_exclusions(roots: list[Path]) -> None:
 
 
 def macos() -> None:
-    """Prefer the Hosted Image's GNU tar, Which Every Archive Step Expects, Over the System's."""
+    """Prefer the Hosted Image's GNU tar, Which Every Archive Step Expects, and a Temporary Folder Not Behind a Link."""
     gnu = Path("/opt/homebrew/opt/gnu-tar/libexec/gnubin")
     if not gnu.is_dir():
         raise RuntimeError("Prepare Native Prerequisites: Install GNU tar With brew install gnu-tar")
-    export({"PATH": os.pathsep.join([str(gnu), os.environ["PATH"]])})
+    export({"PATH": os.pathsep.join([str(gnu), os.environ["PATH"]]), "TMPDIR": os.path.realpath(tempfile.gettempdir())})
 
 
 def unix() -> None:

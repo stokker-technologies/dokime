@@ -16,10 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{
-    env, io,
-    path::{Path, PathBuf},
-};
+use std::{env, io, path::PathBuf};
 
 // Third Party Imports
 use prost::Message;
