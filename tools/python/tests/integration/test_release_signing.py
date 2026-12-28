@@ -55,19 +55,20 @@ class SigningTests(unittest.TestCase):
         release.start()
         self.addCleanup(release.stop)
 
-    def _key(self, name: str) -> tuple[str, str]:
+    def _key(self, name: str, *kind: str) -> tuple[str, str]:
         secret, public = self.root / f"{name}.key", self.root / f"{name}.pub"
-        command = ["minisign", "-G", "-E", "-W", "-s", str(secret), "-p", str(public)]
+        command = ["minisign", "-G", *kind, "-W", "-s", str(secret), "-p", str(public)]
         subprocess.run(command, check=True, capture_output=True, stdin=subprocess.DEVNULL)
-        return secret.read_text(encoding="utf-8"), public.read_text(encoding="utf-8").splitlines()[1]
+        return secret.read_text(encoding="utf-8").splitlines()[1], public.read_text(encoding="utf-8").splitlines()[1]
 
     def _names(self) -> list[str]:
         return [item["name"] for item in layout.uploads(self.root, staged=True)]
 
     def test_signature_joins_the_uploads_once_and_catches_changed_checksums(self) -> None:
-        with mock.patch.dict(os.environ, {signing.SECRET: self.secret}):
-            for _ in range(2):
-                signing.sign(self.root, self.settings)
+        for secret, public in (self._key("classic", "-E"), (self.secret, self.public)):
+            settings = {**SETTINGS, "signing_public_key": public}
+            with self.subTest(public=public[:2]), mock.patch.dict(os.environ, {signing.SECRET: secret}):
+                signing.sign(self.root, settings)
                 self.assertEqual(self._names(), ["dokime.zip", context.SUMS, context.SIGNATURE])
         inventory = {item["name"]: item for item in layout.uploads(self.root, staged=True)}
         staging.checksums(self.shared / context.SUMS, inventory)

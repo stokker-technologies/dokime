@@ -27,6 +27,7 @@ from . import context, layout, staging
 
 # === Constants === #
 
+# The Secret Holds Only the Key Line of a minisign Secret Key File Without a Password.
 SECRET = "STKR_SIGNING_KEY"
 AVAILABLE = "SIGNING_KEY_AVAILABLE"
 # An Ed25519 Key Starts With RW, an SLH-DSA Key With U0.
@@ -70,8 +71,8 @@ def rehearse(directory: Path, settings: dict) -> None:
     scratch = temporary.Directory()
     try:
         secret, public = scratch.path / "rehearsal.key", scratch.path / "rehearsal.pub"
-        policy.execute(directory, ["minisign", "-G", "-E", "-W", "-s", str(secret), "-p", str(public)], capture=True)
-        _sign(directory, settings, secret.read_text(encoding="utf-8"), public.read_text(encoding="utf-8").splitlines()[1])
+        policy.execute(directory, ["minisign", "-G", "-W", "-s", str(secret), "-p", str(public)], capture=True)
+        _sign(directory, settings, secret.read_text(encoding="utf-8").splitlines()[1], public.read_text(encoding="utf-8").splitlines()[1])
     finally:
         scratch.close()
 
@@ -96,9 +97,9 @@ def _sign(directory: Path, settings: dict, secret: str, key: str) -> None:
     try:
         source = scratch.path / "signing.key"
         source.touch(mode=0o600)
-        source.write_text(secret.strip() + "\n", encoding="utf-8", newline="\n")
+        source.write_text(f"untrusted comment: minisign secret key\n{secret.strip()}\n", encoding="utf-8", newline="\n")
         comment = f"{settings['product']} {context.release_tag(directory)}"
-        command = ["minisign", "-S", "-q", "-s", str(source), "-m", str(shared / context.SUMS), "-x", str(signature), "-t", comment]
+        command = ["minisign", "-S", "-W", "-q", "-s", str(source), "-m", str(shared / context.SUMS), "-x", str(signature), "-t", comment]
         policy.execute(directory, command)
     finally:
         scratch.close()
