@@ -24,7 +24,7 @@ struct Installed {
 
 fn load(exe: &Path) -> Result<Option<Installed>, String> {
     let root = installation::directory(exe).map_err(|error| error.to_string())?;
-    let Some(directory) = organization::installed(root) else { return Ok(None) };
+    let Some(directory) = organization::installed(&root) else { return Ok(None) };
     let pack = organization::read(&directory)?;
     let appearance = pack.appearance()?;
     let updates = pack

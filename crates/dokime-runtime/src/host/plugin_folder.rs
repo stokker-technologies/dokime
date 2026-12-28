@@ -765,7 +765,7 @@ mod tests {
         credentials::run(Box::pin(async {
             crate::process::own_descendants()?;
             let profile = std::env::var("TEST_PROFILE").unwrap_or_else(|_| "dev".into());
-            let target = if cfg!(windows) { "windows-x86_64" } else { "linux-x86_64" };
+            let target = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
             let fixtures =
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/build").join(profile).join(target).join("fixtures/host");
             let bundle = |name: &str, fixture: &str| {

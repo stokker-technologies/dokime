@@ -33,6 +33,7 @@ verify = ["--version"]
 
 [package.executables.targets]
 linux-x86_64 = "x86_64-unknown-linux-gnu"
+macos-aarch64 = "aarch64-apple-darwin"
 windows-x86_64 = "x86_64-pc-windows-msvc"
 
 [project]
@@ -147,6 +148,7 @@ requires_dokime = ">=0.1.18"
 
 [release.plugins.targets]
 linux-x86_64 = "x86_64-unknown-linux-gnu"
+macos-aarch64 = "aarch64-apple-darwin"
 windows-x86_64 = "x86_64-pc-windows-msvc"
 
 [[release.plugins]]
@@ -157,6 +159,7 @@ requires_dokime = ">=0.1.5"
 
 [release.plugins.targets]
 linux-x86_64 = "x86_64-unknown-linux-gnu"
+macos-aarch64 = "aarch64-apple-darwin"
 windows-x86_64 = "x86_64-pc-windows-msvc"
 
 [[release.plugins]]
@@ -167,6 +170,7 @@ requires_dokime = ">=0.1.5"
 
 [release.plugins.targets]
 linux-x86_64 = "x86_64-unknown-linux-gnu"
+macos-aarch64 = "aarch64-apple-darwin"
 windows-x86_64 = "x86_64-pc-windows-msvc"
 
 [version]

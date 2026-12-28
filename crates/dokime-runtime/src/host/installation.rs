@@ -75,7 +75,7 @@ impl Host {
     pub(super) fn installation_directory(&self) -> io::Result<PathBuf> {
         match &self.settings.installation {
             Some(directory) => Ok(directory.clone()),
-            None => env::current_exe().and_then(|executable| installation::directory(&executable).map(Path::to_path_buf)),
+            None => env::current_exe().and_then(|executable| installation::directory(&executable)),
         }
     }
 }

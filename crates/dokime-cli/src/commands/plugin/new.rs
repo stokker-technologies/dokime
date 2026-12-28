@@ -102,6 +102,9 @@ pub(crate) async fn run(args: Args, settings: Settings) -> Result<()> {
     };
     let mut presets = None;
     if matches!(args.lang, Language::Cpp) && checkout.is_none() {
+        if cfg!(target_os = "macos") && args.sdk_url.is_none() {
+            return Err("Create C++ Project: No C++ SDK Is Published for macOS; Pass --sdk-url or Use a Dokime Checkout".into());
+        }
         let url = args.sdk_url.unwrap_or_else(|| {
             // Each Release Attaches One Static SDK per Native Target, Named Like the C++ Package Task Writes It.
             let target = if cfg!(windows) { "x86_64-pc-windows-msvc" } else { "x86_64-unknown-linux-gnu" };

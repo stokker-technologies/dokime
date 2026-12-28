@@ -116,11 +116,8 @@ def plugins(directory: Path, settings: dict, tag: str, targets: list[str], profi
         if kind == "guest" and "targets" in declaration:
             raise policy.ToolError("Configure Release Downloads: guest plugins are target-independent; omit targets")
         declared = declaration.get("targets") if kind == "sidecar" else {"any": "any"}
-        if (
-            not isinstance(declared, dict)
-            or not declared
-            or not set(declared) <= set(settings["targets"] if kind == "sidecar" else ["any"])
-        ):
+        # A Plugin May Also Be Built for Targets the Release Does Not Publish Yet.
+        if not isinstance(declared, dict) or not declared or (kind == "sidecar" and not set(declared) & set(settings["targets"])):
             raise policy.ToolError("Configure Release Downloads: sidecar targets must map declared release targets to Rust ABIs")
         for target in targets if kind == "sidecar" else ["any"]:
             abi = declared.get(target)

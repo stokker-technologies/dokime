@@ -48,6 +48,7 @@ pub fn bundle(executable: &[u8], name: &str, version: &str) -> Result<Vec<u8>, B
     use sha2::Digest;
     let target = match OS {
         "windows" => "x86_64-pc-windows-msvc",
+        "macos" => "aarch64-apple-darwin",
         _ => "x86_64-unknown-linux-gnu",
     };
     let filename = format!("bin/fixture{}", EXE_SUFFIX);

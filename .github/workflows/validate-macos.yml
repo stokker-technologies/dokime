@@ -3,6 +3,7 @@ name: Validation / macOS
   pull_request:
     paths:
     - .github/workflows/validate-macos.yml
+    - crates/dokime-packaging/**
     - plugins/sidecars/host/src/platform/macos/**
   workflow_call:
     inputs:
@@ -13,6 +14,8 @@ name: Validation / macOS
 permissions:
   contents: read
 env:
+  PROFILE: ${{ inputs.profile || 'dev' }}
+  MISE_ENABLE_TOOLS: aqua:bufbuild/buf,aqua:anchore/syft,aqua:nextest-rs/nextest/cargo-nextest,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,protoc,python,rust,uv
   MISE_LOCKED: '1'
   MISE_EXPERIMENTAL: '1'
   CARGO_INCREMENTAL: '0'
@@ -22,12 +25,53 @@ concurrency:
   group: macos-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 jobs:
-  probe:
-    name: Probe (macos)
+  package:
+    name: Application (macos)
     runs-on: macos-15
-    timeout-minutes: 120
-    env:
-      MISE_ENABLE_TOOLS: aqua:bufbuild/buf,aqua:anchore/syft,aqua:nextest-rs/nextest/cargo-nextest,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,protoc,python,rust,uv
+    timeout-minutes: 180
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - run: mise run build -- --artifact product --profile ${{ env.PROFILE }}
+    - run: mise run package -- --language rust --profile ${{ env.PROFILE }}
+    - name: Upload the Disk Image
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: package-${{ env.PROFILE }}-rust-macos
+        path: target/package/${{ env.PROFILE }}/macos-aarch64/rust/*
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+    - name: Open the Application From the Disk Image
+      run: |
+        hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/image" target/package/"$PROFILE"/macos-aarch64/rust/dokime-*.dmg
+        ditto "$RUNNER_TEMP/image/Dokime.app" "$RUNNER_TEMP/Dokime.app"
+        hdiutil detach "$RUNNER_TEMP/image"
+        codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/Dokime.app"
+        "$RUNNER_TEMP/Dokime.app/Contents/MacOS/dokime" --version
+        open "$RUNNER_TEMP/Dokime.app"
+        sleep 30
+        screencapture -x "$RUNNER_TEMP/dokime.png"
+        pgrep -fl Dokime.app/Contents/MacOS/dokime-gui
+    - name: Upload the First Screen
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: screen-${{ env.PROFILE }}-macos
+        path: |
+          ${{ runner.temp }}/dokime.png
+          ~/Library/Logs/dokime
+          ~/Library/Logs/DiagnosticReports
+        if-no-files-found: ignore
+        retention-days: 7
+  test:
+    name: Tests (macos)
+    runs-on: macos-15
+    timeout-minutes: 180
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -36,4 +80,9 @@ jobs:
       with:
         platform: unix
     - run: mise run generate:report
-    - run: cargo check --locked --workspace --all-targets --keep-going
+    - run: mise run build -- --artifact tests
+    - run: mise run test -- --language rust --layer unit
+    - run: mise run test -- --language rust --layer integration
+      if: success() || failure()
+    - run: mise run test -- --language python --project tools/python
+      if: success() || failure()

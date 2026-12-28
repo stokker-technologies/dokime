@@ -109,13 +109,13 @@ impl ApplicationPaths {
             None => env::var_os("DOKIME_APPLICATION_ROOT").filter(|value| !value.is_empty()).map(PathBuf::from),
         };
         let environment = |key: &str| env::var_os(key).map(PathBuf::from);
-        Self::resolve_with(identifier, root, cfg!(windows), environment)
+        Self::resolve_with(identifier, root, env::consts::OS, environment)
     }
 
     /// The installed distribution's data folder, ignoring both root overrides.
     pub(crate) fn installed_data() -> Option<PathBuf> {
         let identity = distribution_identity(&env::current_exe().ok()?, DEFAULT_APPLICATION_ID).ok()?;
-        Self::resolve_with(&identity.identifier, None, cfg!(windows), |key| env::var_os(key).map(PathBuf::from))
+        Self::resolve_with(&identity.identifier, None, env::consts::OS, |key| env::var_os(key).map(PathBuf::from))
             .ok()
             .map(|paths| paths.default_data())
     }
@@ -146,7 +146,7 @@ impl ApplicationPaths {
         self.root.join("data")
     }
 
-    fn resolve_with(application_id: &str, root: Option<PathBuf>, windows: bool, get: impl Fn(&str) -> Option<PathBuf>) -> io::Result<Self> {
+    fn resolve_with(application_id: &str, root: Option<PathBuf>, system: &str, get: impl Fn(&str) -> Option<PathBuf>) -> io::Result<Self> {
         let distribution = DistributionIdentity::new(application_id).map_err(io::Error::other)?;
         if let Some(root) = root {
             let root = path::absolute(root)?;
@@ -159,19 +159,23 @@ impl ApplicationPaths {
             path.is_absolute().then_some(path)
         };
         let home = absolute("HOME");
-        let data_fallback = home.as_ref().map(|home| home.join(".local/share"));
-        let base = if windows { absolute("LOCALAPPDATA") } else { absolute("XDG_DATA_HOME").or(data_fallback) };
+        let base = match system {
+            "windows" => absolute("LOCALAPPDATA"),
+            "macos" => home.as_ref().map(|home| home.join("Library/Application Support")),
+            _ => absolute("XDG_DATA_HOME").or_else(|| home.as_ref().map(|home| home.join(".local/share"))),
+        };
         let base = base.ok_or_else(|| io::Error::other("the application data home must be an absolute directory"))?;
         let mut paths = Self::new(base.join(application_id));
         paths.distribution = distribution;
-        if windows {
-            return Ok(paths);
+        match system {
+            "windows" => {}
+            "macos" => paths.logs = home.unwrap_or_default().join("Library/Logs").join(application_id),
+            _ => {
+                let state = absolute("XDG_STATE_HOME").or_else(|| home.map(|home| home.join(".local/state")));
+                let state = state.ok_or_else(|| io::Error::other("XDG_STATE_HOME or HOME must be an absolute directory"))?;
+                paths.logs = state.join(application_id).join("logs");
+            }
         }
-
-        let state_fallback = home.map(|home| home.join(".local/state"));
-        let state = absolute("XDG_STATE_HOME").or(state_fallback);
-        let state = state.ok_or_else(|| io::Error::other("XDG_STATE_HOME or HOME must be an absolute directory"))?;
-        paths.logs = state.join(application_id).join("logs");
         Ok(paths)
     }
 }
@@ -202,10 +206,10 @@ mod distribution_tests {
 
     #[test]
     fn separate_roots() {
-        for windows in [false, true] {
+        for system in ["windows", "macos", "linux"] {
             let get = |key: &str| Some(PathBuf::from(if cfg!(windows) { "C:/user" } else { "/user" }).join(key));
-            let plain = ApplicationPaths::resolve_with(DEFAULT_APPLICATION_ID, None, windows, get).unwrap();
-            let branded = ApplicationPaths::resolve_with("com.example.testhub", None, windows, get).unwrap();
+            let plain = ApplicationPaths::resolve_with(DEFAULT_APPLICATION_ID, None, system, get).unwrap();
+            let branded = ApplicationPaths::resolve_with("com.example.testhub", None, system, get).unwrap();
             for (plain, branded) in [
                 (plain.root.clone(), branded.root.clone()),
                 (plain.default_data(), branded.default_data()),
@@ -215,10 +219,12 @@ mod distribution_tests {
                 assert_ne!(plain, branded);
                 assert!(branded.to_string_lossy().contains("com.example.testhub"));
             }
-            assert_eq!(
-                branded.logs(),
-                get(if windows { "LOCALAPPDATA" } else { "XDG_STATE_HOME" }).unwrap().join("com.example.testhub/logs")
-            );
+            let logs = match system {
+                "windows" => get("LOCALAPPDATA").unwrap().join("com.example.testhub/logs"),
+                "macos" => get("HOME").unwrap().join("Library/Logs/com.example.testhub"),
+                _ => get("XDG_STATE_HOME").unwrap().join("com.example.testhub/logs"),
+            };
+            assert_eq!(branded.logs(), logs);
         }
     }
 
@@ -226,7 +232,7 @@ mod distribution_tests {
     fn unix_fallbacks() {
         let home = PathBuf::from(if cfg!(windows) { "C:/user" } else { "/user" });
         let get = |key: &str| if key == "HOME" { Some(home.clone()) } else { Some(PathBuf::from("relative")) };
-        let paths = ApplicationPaths::resolve_with(DEFAULT_APPLICATION_ID, None, false, get).unwrap();
+        let paths = ApplicationPaths::resolve_with(DEFAULT_APPLICATION_ID, None, "linux", get).unwrap();
         assert_eq!(paths.root, home.join(".local/share").join(DEFAULT_APPLICATION_ID));
         assert_eq!(paths.logs(), home.join(".local/state").join(DEFAULT_APPLICATION_ID).join("logs"));
     }
@@ -234,10 +240,10 @@ mod distribution_tests {
     #[test]
     fn explicit_root() {
         let root = PathBuf::from(if cfg!(windows) { "C:/isolated" } else { "/isolated" });
-        let paths = ApplicationPaths::resolve_with(DEFAULT_APPLICATION_ID, Some(root.clone()), cfg!(windows), |_| None).unwrap();
+        let paths = ApplicationPaths::resolve_with(DEFAULT_APPLICATION_ID, Some(root.clone()), env::consts::OS, |_| None).unwrap();
         assert_eq!(paths.root, root);
         assert_eq!(paths.logs(), root.join("logs"));
         assert_eq!(paths.plugins(), root.join("data/plugins"));
-        assert!(ApplicationPaths::resolve_with(DEFAULT_APPLICATION_ID, None, cfg!(windows), |_| Some("relative".into())).is_err());
+        assert!(ApplicationPaths::resolve_with(DEFAULT_APPLICATION_ID, None, env::consts::OS, |_| Some("relative".into())).is_err());
     }
 }
