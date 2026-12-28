@@ -41,6 +41,7 @@ use super::{
     plugins::Staged,
 };
 use crate::installation;
+use crate::organization::IconArtwork;
 
 /* === Constants === */
 
@@ -227,8 +228,7 @@ pub(super) fn prepare(
     fs::write(&template, include_str!("installer.nsi"))?;
     let png_icon = image_path.to_string_lossy().into_owned();
     let ico_icon = ico_path.to_string_lossy().into_owned();
-    // macOS Packs Its Icon From the Full Image Alone.
-    let icons = if macos { vec![png_icon] } else { vec![png_icon, ico_icon] };
+    let icons = if macos { macos_icons(&application_icon, scratch)? } else { vec![png_icon, ico_icon] };
     let root = env::current_dir()?;
     let icons =
         if windows { icons.into_iter().map(|path| resource_path(Path::new(&path), &root)).collect::<Result<Vec<_>, _>>()? } else { icons };
@@ -473,6 +473,17 @@ fn terms_text(terms: &super::manifest::License) -> Result<(&str, String), Error>
         reason: "must be UTF-8 text on Linux, where it is copied into the Debian copyright file".into(),
     })?;
     Ok((spdx, text))
+}
+
+/// One Image per Size the macOS Icon Format Holds, the Retina Ones Named So.
+fn macos_icons(icon: &IconArtwork, folder: &Path) -> Result<Vec<String>, Error> {
+    let sizes = [(16, ""), (32, ""), (64, "@2x"), (128, ""), (256, ""), (512, ""), (1_024, "@2x")];
+    let write = |(size, density)| {
+        let path = folder.join(format!("icon-{size}{density}.png"));
+        icon.at(size).save_with_format(&path, image::ImageFormat::Png).map_err(|error| Error::Invalid(error.to_string()))?;
+        Ok(path.to_string_lossy().into_owned())
+    };
+    sizes.into_iter().map(write).collect()
 }
 
 fn package_settings(

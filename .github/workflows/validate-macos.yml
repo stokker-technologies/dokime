@@ -21,9 +21,6 @@ env:
   CARGO_INCREMENTAL: '0'
   CARGO_HOME: ${{ github.workspace }}/.cache/cargo
   UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
-concurrency:
-  group: macos-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 jobs:
   package:
     name: Application (macos)
