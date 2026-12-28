@@ -16,6 +16,9 @@ env:
   CARGO_INCREMENTAL: '0'
   CARGO_HOME: ${{ github.workspace }}/.cache/cargo
   UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+concurrency:
+  group: macos-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   package:
     name: Application (macos)
@@ -53,6 +56,19 @@ jobs:
         # The Navigation Reads From the Screen Only When the Window Really Rendered.
         swift .github/scripts/screen-text.swift "$RUNNER_TEMP/dokime.png" | tee "$RUNNER_TEMP/dokime.txt"
         grep -q Library "$RUNNER_TEMP/dokime.txt"
+    - name: Start the Packaged Host With Its Default Plugins
+      run: |
+        dokime="$RUNNER_TEMP/Dokime.app/Contents/MacOS/dokime"
+        "$dokime" server --throwaway > "$RUNNER_TEMP/host.txt" 2>&1 &
+        for _ in $(seq 30); do
+          sleep 2
+          endpoint=$(grep -m1 '^http' "$RUNNER_TEMP/host.txt" || true)
+          "$dokime" plugin list --endpoint "$endpoint" > "$RUNNER_TEMP/plugins.txt" 2>&1 || true
+          if [ "$(grep -c Ready "$RUNNER_TEMP/plugins.txt")" = 3 ]; then break; fi
+        done
+        kill %1 || true
+        cat "$RUNNER_TEMP/plugins.txt" "$RUNNER_TEMP/host.txt"
+        [ "$(grep -c Ready "$RUNNER_TEMP/plugins.txt")" = 3 ]
     - name: Upload the First Screen
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
