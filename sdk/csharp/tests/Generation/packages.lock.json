@@ -158,17 +158,17 @@
       "dokime": {
         "type": "Project",
         "dependencies": {
-          "Google.Protobuf": "[3.37.0, )",
+          "Google.Protobuf": "[3.37.1, )",
           "Grpc.AspNetCore": "[2.85.0, )",
           "Grpc.Net.Client": "[2.85.0, )",
-          "Harmos": "[0.1.45, 0.1.45]"
+          "Harmos": "[0.1.46, 0.1.46]"
         }
       },
       "Google.Protobuf": {
         "type": "CentralTransitive",
-        "requested": "[3.37.0, )",
-        "resolved": "3.37.0",
-        "contentHash": "qyfUWUvKx/W+0PKypLFdM664RTkI8fCQPh3+35UsNTCVMstyhBJMmARhH1SsDLiE0tkovexp10QX6wYIPHarSA=="
+        "requested": "[3.37.1, )",
+        "resolved": "3.37.1",
+        "contentHash": "VqdUbXoLypd3ujQCN4Z06LOlBDMUQT76pLHUhyZDBUdhFRbKUiNljmHyWWUx9MYCLAeenTVoe+mP2jaqnaUsbQ=="
       },
       "Grpc.AspNetCore": {
         "type": "CentralTransitive",
@@ -199,9 +199,9 @@
       },
       "Harmos": {
         "type": "CentralTransitive",
-        "requested": "[0.1.45, 0.1.45]",
-        "resolved": "0.1.45",
-        "contentHash": "G37tIjUyu4zwO1zQnbEwz9E/9DDanj5ruB6fHGiYMSgloQOgbJUk9Y3Fh2AovfUUIn+O2q2q7yqIeIr3w2K2UQ==",
+        "requested": "[0.1.46, 0.1.46]",
+        "resolved": "0.1.46",
+        "contentHash": "vud5i0Nq5478gcjtLBQtk4IoOJv+3/pJg1fDNxHTAhJ+7JRP+rchLI4sKngSXcoXqCT2RSlHUGqcahwIJWQxFQ==",
         "dependencies": {
           "Google.Protobuf": "3.37.0",
           "Grpc.AspNetCore": "2.85.0",

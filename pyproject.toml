@@ -9,14 +9,14 @@
 [project]
 name = "dokime-rust-workspace"
 version = "0.1.28"
-requires-python = ">=3.13,<3.16"
+requires-python = ">=3.15.3,<3.16"
 dependencies = []
 
 [dependency-groups]
 test = [
-  "protobuf>=7.36.2,<8",
+  "protobuf>=7.37.1,<8",
   "types-protobuf",
-  "grpcio>=1.85.1,<2",
+  "grpcio>=1.86.1,<2",
   "polars==2.2.0",
   "pytest==9.2.0",
   "pytest-cov==7.1.0",
@@ -31,8 +31,8 @@ sdk-tooling = [
   "grpcio-tools==1.85.1",
   "mypy-protobuf==5.1.0",
   "mypy==2.5.0",
-  "types-protobuf==7.37.0.20261218",
-  "types-grpcio==1.86.1.20261217",
+  "types-protobuf==7.37.0.20261227",
+  "types-grpcio==1.86.1.20261226",
 ]
 
 [tool.uv]

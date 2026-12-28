@@ -51,7 +51,7 @@ prost-types = { workspace = true, features = ["std"] }
 # Filesystem
 
 # Parsing
-num-bigint = "0.4"
+num-bigint = "0.5.1"
 
 # Concurrency
 

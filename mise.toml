@@ -22,18 +22,18 @@ python = "3.15.3"
 rust = { version = "1.101.0", components = "clippy,rustfmt,llvm-tools", profile = "minimal", targets = "wasm32-unknown-unknown" }
 
 # Package Managers
-pnpm = "12.30.1"
+pnpm = "12.31.0"
 uv = "0.14.0"
 
 # Rust Toolchain
-"github:wasm-bindgen/wasm-bindgen" = "0.2.130"
+"github:wasm-bindgen/wasm-bindgen" = "0.2.131"
 "github:WebAssembly/binaryen" = "version_133"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"
 "aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
 "github:bnjbvr/cargo-machete" = "0.10.1"
 sccache = "0.23.0"
 # Micro Benchmarks Count Instructions Under Valgrind, Which Runs Only on Linux.
-"cargo:gungraun-runner" = { version = "0.20.1", os = ["linux"] }
+"cargo:gungraun-runner" = { version = "0.20.2", os = ["linux"] }
 
 # Formatting and Linting
 "aqua:koalaman/shellcheck" = "0.12.0"
@@ -45,7 +45,7 @@ protoc = "37.1"
 "aqua:bufbuild/buf" = "1.76.0"
 
 # Documentation
-"aqua:d2lang/d2" = "0.12.0"
+"aqua:d2lang/d2" = "0.12.1"
 
 # Release and Signing
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"

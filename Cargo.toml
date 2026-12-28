@@ -76,26 +76,26 @@ dokime-test-support = { path = "crates/dokime-test-support" }
 
 # Library
 # Pin Every Library Crate and harmos-sdk Exactly: Harmos 0.1.x Releases Break; Move Them, the harmos CLI Revision in mise.toml and the Notices to One Release Together.
-harmos = { version = "=0.1.45" }
-harmos-domain = { version = "=0.1.45" }
-harmos-operations = { version = "=0.1.45" }
-harmos-packaging = { version = "=0.1.45" }
-harmos-protocol = { version = "=0.1.45" }
-harmos-query = { version = "=0.1.45" }
-harmos-runtime = { version = "=0.1.45" }
-harmos-storage = { version = "=0.1.45" }
+harmos = { version = "=0.1.46" }
+harmos-domain = { version = "=0.1.46" }
+harmos-operations = { version = "=0.1.46" }
+harmos-packaging = { version = "=0.1.46" }
+harmos-protocol = { version = "=0.1.46" }
+harmos-query = { version = "=0.1.46" }
+harmos-runtime = { version = "=0.1.46" }
+harmos-storage = { version = "=0.1.46" }
 
 # Error Handling
-thiserror = { version = "2.0.21" }
+thiserror = { version = "2.0.27" }
 
 # Logging
 tracing = { version = "0.1.45" }
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json", "registry"] }
 
 # Utilities
-getrandom = { version = "0.4.3" }
+getrandom = { version = "0.4.4" }
 keyring = { version = "4.2.0" }
-libc = { version = "0.2.191" }
+libc = { version = "0.2.192" }
 mime_guess = { version = "2.0.5", default-features = false }
 regex = { version = "1.13.2" }
 semver = { version = "1.0.28" }
@@ -104,25 +104,25 @@ spdx = { version = "0.13.8" }
 starship-battery = { version = "0.12.0" }
 sysinfo = { version = "0.40.5" }
 time = { version = "0.3.55", features = ["formatting", "parsing"] }
-uuid = { version = "1.29.3", features = ["v5", "v7", "serde"] }
+uuid = { version = "1.30.0", features = ["v5", "v7", "serde"] }
 windows = { version = "0.62.2" }
-windows-sys = { version = "0.61.2" }
+windows-sys = { version = "0.101.0" }
 # Excludes the default Tokio integration; host D-Bus calls use the blocking API on async-io.
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
-zeroize = { version = "=1.9.1" }
+zeroize = { version = "=1.9.2" }
 
 # Serialization
-arrow-array = { version = "=60.2.0" }
-arrow-buffer = { version = "=60.2.0" }
-arrow-ipc = { version = "=60.2.0", features = ["zstd"] }
-arrow-schema = { version = "=60.2.0" }
-arrow-select = { version = "=60.2.0" }
-parquet = { version = "=60.2.0", default-features = false, features = ["arrow", "zstd"] }
+arrow-array = { version = "=60.3.0" }
+arrow-buffer = { version = "=60.3.0" }
+arrow-ipc = { version = "=60.3.0", features = ["zstd"] }
+arrow-schema = { version = "=60.3.0" }
+arrow-select = { version = "=60.3.0" }
+parquet = { version = "=60.3.0", default-features = false, features = ["arrow", "zstd"] }
 base64 = { version = "0.23.1" }
 flatbuffers = { version = "25.12.19" }
 postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
 prost = { version = "0.14.6" }
-prost-build = { version = "=0.14.4", default-features = false }
+prost-build = { version = "=0.14.6", default-features = false }
 prost-reflect = { version = "0.16.5", features = ["serde"] }
 prost-types = { version = "0.14.6" }
 schemars = { version = "1.2.3" }
@@ -132,15 +132,15 @@ serde_json = { version = "1.0.157" }
 toml = { version = "1.2.3" }
 toml_edit = { version = "0.25.22" }
 # Excludes every default compression and encryption backend; Dokime writes stored archives only.
-zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # Configuration
 clap = { version = "4.6.10", features = ["derive"] }
-clap_complete = { version = "4.6" }
+clap_complete = { version = "4.6.12" }
 
 # Filesystem
 # Uses zlib-rs, the inflate backend shared with the ZIP reader.
-flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs"] }
 ignore = { version = "0.4.35" }
 tar = { version = "0.4.47" }
 tempfile = { version = "3.27.0" }
@@ -148,17 +148,17 @@ tempfile = { version = "3.27.0" }
 # Parsing
 heck = { version = "0.5.0" }
 proc-macro-crate = { version = "3.5.0" }
-proc-macro2 = { version = "1.0.107" }
+proc-macro2 = { version = "1.0.113" }
 quote = { version = "1.0.47" }
 roxmltree = { version = "0.21.3" }
-syn = { version = "3.0.10", features = ["extra-traits", "full"] }
+syn = { version = "3.0.12", features = ["extra-traits", "full"] }
 
 # Concurrency
 rayon = { version = "1.12.0" }
 
 # Async
-async-trait = { version = "0.1.92" }
-tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+async-trait = { version = "0.1.95" }
+tokio = { version = "1.55.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = { version = "=0.1.19" }
 tokio-util = { version = "=0.7.20" }
 
@@ -174,13 +174,13 @@ rmcp = { version = "3.17.0", default-features = false, features = ["server", "tr
 rustls = { version = "0.23.49", default-features = false }
 tonic = { version = "0.14.11" }
 tonic-prost = { version = "0.14.11", default-features = false }
-tonic-prost-build = { version = "=0.14.8", default-features = false }
+tonic-prost-build = { version = "=0.14.11", default-features = false }
 
 # Storage
-rusqlite = { version = "0.41.1", features = ["bundled", "limits"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "limits"] }
 
 # UI
-gpui-kit = "=1.0.0"
+gpui-kit = "=1.2.0"
 # Excludes default image codecs; consumers select their required formats explicitly.
 image = { version = "0.25.10", default-features = false }
 tauri-bundler = { version = "2.11.1" }
@@ -189,7 +189,7 @@ tauri-winres = { version = "0.3.7" }
 
 # Testing
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
-gungraun = "0.20.1"
+gungraun = "0.20.2"
 handlebars = { version = "6.4.4" }
 
 # === Workspace Lints === #
