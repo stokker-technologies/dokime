@@ -307,54 +307,6 @@ jobs:
       actions: read
       contents: read
       packages: write
-  screenshots:
-    # Pictures of the Published Build Reach dev in a Pull Request of Their Own; Nothing Waits for Them or Fails With Them.
-    name: Release / Screenshots
-    needs:
-    - validated
-    - publish
-    if: always() && needs.validated.result == 'success' && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v')
-    continue-on-error: true
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    environment: release
-    permissions:
-      contents: read
-      actions: read
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        persist-credentials: false
-    - uses: ./.github/actions/setup
-      with:
-        platform: unix
-        cache-backend: ''
-        cache-mode: ''
-        bootstrap: '["mise run ci:prerequisites -- --gui-capture"]'
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      with:
-        name: build-cli-${{ needs.validated.outputs.review_profile }}-unix
-        path: target/ci
-        run-id: ${{ needs.validated.outputs.review_run }}
-        github-token: ${{ github.token }}
-    - run: mise run screenshots -- --profile "$PROFILE"
-    - name: Create the App Token
-      id: app
-      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-      with:
-        client-id: ${{ vars.STKR_BOT_CLIENT_ID }}
-        private-key: ${{ secrets.STKR_BOT_PRIVATE_KEY }}
-        permission-contents: write
-        permission-pull-requests: write
-    - run: mise run release:screenshots
-      env:
-        GH_TOKEN: ${{ steps.app.outputs.token }}
-    env:
-      CI_TRANSPORT: 'true'
-      MISE_ENABLE_TOOLS: protoc,python,uv
-      CI_PLATFORM: unix
-      PROFILE: ${{ needs.validated.outputs.review_profile }}
-      CI_INPUT_ARCHIVES: '["target/ci/build-cli-{profile}-unix.tar.zst"]'
   validated:
     name: Release / Review
     runs-on: ubuntu-26.04

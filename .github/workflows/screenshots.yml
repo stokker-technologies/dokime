@@ -1,0 +1,77 @@
+name: Screenshots
+run-name: Screenshots / Retake
+'on':
+  # Nightly Retakes the Pictures From Its Own Build; a Dispatch Retakes Them Sooner From dev's Newest Build.
+  workflow_call:
+    inputs:
+      profile:
+        description: Profile of the Calling Run's Build
+        type: string
+        required: true
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    name: Release / Screenshots
+    if: github.ref == 'refs/heads/dev'
+    continue-on-error: true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+    - name: Find the Build
+      id: build
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CALLED: ${{ inputs.profile }}
+      run: |
+        if [ -n "$CALLED" ]; then
+          build="$GITHUB_RUN_ID $GITHUB_SHA"
+        else
+          build=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=build-cli-dev-unix&per_page=100" --jq '[.artifacts[]
+            | select(.expired | not) | select(.workflow_run | .head_branch == "dev" and .head_repository_id == .repository_id)]
+            | max_by(.created_at).workflow_run // error("No dev Build Is Available; Wait for dev CI") | "\(.id) \(.head_sha)"')
+        fi
+        read -r run sha <<< "$build"
+        echo "run=$run" >> "$GITHUB_OUTPUT"
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ steps.build.outputs.sha }}
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+        cache-backend: ''
+        cache-mode: ''
+        bootstrap: '["mise run ci:prerequisites -- --gui-capture"]'
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: build-cli-${{ env.PROFILE }}-unix
+        path: target/ci
+        run-id: ${{ steps.build.outputs.run }}
+        github-token: ${{ github.token }}
+    - run: mise run screenshots -- --profile "$PROFILE"
+    - name: Create the App Token
+      id: app
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ vars.STKR_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.STKR_BOT_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: read
+    - run: mise run release:screenshots
+      env:
+        GH_TOKEN: ${{ steps.app.outputs.token }}
+    env:
+      PROFILE: ${{ inputs.profile || 'dev' }}
+      MISE_LOCKED: '1'
+      MISE_EXPERIMENTAL: '1'
+      UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+      CI_TRANSPORT: 'true'
+      MISE_ENABLE_TOOLS: protoc,python,uv
+      CI_PLATFORM: unix
+      CI_INPUT_ARCHIVES: '["target/ci/build-cli-{profile}-unix.tar.zst"]'

@@ -12,6 +12,7 @@
 # === Imports === #
 
 # Standard Library Imports
+import json
 import os
 import unittest
 from pathlib import Path
@@ -45,6 +46,7 @@ class ReleaseReviewsTests(unittest.TestCase):
             patch.object(review.context, "release_tag", return_value="v0.1.4"),
             patch.object(review.version, "run"),
             patch.object(review.policy, "execute"),
+            patch.object(review, "carry", return_value=None),
             patch.object(review, "commit_review", side_effect=lambda *args: calls.append(("commit", args[2]))),
             patch.object(review.policy, "inside", return_value=Mock()),
             patch.object(review, "notes", return_value="Release Notes"),
@@ -77,6 +79,29 @@ class ReleaseReviewsTests(unittest.TestCase):
         with patch.object(registry.provider, "pages", return_value=[own, *others]) as pages:
             self.assertEqual(registry.reviews.open_releases(settings), [own])
         pages.assert_called_once_with(settings, "pulls?state=open&base=dev")
+
+    def test_a_branch_moved_since_its_pictures_were_read_is_never_overwritten(self) -> None:
+        settings = {"provider": "github", "repository": "stokker-technologies/dokime"}
+        with (
+            patch.object(review.context, "revision", return_value="a" * 40),
+            patch.object(review.policy, "execute", return_value=""),
+            patch.object(review, "branch_head", return_value="c" * 40),
+            patch.object(registry.provider, "document") as document,
+            self.assertRaises(review.Stale),
+        ):
+            review.commit_review(Path.cwd(), settings, "release/v0.1.4", "title", "b" * 40)
+        document.assert_not_called()
+
+    def test_github_refusing_a_moved_branch_is_retried_and_other_errors_are_not(self) -> None:
+        for kind, expected in (("STALE_DATA", review.Stale), ("FORBIDDEN", review.policy.ToolError)):
+            answer = json.dumps({"errors": [{"type": kind}]}).encode()
+            with (
+                self.subTest(kind=kind),
+                patch.object(registry.provider, "request", return_value=answer),
+                self.assertRaises(expected) as raised,
+            ):
+                review.commit_files({"repository": "example/dokime"}, "release/v0.1.4", "a" * 40, "title", [], [])
+            self.assertIs(type(raised.exception), expected)
 
     def test_main_moves_to_the_tag_before_the_long_crate_publication(self) -> None:
         settings = {"provider": "github", "repository": "stokker-technologies/dokime"}

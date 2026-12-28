@@ -160,7 +160,7 @@ description = "Stage the Release Downloads and Dry-Run Every Registry Without Cr
 run = "{{vars.tools}} dokime_tools.ci.workflow rehearse"
 
 [tasks."release:screenshots"]
-description = "Propose the Pictures of a Published Release to dev"
+description = "Add the Pictures in docs/screenshots to the Open Release Review"
 run = "{{vars.tools}} dokime_tools.release.run screenshots"
 
 [tasks."release:tag"]

@@ -240,6 +240,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.test_matrix) }}
+  screenshots:
+    # Advisory: the Pictures Reach the Open Release Review, and Nothing Waits for Them.
+    name: Release
+    uses: ./.github/workflows/screenshots.yml
+    needs:
+    - build_product
+    permissions:
+      actions: read
+      contents: read
+    secrets: inherit
+    with:
+      profile: release
   test_host:
     # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
     name: ${{ matrix.platform && 'Test' }}
