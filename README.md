@@ -31,6 +31,10 @@
   <img src="docs/screenshots/hero-light.png" alt="A cycle of three thermal soaks running live: two passed, the third crossing its temperature limit">
 </picture>
 
+> [!WARNING]
+> **Dokime is an alpha.** The app and the API are in daily use, but still unstable: bugs get fixed as they turn up,
+> and a release can change the API or the storage format. [Report a bug](https://github.com/stokker-technologies/dokime/issues).
+
 ## Test
 
 A stream, a step and a limit.
