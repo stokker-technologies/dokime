@@ -70,17 +70,9 @@ pub fn catalog() -> Result<Vec<Operation>> {
     Ok(vec![read])
 }
 
-/// The Active Power Plan, Read Natively Without Starting a Process.
-#[cfg(windows)]
+/// The Active Power Plan: a Windows Power Scheme, a Linux ACPI Platform Profile or a macOS Energy Mode.
 pub fn active_plan() -> Result<Plan> {
-    let (id, name) = crate::platform::windows::power::active_plan()?;
-    Ok(Plan { id, name })
-}
-
-/// The Active Power Plan, Read From the ACPI Platform Profile.
-#[cfg(unix)]
-pub fn active_plan() -> Result<Plan> {
-    let (id, name) = crate::platform::unix::power::active_plan()?;
+    let (id, name) = crate::platform::power::active_plan()?;
     Ok(Plan { id, name })
 }
 

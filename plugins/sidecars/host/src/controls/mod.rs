@@ -11,16 +11,6 @@
 
 /* === Modules === */
 
-#[cfg(target_os = "windows")]
-mod platform {
-    pub use crate::platform::windows::controls::{administrator, apply, bluetooth_adapter, connected_addresses, read_adapter, read_radio};
-}
-
-#[cfg(unix)]
-mod platform {
-    pub use crate::platform::unix::controls::{administrator, apply, bluetooth_adapter, connected_addresses, read_adapter, read_radio};
-}
-
 /* === Re-Exports === */
 
 /* === Imports === */
@@ -38,6 +28,7 @@ use tokio::sync::Mutex;
 use crate::Host;
 use crate::adapters::{Adapter, AdapterKind};
 use crate::domain::controls::{AdapterState, ControlState, Radio, RadioPower};
+use crate::platform::controls as platform;
 use crate::settings::{self, CONTROL_PROBE_TIMEOUT, NETWORK_PROBE_TIMEOUT, RADIO_SETTLE_TIMEOUT};
 use dokime::operations::{Context, Operation};
 use dokime::templates::Environment;

@@ -77,7 +77,16 @@ tokio = { workspace = true, features = ["process"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 zbus = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-core-wlan = { workspace = true, features = ["CWChannel", "CWInterface", "CWNetwork", "CWWiFiClient", "CoreWLANTypes", "std"] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSEnumerator", "NSError", "NSSet", "NSString", "std"] }
+serde_json = { workspace = true }
+system-configuration = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [

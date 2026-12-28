@@ -27,8 +27,7 @@ use std::time::Duration;
 use crate::collectors::wifi::{LatencyOptions, LinkOptions, ScanOptions, ScanReport, band, channel_from_frequency};
 use crate::domain::readings::WifiLink;
 use crate::platform::command::{bounded_output, command};
-use crate::platform::unix::echo;
-use crate::platform::{ScannedNetwork, WifiBand, WifiCapabilities};
+use crate::platform::{ScannedNetwork, WifiBand, WifiCapabilities, echo};
 
 /* === Constants === */
 

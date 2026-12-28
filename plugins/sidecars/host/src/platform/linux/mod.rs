@@ -7,7 +7,7 @@
  * ***
  */
 
-// Unix Native Calls
+// Linux Native Calls
 
 /* === Modules === */
 
@@ -15,7 +15,6 @@ pub mod adapters;
 pub mod bluetooth;
 pub mod connectivity;
 pub mod controls;
-pub mod echo;
 pub mod power;
 pub mod wifi;
 
@@ -38,7 +37,7 @@ use dokime::Result;
 
 /* === Structs === */
 
-/// Unix Collections Need No COM Apartment Resource.
+/// Linux Collections Need No COM Apartment Resource.
 pub struct Lease;
 
 /* === Enums === */

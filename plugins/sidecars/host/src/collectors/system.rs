@@ -30,7 +30,25 @@ mod native {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
+mod native {
+    use super::PowerPlan;
+    use crate::platform::power;
+
+    pub(super) fn power_plan() -> PowerPlan {
+        let Some((name, id, mode, performance_bias)) = power::recent_plan() else {
+            return PowerPlan::default();
+        };
+        PowerPlan {
+            mode: Some(mode.into()),
+            performance_bias: Some(performance_bias),
+            name: Some(name.into()),
+            guid: Some(id.into()),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 mod native {
     use super::PowerPlan;
 
@@ -110,7 +128,7 @@ struct State {
     sample_index: i64,
     system: sysinfo::System,
     components: Components,
-    battery: BatteryProbe<Battery>,
+    battery: BatteryProbe<System>,
 }
 
 #[derive(Default)]
@@ -242,7 +260,17 @@ impl State {
         let power = native::power_plan();
         let uptime =
             sysinfo::System::uptime().map_err(|error| Error::Invalid(format!("Read System Uptime: {error}; Restart the Plugin")))?;
-        let row = System {
+        let battery = self.battery.collect_at(Instant::now(), deep_refresh_interval, || {
+            let (sender, receiver) = oneshot::channel();
+            task::spawn_blocking(move || {
+                // Only the Reading Leaves the Worker; a macOS Battery Handle Is Bound to Its Thread.
+                let battery = Manager::new().ok().and_then(|manager| manager.batteries().ok()?.next()?.ok());
+                let battery = battery.as_ref().map(battery_columns);
+                let _ = sender.send(battery);
+            });
+            receiver
+        });
+        Ok(System {
             sample_index: Some(self.sample_index),
             probe_status: Some("ok".into()),
             host_name: sysinfo::System::host_name().ok(),
@@ -274,19 +302,7 @@ impl State {
             power_plan_guid: power.guid,
             power_mode: power.mode,
             power_mode_performance_bias: power.performance_bias,
-            ..System::default()
-        };
-        let battery = self.battery.collect_at(Instant::now(), deep_refresh_interval, || {
-            let (sender, receiver) = oneshot::channel();
-            task::spawn_blocking(move || {
-                let battery = Manager::new().ok().and_then(|manager| manager.batteries().ok()?.next()?.ok());
-                let _ = sender.send(battery);
-            });
-            receiver
-        });
-        Ok(match battery {
-            Some(battery) => with_battery(row, &battery),
-            None => row,
+            ..battery.unwrap_or_default()
         })
     }
 }
@@ -323,7 +339,8 @@ async fn git_identity(timeout: Duration) -> GitIdentity {
     }
 }
 
-fn with_battery(row: System, battery: &Battery) -> System {
+/// The Battery Columns of One Row; Every Other Column Is Absent.
+fn battery_columns(battery: &Battery) -> System {
     let state = battery.state();
     let number = |value: f32| value.is_finite().then(|| f64::from(value));
     System {
@@ -345,7 +362,7 @@ fn with_battery(row: System, battery: &Battery) -> System {
         battery_time_to_full_s: battery.time_to_full().and_then(|time| number(time.get::<second>())),
         battery_time_to_empty_s: battery.time_to_empty().and_then(|time| number(time.get::<second>())),
         battery_cycle_count: battery.cycle_count().map(i64::from),
-        ..row
+        ..System::default()
     }
 }
 
