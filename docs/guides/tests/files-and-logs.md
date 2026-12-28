@@ -83,5 +83,5 @@ from dokime_sdk.operations import Secret
 
 FTP_PASSWORD = Secret("FTP Password", identifier="ftp_password")
 
-logs = Source.ftp("ftp://user@192.168.1.50/logs", secret="ftp_password", include=("*.log",))
+logs = Source.ftp("ftp://user@bench-pc/logs", secret="ftp_password", include=("*.log",))
 ```
