@@ -15,6 +15,8 @@ const base = process.env.DOCS_BASE ?? "/products/dokime/docs/";
 const source = process.env.DOCS_SOURCE ?? "https://github.com/stokker-technologies/dokime/blob/dev/";
 
 export default defineConfig({
+  // The Sitemap and Canonical Links Need the Public Address.
+  site: "https://stokkertechnologies.ch",
   base,
   // Product Pages Link Here.
   redirects: { "/getting-started": `${base}getting-started/installation/` },
