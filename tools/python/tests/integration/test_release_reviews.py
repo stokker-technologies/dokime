@@ -20,7 +20,7 @@ from unittest.mock import Mock, patch
 # Third Party Imports
 # Local Imports
 import dokime_tools.ci.review
-from dokime_tools.release import registry, review
+from dokime_tools.release import registry, review, tag
 
 from .environment import isolate_environment
 
@@ -40,7 +40,7 @@ class ReleaseReviewsTests(unittest.TestCase):
         settings = {"provider": "github", "repository": "stokker-technologies/dokime"}
         calls: list = []
         with (
-            patch.dict(os.environ, {"RELEASE_TOKEN": "release"}),
+            patch.dict(os.environ, {"GH_TOKEN": "release"}),
             patch.object(review.context, "continuous_integration", return_value=True),
             patch.object(review.context, "release_tag", return_value="v0.1.4"),
             patch.object(review.version, "run"),
@@ -77,6 +77,28 @@ class ReleaseReviewsTests(unittest.TestCase):
         with patch.object(registry.provider, "pages", return_value=[own, *others]) as pages:
             self.assertEqual(registry.reviews.open_releases(settings), [own])
         pages.assert_called_once_with(settings, "pulls?state=open&base=dev")
+
+    def test_main_moves_to_the_tag_before_the_long_crate_publication(self) -> None:
+        settings = {"provider": "github", "repository": "stokker-technologies/dokime"}
+        sha = "a" * 40
+        calls: list = []
+        with (
+            patch.dict(os.environ, {"GH_TOKEN": "app"}),
+            patch.object(tag.context, "revision", return_value=sha),
+            patch.object(tag.context, "release_tag", return_value="v0.1.4"),
+            patch.object(tag, "tag_event", return_value=None),
+            patch.object(tag.pins, "check"),
+            patch.object(registry.reviews, "find", return_value={"number": 7, "head": sha}),
+            patch.object(registry.reviews, "validated"),
+            patch.object(registry.provider, "remote_tag", side_effect=[None, sha]),
+            patch.object(registry.provider, "create_tag", side_effect=lambda *args: calls.append("tag")),
+            patch.object(registry.provider, "delete_branch", return_value=True),
+            patch.object(tag.subprocess, "run", return_value=Mock(returncode=0)),
+            patch.object(tag.git, "run", side_effect=lambda directory, command, token: calls.append((command[1], token))),
+            patch.object(registry.crates, "publish", side_effect=lambda *args: calls.append("crates")),
+        ):
+            tag.tag(Path.cwd(), settings)
+        self.assertEqual(calls, [("fetch", "app"), "tag", ("push", "app"), "crates"])
 
     def test_pending_success(self) -> None:
         pending = {"id": 9, "head_sha": "a" * 40, "display_title": "CI / Validation", "status": "in_progress", "conclusion": None}

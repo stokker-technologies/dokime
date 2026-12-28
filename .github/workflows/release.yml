@@ -70,6 +70,9 @@ jobs:
         cache-mode: ''
         bootstrap: '[]'
     - run: mise run release:prepare --
+      env:
+        GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        GITHUB_TOKEN: ${{ github.token }}
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
         != 'true' && steps.setup.outputs.cargo_downloads-path != ''
@@ -90,8 +93,6 @@ jobs:
         path: ${{ steps.setup.outputs.uv-path }}
     env:
       MISE_ENABLE_TOOLS: aqua:anchore/syft,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,powershell,python,rust,uv
-      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-      GH_TOKEN: ${{ github.token }}
       CRATES_BOOTSTRAP_AVAILABLE: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
       CI_TRANSPORT: 'true'
       RELEASE_PROFILE: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
@@ -128,10 +129,18 @@ jobs:
     - id: crates
       uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       if: env.CARGO_REGISTRY_TOKEN == ''
+    # Its Tag Push Starts the Publication, Which the Job Token's Would Not; main Also Carries Workflow Changes.
+    - name: Create the App Token
+      id: app
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ vars.STKR_BOT_CLIENT_ID }}
+        private-key: ${{ secrets.STKR_BOT_PRIVATE_KEY }}
+        permission-contents: write
+        permission-workflows: write
     - run: mise run release:tag --
       env:
-        RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        GH_TOKEN: ${{ steps.app.outputs.token }}
         GITHUB_TOKEN: ${{ github.token }}
         CARGO_REGISTRY_TOKEN: ${{ env.CARGO_REGISTRY_TOKEN != '' && env.CARGO_REGISTRY_TOKEN || steps.crates.outputs.token }}
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -329,7 +338,6 @@ jobs:
     - run: mise run screenshots -- --profile "$PROFILE"
     - run: mise run release:screenshots
       env:
-        RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
     env:
       CI_TRANSPORT: 'true'

@@ -52,9 +52,9 @@ def tag(directory: Path, settings: dict) -> None:
     if existing and existing != sha:
         raise policy.ToolError(f"Tag Release: {name} already identifies another revision; never move a release tag")
     registry.reviews.validated(directory, settings, review, sha)
-    token = os.environ.get("RELEASE_TOKEN", "")
+    token = registry.provider.release_token(settings)
     if not token:
-        raise policy.ToolError("Tag Release: tagging requires the workflow-triggering RELEASE_TOKEN secret")
+        raise policy.ToolError("Tag Release: tagging requires the release identity's token, whose tag push starts the publication")
     # Reject known divergence before any immutable tag or registry publication can occur.
     remote = git.push_remote(settings, token)
     git.run(directory, ["git", "fetch", "--quiet", remote, "refs/heads/main"], token)
@@ -69,17 +69,18 @@ def tag(directory: Path, settings: dict) -> None:
     ).returncode:
         raise policy.ToolError(f"Tag Release: main is not an ancestor of {name}; it must only ever fast-forward to release tags")
     if existing is None:
-        # The release token's tag push starts the tag pipeline; the native job token's would not.
+        # The release identity's tag push starts the tag pipeline; the native job token's would not.
         registry.provider.create_tag(settings, name, sha)
     if registry.provider.remote_tag(settings, name) != sha:
         raise policy.ToolError(f"Tag Release: {name} was not created at {sha}")
-    registry.crates.publish(directory)
-    # main is the last released commit: a fast-forward to the tag, never a merge or a force.
+    # main is the last released commit: a fast-forward to the tag, never a merge or a force. The App's token
+    # expires after an hour, which publishing the crates can outlast, so nothing after them needs it.
     git.run(directory, ["git", "push", remote, f"{sha}:refs/heads/main"], token)
     print(f"{name}: tagged at {sha}; main fast-forwarded")
     branch = registry.reviews.RELEASE_BRANCH + name
     if registry.provider.delete_branch(settings, branch):
         print(f"{branch}: deleted after its squash")
+    registry.crates.publish(directory)
 
 
 def tag_event(directory: Path, settings: dict, sha: str) -> dict | None:

@@ -42,18 +42,16 @@ from . import context, registry, version
 
 
 def review(directory: Path, settings: dict) -> None:
-    """Commit the Prepared Tree to release/v<version> and Open or Refresh Its Review Into dev with the Release Token.
+    """Commit the Prepared Tree to release/v<version> and Open or Refresh Its Review Into dev as the Release Identity.
 
     The Review Stays Open Until a Maintainer Merges It; That Merge Is the Release.
     """
-    token = os.environ.get("RELEASE_TOKEN", "")
+    token = registry.provider.release_token(settings)
     if not context.continuous_integration() or not token:
-        raise policy.ToolError("Open Release Review: the release review opens from Release / Prepare with the RELEASE_TOKEN secret")
+        raise policy.ToolError("Open Release Review: the release review opens from Release / Prepare with the release identity's token")
     tag = context.release_tag(directory)
     version.run(directory, "check")
     branch = registry.reviews.RELEASE_BRANCH + tag
-    if settings["provider"] == "github":
-        os.environ["GH_TOKEN"] = token
     title = f"chore(release): prepare {tag}"
     current = None
     for open_review in registry.reviews.open_releases(settings):
@@ -73,7 +71,7 @@ def review(directory: Path, settings: dict) -> None:
         return
     if settings["provider"] == "github":
         command = ["gh", "pr", "create", "--base", "dev", "--head", branch, "--title", title, "--body-file", str(body)]
-        environment = {**os.environ, "GH_TOKEN": token}
+        environment = dict(os.environ)
     else:
         command = [
             "glab",
