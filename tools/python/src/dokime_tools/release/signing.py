@@ -29,7 +29,6 @@ from . import context, layout, staging
 
 # The Secret Holds Only the Key Line of a minisign Secret Key File Without a Password.
 SECRET = "STKR_SIGNING_KEY"
-AVAILABLE = "SIGNING_KEY_AVAILABLE"
 # An Ed25519 Key Starts With RW, an SLH-DSA Key With U0.
 PUBLIC_KEY = r"(?:RW|U0)[A-Za-z0-9+/]{54}"
 
@@ -48,22 +47,25 @@ def public_key(settings: dict) -> str | None:
     return key
 
 
-def require(settings: dict) -> None:
-    """Refuse to Start a Release Whose Declared Key Has No Secret to Sign With."""
-    if public_key(settings) is not None and os.environ.get(AVAILABLE) != "true":
-        raise policy.ToolError(f"Sign Release: release.signing_public_key is declared, but the {SECRET} secret is missing")
+def check(directory: Path, settings: dict) -> None:
+    """Prove Before Anything Is Tagged That the Stored Key Belongs to the Declared Public Key."""
+    pair = _pair(settings)
+    if pair is None:
+        return
+    scratch = temporary.Directory()
+    try:
+        (scratch.path / context.SUMS).write_text("signing key check\n", encoding="utf-8")
+        _minisign(directory, scratch.path, *pair, f"{settings['product']} signing key check")
+    finally:
+        scratch.close()
+    print("Sign Release: The Signing Key Belongs to release.signing_public_key")
 
 
 def sign(directory: Path, settings: dict) -> None:
     """Sign the Staged SHA256SUMS With the Organization's Key and Add the Signature to the Uploads."""
-    key = public_key(settings)
-    if key is None:
-        print("Sign Release: No release.signing_public_key Is Declared; This Release Ships Unsigned")
-        return
-    secret = os.environ.get(SECRET)
-    if not secret:
-        raise policy.ToolError(f"Sign Release: release.signing_public_key is declared, but the {SECRET} secret is missing")
-    _sign(directory, settings, secret, key)
+    pair = _pair(settings)
+    if pair is not None:
+        _sign(directory, settings, *pair)
 
 
 def rehearse(directory: Path, settings: dict) -> None:
@@ -87,27 +89,41 @@ def verify(directory: Path, settings: dict, root: Path) -> None:
 # === Private Functions === #
 
 
+def _pair(settings: dict) -> tuple[str, str] | None:
+    """The Stored Secret Key and the Declared Public Key, or Nothing When No Key Is Declared."""
+    key = public_key(settings)
+    if key is None:
+        print("Sign Release: No release.signing_public_key Is Declared; Releases Ship Unsigned")
+        return None
+    secret = os.environ.get(SECRET)
+    if not secret:
+        raise policy.ToolError(f"Sign Release: release.signing_public_key is declared, but the {SECRET} secret is missing")
+    return secret, key
+
+
 def _sign(directory: Path, settings: dict, secret: str, key: str) -> None:
     files = [item for item in layout.uploads(directory, staged=True) if item["name"] != context.SIGNATURE]
     root = context.root(directory)
     shared = root / context.SHARED
     staging.checksums(shared / context.SUMS, {item["name"]: item for item in files})
-    signature = shared / context.SIGNATURE
+    _minisign(directory, shared, secret, key, f"{settings['product']} {context.release_tag(directory)}")
+    staged = [{**item, "path": Path(item["path"]).relative_to(context.ASSETS).as_posix()} for item in files]
+    layout.upload_manifest(directory, root, [*staged, staging.describe(root, shared / context.SIGNATURE)])
+    print(f"Sign Release: {context.SUMS} Signed and Verified")
+
+
+def _minisign(directory: Path, root: Path, secret: str, key: str, comment: str) -> None:
+    """Sign SHA256SUMS in One Directory, Then Check the Signature Against the Public Key."""
     scratch = temporary.Directory()
     try:
         source = scratch.path / "signing.key"
         source.touch(mode=0o600)
         source.write_text(f"untrusted comment: minisign secret key\n{secret.strip()}\n", encoding="utf-8", newline="\n")
-        comment = f"{settings['product']} {context.release_tag(directory)}"
-        command = ["minisign", "-S", "-W", "-q", "-s", str(source), "-m", str(shared / context.SUMS), "-x", str(signature), "-t", comment]
-        policy.execute(directory, command)
+        sums, signature = str(root / context.SUMS), str(root / context.SIGNATURE)
+        policy.execute(directory, ["minisign", "-S", "-W", "-q", "-s", str(source), "-m", sums, "-x", signature, "-t", comment])
     finally:
         scratch.close()
-    # A Secret That Does Not Belong to the Public Key Fails Here, Before Anything Is Uploaded.
-    _verify(directory, key, shared)
-    staged = [{**item, "path": Path(item["path"]).relative_to(context.ASSETS).as_posix()} for item in files]
-    layout.upload_manifest(directory, root, [*staged, staging.describe(root, signature)])
-    print(f"Sign Release: {context.SUMS} Signed and Verified")
+    _verify(directory, key, root)
 
 
 def _verify(directory: Path, key: str, root: Path) -> None:

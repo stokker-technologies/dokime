@@ -44,6 +44,7 @@ VERBS = [
     "review",
     "rehearse",
     "identity",
+    "key",
     "tag",
     "crates",
     "stage",
@@ -107,6 +108,9 @@ def run(
         return
     if verb == "identity":
         identity.identity(directory, settings)
+        return
+    if verb == "key":
+        signing.check(directory, settings)
         return
     if verb == "tag":
         tag.tag(directory, settings)

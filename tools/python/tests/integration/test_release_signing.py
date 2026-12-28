@@ -22,7 +22,7 @@ from unittest import mock
 # Third Party Imports
 # Local Imports
 from dokime_tools import policy
-from dokime_tools.release import context, layout, publish, registry, signing, staging, tag
+from dokime_tools.release import context, layout, publish, registry, signing, staging
 
 from .release_downloads_fixtures import SETTINGS
 
@@ -79,34 +79,38 @@ class SigningTests(unittest.TestCase):
 
     def test_undeclared_key_ships_unsigned(self) -> None:
         with mock.patch.dict(os.environ, {signing.SECRET: self.secret}):
-            signing.require(SETTINGS)
+            signing.check(self.root, SETTINGS)
             signing.sign(self.root, SETTINGS)
         signing.verify(self.root, SETTINGS, self.shared)
         self.assertEqual(self._names(), ["dokime.zip", context.SUMS])
 
-    def test_declared_key_without_its_secret_is_refused(self) -> None:
-        with self.assertRaisesRegex(policy.ToolError, signing.SECRET):
-            signing.sign(self.root, self.settings)
-        with mock.patch.dict(os.environ, {signing.SECRET: self._key("other")[0]}), self.assertRaises(policy.ToolError):
-            signing.sign(self.root, self.settings)
+    def test_missing_or_foreign_secret_is_refused_before_tagging_and_signing(self) -> None:
+        other = self._key("other")[0]
+        for operation in (signing.check, signing.sign):
+            with self.subTest(operation=operation.__name__):
+                with self.assertRaisesRegex(policy.ToolError, signing.SECRET):
+                    operation(self.root, self.settings)
+                with mock.patch.dict(os.environ, {signing.SECRET: other}), self.assertRaises(policy.ToolError):
+                    operation(self.root, self.settings)
         self.assertEqual(self._names(), ["dokime.zip", context.SUMS])
+        with mock.patch.dict(os.environ, {signing.SECRET: self.secret}):
+            signing.check(self.root, self.settings)
         with self.assertRaisesRegex(policy.ToolError, "minisign public key"):
             signing.public_key({"signing_public_key": "untrusted comment"})
 
-    def test_missing_secret_stops_the_release_before_its_tag(self) -> None:
-        with (
-            mock.patch.object(context, "revision", return_value="a" * 40),
-            mock.patch.object(tag, "tag_event", return_value=None),
-            mock.patch.object(tag.pins, "check"),
-            mock.patch.object(registry.provider, "create_tag") as create,
-            mock.patch.object(registry.crates, "publish") as crates,
-        ):
-            with self.assertRaisesRegex(policy.ToolError, signing.SECRET):
-                tag.tag(self.root, self.settings)
-            create.assert_not_called()
-            crates.assert_not_called()
-        with mock.patch.dict(os.environ, {signing.AVAILABLE: "true"}):
-            signing.require(self.settings)
+    def test_retried_upload_replaces_only_changed_draft_files(self) -> None:
+        item = {"name": context.SIGNATURE, "sha256": "a" * 64, "size": 1}
+        for digest, methods in (("a" * 64, []), ("b" * 64, ["DELETE", "POST"])):
+            with (
+                self.subTest(methods=methods),
+                mock.patch.object(registry.provider, "pages", return_value=[{"name": item["name"], "id": 7, "digest": "sha256:" + digest}]),
+                mock.patch.object(registry.provider, "request", return_value=b'{"id": 8}') as request,
+                mock.patch.object(registry.provider, "verify_download") as verify,
+            ):
+                endpoint = registry.provider.upload(self.settings, 1, item, b"x")
+                self.assertEqual([call.args[2] for call in request.call_args_list], methods)
+                self.assertEqual(endpoint, "releases/assets/8" if methods else "releases/assets/7")
+                verify.assert_called_once_with(self.settings, endpoint, item)
 
     def test_unsigned_staging_is_never_uploaded_under_a_declared_key(self) -> None:
         with (
@@ -129,10 +133,9 @@ class SigningTests(unittest.TestCase):
 
 
 def setUpModule() -> None:
-    # minisign Runs From the Caller's PATH, So Only the Signing Variables Are Removed.
+    # minisign Runs From the Caller's PATH, So Only the Signing Key Is Removed.
     unittest.enterModuleContext(mock.patch.dict(os.environ))
-    for name in (signing.SECRET, signing.AVAILABLE):
-        os.environ.pop(name, None)
+    os.environ.pop(signing.SECRET, None)
 
 
 # === Private Functions === #
