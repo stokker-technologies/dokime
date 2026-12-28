@@ -92,6 +92,11 @@ def dimensions(data: bytes) -> tuple[int, int]:
     return size
 
 
+def taken(manifest: str) -> datetime:
+    """When the Newest Picture of a Manifest Was Taken."""
+    return max(datetime.fromisoformat(entry["captured_at"]) for entry in json.loads(manifest))
+
+
 def check(folder: Path) -> None:
     """Check a Complete Set Without Starting Any Processes."""
     try:

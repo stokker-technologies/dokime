@@ -66,24 +66,32 @@ class ScreenshotSet(unittest.TestCase):
             target = folder / "hero-light.png"
             original = target.read_bytes()
 
-            # A Published Release Proposes Its Pictures to dev, Unless They Already Show It.
-            commands = []
-            staged = ["docs/screenshots/hero-light.png", ""]
+            # Nightly Adds the Whole Set to the Open Release Review and Drops Pictures dev No Longer Takes.
+            opened = [{"number": 7, "head": {"ref": "release/v0.1.4"}}]
+            heads = iter(["a" * 40, "b" * 40])
+            commits = []
 
-            def execute(_directory: Path, command: list[str], **_options: object) -> str:
-                commands.append(command)
-                return staged.pop(0) if command[:2] == ["git", "diff"] else ""
+            def commit(*arguments: object) -> None:
+                commits.append(arguments)
+                if len(commits) == 1:
+                    raise review.Stale("moved")
 
             with (
                 patch("builtins.print"),
-                patch.object(review.context, "release_tag", return_value="v0.1.4"),
-                patch.object(review, "commit_review") as commit,
-                patch.object(policy, "execute", side_effect=execute),
+                patch.object(review.registry.reviews, "open_releases", side_effect=lambda _settings: opened),
+                patch.object(review, "branch_head", side_effect=lambda *_arguments: next(heads)),
+                patch.object(review.registry.provider, "document", return_value=[{"path": "docs/screenshots/old-dark.png"}]),
+                patch.object(review, "commit_files", side_effect=commit),
             ):
-                review.pictures(root, {})
-                review.pictures(root, {})
-            commit.assert_called_once_with(root, {}, "chore/v0.1.4-screenshots", "chore(release): show v0.1.4 in the screenshots")
-            self.assertEqual([command[2] for command in commands if command[0] == "gh"], ["create", "merge"])
+                review.pictures(root, {"provider": "github"})
+                opened.clear()
+                review.pictures(root, {"provider": "github"})
+            # A Refresh in Between Moved the Branch, So the Second Try Commits Onto Its New Head.
+            self.assertEqual([arguments[2] for arguments in commits], ["a" * 40, "b" * 40])
+            _, branch, _, title, additions, deletions = commits[-1]
+            self.assertEqual((branch, title), ("release/v0.1.4", "chore(release): show v0.1.4 in the screenshots"))
+            self.assertEqual(len(additions), len(entries) + 1)
+            self.assertEqual(deletions, [{"path": "docs/screenshots/old-dark.png"}])
 
             # Validate Offline And Refuse Broken Image Contents.
             with patch.object(policy, "execute", side_effect=AssertionError("offline validation launched a process")):
@@ -115,6 +123,44 @@ class ScreenshotSet(unittest.TestCase):
                 run.check(folder)
         finally:
             temporary_directory.cleanup()
+
+    def test_refresh_carries_the_reviews_newer_pictures_and_drops_a_set_that_no_longer_fits(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        try:
+            root = Path(temporary.name)
+            folder = root / run.FOLDER
+            folder.mkdir(parents=True)
+
+            def git(*arguments: str) -> str:
+                identity = ["-c", "user.name=Example", "-c", "user.email=example@example.com", "-c", "commit.gpgsign=false"]
+                return policy.execute(root, ["git", *identity, *arguments], capture=True).strip()
+
+            def take(picture: str, day: int) -> str:
+                (folder / "hero-dark.png").write_text(picture, encoding="utf-8")
+                (folder / "manifest.json").write_text(json.dumps([{"captured_at": f"2026-01-0{day}T00:00:00+00:00"}]), encoding="utf-8")
+                git("add", "--all")
+                git("commit", "--quiet", "--message", picture)
+                return git("rev-parse", "HEAD")
+
+            git("init", "--quiet")
+            git("remote", "add", "origin", str(root))
+            dev = take("dev", 2)
+            newer = take("newer", 3)
+            older = take("older", 1)
+            for head, fits, expected in ((newer, True, "newer"), (newer, False, "dev"), (older, True, "dev"), (None, True, "dev")):
+                git("reset", "--quiet", "--hard", dev)
+                failure = None if fits else policy.ToolError("missing scene")
+                with (
+                    self.subTest(expected=expected, fits=fits),
+                    patch("builtins.print"),
+                    patch.object(review, "branch_head", return_value=head),
+                    patch.object(review.screenshots, "check", side_effect=failure),
+                ):
+                    self.assertEqual(review.carry(root, {"provider": "github"}, "release/v0.1.4"), head)
+                    self.assertEqual((folder / "hero-dark.png").read_text(encoding="utf-8"), expected)
+                    self.assertEqual(bool(git("diff", "--cached", "--name-only")), expected == "newer")
+        finally:
+            temporary.cleanup()
 
 
 # === Public Functions === #
