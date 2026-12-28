@@ -56,6 +56,31 @@
         "protoc"
       ],
       "enabled": false
+    },
+    {
+      "description": "Harmos moves by hand with its generated bindings and notices, and Arrow stays on the version Harmos pins.",
+      "matchPackageNames": [
+        "harmos",
+        "harmos-**",
+        "Harmos",
+        "arrow-**",
+        "parquet"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The oldest supported Python is a promise to plugin authors, not a dependency.",
+      "matchDepTypes": [
+        "requires-python"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Released binaries build on the oldest Ubuntu they run on.",
+      "matchDatasources": [
+        "github-runners"
+      ],
+      "enabled": false
     }
   ],
   "customManagers": [
