@@ -73,8 +73,7 @@ jobs:
     outputs:
       base: ${{ steps.freshness.outputs.base }}
       build: ${{ steps.freshness.outputs.build }}
-    # The Schedule Fires On dev, Which Dispatches Nightly Onto An Open release/v* Review Branch.
-    if: github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/release/v')
+    if: github.ref == 'refs/heads/dev'
   check:
     if: needs.plan.outputs.product == 'true'
     name: Check

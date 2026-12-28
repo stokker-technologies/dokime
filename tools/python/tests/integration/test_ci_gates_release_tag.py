@@ -208,59 +208,65 @@ class ReleaseTagTests(unittest.TestCase):
         finally:
             temporary_directory.cleanup()
 
-    def test_only_the_review_validation_run_tags_its_target(self) -> None:
-        validation = {
-            "head_sha": OLD,
-            "event": "pull_request",
-            "display_title": "CI / Validation",
-            "status": "completed",
-            "conclusion": "success",
-            "pull_requests": [{"number": 211}],
-        }
+    def test_only_the_merged_commits_green_validation_tags_it(self) -> None:
+        run = {"head_sha": NEW, "event": "push", "display_title": "CI / Validation", "status": "completed", "conclusion": "success"}
+        later = {**run, "head_sha": LATER}
         older = {**self.review, "merged_at": "2026-11-09T00:00:00Z", "merge_commit_sha": OLD}
         tagged = {"mode": "tag", "sha": NEW}
-        self.assertEqual(self.mode("workflow_run", validation, reviews=(self.review, older)), tagged)
-        self.assertEqual(self.mode("workflow_dispatch", runs=(validation,)), tagged)
-        unrelated = (
-            {"display_title": "CI / Closed Review"},
-            {"head_sha": LATER},
-            {"event": "push"},
-            {"conclusion": "failure"},
-            {"pull_requests": [{"number": 212}]},
-        )
-        for mutation in unrelated:
-            with self.subTest(mutation=mutation):
-                self.assertEqual(self.mode("workflow_run", {**validation, **mutation}), {"mode": "skip", "sha": ""})
-                # A Dispatch Re-Prepares the Untagged Version Instead of Tagging Unvalidated Evidence.
-                self.assertEqual(self.mode("workflow_dispatch", runs=({**validation, **mutation},)), {"mode": "prepare", "sha": ""})
-        self.assertEqual(self.mode("workflow_dispatch"), {"mode": "prepare", "sha": ""})
-        failed = {**validation, "conclusion": "failure"}
-        for pending in ({"status": "queued", "conclusion": None}, {"status": "in_progress", "conclusion": None}):
-            running = {**validation, **pending}
-            with self.subTest(pending=pending), contextlib.redirect_stdout(io.StringIO()) as printed:
-                # A Running Validation Restarts Release on Completion; a Dispatch Neither Tags Nor Prepares Again.
-                self.assertEqual(self.mode("workflow_dispatch", runs=(failed, running)), {"mode": "skip", "sha": ""})
-                self.assertEqual(printed.getvalue(), f"{self.tag} review validation is still running; wait for it\n")
-                self.assertEqual(self.mode("workflow_dispatch", runs=(validation, running)), tagged)
+        self.assertEqual(self.mode("workflow_run", run, (run,), (self.review, older)), tagged)
+        self.assertEqual(self.mode("workflow_run", later, (run,)), tagged)
+        self.assertEqual(self.mode("workflow_dispatch", runs=(run,)), tagged)
+        # A Failed Release Is Never Tagged; the Next Green dev Commit Prepares Its Version Again.
+        for conclusion in ("failure", "cancelled"):
+            failed = {**run, "conclusion": conclusion}
+            with self.subTest(conclusion=conclusion):
+                self.assertEqual(self.mode("workflow_run", failed, (failed,)), {"mode": "skip", "sha": ""})
+                self.assertEqual(self.mode("workflow_run", later, (failed,)), {"mode": "prepare", "sha": ""})
+        for status in ("queued", "in_progress"):
+            running = {**run, "status": status, "conclusion": None}
+            with self.subTest(status=status), contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(self.mode("workflow_run", later, (running,)), {"mode": "skip", "sha": ""})
+                self.assertEqual(printed.getvalue(), f"{self.tag} validation is still running; wait for it\n")
 
-    def test_dev_validation_refreshes_the_standing_review_or_tags_its_merge(self) -> None:
-        validation = {
-            "head_sha": OLD,
-            "event": "pull_request",
-            "display_title": "CI / Validation",
-            "status": "completed",
-            "conclusion": "success",
-            "pull_requests": [{"number": 211}],
-        }
+    def test_dev_validation_refreshes_the_standing_review(self) -> None:
         dev = {"head_sha": LATER, "event": "push", "display_title": "CI / Validation", "status": "completed", "conclusion": "success"}
-        # A Manually Merged Release Review Validated Before Its Merge, So dev's Validation Tags It.
-        self.assertEqual(self.mode("workflow_run", dev, runs=(validation,)), {"mode": "tag", "sha": NEW})
-        # Without a Merged Release Review, dev's Own Green Validation Refreshes the Standing Review.
         unmerged = ({**self.review, "merged_at": None},)
         self.assertEqual(self.mode("workflow_run", dev, reviews=unmerged), {"mode": "prepare", "sha": ""})
-        for mutation in ({"head_sha": NEW}, {"conclusion": "failure"}, {"display_title": "CI / Closed Review"}):
+        for mutation in ({"head_sha": NEW}, {"conclusion": "failure"}, {"event": "pull_request"}):
             with self.subTest(mutation=mutation):
                 self.assertEqual(self.mode("workflow_run", {**dev, **mutation}, reviews=unmerged), {"mode": "skip", "sha": ""})
+
+    def test_release_evidence_is_the_merged_commits_run_with_every_artifact(self) -> None:
+        run = {"id": 9, "head_sha": NEW, "display_title": "CI / Validation", "status": "completed", "conclusion": "success"}
+        artifacts = [{"name": "package-release-python-any", "expired": False}]
+        reviews = [self.review]
+
+        def pages(endpoint: str, key: str | None = None) -> list[dict]:
+            if endpoint.startswith("commits/"):
+                return reviews
+            if "ci.yml" in endpoint:
+                self.assertIn(f"head_sha={NEW}", endpoint)
+                return [run]
+            if "/jobs" in endpoint:
+                return [{"name": "Check / CI / Required", "conclusion": "success"}]
+            return artifacts if endpoint.startswith("actions/runs/9/") else []
+
+        environment = {"REVIEW_ARTIFACTS": '["package-release-python-any"]', "GITHUB_REF": "refs/heads/dev"}
+        lookup = self.action["lookup"]
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch.dict(lookup.__globals__, command=lambda *args: NEW, pages=pages),
+        ):
+            self.assertEqual(lookup(), {"nightly_run": "", "review_run": "9", "review_profile": "release"})
+            with patch.dict(os.environ, {"GITHUB_REF": "refs/tags/" + self.tag}), self.assertRaises(ValueError):
+                lookup()
+            artifacts[0]["expired"] = True
+            with self.assertRaises(ValueError):
+                lookup()
+            artifacts[0]["expired"] = False
+            reviews[0] = {**self.review, "head": {**self.review["head"], "ref": "feat/ordinary"}}
+            with self.assertRaises(ValueError):
+                lookup()
 
     def test_untagged_version_is_prepared_again_from_dev(self) -> None:
         with patch.object(prepare.policy, "execute", return_value="") as execute:

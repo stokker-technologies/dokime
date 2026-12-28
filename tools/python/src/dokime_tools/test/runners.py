@@ -17,9 +17,7 @@ import subprocess
 
 # Third Party Imports
 # Local Imports
-from .. import policy
 from ..process import spawn_flags
-from ..release.context import release_tag
 
 # Type Checking Imports
 
@@ -45,7 +43,7 @@ def main() -> None:
     organization = repository.split("/")[0]
     workflows = json.loads(os.environ["GITHUB_RUNNER_WORKFLOWS"])
     groups = None
-    references = [os.environ["GITHUB_REF"], "refs/heads/release/" + release_tag(policy.root())]
+    reference = os.environ["GITHUB_REF"]
     for workflow, requirements in workflows.items():
         labels = set()
         for labels_platform, labels_roles in requirements.items():
@@ -70,11 +68,10 @@ def main() -> None:
 
                 if any(required in {label["name"] for label in runner["labels"]} for runner in runners):
                     eligible.append(group)
-            for reference in references:
-                if not any(permitted(group, repository, workflow, reference) for group in eligible):
-                    raise RuntimeError(
-                        f"Run Runners Tests: runner group allowlist does not permit {workflow}@{reference} with labels {required}"
-                    )
+            if not any(permitted(group, repository, workflow, reference) for group in eligible):
+                raise RuntimeError(
+                    f"Run Runners Tests: runner group allowlist does not permit {workflow}@{reference} with labels {required}"
+                )
 
 
 # === Private Functions === #

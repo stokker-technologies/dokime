@@ -15,7 +15,7 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && 'Release / Preparation
 permissions:
   contents: read
 env:
-  PROFILE: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  PROFILE: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'dev' }}
   MISE_LOCKED: '1'
   MISE_EXPERIMENTAL: '1'
   CARGO_INCREMENTAL: '0'
@@ -105,7 +105,7 @@ jobs:
       MISE_ENABLE_TOOLS: aqua:anchore/syft,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,powershell,python,rust,uv
       CRATES_BOOTSTRAP_AVAILABLE: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
       CI_TRANSPORT: 'true'
-      RELEASE_PROFILE: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      RELEASE_PROFILE: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'dev' }}
       RELEASE_TARGET_SHA: ''
       GITHUB_RUNNER_WORKFLOWS: '{"ci.yml":{"unix":{"small":"ubuntu-26.04","large":"ubuntu-26.04"},"windows":{"small":"windows-2025-vs2026","large":"windows-2025-vs2026"},"nightly":{"small":"ubuntu-26.04","coverage":"ubuntu-26.04"}},"release.yml":{"unix":{"small":"ubuntu-26.04","large":"ubuntu-26.04"},"windows":{"small":"windows-2025-vs2026","large":"windows-2025-vs2026"},"nightly":{"small":"ubuntu-26.04","coverage":"ubuntu-26.04"}}}'
       RUNNER_GROUP_READ_TOKEN: ${{ secrets.RUNNER_GROUP_READ_TOKEN || github.token }}
@@ -175,11 +175,8 @@ jobs:
       MISE_ENABLE_TOOLS: aqua:anchore/syft,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,powershell,python,rust,uv
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
       PROFILE: ${{ needs.validated.outputs.review_profile }}
-      RELEASE_BUILD_RUN_ID: ${{ needs.validated.outputs.review_run }}
-      RELEASE_BUILD_SHA: ${{ needs.validated.outputs.review_sha }}
-      RELEASE_BUILD_VERSION: ${{ needs.validated.outputs.review_version }}
       CI_TRANSPORT: 'true'
-      RELEASE_PROFILE: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      RELEASE_PROFILE: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'dev' }}
       RELEASE_TARGET_SHA: ${{ needs.mode.outputs.sha }}
       CI_READ_TOKEN: ${{ github.token }}
     environment: release
@@ -213,8 +210,6 @@ jobs:
       profile: ${{ needs.validated.outputs.review_profile }}
       nightly-run: ${{ needs.validated.outputs.nightly_run }}
       build-run: ${{ needs.validated.outputs.review_run }}
-      build-sha: ${{ needs.validated.outputs.review_sha }}
-      build-version: ${{ needs.validated.outputs.review_version }}
   publish_pypi:
     # PyPI Trusted Publishing Accepts Only A Job Declared Directly In release.yml.
     name: Release / Publish / PyPI
@@ -252,9 +247,6 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,uv
       PROFILE: ${{ needs.validated.outputs.review_profile }}
-      RELEASE_BUILD_RUN_ID: ${{ needs.validated.outputs.review_run }}
-      RELEASE_BUILD_SHA: ${{ needs.validated.outputs.review_sha }}
-      RELEASE_BUILD_VERSION: ${{ needs.validated.outputs.review_version }}
       RELEASE_PROFILE: ${{ needs.validated.outputs.review_profile }}
       RELEASE_TARGET_SHA: ${{ github.sha }}
       GH_TOKEN: ${{ github.token }}
@@ -383,10 +375,7 @@ jobs:
       id: review
       env:
         GH_TOKEN: ${{ github.token }}
-        REVIEW_RELEASE: 'true'
-        REVIEW_PACKAGES: '["package-PROFILE-python-any","package-PROFILE-rust-unix","package-PROFILE-rust-windows","package-PROFILE-cpp-unix","package-PROFILE-cpp-windows","package-PROFILE-csharp-any","build-docs-PROFILE-any"]'
-        REVIEW_BUILDS: '["build-cli-PROFILE-windows","build-packaging-PROFILE-windows"]'
-        REVIEW_REQUIRED: 'true'
+        REVIEW_ARTIFACTS: '["package-release-python-any","package-release-rust-unix","package-release-rust-windows","package-release-cpp-unix","package-release-cpp-windows","package-release-csharp-any","build-docs-release-any","build-cli-release-windows","build-packaging-release-windows"]'
     permissions:
       contents: read
       pull-requests: read
@@ -399,13 +388,9 @@ jobs:
     - mode
     if: always() && (needs.mode.outputs.mode == 'tag' || startsWith(github.ref, 'refs/tags/v'))
     outputs:
-      validated: ${{ steps.review.outputs.validated }}
       nightly_run: ${{ steps.review.outputs.nightly_run }}
       review_run: ${{ steps.review.outputs.review_run }}
       review_profile: ${{ steps.review.outputs.review_profile }}
-      review_sha: ${{ steps.review.outputs.review_sha }}
-      review_version: ${{ steps.review.outputs.review_version }}
-      stable_release: ${{ steps.review.outputs.stable_release }}
   verify:
     name: Release / Verify
     uses: ./.github/workflows/verify.yml
@@ -422,5 +407,3 @@ jobs:
       channel: stable
       profile: ${{ needs.validated.outputs.review_profile }}
       build-run: ${{ needs.validated.outputs.review_run }}
-      build-sha: ${{ needs.validated.outputs.review_sha }}
-      build-version: ${{ needs.validated.outputs.review_version }}

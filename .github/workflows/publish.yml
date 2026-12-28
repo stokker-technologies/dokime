@@ -11,19 +11,11 @@ name: Release / Publish
         type: string
         default: release
       nightly-run:
-        description: Nightly Run of the Review Branch Whose Results a Stable Release Ships
+        description: Nightly Run Whose Results a Stable Release Ships
         type: string
         default: ''
       build-run:
         description: Run Containing Unsigned Packages
-        type: string
-        default: ''
-      build-sha:
-        description: Validated Review Revision
-        type: string
-        default: ''
-      build-version:
-        description: Validated Review Version
         type: string
         default: ''
       report:
@@ -158,7 +150,7 @@ jobs:
         path: target/cp/release
         run-id: ${{ inputs.build-run || github.run_id }}
         github-token: ${{ github.token }}
-    # Stable Publication Requires the Review's Documentation Archive; the Nightly Report Attaches It When Built.
+    # Stable Publication Requires the Release Run's Documentation Archive; the Nightly Report Attaches It When Built.
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       if: inputs.channel == 'stable' || inputs.report
       continue-on-error: ${{ inputs.report }}
@@ -172,7 +164,7 @@ jobs:
       with:
         pattern: results-*
         path: target/nightly-reports
-    - name: Download Nightly Results Of The Review Branch
+    - name: Download Nightly Results
       if: '!inputs.report && inputs.channel == ''stable'' && inputs.nightly-run != '''''
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
@@ -250,9 +242,6 @@ jobs:
       COMPILER_CACHE_MODE: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && 'READ_WRITE'
         || 'READ_ONLY' }}
       PROFILE: ${{ inputs.profile }}
-      RELEASE_BUILD_RUN_ID: ${{ inputs.build-run }}
-      RELEASE_BUILD_SHA: ${{ inputs.build-sha }}
-      RELEASE_BUILD_VERSION: ${{ inputs.build-version }}
       CI_TRANSPORT: 'true'
       RELEASE_PROFILE: ${{ inputs.profile }}
       RELEASE_TARGET_SHA: ${{ inputs.channel == 'stable' && github.sha || '' }}

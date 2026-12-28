@@ -12,7 +12,6 @@
 # === Imports === #
 
 # Standard Library Imports
-import os
 from pathlib import Path
 
 # Third Party Imports
@@ -63,9 +62,8 @@ def rehearse(
             policy.execute(directory, ["mise", "run", "build", "--", "--profile", profile])
             policy.execute(directory, ["mise", "run", "package", "--", "--profile", profile, "--target", targets[0]])
         revision = context.revision(directory) if stage_only else None
-        # A Hosted Stable Rehearsal Stages Publication's Packages; on the Release Review They Are Unsigned, Since Signing Keys Stay With dev and Tags.
-        signed = hosted and channel == "stable" and os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
-        stage(directory, settings, profile=profile, source_revision=revision, targets=targets, channel=channel, signed=signed)
+        # Rehearsed Packages Are Unsigned; Signing Belongs to the Tag's Own Publication.
+        stage(directory, settings, profile=profile, source_revision=revision, targets=targets, channel=channel)
         if not stage_only:
             # On Stable the Crate Dry Run Refuses Git Pins; Nightly Reports Them as Pending.
             registry.crates.rehearse(directory, skip_published=False, channel=channel)
@@ -83,7 +81,6 @@ def stage(
     profile: str,
     targets: list[str],
     channel: str,
-    signed: bool = False,
     source_revision: str | None = None,
     release_notes: str | None = None,
 ) -> None:
@@ -104,7 +101,6 @@ def stage(
         tag,
         targets,
         profile=profile,
-        signed=signed,
         source_revision=source_revision,
         release_notes=release_notes,
         channel=channel,

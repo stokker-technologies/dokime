@@ -132,16 +132,9 @@ def tag_gate(directory: Path, number: int) -> list[str]:
         existing = registry.provider.remote_tag(settings, name)
         if existing not in (None, sha):
             failures.append(f"Tag: {name} already identifies {existing}; a release tag never moves")
-        packages, builds = _review_evidence(directory)
         evidence = {
-            "GITHUB_ACTIONS": "true",
             "GITHUB_REPOSITORY": settings["repository"],
-            "GITHUB_REF": "refs/tags/" + name,
-            # The Ruleset Protects the Tag Once It Exists; the Emulation Asserts Only the Review Evidence.
-            "GITHUB_REF_PROTECTED": "true",
-            "REVIEW_RELEASE": "true",
-            "REVIEW_PACKAGES": packages,
-            "REVIEW_BUILDS": builds,
+            "REVIEW_ARTIFACTS": _review_artifacts(directory),
         }
         with environment(**evidence):
             try:
@@ -213,16 +206,13 @@ def main(arguments: list[str] | None = None) -> int:
 # === Private Functions === #
 
 
-def _review_evidence(directory: Path) -> tuple[str, str]:
-    """The Package and Build Evidence Release / Review Requires, Read From the Release Workflow."""
+def _review_artifacts(directory: Path) -> str:
+    """The Artifacts Release / Review Requires, Read From the Release Workflow."""
     text = (directory / ".github/workflows" / context.RELEASE_WORKFLOW).read_text(encoding="utf-8")
-    values = []
-    for name in ("REVIEW_PACKAGES", "REVIEW_BUILDS"):
-        match = re.search(rf"^\s*{name}: '(\[.*\])'\s*$", text, re.MULTILINE)
-        if match is None:
-            raise policy.ToolError(f"Tag gate: {context.RELEASE_WORKFLOW} declares no {name} for Release / Review")
-        values.append(match.group(1))
-    return values[0], values[1]
+    match = re.search(r"^\s*REVIEW_ARTIFACTS: '(\[.*\])'\s*$", text, re.MULTILINE)
+    if match is None:
+        raise policy.ToolError(f"Tag gate: {context.RELEASE_WORKFLOW} declares no REVIEW_ARTIFACTS for Release / Review")
+    return match.group(1)
 
 
 def _gh_token() -> str:

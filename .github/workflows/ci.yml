@@ -19,7 +19,7 @@ run-name: ${{ github.event_name == 'pull_request' && github.event.action == 'clo
 permissions:
   contents: read
 env:
-  PROFILE: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+  PROFILE: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
   MISE_LOCKED: '1'
   MISE_EXPERIMENTAL: '1'
   CARGO_INCREMENTAL: '0'
@@ -73,7 +73,7 @@ jobs:
     uses: ./.github/workflows/validate-check.yml
     with:
       channel: ci
-      profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
       matrix: ${{ needs.impact.outputs.check_matrix }}
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.check == 'true'
     needs:
@@ -83,7 +83,7 @@ jobs:
     uses: ./.github/workflows/validate-build-product.yml
     with:
       channel: ci
-      profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_product == 'true'
     needs:
     - impact
@@ -92,7 +92,7 @@ jobs:
     uses: ./.github/workflows/validate-build-tests.yml
     with:
       channel: ci
-      profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_tests == 'true'
     needs:
     - impact
@@ -107,7 +107,7 @@ jobs:
     uses: ./.github/workflows/validate-build-python.yml
     with:
       channel: ci
-      profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_python == 'true'
     needs:
     - impact
@@ -116,7 +116,7 @@ jobs:
     uses: ./.github/workflows/validate-build-docs.yml
     with:
       channel: ci
-      profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_docs == 'true'
     needs:
     - impact
@@ -125,7 +125,7 @@ jobs:
     uses: ./.github/workflows/validate-check-generated.yml
     with:
       channel: ci
-      profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
     needs:
     - impact
     - build_python
@@ -136,7 +136,7 @@ jobs:
     uses: ./.github/workflows/validate-test.yml
     with:
       channel: ci
-      profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
       platform: ${{ matrix.platform }}
       runner: ${{ matrix.runner }}
       work: ${{ matrix.work }}
@@ -159,7 +159,7 @@ jobs:
     uses: ./.github/workflows/validate-package.yml
     with:
       channel: ci
-      profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
       sdks: ${{ needs.impact.outputs.sdks }}
     needs:
     - impact
@@ -197,7 +197,7 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,uv
   rehearsal:
-    # Stages Exactly What Publication Uploads and Dry-Runs Every Registry on the Release Review, So Merging It Is the Release.
+    # Stages Exactly What Publication Uploads and Dry-Runs Every Registry for a Merged Release Review, Before Its Tag.
     name: Release / Rehearsal
     needs:
     - impact
@@ -209,7 +209,6 @@ jobs:
       channel: stable
       profile: release
       build-run: ${{ github.run_id }}
-      build-sha: ${{ github.event.pull_request.head.sha }}
       rehearse: true
     permissions:
       contents: write
@@ -247,14 +246,14 @@ jobs:
       MISE_ENABLE_TOOLS: python,uv
   cancel_closed:
     name: Check / CI / Closed Review
-    if: github.event_name == 'pull_request' && github.event.action == 'closed' && !(github.event.pull_request.merged && startsWith(github.head_ref,
-      'release/v'))
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
     runs-on: ubuntu-26.04
     steps:
     - run: echo "Closed Review Cancels Earlier Validation Through Workflow Concurrency"
 concurrency:
   # A Newer dev Commit Supersedes the Last dev Run, So Pushes Cancel Like Review Updates; the Run That Finishes Saves the Caches.
   # Impact Plans Each dev Push From the Last Validated Commit, So the Newer Run Also Covers What the Cancelled One Left Untested.
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' && !(github.event.action == 'closed' && github.event.pull_request.merged
-    && startsWith(github.head_ref, 'release/v')) }}
+  # A Merged Release Review Runs Alone, So No Later Push Cancels the Validation Its Tag Waits For.
+  group: "ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && !startsWith(github.event.head_commit.message,
+    'chore(release): prepare v') && github.ref) || github.sha }}"
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
