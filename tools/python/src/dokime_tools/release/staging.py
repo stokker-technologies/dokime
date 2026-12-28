@@ -84,6 +84,7 @@ def assets(directory: Path, settings: dict, selected: str, tag: str, profile: st
             continue
         reserved = {
             context.SUMS,
+            context.SIGNATURE,
             context.STATE,
             context.INDEX,
             "CHANGELOG.md",
@@ -274,7 +275,7 @@ def stage(
 def checksums(path: Path, inventory: dict) -> None:
     expected = {}
     for expected_name, expected_item in inventory.items():
-        if expected_name == context.SUMS:
+        if expected_name in (context.SUMS, context.SIGNATURE):
             continue
         expected[expected_name] = expected_item["sha256"]
 

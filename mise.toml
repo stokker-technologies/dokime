@@ -163,6 +163,10 @@ run = "{{vars.tools}} dokime_tools.ci.workflow rehearse"
 description = "Add the Pictures in docs/screenshots to the Open Release Review"
 run = "{{vars.tools}} dokime_tools.release.run screenshots"
 
+[tasks."release:key"]
+description = "Check That the Signing Key Belongs to the Declared Public Key"
+run = "{{vars.tools}} dokime_tools.release.run key"
+
 [tasks."release:tag"]
 description = "Tag a Merged Release Review and Fast-Forward Main"
 run = "{{vars.tools}} dokime_tools.ci.workflow release-tag"
@@ -568,9 +572,19 @@ run = [
   "{{vars.tools}} dokime_tools.test.schedule --finish --profile {{usage.profile}}",
 ]
 
+[tasks."release:publish:stage"]
+hide = true
+description = "Stage the Release's Assets and SHA256SUMS"
+run = "{{vars.tools}} dokime_tools.release.run stage"
+
+[tasks."release:publish:sign"]
+hide = true
+description = "Sign the Staged SHA256SUMS"
+run = "{{vars.tools}} dokime_tools.release.run sign"
+
 [tasks."release:publish:assets"]
 hide = true
-description = "Draft the Release with Its Assets and SHA256SUMS"
+description = "Draft the Release with Its Staged Assets"
 run = "{{vars.tools}} dokime_tools.release.run publish"
 
 [tasks."release:publish:finalize"]

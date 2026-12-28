@@ -302,7 +302,7 @@ def draft(settings: dict, tag: str, sha: str, body: str) -> dict:
 
 
 def upload(settings: dict, release: int, item: dict, data: bytes) -> str:
-    """Upload One Asset to a Draft Unless Present, Then Verify Its Remote Bytes."""
+    """Upload One Asset to a Draft Unless Present, Replacing an Earlier Attempt's, Then Verify Its Remote Bytes."""
     available = []
     for available_value in pages(settings, f"releases/{release}/assets"):
         if available_value["name"] != item["name"]:
@@ -311,9 +311,12 @@ def upload(settings: dict, release: int, item: dict, data: bytes) -> str:
 
     if len(available) > 1:
         raise policy.ToolError("Read Release Provider: duplicate draft asset")
-    if available:
+    if available and available[0].get("digest") == "sha256:" + item["sha256"]:
         endpoint = f"releases/assets/{available[0]['id']}"
     else:
+        # A Retry Stages New Timestamps and a New Signature, So Its Files Replace the Draft's.
+        if available:
+            request(settings, f"releases/assets/{available[0]['id']}", "DELETE")
         name = urllib.parse.quote(item["name"], safe="")
         uploaded = request(settings, f"releases/{release}/assets?name={name}", "POST", data, binary=True, upload=True)
         endpoint = f"releases/assets/{json.loads(uploaded or b'{}')['id']}"
