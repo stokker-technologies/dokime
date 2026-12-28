@@ -389,8 +389,13 @@ def delete_branch(settings: dict, branch: str) -> bool:
     return True
 
 
+def release_token(settings: dict) -> str:
+    """The Release Identity's Token: the Organization's App on GitHub, RELEASE_TOKEN on GitLab."""
+    return os.environ.get("GH_TOKEN" if settings["provider"] == "github" else "RELEASE_TOKEN", "")
+
+
 def create_tag(settings: dict, tag: str, sha: str) -> None:
-    """Create the Lightweight Release Tag Through the Provider with the Release Token."""
+    """Create the Lightweight Release Tag Through the Provider as the Release Identity."""
     if settings["provider"] == "github":
         document(settings, "git/refs", "POST", {"ref": "refs/tags/" + tag, "sha": sha})
     else:
