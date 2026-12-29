@@ -187,6 +187,8 @@ public:
 };
 ```
 
+### When a Read Fails
+
 If a read fails, the stream keeps a gap for that moment, the run gets a note, and sampling goes on. Set the observer to
 **strict** if a missing sample should end the run instead.
 
@@ -485,7 +487,26 @@ std::cout << voltage.min << " to " << voltage.max << ", mean " << voltage.mean <
 const auto last = ctx.records<LoadPoint>().last();
 ```
 
-You can narrow both to what a single step produced. The [language reference](../../reference/index.md) shows how.
+Name a step to look only at what it produced. This is how you judge a hold phase without the ramp before it:
+
+```rust
+let held = ctx.statistics(Rail::voltage()).step("hold").read().await?;
+```
+
+```python
+held = await ctx.statistics(Rail.voltage, step="hold")
+```
+
+```csharp
+var held = await context.StatisticsAsync(Rail.Field(row => row.Voltage), step: "hold");
+```
+
+```cpp
+const auto held = ctx.statistics(Rail::field(&Rail::voltage), "hold");
+```
+
+The name is the step's [identifier](../../explanation/names.md), here from a step function called `hold`. Samples taken between two
+steps belong to neither.
 
 ## Related
 

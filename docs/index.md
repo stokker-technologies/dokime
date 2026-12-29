@@ -3,31 +3,33 @@ title: Dokime
 description: Write a hardware test in code, watch it live and hand over the evidence as one HTML file.
 ---
 
-Dokime runs hardware tests. You write a test in Python, Rust, C# or C++, an operator watches it live, and the finished
-run becomes a report anyone can open.
+Dokime runs hardware tests. You write a test in Python, Rust, C# or C++. An operator watches it live. The finished run becomes a
+report that anyone can open in a browser.
 
 ![A cycle of three thermal soaks running live: two passed, the third crossing its temperature limit](screenshots/hero-light.png)
 
-## Start Here
+Use it when a test drives instruments, runs for longer than you want to watch, and somebody will ask for the evidence later. It
+replaces the script that plots into a window and the spreadsheet that goes with it.
 
-- **New to Dokime?** [Install it](getting-started/installation.md), then run your first plugin in the
-  [Quickstart](getting-started/quickstart.md).
-- **Writing a test?** Follow [Write Your First Test](tutorials/first-test.md), from an empty project to a finished report.
-- **Running tests others wrote?** Go to [Run a Test](guides/app/run-tests.md).
-- **Looking something up?** See the [command line](reference/cli.md), the [Python API](reference/python-authoring.md) or the
-  [plot kinds](reference/plots.md).
+## Where to Start
 
-## What It Does
-
-| | |
+| You want to | Go to |
 | --- | --- |
-| **Measure** | Sample instruments on a schedule, or write whole waveforms at once. [Streams and Records](guides/tests/measurements.md) |
-| **Judge** | Compare each value with its limits and keep both in the evidence. [Criteria](guides/tests/criteria.md) |
-| **Ask** | Pause for an operator's answer or a filled-in form. [Prompts](guides/tests/prompts.md) |
-| **Plot** | Eleven plot kinds, live during the run and unchanged in the report. [Plots](guides/tests/plots.md) |
-| **Prove** | One HTML report, and a ZIP of SQLite, Arrow and your own files. [Reports and Evidence](guides/app/reports-and-evidence.md) |
-| **Automate** | Run the same test from a script or a CI job. [Automate a Test](tutorials/automate.md) |
-| **Share** | Leave the host at the bench and work from any PC. [Remote Access](guides/hosts/remote-access.md) |
+| Try it in a few minutes, without hardware | [Installation](getting-started/installation.md), then [Quickstart](getting-started/quickstart.md) |
+| Learn to write tests | [Write Your First Test](tutorials/first-test.md) |
+| Run tests that someone else wrote | [Run a Test](guides/app/run-tests.md) |
+| Understand the idea first | [How Dokime Works](explanation/how-dokime-works.md) |
 
-Dokime is open source under Apache-2.0. It is pre-1.0, so a release can change APIs and the storage format; see
-[Back Up and Upgrade](guides/hosts/backup-and-upgrade.md).
+## How These Pages Are Organized
+
+- **Tutorials** teach. You follow along and end up with something that works. Begin here if you are new.
+- **Guides** help you do one thing, such as asking the operator a question or running tests in CI. They assume you know the basics.
+- **Reference** lists every command, option and name. Look things up here.
+- **Explanation** tells you why Dokime works as it does. Read it away from the bench.
+
+Code in the guides comes in all four languages. Choose yours once, and every page remembers it.
+
+## Before You Rely on It
+
+Dokime is an alpha, and it's open source under Apache-2.0. A release can still change its interfaces and the way it stores data.
+[Back Up and Upgrade](guides/hosts/backup-and-upgrade.md) shows how to keep your results.

@@ -262,8 +262,8 @@ The app and every SDK open the same file. [Remote access →](docs/guides/hosts/
 ## And
 
 - **Files and logs** followed over FTP or from disk, with patterns that turn log lines into records. [→](docs/guides/tests/files-and-logs.md)
-- **Traceability** of versions and operator, stored with every run. [→](docs/guides/plugins/connect-devices.md)
-- **Sealed evidence**: a finished run is read-only. [→](docs/guides/app/reports-and-evidence.md)
+- **Traceability** of versions and operator, stored with every run. [→](docs/guides/plugins/connect-devices.md#say-which-device-you-tested)
+- **Sealed evidence**: a finished run is read-only. [→](docs/explanation/evidence.md)
 - **Microsoft Fabric** sync, as a bundled plugin. [→](docs/guides/hosts/fabric.md)
 - **Command palette**, editable shortcuts, touch layout, light and dark. [→](docs/reference/shortcuts.md)
 
@@ -302,6 +302,6 @@ mise run prepare
 mise run build
 ```
 
-`mise tasks` lists the rest. [Contributing](CONTRIBUTING.md) · [Architecture](docs/project/architecture.md) · [Security](.github/SECURITY.md) · [Notice](NOTICE)
+`mise tasks` lists the rest. [Contributing](CONTRIBUTING.md) · [Architecture](docs/explanation/architecture.md) · [Security](.github/SECURITY.md) · [Notice](NOTICE)
 
 <sub>From Greek δοκιμή, a test that proves. Built by [Stokker Technologies](https://stokkertechnologies.ch), [Apache-2.0](LICENSE).</sub>
