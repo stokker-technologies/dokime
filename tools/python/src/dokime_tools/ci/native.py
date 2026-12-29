@@ -219,10 +219,12 @@ def windows(workspace: Path) -> None:
         temporary_roots = native_temporary_paths()
         exclusions.extend(str(root) for root in temporary_roots)
         print("Native Scanner Exclusions: " + json.dumps(exclusions), flush=True)
+        # A Fresh Machine May Not Have Loaded Defender's Management Provider Yet, Which Answers 0x80041013.
         script = (
-            "$paths = @("
-            + ",".join("'" + path.replace("'", "''") + "'" for path in exclusions)
-            + "); Add-MpPreference -ExclusionPath $paths -ErrorAction Stop; "
+            "$paths = @(" + ",".join("'" + path.replace("'", "''") + "'" for path in exclusions) + "); for ($attempt = 1; ; $attempt++) { "
+            "try { Add-MpPreference -ExclusionPath $paths -ErrorAction Stop; break } "
+            "catch { if ($attempt -eq 5 -or $_.FullyQualifiedErrorId -notlike 'HRESULT 0x80041013,*') { throw }; "
+            "Start-Sleep -Seconds (5 * $attempt) } }; "
             "$actual = (Get-MpPreference -ErrorAction Stop).ExclusionPath; "
             "foreach ($path in $paths) { if ($actual -notcontains $path) { throw ('Native scanner exclusion was not applied: ' + $path) } }"
         )
