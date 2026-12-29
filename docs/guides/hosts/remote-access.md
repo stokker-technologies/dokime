@@ -1,7 +1,10 @@
-# Remote Access
+# Reach a Bench From Another PC
 
-Leave Dokime at the bench and work from any PC on the network. An **access file** (`.pair`) holds everything a client needs:
-the address, a key and the host's certificate.
+The instruments are in the lab, and you are at your desk. Let the PC in the lab run the tests, and connect to it over the
+network.
+
+For that you create an **access file** on the lab PC. It ends in `.pair` and holds the address, a key and the certificate of the
+host. Whoever has the file can connect.
 
 ## Share From the App
 
@@ -11,8 +14,8 @@ On the bench PC, open **Settings > Sharing**:
 2. Turn on **Remote Listener**. On Windows, **Allow Access** opens the firewall.
 3. Click **Create Access File** and give the file to one person.
 
-On the other PC, open **Settings > Connection > Import Pairing** and choose the file. **Connect Locally** goes back to its own
-host.
+On your PC, open **Settings > Connection > Import Pairing** and choose the file. From now on your app shows the tests and
+results of the lab PC. **Connect Locally** takes you back to your own.
 
 ## Share From a PC Without a Screen
 
@@ -22,7 +25,7 @@ Start a host with the [`dokime` command](../../getting-started/installation.md#c
 dokime server --endpoint 127.0.0.1:7000 --storage ./data
 ```
 
-It accepts connections from that PC only. In a second terminal, open it to the network and create an access file:
+So far it accepts connections from its own PC only. In a second terminal, open it to the network and create an access file:
 
 ```sh
 dokime --endpoint http://127.0.0.1:7000 access listen 192.168.1.20:7443
@@ -30,7 +33,7 @@ dokime --endpoint http://127.0.0.1:7000 access pairing export --label Lab --out 
 ```
 
 :::note
-A new listener address or name makes existing access files useless. Create new ones after a change.
+If you change the address later, existing access files stop working. Create new ones.
 :::
 
 ## Use the Access File
@@ -42,19 +45,16 @@ dokime --remote lab.pair cycle list
 dokime --remote lab.pair execution start <execution>
 ```
 
-In Python:
+In a script, pass the file when you [connect](../automation/scripts.md#connect).
 
-```python
-client = await connect("lab.pair")
-```
+You can also set `DOKIME_REMOTE=lab.pair` in the environment. Then the command and your scripts use it without being told.
 
-Or set `DOKIME_REMOTE=lab.pair` in the environment and leave it out everywhere. The SDKs also read it from a `.env` file.
+## Take Access Away
 
-## Withdraw Access
+**Settings > Sharing > Access Files** lists each file by its label. **Revoke** ends one of them, and **Rotate Certificate** ends all.
 
-**Settings > Sharing > Access Files** lists each file by its label. **Revoke** ends one. **Rotate Certificate** ends all of them.
+## Keep It Safe
 
-## Security
-
-The connection is encrypted, and the client accepts only the certificate in its file. Anyone with the file can run tests and
-read results, so send it like a password, one per person. Open the listener on networks you trust, not on the internet.
+The connection is encrypted, and a client accepts only the certificate in its file. But anyone who has the file can run your
+tests and read your results. Treat it like a password, give each person their own, and open the host only to networks you
+trust, never to the internet.

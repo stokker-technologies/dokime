@@ -1,61 +1,63 @@
 # Run a Test
 
-From picking a test to a finished run, in the desktop app.
+This guide takes you from choosing a test to a finished run in the desktop app. You don't need to know how the test was
+written.
 
-## Pick a Test
+## Choose a Test
 
-**Library** lists the tests your plugins provide, grouped by suite. Search narrows the list. If a suite is unavailable, its
-plugin is not running: open **Settings > Plugins** to see why.
+**Library** lists the tests your plugins offer, grouped by suite. Type in the search field to narrow the list.
 
 ![The Library with its suites and tests](../../screenshots/library-light.png)
 
+If a suite is unavailable, its plugin isn't running. **Settings > Plugins** tells you why.
+
 ## Set the Parameters
 
-Picking a test opens its parameters. Leave a field empty to use its default. Type several values, separated by commas, to
-run the test once for each:
+Choosing a test opens its parameters. A field you leave empty keeps its default. To run the test several times with different
+values, type them into one field, separated by commas:
 
 ![The parameters of a test, with three load currents entered as a list](../../screenshots/configure-light.png)
 
-Lists in several fields are combined. Three currents and two supplies make six cases.
+If you do that in several fields, Dokime combines them. Three currents and two supply voltages make six runs.
 
 ## Add It to a Cycle
 
-Cases go into a **cycle**, the folder for runs that belong together. Choose an open cycle or click **New Cycle**.
+A **cycle** collects runs that belong together, such as everything you test on one prototype. Choose an open cycle or click
+**New Cycle**.
 
-Added cases wait for you to start them, one at a time. **Continue Automatically** starts them as soon as they are added.
+The new runs wait until you start them. If you turn on **Continue Automatically**, they start as soon as you add them.
 
 :::caution
-Cases started together run at the same time. Leave **Continue Automatically** off when they share an instrument, or run
-them in order [from a script](../../tutorials/automate.md).
+Runs that start automatically run at the same time. Leave it off if they share an instrument, and start them one after the
+other. A [script](../automation/scripts.md#run-several-cases-together) can do that for you.
 :::
 
-## Watch It Run
+## Start and Watch It
 
-Open the execution and click **Start**. Steps, criteria and plots fill in as the test runs.
+Open the run and click **Start**. Steps, plots and criteria fill in while the test works.
 
-| Button | |
-| --- | --- |
-| **Pause** | Holds the test's clock. Waits and sampling go on from the same point when you click **Resume** |
-| **Stop** | Ends the current step and skips the rest. The test still cleans up, and what was measured is kept |
+- **Pause** stops the test's clock. When you click **Resume**, waiting and sampling go on from the same point.
+- **Stop** ends the current step and skips the rest. The test still cleans up, for example by switching off the output, and you
+  keep everything it measured.
 
-A question from the test appears on the page and as a notification. See the [prompt guide](../tests/prompts.md) for what
-test authors can ask.
+If the test asks you something, the question appears on the page and as a notification.
 
 ![A paused run asking the operator to inspect a charger](../../screenshots/prompt-light.png)
 
-## Add a Note
+## Write Down What You See
 
-**Operator Notes** keep what the instruments can't see, such as "Cable 2 replaced". Write them while the run is open: a
-finished execution is read-only.
+Use **Operator Notes** for what no instrument measures, such as "Cable 2 replaced". Write them while the test runs, because a
+finished run can't be changed any more. That is on purpose: whoever reads the result later can rely on it.
 
 ## Run It Again
 
-**Re-Run** starts the same case with the same parameters as a new execution. The earlier one stays as it is.
+**Re-Run** starts the same test with the same parameters. The earlier run stays as it is.
 
-![One finished execution with its parameters, steps, criteria and notes](../../screenshots/execution-light.png)
+![One finished run with its parameters, steps, criteria and notes](../../screenshots/execution-light.png)
 
 ## Next
 
 - [Compare Runs](compare-runs.md)
-- [Reports and Evidence](reports-and-evidence.md)
+- [Share Results](reports-and-evidence.md)
+- [How Results Are Decided](../../explanation/results.md): what Passed, Failed, Completed and Interrupted mean
 - [Keyboard Shortcuts](../../reference/shortcuts.md)

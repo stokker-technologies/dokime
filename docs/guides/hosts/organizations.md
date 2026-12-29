@@ -1,6 +1,7 @@
 # Deploy in an Organization
 
-Install Dokime on many PCs, with your own plugins inside and the settings you decide.
+This guide is for administrators who install Dokime on many PCs. You can fix settings for everyone and build an installer that
+already contains your plugins.
 
 ## Set Policies
 

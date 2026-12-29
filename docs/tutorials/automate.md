@@ -1,19 +1,64 @@
 # Automate a Test
 
-You will run the thermal soak of [Write Your First Test](first-test.md) from a script, then turn it into an automated test
-for CI. Work in the same `thermal` project.
+You wrote a test in [Write Your First Test](first-test.md) and clicked **Start** in the app. Now you run the same test from a
+script, then let a build server run it on every change. You need the `thermal` project from that tutorial. Plan about 20
+minutes.
 
-## Run It From a Script
+## Start a Host
 
-A script is a client like the desktop app. It registers the plugin with a host, creates the cases and runs them.
+The app contains a **host**, the program that runs tests and stores their results. A script needs one too, so start one in a
+terminal of its own and leave it running:
+
+```sh
+dokime server --endpoint 127.0.0.1:7000 --storage ./data
+```
+
+## Run the Test From a Script
+
+Save this next to `pyproject.toml`:
 
 ```python title="run.py"
 import asyncio
 
-from dokime_sdk import PromptAnswer, connect
+from dokime_sdk import connect
 
 from thermal.plugin import ExamplePlugin
-from thermal.soak import ThermalSoak
+from thermal.soak import SoakParameters, ThermalSoak
+
+
+async def main():
+    client = await connect("http://127.0.0.1:7000")
+    await client.plugins.register(ExamplePlugin())
+
+    run = await client.run(
+        ThermalSoak,
+        SoakParameters(target=60.0),
+        answers={"Is the enclosure intact?": "Yes"},
+    )
+    print(run.outcome.status.name)
+
+    await client.close()
+
+
+asyncio.run(main())
+```
+
+The script does what you did by hand. It offers your plugin to the host, runs one case and answers the question. Run it in a
+second terminal:
+
+```sh
+uv run python run.py
+```
+
+After about 20 seconds it prints `PASSED`.
+
+## Run All Cases and Save the Report
+
+A single result is useful in a script. For a colleague you want all three temperatures in one cycle, with a report. Replace
+`main`:
+
+```python title="run.py"
+from dokime_sdk import PromptAnswer
 
 
 async def inspect(question):
@@ -38,45 +83,21 @@ async def main():
     report, evidence = await cycle.save("results")
     print("Saved", report, "and", evidence)
     await client.close()
-
-
-asyncio.run(main())
 ```
 
-Start a host in one terminal:
+`client.cases.create` without parameters makes the three cases you declared with `sweep`. The loop runs them one after the
+other, which the chamber needs. A function answers the questions this time, so you could also ask somebody.
 
-```sh
-dokime server --endpoint 127.0.0.1:7000 --storage ./data
-```
-
-Run the script in another:
-
-```sh
-uv run python run.py
-```
-
-It prints each phase as it happens, then saves `results/report.html` and `results/evidence.zip`. The third case fails, as
-it should.
+Run it again. After a minute you have `results/report.html` and `results/evidence.zip`. The third case fails, as it should.
 
 :::tip
-The desktop app can watch while the script runs. Connect it to the same host under **Settings > Connection**.
+You can watch a script at work. In the app, open **Settings > Connection** and connect to `http://127.0.0.1:7000`.
 :::
 
-## Choose the Cases
+## Check the Test Itself
 
-`client.cases.create(ThermalSoak)` uses the sweep you declared. Pass parameters to choose for yourself; each value is one
-case:
-
-```python
-from thermal.soak import SoakParameters
-
-cases = await client.cases.create(ThermalSoak, [SoakParameters(target=70.0), SoakParameters(target=90.0)])
-```
-
-## Make It a CI Test
-
-`dokime_sdk.testing.host` starts an empty host for the length of a test and deletes it afterwards. `client.run` does
-everything the script did for one case and returns the saved result.
+What if somebody changes the limit by accident? A normal Python test can catch that. It starts an empty host for a moment, so
+you don't need the one in the other terminal:
 
 ```python title="tests/test_soak.py"
 import unittest
@@ -90,8 +111,8 @@ from thermal.soak import SoakParameters, ThermalSoak
 ANSWERS = {"Is the enclosure intact?": "Yes"}
 
 
-class Soak(unittest.IsolatedAsyncioTestCase):
-    async def test_limit_decides_the_result(self) -> None:
+class SoakTests(unittest.IsolatedAsyncioTestCase):
+    async def test_the_limit_decides(self) -> None:
         async with host() as client:
             await client.plugins.register(ExamplePlugin())
             cool = await client.run(ThermalSoak, SoakParameters(target=60.0), answers=ANSWERS)
@@ -104,7 +125,11 @@ class Soak(unittest.IsolatedAsyncioTestCase):
 uv run python -m unittest
 ```
 
-The test needs the `dokime` command on `PATH`. The project's `mise.toml` already lists it, so in CI this is enough:
+The second case has to fail for this test to pass. That proves your limit really catches a hot part.
+
+## Let CI Run It
+
+If your project is on GitHub, this file runs the tests on every push:
 
 ```yaml title=".github/workflows/test.yml"
 on: [push]
@@ -119,8 +144,10 @@ jobs:
       - run: uv run python -m unittest
 ```
 
+`mise.toml` in your project already names the `dokime` command, so the second step installs it.
+
 ## Next
 
 - [Analyze the Evidence](analyze-evidence.md) you just saved.
-- [Remote Access](../guides/hosts/remote-access.md): run the script against the bench from your desk.
-- [Python Client](../reference/python-client.md) lists every call.
+- [Run Tests From a Script](../guides/automation/scripts.md): the same in Rust, C# and C++, and more ways to do it.
+- [Reach a Bench From Another PC](../guides/hosts/remote-access.md): run the script against a bench from your desk.

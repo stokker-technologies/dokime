@@ -1,7 +1,7 @@
 # Back Up and Upgrade
 
-Dokime is pre-1.0: a release can change the storage format, and then it does not open older data. Export what you need
-before you upgrade.
+Dokime is young, and a new version can change how it stores data. It then doesn't open the data of the old version. Save what you
+want to keep before you upgrade.
 
 ## Before an Upgrade
 

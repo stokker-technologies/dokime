@@ -21,17 +21,21 @@ The message ends with the last lines the plugin printed. Two common ones:
 ## Sampling Has Gaps
 
 Something blocks the plugin. A blocking driver call in one handler holds up all the others, so
-[run it in a thread](plugins/connect-devices.md#use-a-blocking-driver). When a single read fails, the run gets a note with the
+[run it in a thread](plugins/connect-devices.md#keep-slow-calls-from-blocking). When a single read fails, the run gets a note with the
 reason.
 
 ## Several Cases Disturb Each Other
 
 Cases started together run at the same time. If they share an instrument, turn off **Continue Automatically** on the cycle and
-start them one by one, or [run them from a script](../tutorials/automate.md).
+start them one by one, or [run them from a script](automation/scripts.md#run-several-cases-together).
 
-## The Result Stays Pending
+## A Finished Test Isn't Passed
 
-The test has no criteria. Add [one](tests/criteria.md).
+- **Completed**: the test has no [criteria](tests/criteria.md), so there is nothing to pass.
+- **Interrupted**: something outside the criteria went wrong, such as a lost instrument or a cleanup that failed. Open the run to
+  read the reason.
+
+[How Results Are Decided](../explanation/results.md) explains every status.
 
 ## A Client Cannot Connect
 
