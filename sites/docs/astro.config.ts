@@ -7,6 +7,7 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import { remarkDiagrams } from "./src/diagrams";
 import { remarkGuides } from "./src/guides";
+import { remarkTabs, tabsScript } from "./src/tabs";
 
 // The Docs Task Selects the Path, Entry and Source Revision; Direct Runs Preview the Development Entry.
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -18,11 +19,16 @@ export default defineConfig({
   // The Sitemap and Canonical Links Need the Public Address.
   site: "https://stokkertechnologies.ch",
   base,
-  // Product Pages Link Here.
-  redirects: { "/getting-started": `${base}getting-started/installation/` },
+  // Product Pages Link to the First; the Others Are Pages That Moved.
+  redirects: {
+    "/getting-started": `${base}getting-started/installation/`,
+    "/getting-started/how-dokime-works": `${base}explanation/how-dokime-works/`,
+    "/project/architecture": `${base}explanation/architecture/`,
+    "/project/contributing": `${base}guides/contributing/`,
+  },
   outDir: `../../target/docs/${entry}`,
   markdown: {
-    processor: unified({ remarkPlugins: [remarkGuides({ root, base, source }), remarkDiagrams()] }),
+    processor: unified({ remarkPlugins: [remarkGuides({ root, base, source }), remarkDiagrams(), remarkTabs()] }),
   },
   integrations: [
     starlight({
@@ -32,7 +38,9 @@ export default defineConfig({
         dark: "../../assets/organization/logos/transparent-on-dark.svg",
         replacesTitle: false,
       },
-      customCss: ["./src/theme.css", "./src/dokime.css"],
+      customCss: ["./src/theme.css", "./src/dokime.css", "./src/tabs.css"],
+      // Dokime's Prose and Tutorials Use Python, So a First Visit Starts There.
+      head: [{ tag: "script", content: tabsScript("python") }],
       // Code Takes Its Colours From the Theme File.
       expressiveCode: {
         customizeTheme(theme) {
@@ -66,24 +74,26 @@ export default defineConfig({
         },
       },
       social: [{ icon: "github", label: "Source", href: "https://github.com/stokker-technologies/dokime" }],
-      // Every Product Site Uses These Top Groups in This Order: Overview, Getting Started, Tutorials, Guides, Reference, Roadmap, Changelog.
-      // A Group Without Content Is Left Out.
+      // Dokime and Harmos Share These Top Groups, Their Order and the Names of the Guides' Groups.
+      // Tutorials Teach, Guides Solve One Task, Reference Lists Facts and Explanation Answers Why.
       sidebar: [
         { label: "Overview", items: ["index"] },
+        { label: "Getting Started", items: ["getting-started/installation", "getting-started/quickstart"] },
         {
-          label: "Getting Started",
-          items: ["getting-started/installation", "getting-started/quickstart", "getting-started/how-dokime-works"],
+          label: "Tutorials",
+          items: ["tutorials/first-test", "tutorials/instrument", "tutorials/automate", "tutorials/analyze-evidence"],
         },
-        { label: "Tutorials", items: ["tutorials/first-test", "tutorials/automate", "tutorials/analyze-evidence"] },
         {
           label: "Guides",
           items: [
             {
-              label: "Use the App",
+              label: "Run Tests",
+              collapsed: true,
               items: ["guides/app/run-tests", "guides/app/compare-runs", "guides/app/reports-and-evidence", "guides/app/assistants"],
             },
             {
               label: "Write Tests",
+              collapsed: true,
               items: [
                 "guides/tests/parameters",
                 "guides/tests/measurements",
@@ -92,18 +102,37 @@ export default defineConfig({
                 "guides/tests/plots",
                 "guides/tests/documents",
                 "guides/tests/files-and-logs",
+                "guides/tests/testing",
               ],
             },
             {
               label: "Build Plugins",
-              items: ["guides/plugins/project", "guides/plugins/operations", "guides/plugins/connect-devices", "guides/plugins/package"],
+              collapsed: true,
+              items: [
+                "guides/plugins/project",
+                "guides/plugins/connect-devices",
+                "guides/plugins/settings-and-secrets",
+                "guides/plugins/operations",
+                "guides/plugins/package",
+              ],
+            },
+            {
+              label: "Automate",
+              collapsed: true,
+              items: ["guides/automation/scripts", "guides/automation/terminal", "guides/automation/ci"],
             },
             {
               label: "Run a Host",
+              collapsed: true,
               items: ["guides/hosts/remote-access", "guides/hosts/fabric", "guides/hosts/organizations", "guides/hosts/backup-and-upgrade"],
             },
-            { label: "SDKs", items: ["guides/sdks/python", "guides/sdks/rust", "guides/sdks/csharp", "guides/sdks/cpp"] },
+            {
+              label: "SDKs",
+              collapsed: true,
+              items: ["guides/sdks/rust", "guides/sdks/python", "guides/sdks/csharp", "guides/sdks/cpp"],
+            },
             "guides/troubleshooting",
+            "guides/contributing",
           ],
         },
         {
@@ -111,17 +140,38 @@ export default defineConfig({
           collapsed: true,
           items: [
             "reference/cli",
-            "reference/python-authoring",
-            "reference/python-client",
+            "reference/test-behavior",
             "reference/plots",
+            {
+              label: "SDKs",
+              items: [
+                "reference/rust",
+                { label: "Rust on docs.rs", link: "https://docs.rs/dokime", attrs: { target: "_blank" } },
+                "reference/python-authoring",
+                "reference/python-client",
+                "reference/csharp",
+                "reference/cpp",
+              ],
+            },
             "reference/manifest",
             "reference/configuration",
             "reference/evidence-archive",
             "reference/assistant-tools",
             "reference/shortcuts",
             "reference/glossary",
-            { label: "Rust API", link: "https://docs.rs/dokime", attrs: { target: "_blank" } },
-            { label: "Project", items: ["project/architecture", "project/contributing", { label: "Benchmarks", link: "/benchmarks/" }] },
+            { label: "Benchmarks", link: "/benchmarks/" },
+          ],
+        },
+        {
+          label: "Explanation",
+          collapsed: true,
+          items: [
+            "explanation/how-dokime-works",
+            "explanation/life-of-a-test",
+            "explanation/results",
+            "explanation/evidence",
+            "explanation/names",
+            "explanation/architecture",
           ],
         },
         { label: "Roadmap", items: ["roadmap"] },

@@ -22,6 +22,7 @@
 | **Prompt** | A question to the operator |
 | **Record** | A row for something that happened |
 | **Resource** | A connection a plugin opens once and shares |
+| **Run** | Another word for an execution |
 | **Seal** | To close a run or cycle, so nothing in it can change |
 | **Step** | One action of a test |
 | **Stream** | Values sampled over time |

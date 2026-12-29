@@ -1,11 +1,11 @@
 # Architecture
 
-How Dokime is put together, for people who change it. To use it, [How Dokime Works](../getting-started/how-dokime-works.md) is
-enough.
+This page is for people who change Dokime itself. It shows how the parts fit together and which rules hold between them. To use
+Dokime, [How Dokime Works](how-dokime-works.md) is enough.
 
 ## Processes
 
-```d2 title="Everything goes through the Host"
+```d2 title="Everything goes through the host"
 direction: right
 clients: Clients {
   desktop: Desktop App
@@ -29,17 +29,17 @@ clients -> host
 host -> plugins
 ```
 
-- The **host** is the only process that schedules runs and writes evidence.
-- **Plugins** are separate processes. The host starts installed ones and accepts others over the network.
-- **Clients** have no private way in. The app, the command, assistants and scripts call the same operations. The app starts a
-  host inside its own process when it is not connected to another one.
+- The **host** is the only process that runs tests and writes evidence.
+- **Plugins** are processes of their own. The host starts the installed ones and accepts others over the network.
+- **Clients** all use the same operations. The app has no private way in, so a script can do whatever the app can. If the app isn't
+  connected to another host, it starts one inside its own process.
 
 [Harmos](https://github.com/stokker-technologies/harmos), our library for services and plugins, provides the gRPC transport, plugin
 supervision, clocks and storage writer.
 
 ## Rules
 
-These hold everywhere. A change that breaks one needs a good reason and an update here.
+These rules hold everywhere. If your change breaks one, explain why in the pull request and update this page.
 
 | Rule | Why |
 | --- | --- |
@@ -52,20 +52,17 @@ These hold everywhere. A change that breaks one needs a good reason and an updat
 | Interfaces know streams, records and parameters, never particular names | Dokime fits benches it has never seen |
 | Protocol, storage and API may break before 1.0 | Carrying old forms costs more than it saves now |
 
-## Life of an Execution
+## Who Decides What
 
-1. A client creates cases. The plugin turns parameters into steps and criteria, without touching hardware.
-2. The host starts the execution, calls the test's `initialize` and begins sampling.
-3. Steps run in order. One that fails skips the rest.
-4. Criteria are judged on the stored evidence.
-5. `cleanup` runs, whatever happened before.
-6. The host writes the remaining samples, builds the report and seals the execution.
+The host drives the [life of a test](life-of-a-test.md) from start to seal. A plugin only answers calls: build this case, run this
+step, judge this criterion. It never decides what comes next. That's why a plugin that hangs or crashes can't leave a run half
+finished.
 
 ## Storage
 
-Records, steps and notes are rows in SQLite. Samples are Arrow files, one series per stream, because they are large and read by
-column. Writes are gathered and reach the disk about twice a second. An [export](../reference/evidence-archive.md) is a separate
-format that other programs can read.
+Records, steps and notes are rows in SQLite. Samples are Arrow files, one series per stream, because there are many of them and
+plots read them by column. The host gathers writes and sends them to the disk about twice a second, so a busy stream doesn't wear
+out the drive. An [export](../reference/evidence-archive.md) is a separate format that other programs can read.
 
 The storage format has a version. A host refuses a folder of another version, and offers to back it up and start empty.
 

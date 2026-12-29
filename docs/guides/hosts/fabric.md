@@ -1,7 +1,7 @@
-# Microsoft Fabric
+# Share Runs Through Microsoft Fabric
 
-Share finished runs between test stations through a Lakehouse, and build Power BI reports on them. The **Microsoft Fabric**
-plugin comes with the app.
+If your company uses Microsoft Fabric, several test stations can share their finished runs through a Lakehouse, and you can
+build Power BI reports on them. The plugin for it comes with the app.
 
 ## What You Need
 
@@ -12,7 +12,7 @@ plugin comes with the app.
 
 Open **Settings > Plugins > Microsoft Fabric**:
 
-| Setting | |
+| Setting | Value |
 | --- | --- |
 | **Shared Store** | The Lakehouse folder all stations use: `https://onelake.dfs.fabric.microsoft.com/<workspace>/<lakehouse>.Lakehouse/Files/dokime` |
 | **Tenant**, **App ID** | From the app registration |
@@ -32,7 +32,7 @@ finished run. Tests still run and store their data locally, so a lost connection
 
 ## Power BI
 
-| Setting | |
+| Setting | Value |
 | --- | --- |
 | **Power BI Tables** | Landing zone of a mirrored database: `https://onelake.dfs.fabric.microsoft.com/<workspace>/<database>.MountedRelationalDatabase/Files/LandingZone` |
 | **Power BI Model** | Name of the semantic model Dokime creates over the tables |

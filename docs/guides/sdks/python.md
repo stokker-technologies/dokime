@@ -1,10 +1,10 @@
 ---
 title: Python
-description: Write tests and drive hosts from Python.
+description: Set up the Dokime SDK for Python, and what is particular to it.
 ---
 
 The [`dokime-sdk`](https://pypi.org/project/dokime-sdk/) package writes test plugins and drives a running host. It needs
-Python 3.13. The guides on this site use Python throughout, so this page covers what is particular to it.
+Python 3.13.
 
 ## Start a Project
 
@@ -15,106 +15,101 @@ mise trust
 dokime plugin dev .
 ```
 
-Or add it to an existing project:
+This creates a working project and opens it in the app. To use the package in a project you already have:
 
 ```sh
 uv add "dokime-sdk[polars]"
 ```
 
-The `polars` extra reads samples as data frames. Leave it out in a plugin that does not need them.
+The `polars` extra reads samples as data frames. Leave it out in a plugin that doesn't need them.
 
-## Modules
+## A Complete Test
 
-| Import from | |
-| --- | --- |
-| `dokime_sdk` | `Plugin`, `Suite`, `connect`, `Evidence`, results and prompt answers |
-| `dokime_sdk.templates` | What a test is made of: streams, steps, criteria, plots, documents |
-| `dokime_sdk.operations` | Operations, settings, secrets, resources and errors |
-| `dokime_sdk.testing` | `host`, an empty host for a test |
+Hold a load, sample the output and check that it stays in regulation, at three currents:
 
-[Python Authoring](../../reference/python-authoring.md) and [Python Client](../../reference/python-client.md) list the names in
-each.
+```python title="suites/power.py"
+from dokime_sdk import Suite
+from dokime_sdk.templates import (
+    Check,
+    Document,
+    Field,
+    Observer,
+    Parameter,
+    Parameters,
+    Section,
+    Stream,
+    TestTemplate,
+    TimeSeries,
+    criterion,
+    step,
+)
 
-## Async
 
-Handlers are `async`. While one waits, the others run, so a blocking call stops sampling and every other step of the
-plugin. Run it in a thread:
+class Rail(Stream):
+    voltage: Field[float] = Field("Output Voltage", unit="V")
+
+
+class RailObserver(Observer):
+    streams = (Rail,)
+    interval = 0.05
+
+    async def sample(self, ctx):
+        return Rail(voltage=12.0)
+
+
+class LoadParameters(Parameters):
+    load: Parameter[float] = Parameter("Load", unit="A", sweep=[10.0, 20.0, 40.0])
+
+
+output = Section("Output", cards=[TimeSeries("Rail", y=[Rail.voltage])])
+
+
+class LoadTest(TestTemplate):
+    parameters: LoadParameters
+    observers = (RailObserver,)
+    execution_document = Document("Load Test", sections=[output])
+
+    @step("Hold")
+    async def hold(self, ctx):
+        await ctx.note(f"Holding {self.parameters.load} A")
+        await ctx.sleep(5)
+
+    @criterion("Output in Regulation")
+    async def regulated(self, ctx):
+        voltage = await ctx.statistics(Rail.voltage)
+        return Check("Lowest Voltage", voltage.min, min=11.88, unit="V")
+
+
+class PowerSuite(Suite):
+    templates = (LoadTest,)
+```
+
+List the suite in the plugin with `suites = (PowerSuite,)`.
+
+## Good to Know
+
+**Handlers are `async`.** While one waits, the others run. A driver call that blocks stops them all, sampling included. Run it in a
+thread:
 
 ```python
 reading = await asyncio.to_thread(instrument.read)
 ```
 
-Wait with `ctx.sleep`, not `asyncio.sleep`. It follows the test's clock, so Pause and Stop work.
+**Wait with `ctx.sleep`.** It follows the test's clock, so Pause and Stop work. `asyncio.sleep` doesn't know about either.
 
-## Logging
+**Log as usual.** Lines from the standard `logging` module are stored with the run while a handler runs.
 
-Use the standard library. While a handler runs, its log lines are stored with the execution:
+**Types help your editor.** The package is fully typed, so a misspelled field is an error before you run anything. To get completion in
+handlers, annotate `ctx` with `Context` from `dokime_sdk.templates` in steps and criteria, and from `dokime_sdk.operations` in
+observers and operations.
 
-```python
-import logging
+**The version comes from the package.** A plugin that isn't an installed package, such as a single file, states `version = "1.0.0"` on
+its class.
 
-log = logging.getLogger(__name__)
+## Read On
 
-
-class Soak(TestTemplate):
-    @step("Soak")
-    async def soak(self, ctx):
-        log.info("Heater on")
-```
-
-## Types
-
-The package is fully typed. `Rail.voltage` is a field expression and `row.voltage` a `float`, so a misspelled field is an
-error in your editor. Annotate contexts to get completion in handlers:
-
-```python
-from dokime_sdk import operations
-from dokime_sdk.templates import Context
-
-
-class RailObserver(Observer):
-    streams = (Rail,)
-
-    async def sample(self, ctx: operations.Context) -> Rail:
-        return Rail(voltage=12.0, current=1.0)
-
-
-class Hold(TestTemplate):
-    observers = (RailObserver,)
-
-    @step("Hold")
-    async def hold(self, ctx: Context) -> None:
-        await ctx.sleep(5)
-```
-
-Steps and criteria get the context of `dokime_sdk.templates`, observers and operations the one of `dokime_sdk.operations`.
-
-## Test Your Tests
-
-`host()` starts an empty Dokime for one test and deletes it afterwards. `client.run` runs one case and returns its saved
-result:
-
-```python
-from dokime_sdk import ResultStatus
-from dokime_sdk.testing import host
-
-
-async def test_hold():
-    async with host() as client:
-        await client.plugins.register(ExamplePlugin())
-        run = await client.run(Hold)
-    assert run.outcome.status is ResultStatus.PASSED
-```
-
-It needs the `dokime` command on `PATH`. `client.run_all` runs every case of a sweep and returns a list.
-
-## Version
-
-A plugin takes its version from the installed package. A plugin without one, such as a single file, states
-`version = "1.0.0"` on its class.
-
-## Examples
-
-- [Starter](../../../sdk/python/examples/starter): the project `dokime plugin new` creates.
-- [Thermal](../../../sdk/python/examples/thermal): parameters, records, observers and window sampling.
-- [Rehearse](../../../sdk/python/examples/remote/rehearse.py): run one test on a remote host and save its report.
+- [Write Tests](../tests/parameters.md): one guide per task. Choose your language once, and every example follows.
+- [Set Up a Plugin Project](../plugins/project.md): what the files are for.
+- Reference: [Python Authoring](../../reference/python-authoring.md) and [Python Client](../../reference/python-client.md).
+- Examples: the [starter](../../../sdk/python/examples/starter), a [thermal test](../../../sdk/python/examples/thermal) and a
+  [script that runs it on a remote host](../../../sdk/python/examples/remote/rehearse.py).
