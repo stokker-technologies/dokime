@@ -7,6 +7,7 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import { remarkDiagrams } from "./src/diagrams";
 import { remarkGuides } from "./src/guides";
+import { remarkTabs, tabsScript } from "./src/tabs";
 
 // The Docs Task Selects the Path, Entry and Source Revision; Direct Runs Preview the Development Entry.
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -22,7 +23,7 @@ export default defineConfig({
   redirects: { "/getting-started": `${base}getting-started/installation/` },
   outDir: `../../target/docs/${entry}`,
   markdown: {
-    processor: unified({ remarkPlugins: [remarkGuides({ root, base, source }), remarkDiagrams()] }),
+    processor: unified({ remarkPlugins: [remarkGuides({ root, base, source }), remarkDiagrams(), remarkTabs()] }),
   },
   integrations: [
     starlight({
@@ -32,7 +33,9 @@ export default defineConfig({
         dark: "../../assets/organization/logos/transparent-on-dark.svg",
         replacesTitle: false,
       },
-      customCss: ["./src/theme.css", "./src/dokime.css"],
+      customCss: ["./src/theme.css", "./src/dokime.css", "./src/tabs.css"],
+      // Dokime's Prose and Tutorials Use Python, So a First Visit Starts There.
+      head: [{ tag: "script", content: tabsScript("python") }],
       // Code Takes Its Colours From the Theme File.
       expressiveCode: {
         customizeTheme(theme) {
