@@ -13,7 +13,6 @@
 
 # Standard Library Imports
 import contextlib
-import ctypes
 import email.message
 import hashlib
 import io
@@ -26,8 +25,6 @@ import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, Protocol
 from unittest.mock import Mock, patch
 
 # Third Party Imports
@@ -42,16 +39,11 @@ from dokime_tools.ci import bootstrap
 
 SETUP = runpy.run_path(str(Path(__file__).resolve().parents[4] / "tools/python/src/dokime_tools/ci/native.py"))
 # Setup Functions Resolve Names In The Script Namespace, Which `run_path` Returns Only A Copy Of.
-SETUP_GLOBALS = SETUP["verify_temporary_exclusions"].__globals__
-SCANNING = {"AMRunningMode": "Normal", "RealTimeProtectionEnabled": True, "OnAccessProtectionEnabled": True}
+SETUP_GLOBALS = SETUP["windows"].__globals__
 
 # === Types === #
 
 # === Classes === #
-
-
-class NativeTextBuffer(Protocol):
-    value: str
 
 
 class PackageFetchTests(unittest.TestCase):
@@ -158,121 +150,12 @@ class NativeSetupTests(unittest.TestCase):
         )
         self.assertEqual(exported, expected)
 
-    def test_native_setup_preserves_native_and_python_temp_paths(self) -> None:
-        directory_directory = tempfile.TemporaryDirectory()
-        directory = directory_directory.name
-        try:
-            root = Path(directory).resolve()
-            native = root / "native"
-            native.mkdir()
-            (root / "other").mkdir()
-            alias = root / "other/../native"
-            python = root / "python"
-            python.mkdir()
-
-            def lookup(_: int, buffer: NativeTextBuffer) -> int:
-                buffer.value = str(alias)
-                return len(buffer.value)
-
-            api = SimpleNamespace(kernel32=SimpleNamespace(GetTempPath2W=lookup))
-            with (
-                patch.object(sys, "platform", "win32"),
-                patch.object(ctypes, "windll", api, create=True),
-                patch.object(tempfile, "gettempdir", return_value=str(python)),
-            ):
-                paths = SETUP["native_temporary_paths"]()
-            self.assertEqual(paths, [alias, native, python])
-        finally:
-            directory_directory.cleanup()
-
-    def test_native_setup_refuses_unavailable_native_temp_path(self) -> None:
-        api = SimpleNamespace(kernel32=SimpleNamespace(GetTempPath2W=lambda *_: 0))
-        with patch.object(sys, "platform", "win32"), patch.object(ctypes, "windll", api, create=True), self.assertRaises(OSError):
-            SETUP["native_temporary_paths"]()
-
     def test_windows_apis_refuse_other_platforms(self) -> None:
         with patch.object(sys, "platform", "linux"):
             with self.assertRaises(OSError):
                 SETUP["visual_studio"]()
             with self.assertRaises(OSError):
                 SETUP["windows"](Path.cwd())
-            with self.assertRaises(OSError):
-                SETUP["native_temporary_paths"]()
-
-    def test_native_setup_checks_concrete_files_and_folders(self) -> None:
-        directory_directory = tempfile.TemporaryDirectory()
-        directory = directory_directory.name
-        try:
-            root = Path(directory)
-            checked = []
-
-            def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
-                target = Path(command[-1])
-                self.assertTrue(target.exists())
-                self.assertEqual(command[1:3], ["-CheckExclusion", "-Path"])
-                checked.append((target, target.is_dir()))
-                return subprocess.CompletedProcess(command, 0)
-
-            with (
-                patch.dict(os.environ, {"ProgramFiles": str(root)}),
-                patch.dict(SETUP_GLOBALS, {"scanner_status": lambda: SCANNING}),
-                patch.object(subprocess, "run", side_effect=run),
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
-                SETUP["verify_temporary_exclusions"]([root])
-            for prefix in ("dokime-exclusion-", ".tmp", "project-tmp-"):
-                selected = []
-                for selected_path, selected_folder in checked:
-                    if not (selected_path.relative_to(root).parts[0].startswith(prefix)):
-                        continue
-                    selected.append((selected_path, selected_folder))
-
-                self.assertTrue(any(folder for _, folder in selected))
-                self.assertTrue(any(not folder and path.parent == root for path, folder in selected))
-                self.assertTrue(any(not folder and path.parent != root for path, folder in selected))
-            self.assertTrue(all(not path.exists() for path, _ in checked))
-        finally:
-            directory_directory.cleanup()
-
-    def test_native_setup_rejects_failed_exclusion_matching(self) -> None:
-        directory_directory = tempfile.TemporaryDirectory()
-        directory = directory_directory.name
-        try:
-            commands = []
-
-            def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
-                commands.append(command)
-                return subprocess.CompletedProcess(command, 1 if "-CheckExclusion" in command else 0)
-
-            with (
-                patch.dict(os.environ, {"ProgramFiles": directory}),
-                patch.dict(SETUP_GLOBALS, {"scanner_status": lambda: SCANNING}),
-                patch.object(subprocess, "run", side_effect=run),
-                contextlib.redirect_stdout(io.StringIO()),
-                self.assertRaises(RuntimeError),
-            ):
-                SETUP["verify_temporary_exclusions"]([Path(directory)])
-            self.assertTrue(any("(Get-MpPreference).ExclusionPath" in command for command in commands))
-            self.assertEqual(list(Path(directory).iterdir()), [])
-        finally:
-            directory_directory.cleanup()
-
-    def test_native_setup_skips_probes_without_on_access_scanning(self) -> None:
-        for status in ({"RealTimeProtectionEnabled": False}, {"RealTimeProtectionEnabled": True, "OnAccessProtectionEnabled": False}):
-            directory_directory = tempfile.TemporaryDirectory()
-            directory = directory_directory.name
-            try:
-                with self.subTest(status=status):
-                    with (
-                        patch.dict(os.environ, {"ProgramFiles": directory}),
-                        patch.dict(SETUP_GLOBALS, {"scanner_status": lambda status=status: status}),
-                        patch.object(subprocess, "run", side_effect=AssertionError("no probe runs")),
-                        contextlib.redirect_stdout(io.StringIO()),
-                    ):
-                        SETUP["verify_temporary_exclusions"]([Path(directory)])
-                    self.assertEqual(list(Path(directory).iterdir()), [])
-            finally:
-                directory_directory.cleanup()
 
 
 class SetupDownloadTests(unittest.TestCase):

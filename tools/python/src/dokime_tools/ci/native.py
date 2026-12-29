@@ -5,7 +5,6 @@
 # Standard Library Imports
 import argparse
 import contextlib
-import ctypes
 import hashlib
 import http.client
 import json
@@ -207,33 +206,6 @@ def windows(workspace: Path) -> None:
         export({"PATH": os.pathsep.join([str(binary), os.environ["PATH"]])})
         subprocess.run(["mise", "--version"], check=True, stdout=sys.stderr, creationflags=spawn_flags())
 
-    if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and ctypes.windll.shell32.IsUserAnAdmin():
-        exclusions = [
-            str(workspace),
-            str(Path(os.environ.get("CARGO_TARGET_DIR", str(workspace / "target"))).resolve()),
-            os.environ["CARGO_HOME"],
-            os.environ["MISE_DATA_DIR"],
-        ]
-        # The Runner-Owned Temporary Root Holds Every Lane's Scratch And Test Store; Excluding It
-        # Whole Avoids Wildcard Exclusions Defender Does Not Honour On Every Volume.
-        temporary_roots = native_temporary_paths()
-        exclusions.extend(str(root) for root in temporary_roots)
-        print("Native Scanner Exclusions: " + json.dumps(exclusions), flush=True)
-        # A Fresh Machine May Not Have Loaded Defender's Management Provider Yet, Which Answers 0x80041013.
-        script = (
-            "$paths = @(" + ",".join("'" + path.replace("'", "''") + "'" for path in exclusions) + "); for ($attempt = 1; ; $attempt++) { "
-            "try { Add-MpPreference -ExclusionPath $paths -ErrorAction Stop; break } "
-            "catch { if ($attempt -eq 5 -or $_.FullyQualifiedErrorId -notlike 'HRESULT 0x80041013,*') { throw }; "
-            "Start-Sleep -Seconds (5 * $attempt) } }; "
-            "$actual = (Get-MpPreference -ErrorAction Stop).ExclusionPath; "
-            "foreach ($path in $paths) { if ($actual -notcontains $path) { throw ('Native scanner exclusion was not applied: ' + $path) } }"
-        )
-        # Hosted Image Provisioning Is The Only Place That Changes Defender Policy.
-        subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], check=True, stdout=sys.stderr, creationflags=spawn_flags()
-        )
-        verify_temporary_exclusions(temporary_roots)
-
 
 def temporary_root(workspace: Path) -> None:
     """Keep Scratch on the Workspace Volume: Hosted Images Put TEMP on the IOPS-Capped OS Disk."""
@@ -248,73 +220,6 @@ def temporary_root(workspace: Path) -> None:
         current.mkdir(parents=True, exist_ok=True)
         export({"TEMP": str(current), "TMP": str(current)})
         tempfile.tempdir = None
-
-
-def native_temporary_paths() -> list[Path]:
-    if sys.platform != "win32":
-        raise OSError("Prepare Native Prerequisites: native temporary directory lookup requires Windows")
-    buffer = ctypes.create_unicode_buffer(32768)
-    length = ctypes.windll.kernel32.GetTempPath2W(len(buffer), buffer)
-    if not length or length >= len(buffer):
-        raise OSError("Prepare Native Prerequisites: native temporary directory lookup failed")
-    roots = (Path(buffer.value), Path(tempfile.gettempdir()))
-    return list(dict.fromkeys(candidate for root in roots for candidate in (root, root.resolve())))
-
-
-def scanner_status() -> dict:
-    output = subprocess.check_output(
-        [
-            "powershell",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-MpComputerStatus | Select-Object AMRunningMode, RealTimeProtectionEnabled, OnAccessProtectionEnabled | ConvertTo-Json",
-        ],
-        text=True,
-        creationflags=spawn_flags(),
-    )
-    return json.loads(output)
-
-
-def verify_temporary_exclusions(roots: list[Path]) -> None:
-    status = scanner_status()
-    print("Native Scanner Status: " + json.dumps(status), flush=True)
-    # A Scanner That Does Not Scan On Access Has Nothing To Exclude, And Its Exclusion Check Reports Nothing Excluded.
-    if status.get("RealTimeProtectionEnabled") is False or status.get("OnAccessProtectionEnabled") is False:
-        print("Native Scanner Check: on-access scanning is off; the exclusions take effect if it is enabled", flush=True)
-        return
-    scanner = Path(os.environ["ProgramFiles"]) / "Windows Defender/MpCmdRun.exe"
-    for root in roots:
-        for prefix in ("dokime-exclusion-", ".tmp", "project-tmp-"):
-            directory_directory = tempfile.TemporaryDirectory(dir=root, prefix=prefix)
-            directory = directory_directory.name
-            try:
-                descriptor, name = tempfile.mkstemp(dir=root, prefix=prefix)
-                os.close(descriptor)
-                try:
-                    nested = Path(directory) / "probe.sqlite"
-                    nested.write_bytes(b"")
-                    for path in (Path(directory), nested, Path(name)):
-                        print(f"Native Scanner Check: {path}", flush=True)
-                        checked = subprocess.run(
-                            [str(scanner), "-CheckExclusion", "-Path", str(path)],
-                            check=False,
-                            stdout=sys.stderr,
-                            creationflags=spawn_flags(),
-                        )
-                        if checked.returncode:
-                            # Show What Defender Holds Next To The Refused Probe.
-                            subprocess.run(
-                                ["powershell", "-NoProfile", "-NonInteractive", "-Command", "(Get-MpPreference).ExclusionPath"],
-                                check=False,
-                                stdout=sys.stderr,
-                                creationflags=spawn_flags(),
-                            )
-                            raise RuntimeError(f"Prepare Native Prerequisites: native scanner exclusion does not cover {path} under {root}")
-                finally:
-                    Path(name).unlink(missing_ok=True)
-            finally:
-                directory_directory.cleanup()
 
 
 def unix() -> None:
