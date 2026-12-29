@@ -1,5 +1,5 @@
 ---
-title: Rust
+title: Rust API
 description: The names a Rust plugin or client uses, and where to read about each.
 ---
 
@@ -112,7 +112,7 @@ These come from `dokime::operations`. Operations and observers receive its `Cont
 
 ## Client
 
-These come from `dokime::client`. [Automate From Code](../guides/automation/scripts.md) shows them in use.
+These come from `dokime::client`. [Run Tests From a Script](../guides/automation/scripts.md) shows them in use.
 
 | Call | What it does |
 | --- | --- |

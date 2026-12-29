@@ -66,4 +66,3 @@ place.
 ## Related
 
 - [Set Up a Plugin Project](../guides/plugins/project.md#choose-names-that-last)
-- [Manifest](../reference/manifest.md): the plugin's identifier in `dokime.toml`.

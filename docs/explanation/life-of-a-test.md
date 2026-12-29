@@ -3,17 +3,14 @@
 This page follows one test from the moment someone picks it to the moment nobody can change its result. Knowing the order helps
 you decide where to put your code.
 
-```d2 title="What the host does, in order"
+```d2 title="However a run goes, it ends with cleanup"
 direction: right
-build: Build the Case
 init: Initialize
-run: Run the Steps
-judge: Judge the Criteria
-cleanup: Clean Up
-seal: Seal
-build -> init -> run -> judge -> cleanup -> seal
-run -> cleanup: a step fails or someone stops {style.stroke-dash: 4}
-init -> cleanup: fails {style.stroke-dash: 4}
+run: Steps
+judge: Criteria
+cleanup: Cleanup
+init -> run -> judge -> cleanup
+run -> cleanup: fails or is stopped {style.stroke-dash: 4}
 ```
 
 ## 1. The Case Is Built

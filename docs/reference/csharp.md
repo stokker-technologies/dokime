@@ -1,5 +1,5 @@
 ---
-title: C#
+title: C# API
 description: The names a C# plugin or client uses, and where to read about each.
 ---
 
