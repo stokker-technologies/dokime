@@ -8,9 +8,9 @@
 # Pack Layout (Bundled With Dokime Or Supplied As An Override):
 #
 #   organization.toml    this manifest — display identity, artwork, corner geometry
-#   logos/        app marks, named `<treatment>-on-<surface>.<ext>`
+#   logos/        app marks for light and dark surfaces
 #   icons/        OS app-icon sources (icon.png is the desktop icon master,
-#                 icon-small.png a simpler drawing for sizes up to 48 px)
+#                 icon-small.png a version for sizes up to 48 px)
 #   theme/        authored CSS: typography.css, base.css, light.css, dark.css
 #   fonts/        vendored woff2 faces (offline; never fetched at runtime)
 #
@@ -51,15 +51,12 @@ name = "Stokker Technologies"
 # website = "..."    # optional
 
 # Stoa categories: treatment and intended background surface, not ink tone.
-# Declared asset paths are relative to this pack root; matching PNGs are exports.
+# Declared asset paths are relative to this pack root. `mise run logo` makes the
+# logos and icons here from branding/logo.svg.
 # The shell prefers transparent artwork and falls back within the same surface.
 [app.logos.transparent]
-on_light = "logos/transparent-on-light.svg"
-on_dark = "logos/transparent-on-dark.svg"
-
-[app.logos.contained]
-on_light = "logos/contained-on-light.svg"
-on_dark = "logos/contained-on-dark.svg"
+on_light = "logos/simplified-free-light-plain.svg"
+on_dark = "logos/simplified-free-dark-plain.svg"
 
 # Shared corner geometry for both modes. Values map to Tailwind's radius scale;
 # only genuinely circular controls use `rounded-full` outside this family scale.

@@ -181,6 +181,11 @@ run = "{{vars.tools}} dokime_tools.ci.workflow release-verify"
 description = "Start the Desktop and the Shipped Plugins on a Disposable Root"
 run = "{{vars.tools}} dokime_tools.dev.desktop"
 
+[tasks.logo]
+hide = true
+description = "Generate the Logo Files From branding/logo.svg"
+run = "uv run --script tools/logo.py"
+
 [tasks.screenshots]
 hide = true
 description = "Take Every Picture in docs/screenshots From the Built Product, in Light and Dark"
