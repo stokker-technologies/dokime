@@ -34,8 +34,8 @@ export default defineConfig({
     starlight({
       title: "Dokime",
       logo: {
-        light: "../../assets/organization/logos/transparent-on-light.svg",
-        dark: "../../assets/organization/logos/transparent-on-dark.svg",
+        light: "../../branding/simplified-free-light-plain.svg",
+        dark: "../../branding/simplified-free-dark-plain.svg",
         replacesTitle: false,
       },
       customCss: ["./src/theme.css", "./src/dokime.css", "./src/tabs.css"],

@@ -83,7 +83,7 @@ def classify(paths: Iterable[str] | None) -> frozenset[str]:
         if path.startswith("assets/organization/"):
             classes.update({"rust", "docs"})
         elif (
-            path.startswith(("docs/", "openspec/", "sites/", "tools/python/src/dokime_tools/docs/"))
+            path.startswith(("branding/", "docs/", "openspec/", "sites/", "tools/python/src/dokime_tools/docs/"))
             or path.lower().endswith((".md", ".mdx"))
             or path
             in {

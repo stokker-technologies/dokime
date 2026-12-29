@@ -37,7 +37,7 @@ SITE = "sites/docs"
 OUTPUT = "target/docs"
 ARCHIVE = "dokime-docs.zip"
 STAMP = "docs.json"
-FAVICON = "assets/organization/logos/transparent-on-light.svg"
+FAVICON = "branding/simplified-free-light-plain.svg"
 DEVELOPMENT = "dev"
 # The Public Path of the Site; sites/docs/Caddyfile Serves the Image Under the Same Path.
 BASE = "/products/dokime/docs/"
