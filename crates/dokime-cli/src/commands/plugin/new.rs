@@ -690,7 +690,7 @@ fn project_names(path: &Path, language: Language) -> Result<(String, String)> {
 mod tests {
     use std::{error::Error, fs, path::Path};
 
-    use super::{Args, CPP, CSHARP, Language, PYTHON, RUST, project_names, project_title, run};
+    use super::{Args, CPP, CSHARP, Language, PYTHON, RUST, listed, project_names, project_title, run};
     use crate::settings::Settings;
 
     #[test]
