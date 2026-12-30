@@ -594,7 +594,7 @@ impl HostContentArtifactsResource {
             content_type,
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
             caption: options.caption,
         };
@@ -624,7 +624,7 @@ impl HostDocumentsResource {
             section,
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: DocumentsAppendPartsResponse = self.context.operation_with(request, options.policy).await?;
@@ -692,7 +692,7 @@ impl HostEvidenceLogsResource {
             at: Some(at),
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: LogsAppendResponse = self.context.operation_with(request, options.policy).await?;
@@ -718,7 +718,7 @@ impl HostEvidenceNotesResource {
             value: Some(value),
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: NotesCreateResponse = self.context.operation_with(request, options.policy).await?;
@@ -762,7 +762,7 @@ impl HostEvidenceRecordsResource {
             source_at: Some(source_at),
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: RecordsAppendResponse = self.context.operation_with(request, options.policy).await?;
@@ -796,7 +796,7 @@ impl HostEvidenceSamplesResource {
             columns,
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: SamplesAppendResponse = self.context.operation_with(request, options.policy).await?;
@@ -846,7 +846,7 @@ impl HostEvidenceTraceabilityResource {
             expected_revision,
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
             entry,
         };
@@ -893,7 +893,7 @@ impl HostExecutionsProgressResource {
             expected_revision,
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: ProgressSetResponse = self.context.operation_with(request, options.policy).await?;
@@ -964,7 +964,7 @@ impl HostFilesResource {
             file: Some(file),
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: FilesDeleteResponse = self.context.operation_with(request, options.policy).await?;
@@ -1073,7 +1073,7 @@ impl HostFilesUploadsResource {
             metadata: Some(metadata),
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: UploadsCreateResponse = self.context.operation_with(request, options.policy).await?;
@@ -1095,7 +1095,7 @@ impl HostFilesUploadsResource {
             upload: Some(upload),
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: UploadsResumeResponse = self.context.operation_with(request, options.policy).await?;
@@ -1113,7 +1113,7 @@ impl HostFilesUploadsResource {
             data,
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: UploadsAppendResponse = self.context.operation_with(request, options.policy).await?;
@@ -1131,7 +1131,7 @@ impl HostFilesUploadsResource {
             sha256,
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: UploadsPublishResponse = self.context.operation_with(request, options.policy).await?;
@@ -1145,7 +1145,7 @@ impl HostFilesUploadsResource {
             upload: Some(upload),
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: UploadsDeleteResponse = self.context.operation_with(request, options.policy).await?;
@@ -1316,7 +1316,7 @@ impl HostSecretsResource {
             expected_revision,
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: SecretsSetResponse = self.context.operation_with(request, options.policy).await?;
@@ -1331,7 +1331,7 @@ impl HostSecretsResource {
             expected_revision,
             request_id: match options.request_id {
                 Some(value) => value,
-                None => harmos::client::request_id()?,
+                None => harmos::sdk::client::request_id()?,
             },
         };
         let response: SecretsDeleteResponse = self.context.operation_with(request, options.policy).await?;

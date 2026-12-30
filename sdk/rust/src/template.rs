@@ -23,8 +23,8 @@ use std::{
 };
 
 // Third Party Imports
-use ::harmos::Visibility;
-use ::harmos::plugin;
+use ::harmos::sdk::Visibility;
+use ::harmos::sdk::plugin;
 use prost_reflect::{DynamicMessage, ReflectMessage};
 
 // Local Imports

@@ -16,7 +16,7 @@
 pub use crate::context::OperationCall;
 pub use crate::operation::{Operation, Wired};
 pub use crate::resource::Resource;
-pub use ::harmos::plugin::StateHandle;
+pub use ::harmos::sdk::plugin::StateHandle;
 
 /* === Imports === */
 
@@ -24,7 +24,7 @@ pub use ::harmos::plugin::StateHandle;
 use std::{sync::Arc, time::Duration};
 
 // Third Party Imports
-use ::harmos::{OperationInput, plugin};
+use ::harmos::sdk::{OperationInput, plugin};
 use harmos_protocol::model::{self, SettingValue, setting_value};
 use prost_types::Timestamp;
 

@@ -617,7 +617,7 @@ mod tests {
     use super::{Paging, resolve, validate_schema};
     use crate::client::{ExecutionDetail, FrozenSchemas, RecordSchema, TelemetrySchema};
     use crate::{Position, ReadCut};
-    use ::harmos::Message;
+    use ::harmos::sdk::Message;
 
     #[derive(dokime::Record)]
     struct Flag {

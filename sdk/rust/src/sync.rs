@@ -21,7 +21,7 @@ pub use crate::wire::plugin::SyncFile;
 use std::{future::Future, pin::Pin, sync::Arc};
 
 // Third Party Imports
-use ::harmos::{Visibility, plugin};
+use ::harmos::sdk::{Visibility, plugin};
 
 // Local Imports
 use crate::context::Executions;

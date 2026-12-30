@@ -27,7 +27,7 @@ pub use crate::rows::{Named, Record, RecordType, Row, Stream};
 pub use crate::stream::{Observer, ObserverType, Producer, Rows, Schedule, Streams, WindowObserver};
 pub use crate::suite::Suite;
 pub use crate::template::{Case, Criterion, Materializer, Step, StepSelector, Template, TemplateParameters, TemplateStream};
-pub use ::harmos::plugin::{Publisher, Window};
+pub use ::harmos::sdk::plugin::{Publisher, Window};
 pub use types::*;
 include!("host_exports.rs");
 
@@ -44,7 +44,7 @@ use std::{
 };
 
 // Third Party Imports
-use ::harmos::{Visibility, plugin as native};
+use ::harmos::sdk::{Visibility, plugin as native};
 use tokio::{runtime::Builder, signal};
 
 // Local Imports
@@ -77,7 +77,7 @@ use crate::{authoring, client, configuration, follow};
 /// Maps a Handler's Application Error to an Operation Error, or Leaves It to the Default Mapping.
 pub type FailureMapper = Arc<dyn Fn(&(dyn error::Error + 'static)) -> Option<Error> + Send + Sync>;
 
-type DependencyRegistration = Box<dyn FnOnce(&mut native::Registrar<'_>) -> ::harmos::Result<()> + Send>;
+type DependencyRegistration = Box<dyn FnOnce(&mut native::Registrar<'_>) -> ::harmos::sdk::Result<()> + Send>;
 
 /* === Structs === */
 

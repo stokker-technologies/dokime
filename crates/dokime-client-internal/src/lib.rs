@@ -33,7 +33,7 @@ mod types {
 
 /* === Re-Exports === */
 
-pub use ::harmos::{ClientSettings, client::CallOptions};
+pub use ::harmos::sdk::{ClientSettings, client::CallOptions};
 pub use harmos_protocol::model::PageRequest;
 pub use pairing::{create_pairing, move_listener, pairing_endpoints};
 pub use resources::*;
@@ -55,7 +55,7 @@ use tonic::transport::Channel;
 
 #[derive(Clone)]
 pub struct Client {
-    transport: ::harmos::Client,
+    transport: ::harmos::sdk::Client,
     resources: resources::Root,
     context: CallOptions,
 }
@@ -67,7 +67,7 @@ pub struct Client {
 /* === Implementations === */
 
 impl Client {
-    pub fn new(transport: ::harmos::Client) -> Self {
+    pub fn new(transport: ::harmos::sdk::Client) -> Self {
         let resources = resources::Root::new(transport.transport_handle());
         Self {
             transport,
@@ -76,9 +76,9 @@ impl Client {
         }
     }
     pub fn from_channel(channel: Channel, settings: ClientSettings) -> Result<Self, tonic::Status> {
-        Ok(Self::new(::harmos::Client::new(channel, settings)?))
+        Ok(Self::new(::harmos::sdk::Client::new(channel, settings)?))
     }
-    pub fn transport(&self) -> &::harmos::Client {
+    pub fn transport(&self) -> &::harmos::sdk::Client {
         &self.transport
     }
 }

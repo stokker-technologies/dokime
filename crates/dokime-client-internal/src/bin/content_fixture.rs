@@ -21,8 +21,8 @@ use std::net::TcpStream;
 use std::{collections::HashMap, env, fmt, result};
 
 // Third Party Imports
-use harmos::plugin::{Context, Contribution, Dependency, Operation, Plugin, Registrar};
-use harmos::{Error, Message, OperationRequest, Result, Visibility};
+use harmos::sdk::plugin::{Context, Contribution, Dependency, Operation, Plugin, Registrar};
+use harmos::sdk::{Error, Message, OperationRequest, Result, Visibility};
 use harmos_protocol::{model::FileMetadata, schema};
 use prost::{
     DecodeError,
