@@ -6,6 +6,11 @@ name: Validation / macOS
     - crates/dokime-packaging/**
     - plugins/sidecars/host/src/platform/macos/**
   workflow_call:
+    inputs:
+      work:
+        description: package or test, or Both When Empty
+        type: string
+        default: ''
 permissions:
   contents: read
 env:
@@ -17,11 +22,12 @@ env:
   CARGO_HOME: ${{ github.workspace }}/.cache/cargo
   UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
 concurrency:
-  group: macos-${{ github.event.pull_request.number || github.run_id }}
+  group: macos-${{ inputs.work }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 jobs:
   package:
     name: Application (macos)
+    if: inputs.work != 'test'
     runs-on: macos-15
     timeout-minutes: 180
     steps:
@@ -33,6 +39,17 @@ jobs:
         platform: unix
     - run: mise run build -- --artifact product --profile ${{ env.PROFILE }}
     - run: mise run package -- --language rust --profile ${{ env.PROFILE }}
+      env:
+        CI_TRANSPORT: 'true'
+        CI_PLATFORM: macos
+        CI_OUTPUTS: '[{"archive":"target/ci/package-{profile}-rust-macos.tar.zst","paths":["target/package/{profile}/{target}/rust"]}]'
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: package-${{ env.PROFILE }}-rust-macos
+        path: target/ci/package-${{ env.PROFILE }}-rust-macos.tar.zst
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
     # Uploaded Unzipped, so a Browser Downloads the Disk Image Itself.
     - name: Upload the Disk Image
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -82,6 +99,7 @@ jobs:
         retention-days: 7
   test:
     name: Tests (macos)
+    if: inputs.work != 'package'
     runs-on: macos-15
     timeout-minutes: 180
     steps:
@@ -98,3 +116,13 @@ jobs:
       if: success() || failure()
     - run: mise run test -- --language python --project tools/python
       if: success() || failure()
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: results-test-macos
+        path: |
+          target/tests/
+          target/test-reports/
+        if-no-files-found: ignore
+        retention-days: 7
+        include-hidden-files: true

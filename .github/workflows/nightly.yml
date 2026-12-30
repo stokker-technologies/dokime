@@ -391,12 +391,29 @@ jobs:
     needs:
     - build_product
     - build_python
+  package_macos:
+    if: needs.plan.outputs.product == 'true'
+    name: Package
+    uses: ./.github/workflows/validate-macos.yml
+    needs:
+    - plan
+    with:
+      work: package
+  test_macos:
+    if: needs.plan.outputs.product == 'true'
+    name: Test
+    uses: ./.github/workflows/validate-macos.yml
+    needs:
+    - plan
+    with:
+      work: test
   rehearsal:
     # Advisory: Nightly Publication Never Needs This Job.
     name: Release / Rehearsal
     uses: ./.github/workflows/publish.yml
     needs:
     - package
+    - package_macos
     permissions:
       contents: write
       actions: read
@@ -438,6 +455,7 @@ jobs:
     uses: ./.github/workflows/publish.yml
     needs:
     - package
+    - package_macos
     - freshness
     if: needs.freshness.outputs.build == 'true'
     permissions:
@@ -466,8 +484,10 @@ jobs:
     - check_generated
     - test
     - test_host
+    - test_macos
     - coverage
     - package
+    - package_macos
     - rehearsal
     - publish
     - verify

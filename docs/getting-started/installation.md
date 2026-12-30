@@ -14,7 +14,17 @@ Download the file for your system from the table at the top of the
 | Fedora, RHEL x64 | `dokime-<version>-x86_64-unknown-linux-gnu.rpm` |
 
 The Windows installer needs no administrator rights. The app brings everything it takes to run tests, including the `dokime`
-command. There are no builds for macOS or ARM.
+command. There are no builds for Windows or Linux on ARM.
+
+### Mac Preview
+
+Macs with Apple Silicon have a preview, which changes with every nightly build and is not signed yet. Download
+`dokime-<version>-aarch64-apple-darwin.dmg` from the
+[nightly build](https://github.com/stokker-technologies/dokime/releases/tag/nightly), open it and drag Dokime to
+**Applications**. On the first start macOS says "Not Opened":
+
+1. Choose **Done**, not **Move to Trash**.
+2. Open **System Settings > Privacy & Security** and choose **Open Anyway**.
 
 ### Check the Download
 
