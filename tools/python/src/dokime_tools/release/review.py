@@ -23,10 +23,9 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 from .. import policy
-from ..package.changelog import notes
 from ..process import spawn_flags
 from ..screenshots import run as screenshots
-from . import context, registry, version
+from . import context, registry, security, version
 
 # Type Checking Imports
 
@@ -78,7 +77,7 @@ def review(directory: Path, settings: dict) -> None:
     retry(refresh)
     body = policy.inside(directory, "target/release-notes.md")
     body.parent.mkdir(parents=True, exist_ok=True)
-    body.write_text(notes(directory, tag, tagged=False), encoding="utf-8")
+    body.write_text(security.changelog(directory, tag, security.audit(directory), tagged=False), encoding="utf-8")
     if current is not None:
         registry.reviews.update(settings, current, title, body.read_text(encoding="utf-8"))
         return

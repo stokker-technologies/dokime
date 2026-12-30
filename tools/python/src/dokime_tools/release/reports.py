@@ -12,7 +12,6 @@
 # Standard Library Imports
 import json
 import math
-import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -20,6 +19,7 @@ from xml.etree import ElementTree
 # Local Imports
 from .. import policy
 from ..build import paths
+from . import layout
 
 # Type Checking Imports
 
@@ -71,22 +71,30 @@ def identity(row: dict) -> tuple[str, str, str, str, str, str]:
     return row["tier"], row["platform"], row["bench"], row["case"], row["metric"], row["unit"]
 
 
-def collect(directory: Path) -> tuple[dict, list[Path]]:
+def collect(directory: Path) -> dict:
     """Collect This Run's Downloaded Reports Without Requiring Successful Jobs."""
     source = directory / "target/nightly-reports"
     benchmarks = []
     coverage = []
+    tests = {}
     errors = []
-    files = sorted(path for path in source.rglob("*") if path.is_file())
-    for path in files:
+    for path in sorted(path for path in source.rglob("*") if path.is_file()):
         if path.is_symlink():
             raise policy.ToolError("Collect Release Reports: nightly reports must not contain linked files")
         try:
             if path.name.startswith("benchmarks-") and path.suffix == ".json":
                 benchmarks.extend(json.loads(path.read_text(encoding="utf-8"))["benchmarks"])
+            parts = path.relative_to(source).parts
+            # Coverage Runs the Same Tests Again.
+            if path.name == "junit.xml" and "coverage" not in parts:
+                system = next((part for part in parts if part in layout.COLUMNS), "unknown")
+                counts = tests.setdefault((system, path.parent.name), {"tests": 0, "failed": 0, "skipped": 0})
+                for suite in ElementTree.fromstring(path.read_bytes()).iter("testsuite"):
+                    counts["tests"] += int(suite.attrib["tests"])
+                    counts["failed"] += int(suite.get("failures", 0)) + int(suite.get("errors", 0))
+                    counts["skipped"] += int(suite.get("skipped", 0))
             if path.name == "coverage.xml":
                 root = ElementTree.fromstring(path.read_bytes())
-                parts = path.relative_to(source).parts
                 language = next((part for part in parts if part in {"rust", "python"}), "unknown")
                 coverage.append(
                     {
@@ -101,27 +109,19 @@ def collect(directory: Path) -> tuple[dict, list[Path]]:
     if len(identities) != len(set(identities)):
         duplicate = next(key for key in identities if identities.count(key) > 1)
         raise policy.ToolError(f"Collect Release Reports: duplicate benchmark identity in nightly reports: {duplicate!r}")
-    return {"coverage": coverage, "benchmarks": benchmarks, "errors": errors}, files
+    rows = []
+    for (system, suite), counts in sorted(tests.items()):
+        rows.append({"system": system, "suite": suite, **counts, "passed": counts["tests"] - counts["failed"] - counts["skipped"]})
+    return {"tests": rows, "coverage": coverage, "benchmarks": benchmarks, "errors": errors}
 
 
-def stage(directory: Path, shared: Path, version: str) -> list[Path]:
-    """Package Available Measurements and Raw Evidence in the Release Inventory."""
-    summary, files = collect(directory)
-    source = directory / "target/nightly-reports"
+def stage(directory: Path, shared: Path, version: str) -> Path:
+    """Write the Measurements of the Release and the Summary Its Notes and Compliance Archive Read."""
+    summary = collect(directory)
     index = shared / "benchmarks.json"
-    benchmarks = sorted(summary["benchmarks"], key=identity)
-    policy.write_json(index, {"schema": SCHEMA, "version": version, "benchmarks": benchmarks})
+    policy.write_json(index, {"schema": SCHEMA, "version": version, "benchmarks": sorted(summary["benchmarks"], key=identity)})
     policy.write_json(shared / "reports.json", summary)
-    destination = shared / f"dokime-reports-{version}.zip"
-    archive = zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED)
-    try:
-        archive.write(index, "benchmarks.json")
-        archive.write(shared / "reports.json", "summary.json")
-        for path in files:
-            archive.write(path, path.relative_to(source).as_posix())
-    finally:
-        archive.close()
-    return [destination, index]
+    return index
 
 
 def regression(row: dict) -> float | None:
@@ -132,11 +132,9 @@ def regression(row: dict) -> float | None:
     return (row["value"] - baseline) / baseline * 100
 
 
-def table(summary: dict, results: dict, url: str, *, documentation: bool | None = None) -> str:
-    """A Compact Report of Available Measurements, the Documentation Archive and Every Suite Outcome."""
+def table(summary: dict, results: dict, url: str) -> str:
+    """A Compact Report of Available Measurements and Every Suite Outcome."""
     lines = ["| Result | Measurement |", "|---|---|"]
-    if documentation is not None:
-        lines.append(f"| Documentation Archive | {'Attached' if documentation else 'Missing; see the documentation build suite'} |")
     for row in summary["coverage"]:
         lines.append(f"| Coverage / {row['language']} | {row['line_percent']:.2f}% |")
     if not summary["coverage"]:

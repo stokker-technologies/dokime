@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn update_manifest_must_be_https() {
         let policy = Policy {
-            update_manifest: Some("http://updates.example.test/release.json".into()),
+            update_manifest: Some("http://updates.example.test/latest.json".into()),
             ..Default::default()
         };
         assert!(policy.validate().is_err());

@@ -323,8 +323,11 @@ class WorkflowTests(unittest.TestCase):
         sha = "a" * 40
         url = "https://example.test/run"
         identity = f"Built from [`{sha[:8]}`](https://example.test/commit/{sha}) · [run 7]({url})"
-        notes = identity + "\n"
-        release = {"body": notes + "\n<!-- nightly-results -->\n{}\n<!-- /nightly-results -->\n", "target_commitish": sha}
+        notes = nightly.SUMMARY + "\n\n" + identity + "\n"
+        release = {
+            "body": "## Downloads\n\n" + notes + "\n<!-- nightly-results -->\n{}\n<!-- /nightly-results -->\n",
+            "target_commitish": sha,
+        }
         with (
             patch.object(nightly.policy, "policy", return_value={"provider": "github"}),
             patch.object(nightly, "_source", return_value=(sha, "7", url)),

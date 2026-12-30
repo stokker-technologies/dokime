@@ -63,12 +63,12 @@ jobs:
         name: package-${{ env.PROFILE }}-cpp-${{ matrix.platform }}
         path: |
           target/cp/release/dokime-cpp-*.tar.gz
-          target/cp/release/dokime-cpp-*.tar.gz.sha256
+          target/cp/release/dokime-cpp-*.zip
         if-no-files-found: error
         retention-days: 7
         compression-level: 0
     env:
-      MISE_ENABLE_TOOLS: python,uv,cmake,ninja
+      MISE_ENABLE_TOOLS: python,rust,uv,cmake,ninja
     strategy:
       fail-fast: false
       matrix:
@@ -146,6 +146,22 @@ jobs:
         if-no-files-found: error
         retention-days: 7
         compression-level: 0
+    # The App Starts Its Update Like This and Then Exits; Setup Must Wait for It and Leave a Complete Installation.
+    - name: Update the Installed App
+      if: matrix.language == 'rust' && matrix.platform == 'windows'
+      shell: pwsh
+      run: |
+        $setup = (Get-ChildItem "target/package/$env:PROFILE/windows-x86_64/rust/dokime-*-setup.exe").FullName
+        Start-Process $setup -ArgumentList '/S' -Wait
+        $entries = Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/*'
+        $app = ($entries | Where-Object DisplayName -eq 'Dokime').DisplayIcon
+        Remove-Item $app
+        $running = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', '"Start-Sleep 45"' -PassThru
+        $update = Start-Process $setup -ArgumentList '/S', '/UPDATE', "/WAIT=$($running.Id)" -PassThru
+        Start-Sleep 30
+        if (Test-Path $app) { throw 'Setup Replaced the App Before It Had Exited' }
+        $update | Wait-Process -Timeout 300
+        if (-not (Test-Path $app)) { throw 'Setup Did Not Install the Update' }
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
         != 'true' && steps.setup.outputs.cargo_downloads-path != ''

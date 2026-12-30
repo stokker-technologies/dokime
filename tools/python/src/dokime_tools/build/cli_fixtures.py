@@ -12,6 +12,7 @@
 
 # Standard Library Imports
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -111,8 +112,8 @@ def build(profile: str, language: str = "rust") -> None:
             arguments = [str(cli), "plugin", "new", str(project), "--lang", language, "--from", str(root)]
             if language == "cpp":
                 # Create the Project as an Author Would, Against the Bundled SDK Package.
-                bundle = next((root / "target/cp/release").glob("dokime-cpp-*.tar.gz"))
-                digest = bundle.with_name(f"{bundle.name}.sha256").read_text(encoding="utf-8").split()[0]
+                bundle = next((root / "target/cp/release").glob("dokime-cpp-*"))
+                digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
                 arguments = [
                     str(cli),
                     "plugin",

@@ -103,8 +103,8 @@ need in its members.
 
 ## Toolchain
 
-The prebuilt SDK is one archive per system, `dokime-cpp-<version>-<target>.tar.gz`, with headers, static libraries and CMake
-packages. To use it without the starter, set the unpacked folder in `CMAKE_PREFIX_PATH`.
+The prebuilt SDK is one archive per system, `dokime-cpp-<version>-<target>` (`.zip` on Windows, `.tar.gz` on Linux), with
+headers, static libraries and CMake packages. To use it without the starter, set the unpacked folder in `CMAKE_PREFIX_PATH`.
 
 - **CMake** 4.2 or newer.
 - **Linux**: the GCC major version recorded in `dokime-cpp.json`, the C++11 libstdc++ ABI, and glibc no older than the

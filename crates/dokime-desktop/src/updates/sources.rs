@@ -136,9 +136,9 @@ mod tests {
     #[tokio::test]
     async fn disabled_sources_are_local_and_duplicate_assets_are_rejected() {
         let disabled = UpdatePolicy::default();
-        assert_eq!(resolve(&disabled, "release.json").await.unwrap_err(), "Updates are disabled");
-        let target = https_url("https://example.test/release.json").unwrap();
-        let duplicate = vec![("release.json".into(), target.to_string()), ("release.json".into(), target.to_string())];
+        assert_eq!(resolve(&disabled, "latest.json").await.unwrap_err(), "Updates are disabled");
+        let target = https_url("https://example.test/latest.json").unwrap();
+        let duplicate = vec![("latest.json".into(), target.to_string()), ("latest.json".into(), target.to_string())];
         assert!(named_assets(duplicate).is_err());
     }
 }

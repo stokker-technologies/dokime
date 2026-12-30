@@ -51,7 +51,6 @@ class HostFixtureTests(unittest.TestCase):
                 bundle = root / "target/cp/release/dokime-cpp-fixture.tar.gz"
                 bundle.parent.mkdir(parents=True)
                 bundle.write_bytes(b"archive")
-                bundle.with_name(f"{bundle.name}.sha256").write_text("a" * 64, encoding="utf-8")
                 output = root / "target/build/dev/native"
                 (output / "fixtures/host").mkdir(parents=True)
                 (output / "fixtures/host" / f"dokime{extension}").write_bytes(b"archive cli")

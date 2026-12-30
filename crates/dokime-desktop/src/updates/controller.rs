@@ -50,10 +50,10 @@ pub(crate) fn finish(paths: &ApplicationPaths, restart: bool) -> bool {
     }
     let install = Install::detect();
     let Some(staged) = install.pending(&paths.cache().join("updates"), &version()) else { return false };
-    if install.helper_running(&staged) {
+    if install.installing(&staged) {
         return true;
     }
-    match install.finish(&staged, restart, "Dokime") {
+    match install.finish(&staged, restart) {
         Ok(()) => true,
         Err(error) => {
             tracing::warn!(%error,"Apply update");

@@ -249,11 +249,11 @@ fn publish(prepared: PreparedInstaller, options: &PackageOptions, observer: &mut
             if stale.exists() {
                 fs::remove_file(stale)?;
             }
-            let metadata = output.join("release.json");
+            let metadata = output.join("latest.json");
             if metadata.is_file() {
                 let value: serde_json::Value = serde_json::from_slice(&fs::read(&metadata)?)?;
                 let named = value
-                    .pointer("/platforms/windows-x86_64/url")
+                    .pointer("/platforms/windows-x86_64-setup/url")
                     .and_then(serde_json::Value::as_str)
                     .and_then(|url| url.rsplit('/').next());
                 if named == destination.file_name().and_then(|name| name.to_str()) {
@@ -263,8 +263,8 @@ fn publish(prepared: PreparedInstaller, options: &PackageOptions, observer: &mut
         }
         published.push(destination);
     }
-    if staged.join("release.json").is_file() {
-        fs::copy(staged.join("release.json"), output.join("release.json"))?;
+    if staged.join("latest.json").is_file() {
+        fs::copy(staged.join("latest.json"), output.join("latest.json"))?;
     }
     prepared.scratch.close()?;
     let details = published
