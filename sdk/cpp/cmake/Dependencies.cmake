@@ -6,7 +6,7 @@ find_package(re2 CONFIG REQUIRED)
 include(FetchContent)
 # The Library Release Owns Its Internal Wire Headers and Generated Context; Only Its Libraries Are Built.
 FetchContent_Declare(harmos
-  URL https://github.com/stokker-technologies/harmos/archive/refs/tags/v0.1.45.tar.gz
-  URL_HASH SHA256=d48a41b5dd17c543956d15b08039ff7f96f659334bdb39697eefdd565131ceeb
+  URL https://github.com/stokker-technologies/harmos/archive/refs/tags/v0.1.47.tar.gz
+  URL_HASH SHA256=7635b9ed0c6681054f90646bbb3a7b292a424f5de3e3d0026bdbe56217b1cc64
   SOURCE_SUBDIR sdk/cpp DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
 FetchContent_MakeAvailable(harmos)
