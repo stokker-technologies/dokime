@@ -50,7 +50,7 @@ class SigningTests(unittest.TestCase):
         self.shared.mkdir(parents=True)
         (self.shared / "dokime.zip").write_bytes(b"download")
         item = staging.describe(self.shared.parent, self.shared / "dokime.zip")
-        (self.shared / context.SUMS).write_text(f"{item['sha256']}  {item['name']}\n", encoding="utf-8")
+        staging.write_checksums(self.shared / context.SUMS, [item])
         sums = staging.describe(self.shared.parent, self.shared / context.SUMS)
         layout.upload_manifest(self.root, self.shared.parent, [item, sums])
         release = mock.patch.object(context, "release_tag", return_value="v0.1.3")
