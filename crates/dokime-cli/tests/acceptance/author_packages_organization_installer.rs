@@ -53,7 +53,6 @@ async fn author_packages_organization_installer() -> Result<(), Box<dyn Error>> 
         let binary =
             env::var_os("NEXTEST_BIN_EXE_dokime").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_dokime")));
         let help = Command::from(process::command(&binary))
-            .env("DOKIME_AUTHENTICODE_PROVIDER", "none")
             .kill_on_drop(true)
             .args(["installer", "package", "--help"])
             .output()
@@ -75,7 +74,6 @@ async fn author_packages_organization_installer() -> Result<(), Box<dyn Error>> 
             serde_json::to_vec(&json!({"schema":1,"version":"1.2.3","target":bundle::native_target(),"source_revision":"f7c50e68","channel":"nightly","plugins":[],"files":{}}))?,
         )?;
         let refused = Command::from(process::command(&binary))
-            .env("DOKIME_AUTHENTICODE_PROVIDER", "none")
             .kill_on_drop(true)
             .args(["installer", "package", "--manifest"])
             .arg(&manifest)
@@ -92,7 +90,6 @@ async fn author_packages_organization_installer() -> Result<(), Box<dyn Error>> 
         assert!(!refused.stderr.is_empty());
         // Refuse Implicit Signing Before Attempting a Download.
         let refused = Command::from(process::command(&binary))
-            .env("DOKIME_AUTHENTICODE_PROVIDER", "none")
             .kill_on_drop(true)
             .args(["installer", "package", "--manifest"])
             .arg(&manifest)

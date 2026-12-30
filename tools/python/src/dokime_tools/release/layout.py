@@ -78,8 +78,6 @@ def triple(directory: Path, settings: dict, target: str) -> str:
 
 def asset_name(directory: Path, settings: dict, definition: dict, selected: str, tag: str, source: Path) -> str | None:
     """Accept Only the Locked Download Kinds; Product Examples and Registry Artifacts Stay Out."""
-    if source.name == context.FEED:
-        return context.FEED
     parts = source.relative_to(directory).parts
     extension = settings.get("plugin_extension")
     plugin_bundle = extension is not None and source.suffix == f".{extension}"

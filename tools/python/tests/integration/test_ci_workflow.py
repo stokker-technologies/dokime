@@ -27,7 +27,7 @@ from unittest.mock import MagicMock, Mock, patch
 # Third Party Imports
 # Local Imports
 from dokime_tools import policy
-from dokime_tools.ci import bootstrap, build, compiler, native, signing, tasks, tokens, transport, workflow
+from dokime_tools.ci import bootstrap, build, compiler, native, tasks, tokens, transport, workflow
 from dokime_tools.release import guard, nightly, registry
 
 from .ci_gates_fixtures import ROOT
@@ -252,46 +252,6 @@ class WorkflowTests(unittest.TestCase):
         ):
             bootstrap.main(["--commands"])
         self.assertEqual(command.call_count, 1)
-
-    def test_signing_preserves_provider_selection_and_package_order(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        try:
-            root = Path(temporary.name)
-            binary = root / "target/build/dev/windows-x86_64/bin"
-            binary.mkdir(parents=True)
-            for name in ("dokime.exe", "dokime-gui.exe"):
-                (binary / name).touch()
-            output = root / "output"
-
-            def path(value: str) -> Path:
-                return root / value
-
-            for provider in ("none", "azure"):
-                environment = {"GITHUB_OUTPUT": str(output), "DOKIME_BIN": str(binary), "DOKIME_AUTHENTICODE_PROVIDER": provider}
-                with (
-                    self.subTest(provider=provider),
-                    patch.object(signing, "os", SimpleNamespace(name="nt", environ=environment)),
-                    patch.object(signing, "Path", side_effect=path),
-                    patch.object(signing.transport, "receive") as receive,
-                    patch.object(signing.subprocess, "check_output", return_value=provider + "\n"),
-                    patch.object(signing.subprocess, "run", return_value=Mock(returncode=0)) as command,
-                ):
-                    output.write_text("")
-                    self.assertEqual(signing.main(["select", "--profile", "dev"]), 0)
-                    receive.assert_called_once()
-                    records = dict(line.split("=", 1) for line in output.read_text().splitlines())
-                    self.assertEqual(records, {"provider": provider, "bin": str(binary.resolve())})
-                    self.assertEqual(signing.main(["package", "--profile", "dev"]), 0)
-                    calls = [call.args[0] for call in command.call_args_list]
-                    self.assertEqual(calls[-1], ["mise", "run", "package", "--", "--language", "rust", "--profile", "dev"])
-                    self.assertEqual(environment["CI_INPUT_ARCHIVES"], "[]")
-                    if provider == "none":
-                        self.assertEqual(len(calls), 1)
-                        continue
-                    self.assertEqual(calls[-2], ["mise", "run", "ci:distribution", "--", "--profile", "dev"])
-                    self.assertEqual([call[5] for call in calls[:2]], ["Verify"] * 2)
-        finally:
-            temporary.cleanup()
 
     def test_release_task_jobs_require_a_github_token(self) -> None:
         self.assertEqual(tokens.check(ROOT), [])

@@ -63,7 +63,6 @@ def rehearse(
             policy.execute(directory, ["mise", "run", "build", "--", "--profile", profile])
             policy.execute(directory, ["mise", "run", "package", "--", "--profile", profile, "--target", targets[0]])
         revision = context.revision(directory) if stage_only else None
-        # Rehearsed Packages Are Unsigned; Signing Them Belongs to the Tag's Own Publication.
         stage(directory, settings, profile=profile, source_revision=revision, targets=targets, channel=channel)
         if not stage_only:
             signing.rehearse(directory, settings)

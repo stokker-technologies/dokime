@@ -51,8 +51,8 @@ pub(super) use unix::executable;
 /* === Imports === */
 
 // Standard Library Imports
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::{env, fs};
 use std::{ffi::OsStr, process::Command};
 
 // Third Party Imports
@@ -87,6 +87,7 @@ pub struct PreparedInstaller {
     settings: Settings,
     manifest: Manifest,
     distribution: distribution::Distribution,
+    authenticode: Option<signing::Authenticode>,
     scratch: TempDir,
 }
 
@@ -197,13 +198,14 @@ async fn prepare_inputs(path: &Path, options: &PackageOptions, observer: &mut Ob
     }
     observer.complete(if details.is_empty() { vec!["none".into()] } else { details });
     observer.begin(Stage::Bundle);
-    let provider = env::var("DOKIME_AUTHENTICODE_PROVIDER").ok();
-    let authenticode = signing::authenticode_enabled(provider.as_deref())?;
-    let settings = native::prepare(&manifest, &distribution, &plugins, scratch.path(), options, authenticode, pack)?;
+    let signed = distribution.target.contains("windows") && signing::authenticode_enabled();
+    let authenticode = signed.then(|| signing::Authenticode::stage(scratch.path())).transpose()?;
+    let settings = native::prepare(&manifest, &distribution, &plugins, scratch.path(), options, authenticode.as_ref(), pack)?;
     Ok(PreparedInstaller {
         settings,
         manifest,
         distribution,
+        authenticode,
         scratch,
     })
 }
@@ -226,10 +228,9 @@ fn publish(prepared: PreparedInstaller, options: &PackageOptions, observer: &mut
     ]);
     observer.begin(Stage::Sign);
     for path in &outputs {
-        native::sign(&prepared.manifest, &prepared.distribution, path, &staged, options)?;
+        native::sign(&prepared.manifest, &prepared.distribution, path, &staged, options, prepared.authenticode.as_ref())?;
     }
-    let provider = signing::authenticode_enabled(env::var("DOKIME_AUTHENTICODE_PROVIDER").ok().as_deref())?;
-    observer.complete(vec![if options.sign || provider {
+    observer.complete(vec![if options.sign || prepared.authenticode.is_some() {
         "signed and verified".into()
     } else {
         "skipped: no signing provider configured".into()

@@ -12,13 +12,18 @@
 # === Imports === #
 
 # Standard Library Imports
+import base64
 import os
 import re
+import subprocess
+import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Third Party Imports
 # Local Imports
 from .. import policy, temporary
+from ..process import spawn_flags
 from . import context, layout, staging
 
 # Type Checking Imports
@@ -31,6 +36,10 @@ from . import context, layout, staging
 SECRET = "STKR_SIGNING_KEY"
 # An Ed25519 Key Starts With RW, an SLH-DSA Key With U0.
 PUBLIC_KEY = r"(?:RW|U0)[A-Za-z0-9+/]{54}"
+# The App's Updater Trusts Its Own Key, Compiled Into the App; the Secret Holds the Whole Key File in Base64.
+UPDATER = "TAURI_SIGNING_PRIVATE_KEY"
+UPDATER_PASSWORD = "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+UPDATER_TRUST = "crates/dokime-packaging/src/lib.rs"
 
 # === Types === #
 
@@ -54,27 +63,28 @@ def check(directory: Path, settings: dict) -> None:
         return
     scratch = temporary.Directory()
     try:
-        (scratch.path / context.SUMS).write_text("signing key check\n", encoding="utf-8")
-        _minisign(directory, scratch.path, *pair, f"{settings['product']} signing key check")
+        sums = scratch.path / context.SUMS
+        sums.write_text("signing key check\n", encoding="utf-8")
+        secret, key = pair
+        _minisign(directory, sums, scratch.path / context.SIGNATURE, _key_file(secret), key, f"{settings['product']} signing key check")
     finally:
         scratch.close()
     print("Sign Release: The Signing Key Belongs to release.signing_public_key")
 
 
 def sign(directory: Path, settings: dict) -> None:
-    """Sign the Staged SHA256SUMS With the Organization's Key and Add the Signature to the Uploads."""
-    pair = _pair(settings)
-    if pair is not None:
-        _sign(directory, settings, *pair)
+    """Sign the Staged Windows Setup for the App's Updater, Then SHA256SUMS With the Organization's Key."""
+    _sign(directory, settings, _updater(directory), _pair(settings))
 
 
 def rehearse(directory: Path, settings: dict) -> None:
-    """Sign the Staged SHA256SUMS With a Throwaway Key."""
+    """Sign the Staged Downloads With a Throwaway Key."""
     scratch = temporary.Directory()
     try:
         secret, public = scratch.path / "rehearsal.key", scratch.path / "rehearsal.pub"
         policy.execute(directory, ["minisign", "-G", "-W", "-s", str(secret), "-p", str(public)], capture=True)
-        _sign(directory, settings, secret.read_text(encoding="utf-8").splitlines()[1], public.read_text(encoding="utf-8").splitlines()[1])
+        material, key = secret.read_text(encoding="utf-8"), public.read_text(encoding="utf-8").splitlines()[1]
+        _sign(directory, settings, (material, key), (material.splitlines()[1], key))
     finally:
         scratch.close()
 
@@ -83,7 +93,7 @@ def verify(directory: Path, settings: dict, root: Path) -> None:
     """Check SHA256SUMS in One Directory Against the Declared Public Key."""
     key = public_key(settings)
     if key is not None:
-        _verify(directory, key, root)
+        _verify(directory, root / context.SUMS, root / context.SIGNATURE, key)
 
 
 # === Private Functions === #
@@ -101,36 +111,98 @@ def _pair(settings: dict) -> tuple[str, str] | None:
     return secret, key
 
 
-def _sign(directory: Path, settings: dict, secret: str, key: str) -> None:
-    files = [item for item in layout.uploads(directory, staged=True) if item["name"] != context.SIGNATURE]
-    root = context.root(directory)
+def _updater(directory: Path) -> tuple[str, str] | None:
+    """The Updater's Stored Key File and the Public Key That the App Trusts."""
+    secret = os.environ.get(UPDATER)
+    if not secret:
+        return None
+    trust = re.search(r'UPDATER_PUBLIC_KEY: &str = "([^"]+)"', (directory / UPDATER_TRUST).read_text(encoding="utf-8"))
+    if trust is None:
+        raise policy.ToolError(f"Sign Release: {UPDATER_TRUST} declares no UPDATER_PUBLIC_KEY")
+    return base64.b64decode(secret).decode("utf-8"), base64.b64decode(trust[1]).decode("utf-8").splitlines()[1]
+
+
+def _sign(directory: Path, settings: dict, updater: tuple[str, str] | None, pair: tuple[str, str] | None) -> None:
+    root, tag = context.root(directory), context.release_tag(directory)
     shared = root / context.SHARED
-    staging.checksums(shared / context.SUMS, {item["name"]: item for item in files})
-    _minisign(directory, shared, secret, key, f"{settings['product']} {context.release_tag(directory)}")
-    staged = [{**item, "path": Path(item["path"]).relative_to(context.ASSETS).as_posix()} for item in files]
-    layout.upload_manifest(directory, root, [*staged, staging.describe(root, shared / context.SIGNATURE)])
-    print(f"Sign Release: {context.SUMS} Signed and Verified")
+    signed = {context.FEED, context.SUMS, context.SIGNATURE}
+    files = [
+        {**item, "path": Path(item["path"]).relative_to(context.ASSETS).as_posix()}
+        for item in layout.uploads(directory, staged=True)
+        if item["name"] not in signed
+    ]
+    for setup in [root / item["path"] for item in files if item["name"].endswith("-setup.exe")]:
+        if updater is None:
+            raise policy.ToolError(f"Sign Release: the {UPDATER} secret is missing")
+        _feed(directory, settings, tag, setup, *updater)
+        files.append(staging.describe(root, shared / context.FEED))
+    staging.write_checksums(shared / context.SUMS, files)
+    files.append(staging.describe(root, shared / context.SUMS))
+    if pair is not None:
+        secret, key = pair
+        _minisign(directory, shared / context.SUMS, shared / context.SIGNATURE, _key_file(secret), key, f"{settings['product']} {tag}")
+        files.append(staging.describe(root, shared / context.SIGNATURE))
+        print(f"Sign Release: {context.SUMS} Signed and Verified")
+    layout.upload_manifest(directory, root, files)
 
 
-def _minisign(directory: Path, root: Path, secret: str, key: str, comment: str) -> None:
-    """Sign SHA256SUMS in One Directory, Then Check the Signature Against the Public Key."""
+def _feed(directory: Path, settings: dict, tag: str, setup: Path, secret: str, key: str) -> None:
+    """Write the Feed Through Which Installed Windows Apps Find, Check and Run the New Setup."""
+    shared = context.root(directory) / context.SHARED
+    scratch = temporary.Directory()
+    try:
+        signature = scratch.path / "setup.minisig"
+        _minisign(directory, setup, signature, secret, key, f"file:{setup.name}\tversion:{tag[1:]}", os.environ.get(UPDATER_PASSWORD, ""))
+        encoded = base64.b64encode(signature.read_bytes()).decode("ascii")
+    finally:
+        scratch.close()
+    feed = {
+        "version": tag[1:],
+        "notes": (shared / staging.CHANGES).read_text(encoding="utf-8"),
+        "pub_date": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "page": layout.page_url(settings, tag),
+        "platforms": {"windows-x86_64-setup": {"signature": encoded, "url": layout.download_url(settings, tag, setup.name)}},
+    }
+    policy.write_json(shared / context.FEED, feed)
+    print(f"Sign Release: {setup.name} Signed and Verified for the Updater")
+
+
+def _key_file(secret: str) -> str:
+    return f"untrusted comment: minisign secret key\n{secret.strip()}\n"
+
+
+def _minisign(directory: Path, message: Path, signature: Path, material: str, key: str, comment: str, password: str | None = None) -> None:
+    """Sign One File, Then Check the Signature Against the Public Key; minisign Reads a Password From Its Input."""
     scratch = temporary.Directory()
     try:
         source = scratch.path / "signing.key"
         source.touch(mode=0o600)
-        source.write_text(f"untrusted comment: minisign secret key\n{secret.strip()}\n", encoding="utf-8", newline="\n")
-        sums, signature = str(root / context.SUMS), str(root / context.SIGNATURE)
-        policy.execute(directory, ["minisign", "-S", "-W", "-q", "-s", str(source), "-m", sums, "-x", signature, "-t", comment])
+        source.write_text(material, encoding="utf-8", newline="\n")
+        command = ["minisign", "-S", "-q", "-s", str(source), "-m", str(message), "-x", str(signature), "-t", comment]
+        if password is None:
+            command.append("-W")
+        result = subprocess.run(
+            command,
+            cwd=directory,
+            input=f"{password or ''}\n",
+            text=True,
+            encoding="utf-8",
+            check=False,
+            stdout=sys.stderr,
+            stderr=sys.stderr,
+            creationflags=spawn_flags(),
+        )
     finally:
         scratch.close()
-    _verify(directory, key, root)
+    if result.returncode:
+        raise policy.ToolError(f"Sign Release: minisign could not sign {message.name}")
+    _verify(directory, message, signature, key)
 
 
-def _verify(directory: Path, key: str, root: Path) -> None:
-    signature = root / context.SIGNATURE
+def _verify(directory: Path, message: Path, signature: Path, key: str) -> None:
     if not signature.is_file():
-        raise policy.ToolError(f"Sign Release: {context.SIGNATURE} is missing")
-    policy.execute(directory, ["minisign", "-V", "-q", "-P", key, "-m", str(root / context.SUMS), "-x", str(signature)])
+        raise policy.ToolError(f"Sign Release: {signature.name} is missing")
+    policy.execute(directory, ["minisign", "-V", "-q", "-P", key, "-m", str(message), "-x", str(signature)])
 
 
 # === Entry Point === #

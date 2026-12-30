@@ -14,6 +14,10 @@ name: Validation / Package
         description: JSON List of the C# and C++ SDKs to Package
         type: string
         default: '["csharp","cpp"]'
+      sign:
+        description: Sign the Windows Programs and Setup, Which Only a Merged Release Review Does
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -117,6 +121,7 @@ jobs:
     name: ${{ matrix.work }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
+    environment: ${{ inputs.sign && matrix.platform == 'windows' && 'signing' || '' }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -141,7 +146,15 @@ jobs:
         name: build-packaging-${{ env.PROFILE }}-${{ matrix.platform }}
         path: target/ci
       if: contains(format(',{0},', matrix.inputs), ',4,')
+    # Only the Environment signing Holds These, so Every Other Run Packages Unsigned.
     - run: mise run ${{ matrix.command }} --profile ${{ env.PROFILE }}
+      env:
+        AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+        AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+        AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+        AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: package-${{ env.PROFILE }}-${{ matrix.language }}-${{ matrix.platform }}

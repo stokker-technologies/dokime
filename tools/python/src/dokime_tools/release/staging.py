@@ -16,7 +16,6 @@ import hashlib
 import json
 import shutil
 import zipfile
-from datetime import UTC, datetime
 from pathlib import Path
 
 # Third Party Imports
@@ -45,7 +44,7 @@ CHANGES = "CHANGELOG.md"
 # === Public Functions === #
 
 
-def assets(directory: Path, settings: dict, selected: str, tag: str, profile: str | None = None, *, signed: bool = False) -> list[dict]:
+def assets(directory: Path, settings: dict, selected: str, tag: str, profile: str | None = None) -> list[dict]:
     """The Declared Release Downloads of One Target, From Its Existing Package of the Profile."""
     profile = policy.profile() if profile is None else profile
     result = []
@@ -62,23 +61,14 @@ def assets(directory: Path, settings: dict, selected: str, tag: str, profile: st
             or len(set(profiles)) != len(profiles)
         ):
             raise policy.ToolError("Stage Release: release.assets.profiles must be a nonempty array of distinct dev or release values")
-        signed_only = definition.get("signed_only", False)
-        if not isinstance(signed_only, bool):
-            raise policy.ToolError("Stage Release: release.assets.signed_only must be a boolean")
         if definition.get("target") != selected:
             continue
         if "sdk" in definition and definition["sdk"] not in SDK_LANGUAGES:
             continue
         if profile not in profiles:
             continue
-        if signed_only and not signed:
-            continue
         relative = definition["path"].format(profile=profile, target=selected, product=settings["product"], version=tag[1:])
         source = policy.inside(directory, relative)
-        # The Signed Installer's Update Feed Gains the Release's Notes and Page Before Its Upload.
-        updater = source.name == context.FEED
-        if updater and not signed:
-            continue
         name = layout.asset_name(directory, settings, definition, selected, tag, source)
         if name is None:
             continue
@@ -94,7 +84,7 @@ def assets(directory: Path, settings: dict, selected: str, tag: str, profile: st
             ".",
             "..",
         }
-        if not updater and (Path(name).name != name or name in reserved or "\\" in name or any(ord(character) < 32 for character in name)):
+        if Path(name).name != name or name in reserved or "\\" in name or any(ord(character) < 32 for character in name):
             raise policy.ToolError(f"Stage Release: invalid release asset name: {name}")
         if not source.is_file() or source.is_symlink():
             raise policy.ToolError(f"Stage Release: missing regular release asset: {source}")
@@ -109,7 +99,6 @@ def stage(
     targets: list[str],
     profile: str | None = None,
     *,
-    signed: bool = False,
     source_revision: str | None = None,
     release_notes: str | None = None,
     channel: str = "stable",
@@ -145,21 +134,14 @@ def stage(
         changes += f"\nSource Commit: {source_revision}\n"
     (shared / CHANGES).write_text(changes, encoding="utf-8", newline="\n")
     files = []
-    platforms = {}
     plugins = layout.plugins(directory, settings, tag, targets, profile)
     for selected in targets:
         # Only the native target's executables can run here; other targets arrive verified by their Package jobs.
         if selected == context.native():
             dokime_tools.package.verification.verify(directory, profile, selected)
         (root / selected).mkdir(parents=True)
-        declared = assets(directory, settings, selected, tag, profile, signed=signed)
+        declared = assets(directory, settings, selected, tag, profile)
         for asset in declared:
-            if asset["name"] == context.FEED:
-                metadata = json.loads(policy.inside(directory, asset["path"]).read_text(encoding="utf-8"))
-                if metadata["version"] != tag[1:]:
-                    raise policy.ToolError("Stage Release: updater metadata version differs from release")
-                platforms.update(metadata["platforms"])
-                continue
             # Downloads publish side by side, so a name must be unique across every target.
             if any(item["name"].casefold() == asset["name"].casefold() for item in files):
                 raise policy.ToolError(f"Stage Release: release download names collide across targets: {asset['name']}")
@@ -214,20 +196,14 @@ def stage(
 
     files.append(describe(root, reports.stage(directory, shared, tag[1:])))
     files.append(describe(root, _compliance(directory, settings, tag, targets, files, audit)))
-    if platforms:
-        feed = {
-            "version": tag[1:],
-            "notes": changes,
-            "pub_date": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "page": layout.page_url(settings, tag),
-            "platforms": platforms,
-        }
-        policy.write_json(shared / context.FEED, feed)
-        files.append(describe(root, shared / context.FEED))
-    (root / context.SHARED / context.SUMS).write_text("".join(f"{item['sha256']}  {item['name']}\n" for item in files), encoding="utf-8")
+    write_checksums(shared / context.SUMS, files)
     files.append(describe(root, root / context.SHARED / context.SUMS))
     layout.upload_manifest(directory, root, files)
     return files
+
+
+def write_checksums(path: Path, files: list[dict]) -> None:
+    path.write_text("".join(f"{item['sha256']}  {item['name']}\n" for item in files), encoding="utf-8", newline="\n")
 
 
 def checksums(path: Path, inventory: dict) -> None:

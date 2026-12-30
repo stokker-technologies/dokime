@@ -43,7 +43,7 @@ def stage(directory: Path, settings: dict) -> None:
     targets = list(settings.get("targets", []))
     if not targets:
         raise policy.ToolError("Publish Release: release.targets must declare the required OS/architecture targets")
-    staging.stage(directory, settings, tag, targets, signed=True)
+    staging.stage(directory, settings, tag, targets)
 
 
 def publish(directory: Path, settings: dict) -> None:

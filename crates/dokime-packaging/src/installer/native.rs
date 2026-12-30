@@ -31,7 +31,7 @@ use tauri_bundler::{BundleBinary, BundleSettings, MacOsSettings, NsisSettings, P
 use tauri_utils::config::{NSISInstallerMode, WebviewInstallMode};
 
 // Local Imports
-use super::{Error, PackageOptions};
+use super::{Error, PackageOptions, signing::Authenticode};
 use super::{
     artwork,
     distribution::{self, Distribution},
@@ -91,7 +91,7 @@ impl Staging {
 
 pub(super) fn prepare(
     manifest: &Manifest, distribution: &Distribution, plugins: &BTreeMap<String, Staged>, scratch: &Path, options: &PackageOptions,
-    authenticode: bool, mut pack: ResolvedPack,
+    authenticode: Option<&Authenticode>, mut pack: ResolvedPack,
 ) -> Result<Settings, Error> {
     let sign = options.sign;
     let source = &distribution.source;
@@ -128,8 +128,8 @@ pub(super) fn prepare(
             if sign {
                 sign_installer(manifest, &destination, options.command)?;
             }
-            if authenticode {
-                super::signing::authenticode(&destination, options.command)?;
+            if let Some(authenticode) = authenticode {
+                authenticode.sign(&destination, options.command)?;
             }
         }
         let installed = format!("{installed_executable_prefix}{file}");
@@ -195,7 +195,7 @@ pub(super) fn prepare(
         Some(settings) => (sign && settings.installer.is_some(), sign && settings.updater.is_some()),
         None => (false, false),
     };
-    installer_signed |= windows && authenticode;
+    installer_signed |= windows && authenticode.is_some();
     let metadata = DistributionMetadata {
         schema: 1,
         version: manifest.installer.version.clone(),
@@ -241,6 +241,7 @@ pub(super) fn prepare(
         ..BundleSettings::default()
     };
     bundle.windows.webview_install_mode = WebviewInstallMode::Skip;
+    bundle.windows.sign_command = authenticode.map(Authenticode::command);
     bundle.windows.nsis = Some(NsisSettings {
         template: Some(template),
         installer_hooks: Some(hooks),
@@ -318,7 +319,7 @@ pub(super) fn prepare(
         .binaries(binaries)
         .package_types(types)
         .binary_patching(false)
-        .no_sign(!macos)
+        .no_sign(!macos && authenticode.is_none())
         .build()
         .map_err(|error| {
             let message = error.to_string();
@@ -351,14 +352,12 @@ pub fn assemble(manifest: &Manifest, distribution: &Distribution, settings: &Set
 }
 
 pub fn validate_signing(manifest: &Manifest, requested: bool) -> Result<(), Error> {
-    let provider = env::var("DOKIME_AUTHENTICODE_PROVIDER").ok();
-    validate_signing_with_provider(manifest, requested, provider.as_deref())
+    refuse_conflicting_signing(manifest, requested, super::signing::authenticode_enabled())
 }
 
-fn validate_signing_with_provider(manifest: &Manifest, requested: bool, provider: Option<&str>) -> Result<(), Error> {
-    let hook = super::signing::authenticode_enabled(provider)?;
-    if hook && requested && manifest.signing.as_ref().is_some_and(|settings| settings.installer.is_some()) {
-        return Err(Error::Invalid("select either manifest installer signing or the Authenticode hook".into()));
+fn refuse_conflicting_signing(manifest: &Manifest, requested: bool, authenticode: bool) -> Result<(), Error> {
+    if authenticode && requested && manifest.signing.as_ref().is_some_and(|settings| settings.installer.is_some()) {
+        return Err(Error::Invalid("select either manifest installer signing or the AZURE_SIGNING_* credentials".into()));
     }
     let rpm_variables = ["TAURI_SIGNING_RPM_KEY", "TAURI_SIGNING_RPM_KEY_PASSPHRASE"];
     let inherited_rpm_key = manifest.installer.formats.contains(&Format::Rpm)
@@ -587,12 +586,14 @@ fn finish_package(
 
 pub(super) fn sign(
     manifest: &Manifest, distribution: &Distribution, destination: &Path, output: &Path, options: &PackageOptions,
+    authenticode: Option<&Authenticode>,
 ) -> Result<(), Error> {
     if options.sign {
         sign_installer(manifest, destination, options.command)?;
     }
-    if destination.extension().is_some_and(|extension| extension == "exe") {
-        super::signing::authenticode(destination, options.command)?;
+    if let Some(authenticode) = authenticode {
+        authenticode.verify_uninstaller()?;
+        authenticode.sign(destination, options.command)?;
     }
     if options.sign {
         super::signing::updater(manifest, distribution, destination, output, options.command)?;
@@ -769,7 +770,7 @@ mod tests {
             &BTreeMap::new(),
             staging.path(),
             &fixtures::options(),
-            false,
+            None,
             resolve_organization(&manifest, source.path())?,
         )?;
         assert_eq!(settings.bundle_identifier(), "com.example.testhub");
@@ -800,7 +801,7 @@ mod tests {
         let replacement = resolve_organization(&manifest, source.path())?;
         let icon = replacement.icon("application").unwrap();
         assert_eq!(icon.full.to_rgb8().get_pixel(0, 0).0, [90, 80, 70]);
-        let settings = prepare(&manifest, &kit, &BTreeMap::new(), staging.path(), &fixtures::options(), false, replacement)?;
+        let settings = prepare(&manifest, &kit, &BTreeMap::new(), staging.path(), &fixtures::options(), None, replacement)?;
         assert_eq!(settings.main_binary_name().unwrap(), "dokime-gui");
         #[cfg(windows)]
         {
@@ -897,10 +898,10 @@ mod tests {
     #[test]
     fn signing_refusals_preserve_explicit_credential_selection() {
         let mut manifest = fixtures::manifest();
-        assert!(validate_signing_with_provider(&manifest, false, None).is_ok());
-        assert!(matches!(validate_signing_with_provider(&manifest, true, None), Err(Error::SigningConfiguration)));
+        assert!(refuse_conflicting_signing(&manifest, false, false).is_ok());
+        assert!(matches!(refuse_conflicting_signing(&manifest, true, false), Err(Error::SigningConfiguration)));
         manifest.signing = Some(crate::installer::manifest::Signing { installer: None, updater: None });
-        assert!(validate_signing_with_provider(&manifest, true, None).is_err());
+        assert!(refuse_conflicting_signing(&manifest, true, false).is_err());
         let mut settings = InstallerSigning {
             certificate_thumbprint: Some("a".repeat(40)),
             timestamp_url: Some("https://timestamp.example.test".into()),

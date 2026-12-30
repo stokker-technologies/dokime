@@ -122,12 +122,6 @@ path = "target/package/{profile}/{target}/rust/dokime-{version}-x86_64-unknown-l
 target = "linux-x86_64"
 
 [[release.assets]]
-kind = "installer"
-path = "target/package/{profile}/{target}/rust/latest.json"
-signed_only = true
-target = "windows-x86_64"
-
-[[release.assets]]
 kind = "tool"
 name = "{product}-cpp-{version}-x86_64-unknown-linux-gnu.tar.gz"
 path = "target/cp/release/dokime-cpp-{version}-x86_64-unknown-linux-gnu.tar.gz"

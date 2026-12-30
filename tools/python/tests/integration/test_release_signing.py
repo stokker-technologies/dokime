@@ -12,6 +12,8 @@
 # === Imports === #
 
 # Standard Library Imports
+import base64
+import json
 import os
 import subprocess
 import tempfile
@@ -122,9 +124,51 @@ class SigningTests(unittest.TestCase):
             publish.publish(self.root, self.settings)
         draft.assert_not_called()
 
+    def test_the_feed_carries_the_updater_signature_of_the_staged_setup(self) -> None:
+        setup = self._stage_setup()
+        secret, public = self.root / "updater.key", self.root / "updater.pub"
+        command = ["minisign", "-G", "-s", str(secret), "-p", str(public)]
+        subprocess.run(command, check=True, capture_output=True, input=b"password\npassword\n")
+        trust = self.root / signing.UPDATER_TRUST
+        trust.parent.mkdir(parents=True)
+        trust.write_text(f'pub const UPDATER_PUBLIC_KEY: &str = "{base64.b64encode(public.read_bytes()).decode()}";', encoding="utf-8")
+        stored = {signing.SECRET: self.secret, signing.UPDATER: base64.b64encode(secret.read_bytes()).decode()}
+        with mock.patch.dict(os.environ, {signing.SECRET: self.secret}), self.assertRaisesRegex(policy.ToolError, signing.UPDATER):
+            signing.sign(self.root, self.settings)
+        for password, signed in (("wrong", False), ("password", True)):
+            with self.subTest(password=password), mock.patch.dict(os.environ, {**stored, signing.UPDATER_PASSWORD: password}):
+                if signed:
+                    signing.sign(self.root, self.settings)
+                else:
+                    self.assertRaises(policy.ToolError, signing.sign, self.root, self.settings)
+        self.assertEqual(self._names(), ["dokime.zip", setup.name, context.FEED, context.SUMS, context.SIGNATURE])
+        inventory = {item["name"]: item for item in layout.uploads(self.root, staged=True)}
+        staging.checksums(self.shared / context.SUMS, inventory)
+        feed = json.loads((self.shared / context.FEED).read_text(encoding="utf-8"))
+        self.assertEqual((feed["version"], feed["notes"]), ("0.1.3", "notes\n"))
+        self.assertEqual(feed["page"], "https://github.com/example/dokime/releases/tag/v0.1.3")
+        platform = feed["platforms"]["windows-x86_64-setup"]
+        self.assertEqual(platform["url"], f"https://github.com/example/dokime/releases/download/v0.1.3/{setup.name}")
+        signature = self.root / "setup.minisig"
+        signature.write_bytes(base64.b64decode(platform["signature"]))
+        command = ["minisign", "-V", "-q", "-p", str(public), "-m", str(setup), "-x", str(signature)]
+        subprocess.run(command, check=True, capture_output=True)
+
+    def _stage_setup(self) -> Path:
+        root = self.shared.parent
+        setup = root / "windows-x86_64/dokime-0.1.3-x86_64-pc-windows-msvc-setup.exe"
+        setup.parent.mkdir()
+        setup.write_bytes(b"setup")
+        (self.shared / staging.CHANGES).write_text("notes\n", encoding="utf-8")
+        files = [staging.describe(root, path) for path in (self.shared / "dokime.zip", setup)]
+        staging.write_checksums(self.shared / context.SUMS, files)
+        layout.upload_manifest(self.root, root, [*files, staging.describe(root, self.shared / context.SUMS)])
+        return setup
+
     def test_rehearsal_signs_with_a_throwaway_key(self) -> None:
+        self._stage_setup()
         signing.rehearse(self.root, SETTINGS)
-        self.assertIn(context.SIGNATURE, self._names())
+        self.assertLess({context.FEED, context.SIGNATURE}, set(self._names()))
         with self.assertRaises(policy.ToolError):
             signing.verify(self.root, self.settings, self.shared)
 
@@ -135,7 +179,8 @@ class SigningTests(unittest.TestCase):
 def setUpModule() -> None:
     # minisign Runs From the Caller's PATH, So Only the Signing Key Is Removed.
     unittest.enterModuleContext(mock.patch.dict(os.environ))
-    os.environ.pop(signing.SECRET, None)
+    for name in (signing.SECRET, signing.UPDATER, signing.UPDATER_PASSWORD):
+        os.environ.pop(name, None)
 
 
 # === Private Functions === #
