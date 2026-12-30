@@ -399,11 +399,10 @@ fn throughput_matches_the_adapter_exactly_or_by_containment() {
     assert_eq!(throughput(&counters, "Ethernet", 2.0), None);
 }
 
-#[cfg(unix)]
-mod unix {
+#[cfg(target_os = "linux")]
+mod linux {
     use plugin_host::platform::WifiBand;
-    use plugin_host::platform::unix::echo::parse_ping_latency_ms;
-    use plugin_host::platform::unix::wifi::{NmcliWifiRow, WifiLinkReport, adapter_matches, parse_iw_capabilities, parse_iw_interfaces};
+    use plugin_host::platform::linux::wifi::{NmcliWifiRow, WifiLinkReport, adapter_matches, parse_iw_capabilities, parse_iw_interfaces};
 
     const HE_160_LINK: &str = "Connected to a4:ce:da:c0:83:f0 (on wlp5s0)
 \tSSID: Arcadia
@@ -476,11 +475,14 @@ wlp5s0: 0000   70.  -40.  -256        0      0      0      0      0        0
         assert!(adapter_matches(None, Some("")));
         assert!(!adapter_matches(None, Some("wlp5s0")));
     }
+}
 
-    #[test]
-    fn ping_latency_parsing() {
-        assert_eq!(parse_ping_latency_ms("64 bytes from 1.1.1.1: icmp_seq=1 ttl=57 time=12.4 ms"), Some(12.4));
-        assert_eq!(parse_ping_latency_ms("64 bytes from 127.0.0.1: time<0.1 ms"), Some(0.5));
-        assert_eq!(parse_ping_latency_ms("no reply"), None);
-    }
+#[cfg(unix)]
+#[test]
+fn ping_latency_parsing() {
+    use plugin_host::platform::echo::parse_ping_latency_ms;
+
+    assert_eq!(parse_ping_latency_ms("64 bytes from 1.1.1.1: icmp_seq=1 ttl=57 time=12.4 ms"), Some(12.4));
+    assert_eq!(parse_ping_latency_ms("64 bytes from 127.0.0.1: time<0.1 ms"), Some(0.5));
+    assert_eq!(parse_ping_latency_ms("no reply"), None);
 }

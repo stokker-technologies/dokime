@@ -26,10 +26,7 @@ use sysinfo::{NetworkData, Networks};
 // Local Imports
 use crate::adapters::{self, AdapterStatus};
 use crate::domain::readings::Network;
-#[cfg(unix)]
-use crate::platform::unix::connectivity;
-#[cfg(windows)]
-use crate::platform::windows::connectivity;
+use crate::platform::connectivity;
 use crate::settings;
 use dokime::operations::Context;
 use dokime::{Error, Result};

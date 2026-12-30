@@ -157,7 +157,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting::milliseconds(
         NETWORK_PROBE_TIMEOUT,
         "Network Probe Timeout",
-        "Adapter inventory retry budget and maximum wait for Unix connectivity and inventory commands.",
+        "Adapter inventory retry budget and maximum wait for Linux connectivity and inventory commands.",
         2_000,
         1,
         2_000,
@@ -182,7 +182,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting::milliseconds(
         WIFI_LINK_PROBE_TIMEOUT,
         "Wi-Fi Link Probe Timeout",
-        "Maximum wait for each native link command on Unix.",
+        "Maximum wait for each native link command on Linux.",
         2_000,
         1,
         2_000,
@@ -190,7 +190,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting::milliseconds(
         WIFI_SCAN_PROBE_TIMEOUT,
         "Wi-Fi Scan Probe Timeout",
-        "Maximum wait for each NetworkManager scan command on Unix.",
+        "Maximum wait for each NetworkManager scan command on Linux.",
         12_000,
         1,
         12_000,
@@ -207,7 +207,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting::milliseconds(
         ECHO_REPLY_TIMEOUT,
         "Echo Reply Timeout",
-        "Maximum wait for one ICMP reply; Unix ping rounds this up to whole seconds.",
+        "Maximum wait for one ICMP reply; Linux ping rounds this up to whole seconds.",
         2_000,
         1,
         2_000,
@@ -215,7 +215,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting::milliseconds(
         BLUETOOTH_PROBE_TIMEOUT,
         "Bluetooth Probe Timeout",
-        "Maximum wait for each BlueZ D-Bus method on Unix; Windows uses synchronous native inventory.",
+        "Maximum wait for each BlueZ D-Bus method on Linux and each system_profiler run on macOS; Windows uses synchronous native inventory.",
         6_000,
         1,
         6_000,
@@ -231,7 +231,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting::milliseconds(
         CONTROL_PROBE_TIMEOUT,
         "Control Probe Timeout",
-        "Maximum wait for each radio control D-Bus method on Unix, including restoration.",
+        "Maximum wait for each radio control D-Bus method on Linux and each control probe on macOS, including restoration.",
         30_000,
         1,
         30_000,

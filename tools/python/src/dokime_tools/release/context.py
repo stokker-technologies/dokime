@@ -59,6 +59,11 @@ def release_tag(directory: Path) -> str:
     return "v" + value
 
 
+def targets(settings: dict, channel: str) -> list[str]:
+    """The Declared Targets of a Channel; the Nightly May Preview Targets No Release Ships Yet."""
+    return [*settings.get("targets", []), *(settings.get("nightly_targets", []) if channel == "nightly" else [])]
+
+
 def native_target(settings: dict) -> str:
     system = {"Linux": "linux", "Windows": "windows", "Darwin": "macos"}.get(platform.system())
     architecture = {"amd64": "x86_64", "arm64": "aarch64"}.get(platform.machine().lower(), platform.machine().lower())

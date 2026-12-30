@@ -1,0 +1,128 @@
+name: Validation / macOS
+'on':
+  pull_request:
+    paths:
+    - .github/workflows/validate-macos.yml
+    - crates/dokime-packaging/**
+    - plugins/sidecars/host/src/platform/macos/**
+  workflow_call:
+    inputs:
+      work:
+        description: package or test, or Both When Empty
+        type: string
+        default: ''
+permissions:
+  contents: read
+env:
+  PROFILE: release
+  MISE_ENABLE_TOOLS: aqua:bufbuild/buf,aqua:anchore/syft,aqua:nextest-rs/nextest/cargo-nextest,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,minisign,protoc,python,rust,uv
+  MISE_LOCKED: '1'
+  MISE_EXPERIMENTAL: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+concurrency:
+  group: macos-${{ inputs.work }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  package:
+    name: Application (macos)
+    if: inputs.work != 'test'
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - run: mise run build -- --artifact product --profile ${{ env.PROFILE }}
+    - run: mise run package -- --language rust --profile ${{ env.PROFILE }}
+      env:
+        CI_TRANSPORT: 'true'
+        CI_PLATFORM: macos
+        CI_OUTPUTS: '[{"archive":"target/ci/package-{profile}-rust-macos.tar.zst","paths":["target/package/{profile}/{target}/rust"]}]'
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: package-${{ env.PROFILE }}-rust-macos
+        path: target/ci/package-${{ env.PROFILE }}-rust-macos.tar.zst
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+    # Uploaded Unzipped, so a Browser Downloads the Disk Image Itself.
+    - name: Upload the Disk Image
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: target/package/${{ env.PROFILE }}/macos-aarch64/rust/dokime-*.dmg
+        archive: false
+        if-no-files-found: error
+        retention-days: 14
+    - name: Open the Application From the Disk Image
+      run: |
+        hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/image" target/package/"$PROFILE"/macos-aarch64/rust/dokime-*.dmg
+        ls -la "$RUNNER_TEMP/image"
+        ditto "$RUNNER_TEMP/image/Dokime.app" "$RUNNER_TEMP/Dokime.app"
+        hdiutil detach "$RUNNER_TEMP/image"
+        codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/Dokime.app"
+        "$RUNNER_TEMP/Dokime.app/Contents/MacOS/dokime" --version
+        open "$RUNNER_TEMP/Dokime.app"
+        sleep 45
+        screencapture -x "$RUNNER_TEMP/dokime.png"
+        pgrep -fl Dokime.app/Contents/MacOS
+        # The Navigation Reads From the Screen Only When the Window Really Rendered.
+        swift .github/scripts/screen-text.swift "$RUNNER_TEMP/dokime.png" | tee "$RUNNER_TEMP/dokime.txt"
+        grep -q Library "$RUNNER_TEMP/dokime.txt"
+    - name: Start the Packaged Host With Its Default Plugins
+      run: |
+        dokime="$RUNNER_TEMP/Dokime.app/Contents/MacOS/dokime"
+        "$dokime" server --throwaway > "$RUNNER_TEMP/host.txt" 2>&1 &
+        for _ in $(seq 30); do
+          sleep 2
+          endpoint=$(grep -m1 '^http' "$RUNNER_TEMP/host.txt" || true)
+          "$dokime" plugin list --endpoint "$endpoint" > "$RUNNER_TEMP/plugins.txt" 2>&1 || true
+          if [ "$(grep -c Ready "$RUNNER_TEMP/plugins.txt")" = 3 ]; then break; fi
+        done
+        kill %1 || true
+        cat "$RUNNER_TEMP/plugins.txt" "$RUNNER_TEMP/host.txt"
+        [ "$(grep -c Ready "$RUNNER_TEMP/plugins.txt")" = 3 ]
+    - name: Upload the First Screen
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: screen-macos
+        path: |
+          ${{ runner.temp }}/dokime.png
+          ~/Library/Logs/dokime
+          ~/Library/Logs/DiagnosticReports
+        if-no-files-found: ignore
+        retention-days: 7
+  test:
+    name: Tests (macos)
+    if: inputs.work != 'package'
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+    - run: mise run generate:report
+    - run: mise run build -- --artifact tests
+    - run: mise run test -- --language rust --layer unit
+    - run: mise run test -- --language rust --layer integration
+      if: success() || failure()
+    - run: mise run test -- --language python --project tools/python
+      if: success() || failure()
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: results-test-macos
+        path: |
+          target/tests/
+          target/test-reports/
+        if-no-files-found: ignore
+        retention-days: 7
+        include-hidden-files: true

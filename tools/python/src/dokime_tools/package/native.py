@@ -39,6 +39,7 @@ def package(root: Path, profile: str) -> None:
     source = paths.output(root, "build", profile) / "product/distribution"
     kit = json.loads((source / "distribution.json").read_text(encoding="utf-8"))
     windows = "windows" in kit["target"]
+    formats = "nsis" if windows else "dmg" if "darwin" in kit["target"] else "deb,rpm"
     command = [
         str(source / "bin" / ("dokime.exe" if windows else "dokime")),
         "installer",
@@ -50,7 +51,7 @@ def package(root: Path, profile: str) -> None:
         "--output",
         str(paths.output(root, "package", profile) / "rust"),
         "--format",
-        "nsis" if windows else "deb,rpm",
+        formats,
     ]
     subprocess.run(
         command,

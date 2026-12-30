@@ -142,6 +142,7 @@ fn the_adapter_setting_selects_radios_by_name_and_names_the_present_ones() {
         received: Some(received),
         transmitted: Some(0.0),
         connections: Some(1),
+        uncounted: false,
     };
     let present = || vec![radio("hci0", 125_000.0), radio("hci1", 250_000.0)];
     let selected = select(present(), Some("HCI1")).unwrap();

@@ -767,7 +767,7 @@ impl PlotView {
     }
 
     fn scroll(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
-        if !event.modifiers.control || !self.plot.navigable() || self.drag.is_some() || !self.area.contains(&event.position) {
+        if !event.modifiers.secondary(cx) || !self.plot.navigable() || self.drag.is_some() || !self.area.contains(&event.position) {
             return;
         }
         let delta = event.delta.pixel_delta(window.line_height());
@@ -1178,15 +1178,16 @@ mod tests {
             let end = point(area.right() + px(5.), start.y);
             w.drag(start, end, cx);
             let zoom = plot.read(cx).viewport();
-            let wheel = |control| {
+            let secondary = Modifiers::secondary_key(cx);
+            let wheel = |modifiers| {
                 PlatformInput::Scroll(ScrollEvent {
                     position: start,
-                    modifiers: Modifiers { control, ..Default::default() },
+                    modifiers,
                     delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(100.))),
                     ..Default::default()
                 })
             };
-            w.dispatch_event(wheel(false), cx);
+            w.dispatch_event(wheel(Modifiers::default()), cx);
             assert_eq!(plot.read(cx).viewport(), zoom);
             assert_eq!(zoom.mode, Mode::HeldX);
             assert!((zoom.x.span() - 5.).abs() < 0.01);
@@ -1244,7 +1245,7 @@ mod tests {
             );
             assert!(plot.read(cx).viewport().x.min > panned.x.min, "a middle-button drag pans");
             assert!(plot.read(cx).drag.is_none());
-            w.dispatch_event(wheel(true), cx);
+            w.dispatch_event(wheel(secondary), cx);
             assert!(plot.read(cx).viewport().x.span() < zoom.x.span());
             w.dispatch_event(
                 PlatformInput::MouseDown(MouseDownEvent {

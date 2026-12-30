@@ -145,6 +145,9 @@ pub(crate) async fn run(args: Args, settings: Settings) -> Result<()> {
 
 /// The C++ SDK this release attaches for the native target and its line in the release's checksums.
 async fn released_sdk(timeout: Duration) -> Result<(String, String)> {
+    if cfg!(target_os = "macos") {
+        return Err("Create C++ Project: No C++ SDK Is Published for macOS; Pass --sdk-url or Use a Dokime Checkout".into());
+    }
     let (target, format) = if cfg!(windows) { ("x86_64-pc-windows-msvc", "zip") } else { ("x86_64-unknown-linux-gnu", "tar.gz") };
     let name = format!("dokime-cpp-{}-{target}.{format}", env!("CARGO_PKG_VERSION"));
     let release = concat!("https://github.com/stokker-technologies/dokime/releases/download/v", env!("CARGO_PKG_VERSION"));

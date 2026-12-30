@@ -716,7 +716,7 @@ impl Render for Viewer {
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
                 let keys = e.keystroke.modifiers;
                 match e.keystroke.key.as_str() {
-                    "f" if keys.control => w.focus(&this.query.read(cx).focus_handle(cx), cx),
+                    "f" if keys.secondary(cx) => w.focus(&this.query.read(cx).focus_handle(cx), cx),
                     "c" if keys.alt && !keys.control => this.toggle_case(cx),
                     "r" if keys.alt && !keys.control => this.toggle_regex(cx),
                     "escape" => w.close_dialog(cx),
@@ -802,14 +802,14 @@ mod tests {
         act(window, cx, |w, cx| {
             w.click("regex", cx);
             w.click("find-text", cx);
-            w.press("ctrl-a", cx);
+            w.press("secondary-a", cx);
             w.input("^(begin|end", cx);
         });
         wait_shown(window, cx, "Invalid Pattern");
         act(window, cx, |w, cx| w.input(")", cx));
         wait_shown(window, cx, "0 / 2");
         act(window, cx, |w, cx| {
-            w.press("ctrl-a", cx);
+            w.press("secondary-a", cx);
             w.input("END", cx);
         });
         wait_shown(window, cx, "0 / 1");

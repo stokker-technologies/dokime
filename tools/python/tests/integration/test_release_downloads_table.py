@@ -93,8 +93,8 @@ class DownloadTableTests(unittest.TestCase):
         )
 
     def test_a_system_appears_with_its_first_file_and_empty_rows_are_left_out(self) -> None:
-        table = layout.table(SETTINGS, "v0.1.3", uploads({"macos-universal": ["dokime-0.1.3-universal-apple-darwin.dmg"]}))
-        self.assertIn("<th>macOS Universal</th>", table)
+        table = layout.table(SETTINGS, "v0.1.3", uploads({"macos-aarch64": ["dokime-0.1.3-aarch64-apple-darwin.dmg"]}))
+        self.assertIn("<th>macOS Apple Silicon</th>", table)
         self.assertNotIn("Windows", table)
         self.assertNotIn("Plugins", table)
 

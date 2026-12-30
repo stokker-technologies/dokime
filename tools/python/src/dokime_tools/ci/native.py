@@ -222,7 +222,18 @@ def temporary_root(workspace: Path) -> None:
         tempfile.tempdir = None
 
 
+def macos() -> None:
+    """Prefer the Hosted Image's GNU tar, Which Every Archive Step Expects, and a Temporary Folder Not Behind a Link."""
+    gnu = Path("/opt/homebrew/opt/gnu-tar/libexec/gnubin")
+    if not gnu.is_dir():
+        raise RuntimeError("Prepare Native Prerequisites: Install GNU tar With brew install gnu-tar")
+    export({"PATH": os.pathsep.join([str(gnu), os.environ["PATH"]]), "TMPDIR": os.path.realpath(tempfile.gettempdir())})
+
+
 def unix() -> None:
+    if sys.platform == "darwin":
+        macos()
+        return
     tools = os.environ.get("MISE_ENABLE_TOOLS", "rust,node").split(",")
     compiler = "rust" in tools or any(tool.startswith("cargo:") for tool in tools)
     required = ["tar", "zstd", "unzip", "zip"] + (["cc", "c++", "make", "pkg-config"] if compiler else [])
@@ -269,6 +280,9 @@ def atomic_available() -> bool:
 
 
 def rustup() -> None:
+    if sys.platform == "darwin":
+        # Homebrew's rustup Is a Launcher That Breaks When Copied; mise Installs Its Own.
+        return
     # Mise Reuses The Existing Rustup Installation Instead Of Bootstrapping A Competing One.
     proxies = Path(os.environ["CARGO_HOME"]) / "bin"
     existing_rustup = shutil.which("rustup")

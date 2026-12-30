@@ -383,7 +383,7 @@ pub async fn native_file(client: &Client, id: &str, execution: &str, bytes: &[u8
 fn fixture_root() -> PathBuf {
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let profile = env::var("TEST_PROFILE").unwrap_or_else(|_| "dev".into());
-    let target = if OS == "windows" { "windows-x86_64" } else { "linux-x86_64" };
+    let target = format!("{OS}-{}", env::consts::ARCH);
     repository.join("target/build").join(profile).join(target).join("fixtures/host")
 }
 

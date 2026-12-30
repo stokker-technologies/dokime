@@ -27,7 +27,7 @@ use std::{
 // Third Party Imports
 use serde::Serialize;
 use tauri_bundler::Settings;
-use tauri_bundler::{BundleBinary, BundleSettings, NsisSettings, PackageSettings, PackageType, SettingsBuilder};
+use tauri_bundler::{BundleBinary, BundleSettings, MacOsSettings, NsisSettings, PackageSettings, PackageType, PlistKind, SettingsBuilder};
 use tauri_utils::config::{NSISInstallerMode, WebviewInstallMode};
 
 // Local Imports
@@ -41,6 +41,7 @@ use super::{
     plugins::Staged,
 };
 use crate::installation;
+use crate::organization::IconArtwork;
 
 /* === Constants === */
 
@@ -63,7 +64,7 @@ struct DistributionMetadata {
     updater_signed: bool,
 }
 
-// Installed Payload Collected While Staging: Windows Resources, Linux Files And Their Digests.
+// Installed Payload Collected While Staging: Windows And macOS Resources, Linux Files And Their Digests.
 pub(crate) struct Staging {
     pub(crate) resources: HashMap<String, String>,
     pub(crate) linux_files: HashMap<PathBuf, PathBuf>,
@@ -102,8 +103,17 @@ pub(super) fn prepare(
     pack.write_to(&pack_dir)?;
     let label = pack.label().to_owned();
     let windows = distribution.target.contains("windows");
+    let macos = distribution.target.contains("darwin");
+    let linux = !windows && !macos;
     let suffix = if windows { ".exe" } else { "" };
-    let installed_resource_prefix = if windows { String::new() } else { format!("usr/lib/{}/", identity.slug) };
+    let installed_resource_prefix = if windows {
+        String::new()
+    } else if macos {
+        "Contents/Resources/".into()
+    } else {
+        format!("usr/lib/{}/", identity.slug)
+    };
+    let installed_executable_prefix = if macos { "Contents/MacOS/" } else { &installed_resource_prefix };
     let mut linux_files = HashMap::new();
     let bin_dir = scratch.join("build");
     fs::create_dir_all(bin_dir.join("distribution"))?;
@@ -111,7 +121,7 @@ pub(super) fn prepare(
     for name in ["dokime", "dokime-gui"] {
         let file = format!("{name}{suffix}");
         let bytes = fs::read(source.join("bin").join(&file))?;
-        let destination = if windows { bin_dir.join(&file) } else { bin_dir.join("distribution").join(&file) };
+        let destination = if linux { bin_dir.join("distribution").join(&file) } else { bin_dir.join(&file) };
         let replace_icon = name == "dokime-gui" && manifest.installer.organization.is_some();
         super::stage_executable(&destination, &bytes, replace_icon.then_some(&application_icon))?;
         if windows {
@@ -122,8 +132,8 @@ pub(super) fn prepare(
                 authenticode.sign(&destination, options.command)?;
             }
         }
-        let installed = format!("{installed_resource_prefix}{file}");
-        if !windows {
+        let installed = format!("{installed_executable_prefix}{file}");
+        if linux {
             linux_files.insert(PathBuf::from(format!("/{installed}")), destination.clone());
             let launcher = name;
             let script = format!("#!/bin/sh\nexec /usr/lib/{}/{file} \"$@\"\n", identity.slug);
@@ -162,7 +172,7 @@ pub(super) fn prepare(
     }
     let mut staging = Staging { resources, linux_files, files };
     let (license, license_file) = stage_licenses(manifest, source, scratch, &installed_resource_prefix, &mut staging)?;
-    if !windows {
+    if linux {
         stage_copyright(manifest, &pack, source, scratch, &identity.slug, &mut staging)?;
     }
     let Staging {
@@ -218,7 +228,7 @@ pub(super) fn prepare(
     fs::write(&template, include_str!("installer.nsi"))?;
     let png_icon = image_path.to_string_lossy().into_owned();
     let ico_icon = ico_path.to_string_lossy().into_owned();
-    let icons = vec![png_icon, ico_icon];
+    let icons = if macos { macos_icons(&application_icon, scratch)? } else { vec![png_icon, ico_icon] };
     let root = env::current_dir()?;
     let icons =
         if windows { icons.into_iter().map(|path| resource_path(Path::new(&path), &root)).collect::<Result<Vec<_>, _>>()? } else { icons };
@@ -226,7 +236,8 @@ pub(super) fn prepare(
         identifier: Some(identity.identifier.clone()),
         icon: Some(icons),
         license: Some(license),
-        license_file: Some(license_file),
+        // A Disk Image Would Show the License Before Every Opening; the Application Carries It Instead.
+        license_file: (!macos).then_some(license_file),
         ..BundleSettings::default()
     };
     bundle.windows.webview_install_mode = WebviewInstallMode::Skip;
@@ -239,7 +250,7 @@ pub(super) fn prepare(
         install_mode: NSISInstallerMode::CurrentUser,
         ..NsisSettings::default()
     });
-    if !windows {
+    if linux {
         let template = scratch.join("application.desktop");
         let contents = desktop_entry(&identity, &label);
         fs::write(&template, contents)?;
@@ -253,6 +264,18 @@ pub(super) fn prepare(
             .map(|(path, target)| resource_path(Path::new(&path), &root).map(|path| (path, target)))
             .collect::<Result<HashMap<_, _>, _>>()?;
         bundle.resources_map = Some(resources);
+    } else if macos {
+        let information = scratch.join("Info.plist");
+        fs::write(&information, include_str!("Info.plist"))?;
+        bundle.resources_map = Some(resources);
+        bundle.macos = MacOsSettings {
+            minimum_system_version: Some("12.0".into()),
+            // Apple Silicon Runs Only Signed Code; an Ad Hoc Signature Seals the Application Without Naming a Developer.
+            signing_identity: Some("-".into()),
+            hardened_runtime: false,
+            info_plist: Some(PlistKind::Path(information)),
+            ..MacOsSettings::default()
+        };
     } else {
         bundle.deb.files = linux_files.clone();
         bundle.rpm.files = linux_files;
@@ -279,10 +302,10 @@ pub(super) fn prepare(
             Format::Nsis => PackageType::Nsis,
             Format::Deb => PackageType::Deb,
             Format::Rpm => PackageType::Rpm,
+            Format::Dmg => PackageType::Dmg,
         })
         .collect();
-    let package =
-        package_settings(manifest, &identity, &label, pack.organization_name().unwrap_or(&label), windows, &distribution.identity);
+    let package = package_settings(manifest, &identity, &label, pack.organization_name().unwrap_or(&label), linux, &distribution.identity);
     let application_name = "dokime-gui".into();
     let command_name = "dokime".into();
     let application = BundleBinary::new(application_name, true);
@@ -296,7 +319,7 @@ pub(super) fn prepare(
         .binaries(binaries)
         .package_types(types)
         .binary_patching(false)
-        .no_sign(authenticode.is_none())
+        .no_sign(!macos && authenticode.is_none())
         .build()
         .map_err(|error| {
             let message = error.to_string();
@@ -311,7 +334,9 @@ pub fn assemble(manifest: &Manifest, distribution: &Distribution, settings: &Set
         let message = error.to_string();
         Error::Invalid(message)
     })?;
-    let paths = bundles.into_iter().flat_map(|bundle| {
+    // The Disk Image Already Holds the Application It Was Built From.
+    let bundles = bundles.into_iter().filter(|bundle| bundle.package_type != PackageType::MacOsBundle);
+    let paths = bundles.flat_map(|bundle| {
         let kind = bundle.package_type;
         bundle.bundle_paths.into_iter().map(move |source| (kind, source))
     });
@@ -449,13 +474,24 @@ fn terms_text(terms: &super::manifest::License) -> Result<(&str, String), Error>
     Ok((spdx, text))
 }
 
+/// One Image per Size the macOS Icon Format Holds, the Retina Ones Named So.
+fn macos_icons(icon: &IconArtwork, folder: &Path) -> Result<Vec<String>, Error> {
+    let sizes = [(16, ""), (32, ""), (64, "@2x"), (128, ""), (256, ""), (512, ""), (1_024, "@2x")];
+    let write = |(size, density)| {
+        let path = folder.join(format!("icon-{size}{density}.png"));
+        icon.at(size).save_with_format(&path, image::ImageFormat::Png).map_err(|error| Error::Invalid(error.to_string()))?;
+        Ok(path.to_string_lossy().into_owned())
+    };
+    sizes.into_iter().map(write).collect()
+}
+
 fn package_settings(
-    manifest: &Manifest, identity: &distribution::Identity, label: &str, publisher: &str, windows: bool, compiled: &distribution::Identity,
+    manifest: &Manifest, identity: &distribution::Identity, label: &str, publisher: &str, linux: bool, compiled: &distribution::Identity,
 ) -> PackageSettings {
     // Tauri Uses The Linux Product Name As The Native Package Name.
     // The Description Supplies DEB's Display Description And RPM's Summary.
     PackageSettings {
-        product_name: if windows {
+        product_name: if !linux {
             label.to_owned()
         } else if identity.identifier == compiled.identifier {
             "dokime".into()
@@ -537,6 +573,7 @@ fn finish_package(
         PackageType::Nsis => format!("{slug}-{}-{}-setup.exe", manifest.installer.version, manifest.dokime.target),
         PackageType::Deb => format!("{slug}-{}-{}.deb", manifest.installer.version, manifest.dokime.target),
         PackageType::Rpm => format!("{slug}-{}-{}.rpm", manifest.installer.version, manifest.dokime.target),
+        PackageType::Dmg => format!("{slug}-{}-{}.dmg", manifest.installer.version, manifest.dokime.target),
         _ => {
             let error = Error::Invalid("unexpected native package type".into());
             return Err(error);
@@ -743,10 +780,8 @@ mod tests {
         let installed: serde_json::Value = serde_json::from_slice(&fs::read(staging.path().join("distribution.json"))?)?;
         assert_eq!(installed, serde_json::json!({"schema":1,"identifier":"com.example.testhub"}));
         let payload: serde_json::Value = serde_json::from_slice(&fs::read(staging.path().join("installer.json"))?)?;
-        assert!(
-            payload["files"].get("distribution.json").is_some()
-                || payload["files"].get("usr/lib/com-example-testhub/distribution.json").is_some()
-        );
+        let folders = ["", "usr/lib/com-example-testhub/", "Contents/Resources/"];
+        assert!(folders.iter().any(|folder| payload["files"].get(format!("{folder}distribution.json")).is_some()));
         // Supply a Complete Pack and Additional Terms; No Default Asset Survives.
         let organization = tempfile::tempdir()?;
         fixtures::organization(organization.path(), "Lunar Bench")?;
@@ -775,7 +810,9 @@ mod tests {
             windows::verify(&staging.path().join("build/dokime-gui.exe"), &windows::icon(&icon)?)?;
             assert_eq!(fs::read(staging.path().join("build/dokime.exe"))?, original);
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        assert_eq!(settings.product_name(), "Lunar Bench");
+        #[cfg(target_os = "linux")]
         assert!(fs::read_to_string(staging.path().join("application.desktop"))?.contains("Name=Lunar Bench\n"));
         assert!(!staging.path().join("organization/default-only.css").exists());
         assert_eq!(fs::read(staging.path().join("terms/EULA.txt"))?, b"example terms");
@@ -825,7 +862,7 @@ mod tests {
         for identifier in ["com.example.testhub", "com.example.otherhub"] {
             let identity = distribution::Identity::new(identifier.into()).unwrap();
             let compiled = distribution::Identity::compiled().unwrap();
-            let package = package_settings(&manifest, &identity, "Example Test Hub", "Example Test Hub", false, &compiled);
+            let package = package_settings(&manifest, &identity, "Example Test Hub", "Example Test Hub", true, &compiled);
             assert_eq!(package.product_name, identifier.replace('.', "-"));
             assert_eq!(package.default_run.as_deref(), Some("dokime-gui"));
             let desktop = desktop_entry(&identity, "Example Test Hub");
@@ -844,9 +881,11 @@ mod tests {
         ] {
             manifest.installer.identifier = identifier;
             let identity = manifest.identity(&kit.identity)?;
-            let package = package_settings(&manifest, &identity, "Example Test Hub", "Example Test Hub", false, &kit.identity);
+            let package = package_settings(&manifest, &identity, "Example Test Hub", "Example Test Hub", true, &kit.identity);
             assert_eq!(package.product_name, prefix);
-            for (kind, ending) in [(PackageType::Nsis, "-setup.exe"), (PackageType::Deb, ".deb"), (PackageType::Rpm, ".rpm")] {
+            for (kind, ending) in
+                [(PackageType::Nsis, "-setup.exe"), (PackageType::Deb, ".deb"), (PackageType::Rpm, ".rpm"), (PackageType::Dmg, ".dmg")]
+            {
                 let path = finish_package(&manifest, &kit, kind, &input, output.path())?;
                 let expected = format!("{prefix}-1.2.3-{}{ending}", manifest.dokime.target);
                 assert_eq!(path.file_name().unwrap().to_str(), Some(expected.as_str()));

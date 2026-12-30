@@ -146,7 +146,7 @@ fn connect_plugin(
             .is_ok_and(|r| r.values.iter().any(|s| !s.unavailable))
     });
 
-    act(handle, cx, |w, cx| w.press("ctrl-2", cx));
+    act(handle, cx, |w, cx| w.press("secondary-2", cx));
     wait(handle, cx, |w, _| w.try_find_by_label("OBC / Benchmark").is_some());
     plugin
 }
@@ -233,7 +233,7 @@ fn workspace_grouping(cx: &mut TestAppContext) {
         assert!(w.try_find_by_label("Loading Suites…").is_some());
     });
     wait(handle, cx, |w, _| w.try_find_by_label("No Suites").is_some());
-    act(handle, cx, |w, cx| w.press("ctrl-1", cx));
+    act(handle, cx, |w, cx| w.press("secondary-1", cx));
     let mut plugin = connect_plugin(handle, cx, &session, &runtime);
     act(handle, cx, |w, cx| {
         assert_eq!(w.find("suite-obc.benchmark").expanded(), Some(true));
@@ -253,16 +253,16 @@ fn workspace_grouping(cx: &mut TestAppContext) {
         assert!(w.find_by_label("Plot Bench").visible());
         assert!(w.try_find_by_label("OBC / Soak").is_none());
         assert_eq!(w.find("suite-obc.benchmark").expanded(), Some(true));
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.press("backspace", cx);
     });
     wait(handle, cx, |w, _| w.try_find("suite-obc.benchmark").is_some_and(|e| e.expanded() == Some(false)));
     act(handle, cx, |w, cx| {
-        w.press("ctrl-1", cx);
-        w.press("ctrl-2", cx)
+        w.press("secondary-1", cx);
+        w.press("secondary-2", cx)
     });
     wait(handle, cx, |w, _| w.try_find("suite-obc.benchmark").is_some_and(|e| e.expanded() == Some(false)));
-    act(handle, cx, |w, cx| w.press("ctrl-k", cx));
+    act(handle, cx, |w, cx| w.press("secondary-k", cx));
     wait(handle, cx, |_, cx| !shell.read(cx).tests.read(cx).loading());
     act(handle, cx, |w, cx| w.input("Plot Bench", cx));
     act(handle, cx, |w, cx| w.press("enter", cx));
@@ -438,12 +438,12 @@ fn workspace_flow(cx: &mut TestAppContext) {
         w.input("Second line", cx);
         assert_eq!(draft(w).value(), Some("First line\nSecond line"));
         w.click("edit-note", cx);
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.input("Discard", cx);
         w.press("escape", cx);
         assert!(w.try_find("cancel-note").is_none());
         w.click("edit-note", cx);
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.input("Inspection passed", cx);
         w.click("save-edit", cx);
     });
@@ -569,7 +569,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
             .unwrap();
         cycles.seal_with(stopped.cycle.cycle_id.clone(), api::CyclesSealOptions { context, ..Default::default() }).await.unwrap();
     });
-    act(handle, cx, |w, cx| w.press("ctrl-1", cx));
+    act(handle, cx, |w, cx| w.press("secondary-1", cx));
     cx.simulate_window_resize(handle.into(), size(px(800.), px(1280.)));
     wait(handle, cx, |w, _| w.try_find(("page-row", 1usize)).is_some_and(|e| e.label() == Some("Earlier")));
     act(handle, cx, |w, cx| {
@@ -589,7 +589,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     wait(handle, cx, |w, _| w.try_find_by_label("Archive Sample").is_some());
     act(handle, cx, |w, cx| {
         assert_eq!(w.find(("page-row", 0usize)).expanded(), Some(true));
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.press("backspace", cx);
         w.click("Status", cx);
         w.press("down", cx);
@@ -633,7 +633,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     cx.simulate_new_path_selection(|_| Some(report.clone()));
     wait(handle, cx, |_, _| report.exists());
     assert!(std::fs::metadata(report).unwrap().len() > 0);
-    act(handle, cx, |w, cx| w.press("ctrl-1", cx));
+    act(handle, cx, |w, cx| w.press("secondary-1", cx));
     wait(handle, cx, |w, _| w.find_all("check").len() == 3);
     act(handle, cx, |w, cx| {
         for row in attempts(w) {

@@ -151,15 +151,8 @@ pub async fn snapshot(timeout: Duration) -> Result<Snapshot> {
 }
 
 /// Read the Native Adapter Inventory on the Calling Thread.
-#[cfg(windows)]
 pub fn native(timeout: Duration) -> Result<Snapshot> {
-    crate::platform::windows::adapters::snapshot(timeout)
-}
-
-/// Read the Native Adapter Inventory on the Calling Thread.
-#[cfg(unix)]
-pub fn native(timeout: Duration) -> Result<Snapshot> {
-    crate::platform::unix::adapters::snapshot(timeout)
+    crate::platform::adapters::snapshot(timeout)
 }
 
 /* === Private Functions === */

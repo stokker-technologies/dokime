@@ -54,7 +54,7 @@ pub struct PackageArgs {
     #[arg(long, help = "Sign With the Manifest's Signing Configuration")]
     sign: bool,
 
-    #[arg(long="format",value_delimiter=',',value_parser=["nsis","deb","rpm"], help = "Installer Formats to Build; Defaults to the Target's Formats")]
+    #[arg(long="format",value_delimiter=',',value_parser=["nsis","deb","rpm","dmg"], help = "Installer Formats to Build; Defaults to the Target's Formats")]
     formats: Vec<String>,
 
     #[arg(long, help = "Target Triple Overriding the Manifest")]
@@ -91,6 +91,7 @@ pub async fn run(args: Args) -> Result<()> {
                 .map(|s| match s.as_str() {
                     "nsis" => dokime_packaging::installer::Format::Nsis,
                     "deb" => dokime_packaging::installer::Format::Deb,
+                    "dmg" => dokime_packaging::installer::Format::Dmg,
                     _ => dokime_packaging::installer::Format::Rpm,
                 })
                 .collect();

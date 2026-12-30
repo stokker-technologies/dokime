@@ -314,7 +314,7 @@ mod tests {
         value["plugins"] = serde_json::json!(["bench"]);
         fs::write(metadata, serde_json::to_vec(&value)?)?;
         let path = source.path().join("installer.toml");
-        let format = if cfg!(windows) { "nsis" } else { "deb" };
+        let format = fixtures::FORMAT;
         let mut options = fixtures::options();
         options.artifacts = Some(source.path().to_owned());
         for excluded in [false, true] {

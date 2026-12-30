@@ -74,6 +74,11 @@ class StageTests(unittest.TestCase):
                 crates.assert_called_once_with(Path.cwd(), skip_published=False, channel=channel)
                 python_registry.assert_called_once_with(Path.cwd(), settings, dry_run=True)
 
+    def test_only_the_nightly_covers_preview_targets(self) -> None:
+        settings = {"targets": ["linux-x86_64"], "nightly_targets": ["macos-aarch64"]}
+        self.assertEqual(context.targets(settings, "stable"), ["linux-x86_64"])
+        self.assertEqual(context.targets(settings, "nightly"), ["linux-x86_64", "macos-aarch64"])
+
     def test_local_rehearsal_prepares_native_packages_without_credentials(self) -> None:
         commands: list[list[str]] = []
         settings = {"targets": ["windows-x86_64", "linux-x86_64"]}
@@ -285,6 +290,10 @@ class StageTests(unittest.TestCase):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).touch()
             with mock.patch.object(dokime_tools.package.definition, "packaged", return_value=[]):
+                self.assertEqual(
+                    {asset["name"] for asset in staging.assets(root, settings, "macos-aarch64", "v1.2.3", "release")},
+                    {"dokime-1.2.3-aarch64-apple-darwin.dmg", "dokime-distribution-1.2.3-aarch64-apple-darwin.zip"},
+                )
                 for target in settings["targets"]:
                     declared = staging.assets(root, settings, target, "v1.2.3", "release")
                     self.assertTrue(declared)

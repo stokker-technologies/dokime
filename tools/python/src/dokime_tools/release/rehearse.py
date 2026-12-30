@@ -52,9 +52,10 @@ def rehearse(
         raise policy.ToolError("Rehearse Release: hosted rehearsal requires complete release-profile verification")
     target = target or "native"
     selected = context.native_target(settings) if target == "native" else target
-    if selected != "all" and selected not in settings.get("targets", []):
+    declared = context.targets(settings, channel)
+    if selected != "all" and selected not in declared:
         raise policy.ToolError(f"Rehearse Release: undeclared release target: {selected}")
-    targets = list(settings.get("targets", [])) if selected == "all" else [selected]
+    targets = declared if selected == "all" else [selected]
     with policy.credential_free(settings, profile=profile):
         context.refuse_overrides(directory)
         if not hosted and not stage_only and targets == [context.native_target(settings)]:
@@ -69,7 +70,7 @@ def rehearse(
             registry.crates.rehearse(directory, skip_published=False, channel=channel)
             registry.python.publish(directory, settings, dry_run=True)
     print(f"Release {'Staging' if stage_only else 'Rehearsal'} Passed: {', '.join(targets)} ({profile} Profile, {channel} Channel)")
-    uncovered = sorted(set(settings.get("targets", [])) - set(targets))
+    uncovered = sorted(set(declared) - set(targets))
     if uncovered:
         print(f"Targets Not Covered: {', '.join(uncovered)}; Use --target all With Those Packages Available to Rehearse Them")
 
