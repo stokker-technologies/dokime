@@ -52,6 +52,9 @@ jobs:
       run: mise -C sdk/cpp run build -- --preset release
     - name: Package the C++ SDK
       run: mise -C sdk/cpp run package -- --preset release
+    # Packaging Strips the Windows Libraries, So Only a Link Against the Package Proves It.
+    - name: Build the Starter with the Package
+      run: mise -C sdk/cpp run consumer -- --preset release
     # A Cold Dependency Build Resumes From Its Archives Even When This Job Fails or Times Out.
     - uses: ./.github/actions/cpp-cache
       if: always()
