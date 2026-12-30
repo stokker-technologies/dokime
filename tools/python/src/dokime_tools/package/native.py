@@ -13,7 +13,6 @@
 # Standard Library Imports
 import argparse
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -40,15 +39,6 @@ def package(root: Path, profile: str) -> None:
     source = paths.output(root, "build", profile) / "product/distribution"
     kit = json.loads((source / "distribution.json").read_text(encoding="utf-8"))
     windows = "windows" in kit["target"]
-    signed = windows and bool(os.environ.get("TAURI_SIGNING_PRIVATE_KEY"))
-    stable = os.environ.get("DOKIME_RELEASE_CONTEXT") == "true" or os.environ.get("GITHUB_REF", "").startswith("refs/tags/v")
-    if windows and stable and not signed:
-        raise ValueError("Package Desktop: Stable Publication Requires the Updater Signing Key")
-    tag = "nightly" if kit["channel"] == "nightly" else f"v{kit['version']}"
-    environment = dict(os.environ)
-    if signed:
-        environment.setdefault("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "")
-    environment.setdefault("TAURI_UPDATER_ARTIFACT_BASE_URL", f"https://github.com/stokker-technologies/dokime/releases/download/{tag}")
     command = [
         str(source / "bin" / ("dokime.exe" if windows else "dokime")),
         "installer",
@@ -62,12 +52,9 @@ def package(root: Path, profile: str) -> None:
         "--format",
         "nsis" if windows else "deb,rpm",
     ]
-    if signed:
-        command.append("--sign")
     subprocess.run(
         command,
         cwd=root,
-        env=environment,
         check=True,
         creationflags=spawn_flags(),
         stdin=sys.stdin,

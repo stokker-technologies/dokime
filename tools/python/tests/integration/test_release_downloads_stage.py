@@ -12,7 +12,6 @@
 # === Imports === #
 
 # Standard Library Imports
-import json
 import os
 import tempfile
 import unittest
@@ -160,16 +159,12 @@ class StageTests(unittest.TestCase):
             finally:
                 directory_directory.cleanup()
 
-    def test_stage_publishes_the_feed_and_the_compliance_archive(self) -> None:
+    def test_stage_writes_the_compliance_archive_and_leaves_the_feed_to_signing(self) -> None:
         for channel, binary in (("stable", "dokime"), ("nightly", "dokime.exe")):
             directory_directory = tempfile.TemporaryDirectory()
             directory = directory_directory.name
             try:
                 root = Path(directory)
-                feed = {
-                    "version": "0.1.3",
-                    "platforms": {"windows-x86_64-setup": {"url": "https://example.test/setup.exe", "signature": "signed"}},
-                }
                 package = root / "target/package/release/windows-x86_64/rust/dokime-distribution-0.1.3-x86_64-pc-windows-msvc.zip"
                 package.parent.mkdir(parents=True)
                 bundle = zipfile.ZipFile(package, "w")
@@ -210,15 +205,10 @@ class StageTests(unittest.TestCase):
                     (root / name).parent.mkdir(parents=True, exist_ok=True)
                     (root / name).write_text("fixture")
                 (root / sbom.EXCEPTIONS).write_text("")
-                source = root / "input/latest.json"
-                source.parent.mkdir()
-                source.write_text(json.dumps(feed))
                 installer = root / "input/dokime-0.1.3-x86_64-pc-windows-msvc-setup.exe"
+                installer.parent.mkdir()
                 installer.write_bytes(b"installer")
-                declared = [
-                    {"name": "latest.json", "path": "input/latest.json", "target": "windows-x86_64"},
-                    {"name": installer.name, "path": "input/" + installer.name, "target": "windows-x86_64"},
-                ]
+                declared = [{"name": installer.name, "path": "input/" + installer.name, "target": "windows-x86_64"}]
                 settings = {**SETTINGS, "targets": ["windows-x86_64"]}
                 config = {"package": {"executables": [{"name": "dokime-cli", "command": "dokime"}]}}
                 with (
@@ -247,10 +237,7 @@ class StageTests(unittest.TestCase):
                     if channel == "stable":
                         rehearse.rehearse(root, settings, target="windows-x86_64", profile="release", stage_only=True)
                 staged = root / context.ASSETS
-                document = json.loads((staged / context.SHARED / context.FEED).read_text())
-                self.assertEqual(document["platforms"], feed["platforms"])
-                self.assertEqual(document["page"], "https://github.com/example/dokime/releases/tag/v0.1.3")
-                self.assertNotIn("<table>", document["notes"])
+                self.assertFalse((staged / context.SHARED / context.FEED).exists())
                 text = staging.text(root, settings, "v0.1.3", layout.uploads(root))
                 self.assertLess(text.index("## Downloads"), text.index("<table>"))
                 self.assertLess(text.index("</table>"), text.index("## Changelog"))
@@ -299,14 +286,12 @@ class StageTests(unittest.TestCase):
                 (root / path).touch()
             with mock.patch.object(dokime_tools.package.definition, "packaged", return_value=[]):
                 for target in settings["targets"]:
-                    for signed in (False, True):
-                        declared = staging.assets(root, settings, target, "v1.2.3", "release", signed=signed)
-                        self.assertTrue(declared)
-                        self.assertFalse(unshipped & {asset["path"] for asset in declared})
-                        names = {asset["name"] for asset in declared}
-                        triple = "x86_64-pc-windows-msvc" if target == "windows-x86_64" else "x86_64-unknown-linux-gnu"
-                        self.assertIn(f"dokime-cpp-1.2.3-{triple}.{'zip' if target == 'windows-x86_64' else 'tar.gz'}", names)
-                        self.assertEqual("latest.json" in names, signed and target == "windows-x86_64")
+                    declared = staging.assets(root, settings, target, "v1.2.3", "release")
+                    self.assertTrue(declared)
+                    self.assertFalse(unshipped & {asset["path"] for asset in declared})
+                    names = {asset["name"] for asset in declared}
+                    triple = "x86_64-pc-windows-msvc" if target == "windows-x86_64" else "x86_64-unknown-linux-gnu"
+                    self.assertIn(f"dokime-cpp-1.2.3-{triple}.{'zip' if target == 'windows-x86_64' else 'tar.gz'}", names)
         finally:
             directory_directory.cleanup()
 

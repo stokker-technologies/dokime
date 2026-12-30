@@ -543,12 +543,6 @@ flag "--target <target>" default="any"
 '''
 run = "{{vars.tools}} dokime_tools.package.run python --profile {{usage.profile}} --target any"
 
-[tasks."ci:distribution"]
-hide = true
-description = "Refresh the Verified Portable Distribution After Signing"
-usage = 'flag "--profile <profile>" default="dev"'
-run = "{{vars.tools}} dokime_tools.package.distribution --profile {{usage.profile}}"
-
 [tasks."package:rust"]
 hide = true
 description = "Package the Desktop Installer, Tools and Plugin Archives"
@@ -558,6 +552,7 @@ flag "--target <target>" default="native"
 '''
 run = [
   "{{vars.tools}} dokime_tools.release.notices",
+  "{{vars.tools}} dokime_tools.package.programs --profile {{usage.profile}}",
   "{{vars.tools}} dokime_tools.package.run rust --profile {{usage.profile}} --target {{usage.target}}",
   "{{vars.tools}} dokime_tools.package.distribution --profile {{usage.profile}}",
   "{{vars.tools}} dokime_tools.package.native --profile {{usage.profile}}",
@@ -584,7 +579,7 @@ run = "{{vars.tools}} dokime_tools.release.run stage"
 
 [tasks."release:publish:sign"]
 hide = true
-description = "Sign the Staged SHA256SUMS"
+description = "Sign the Staged Windows Setup for the Updater, Then SHA256SUMS"
 run = "{{vars.tools}} dokime_tools.release.run sign"
 
 [tasks."release:publish:assets"]
@@ -621,13 +616,3 @@ run = "python tools/python/src/dokime_tools/ci/bootstrap.py --commands"
 hide = true
 description = "Install Selected Native CI Prerequisites"
 run = "python tools/python/src/dokime_tools/ci/bootstrap.py"
-
-[tasks."ci:sign-select"]
-hide = true
-description = "Select the Windows Signing Provider"
-run = "{{vars.tools}} dokime_tools.ci.signing select"
-
-[tasks."ci:sign-package"]
-hide = true
-description = "Verify Executables and Package the Signed Installer"
-run = "{{vars.tools}} dokime_tools.ci.signing package"

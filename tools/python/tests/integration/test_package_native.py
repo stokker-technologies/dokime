@@ -12,7 +12,6 @@
 
 # Standard Library Imports
 import json
-import os
 import stat
 import subprocess
 import sys
@@ -21,13 +20,14 @@ import tomllib
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 # Third Party Imports
 # Local Imports
 from dokime_tools import policy
-from dokime_tools.package import distribution, native
+from dokime_tools.package import distribution, native, programs
 
 from .environment import isolate_environment
 
@@ -179,7 +179,7 @@ class NativeTests(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         root = Path(scratch.name)
-        for windows, signed, stable in ((True, False, False), (True, True, True), (False, False, False), (True, False, True)):
+        for windows in (True, False):
             source = root / "target/build/dev/native/product/distribution"
             source.mkdir(parents=True, exist_ok=True)
             metadata = {
@@ -188,19 +188,11 @@ class NativeTests(unittest.TestCase):
                 "channel": "nightly",
             }
             (source / "distribution.json").write_text(json.dumps(metadata))
-            environment = {"DOKIME_RELEASE_CONTEXT": "true" if stable else "false"}
-            if signed:
-                environment["TAURI_SIGNING_PRIVATE_KEY"] = "key reference"
             with (
-                self.subTest(windows=windows, signed=signed, stable=stable),
-                patch.dict(os.environ, environment, clear=True),
+                self.subTest(windows=windows),
                 patch.object(native.paths, "output", side_effect=lambda root, stage, profile: root / "target" / stage / profile / "native"),
                 patch.object(native.subprocess, "run") as run,
             ):
-                if windows and stable and not signed:
-                    self.assertRaises(ValueError, native.package, root, "dev")
-                    run.assert_not_called()
-                    continue
                 native.package(root, "dev")
             command = run.call_args.args[0]
             self.assertEqual(command[0], str(source / "bin" / ("dokime.exe" if windows else "dokime")))
@@ -208,16 +200,32 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(command[command.index("--artifacts") + 1], str(source))
             self.assertEqual(command[command.index("--manifest") + 1], str(root / "installer.toml"))
             self.assertEqual(command[command.index("--format") + 1], "nsis" if windows else "deb,rpm")
-            self.assertEqual("--sign" in command, signed)
             self.assertIs(run.call_args.kwargs["stdin"], sys.stdin)
             self.assertIs(run.call_args.kwargs["stdout"], sys.stdout)
             self.assertIs(run.call_args.kwargs["stderr"], sys.stderr)
-            if signed:
-                self.assertEqual(run.call_args.kwargs["env"]["TAURI_SIGNING_PRIVATE_KEY_PASSWORD"], "")
-            self.assertEqual(
-                run.call_args.kwargs["env"]["TAURI_UPDATER_ARTIFACT_BASE_URL"],
-                "https://github.com/stokker-technologies/dokime/releases/download/nightly",
-            )
+
+    def test_signed_programs_enter_their_plugin_bundles_again(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            binaries = root / "output/bin"
+            binaries.mkdir(parents=True)
+            for name in ("dokime", "plugin-host", "plugin-obc"):
+                (binaries / f"{name}.exe").write_bytes(b"built")
+
+            def sign(_: Path, command: list[str]) -> None:
+                self.assertEqual(command[-3:], [str(binaries / f"{name}.exe") for name in ("dokime", "plugin-host", "plugin-obc")])
+                (binaries / "plugin-obc.exe").write_bytes(b"signed")
+
+            settings = {"release": {"plugins": [{"package": "plugin-host"}, {"package": "plugin-obc"}]}}
+            with (
+                patch.object(programs, "os", SimpleNamespace(name="nt")),
+                patch.object(programs.paths, "output", return_value=root / "output"),
+                patch.object(programs.policy, "config", return_value=settings),
+                patch.object(programs, "_run", side_effect=sign),
+                patch.object(programs, "bundle") as bundle,
+            ):
+                programs.sign(root, "release")
+            bundle.assert_called_once_with(root, root / "output", "plugin-obc")
 
 
 # === Public Functions === #

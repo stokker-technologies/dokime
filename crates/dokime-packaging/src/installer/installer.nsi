@@ -21,6 +21,9 @@ SetCompressor /SOLID lzma
 !define MUI_UNICON "{{installer_icon}}"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "{{sidebar_image}}"
 !include "{{installer_hooks}}"
+{{#if uninstaller_sign_cmd}}
+!uninstfinalize '{{no-escape uninstaller_sign_cmd}}'
+{{/if}}
 Name "${PRODUCTNAME}"
 OutFile "{{out_file}}"
 InstallDir "$LOCALAPPDATA\${BUNDLEID}"

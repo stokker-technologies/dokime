@@ -15,16 +15,17 @@
 
 // Standard Library Imports
 use std::env;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::{
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
 // Third Party Imports
 use base64::{Engine, engine::general_purpose::STANDARD};
+use tauri_bundler::CustomSignCommandSettings;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 // Local Imports
@@ -33,11 +34,22 @@ use super::{distribution::Distribution, manifest::Manifest};
 
 /* === Constants === */
 
+// Any of These Turns Azure Artifact Signing On; the Script Refuses an Incomplete Set.
+const CREDENTIALS: [&str; 3] = ["AZURE_SIGNING_ENDPOINT", "AZURE_SIGNING_ACCOUNT", "AZURE_SIGNING_PROFILE"];
+const RECORD: &str = "signed.txt";
+// The Bundler Starts Its Signing Command Without a Way to Set the Record's Variable.
+const SIGN: &str = "$ErrorActionPreference = 'Stop'\n$env:SIGNING_RECORD = Join-Path $PSScriptRoot 'signed.txt'\n& (Join-Path $PSScriptRoot 'authenticode.ps1') @args\nexit $LASTEXITCODE\n";
+
 /* === Macros === */
 
 /* === Type Aliases === */
 
 /* === Structs === */
+
+/// The Staged Script That Signs and Checks Windows Files With Azure Artifact Signing.
+pub(super) struct Authenticode {
+    folder: PathBuf,
+}
 
 /* === Enums === */
 
@@ -45,19 +57,50 @@ use super::{distribution::Distribution, manifest::Manifest};
 
 /* === Implementations === */
 
-/* === Public Functions === */
+impl Authenticode {
+    pub(super) fn stage(scratch: &Path) -> Result<Self, Error> {
+        let folder = scratch.join("signing");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("authenticode.ps1"), include_str!("../../../../tools/powershell/authenticode.ps1"))?;
+        fs::write(folder.join("sign.ps1"), SIGN)?;
+        Ok(Self { folder })
+    }
 
-pub(crate) fn authenticode(path: &Path, tools: fn(&OsStr) -> Command) -> Result<bool, Error> {
-    let provider = env::var("DOKIME_AUTHENTICODE_PROVIDER").ok();
-    authenticode_with_provider(path, provider.as_deref(), tools)
+    /// The Command With Which the Bundler Signs the NSIS Plugins, the Uninstaller and the Installer.
+    pub(super) fn command(&self) -> CustomSignCommandSettings {
+        let script = self.folder.join("sign.ps1").to_string_lossy().into_owned();
+        CustomSignCommandSettings {
+            cmd: "pwsh".into(),
+            args: vec!["-NoProfile".into(), "-NonInteractive".into(), "-File".into(), script, "%1".into()],
+        }
+    }
+
+    pub(super) fn sign(&self, path: &Path, tools: fn(&OsStr) -> Command) -> Result<(), Error> {
+        let mut command = tools(OsStr::new("pwsh"));
+        command.args(["-NoProfile", "-NonInteractive", "-File"]).arg(self.folder.join("sign.ps1")).arg(path).stdin(Stdio::null());
+        // The Script's Own Message Names the Missing Credential or the Refused File.
+        let output = command.output().map_err(|_| Error::Invalid("Authenticode signing requires PowerShell 7".into()))?;
+        if !output.status.success() {
+            let reason = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            return Err(Error::Invalid(format!("Authenticode signing failed for {}: {reason}", path.display())));
+        }
+        Ok(())
+    }
+
+    /// NSIS Ignores a Failure to Sign the Uninstaller, Which It Builds as a Temporary File.
+    pub(super) fn verify_uninstaller(&self) -> Result<(), Error> {
+        let record = fs::read_to_string(self.folder.join(RECORD)).unwrap_or_default();
+        if !record.lines().any(|path| path.trim_end().ends_with(".tmp")) {
+            return Err(Error::Invalid("Authenticode signing left the uninstaller unsigned".into()));
+        }
+        Ok(())
+    }
 }
 
-pub(crate) fn authenticode_enabled(provider: Option<&str>) -> Result<bool, Error> {
-    match provider {
-        None | Some("" | "none") => Ok(false),
-        Some("azure") => Ok(true),
-        Some(_) => Err(Error::Invalid("DOKIME_AUTHENTICODE_PROVIDER must be azure or none".into())),
-    }
+/* === Public Functions === */
+
+pub(super) fn authenticode_enabled() -> bool {
+    configured(|name| env::var_os(name))
 }
 
 pub fn updater(
@@ -181,29 +224,8 @@ pub(crate) fn verify_rpm_signature(package: &Path, tools: fn(&OsStr) -> Command)
 
 /* === Private Functions === */
 
-fn authenticode_with_provider(path: &Path, provider: Option<&str>, tools: fn(&OsStr) -> Command) -> Result<bool, Error> {
-    if !authenticode_enabled(provider)? {
-        return Ok(false);
-    }
-    if !cfg!(target_os = "windows") {
-        return Err(Error::Invalid("Authenticode requires native Windows".into()));
-    }
-    let scratch = tempfile::tempdir()?;
-    let script = scratch.path().join("authenticode.ps1");
-    fs::write(&script, include_str!("../../../../tools/powershell/authenticode.ps1"))?;
-    let status = tools(OsStr::new("pwsh"))
-        .args(["-NoProfile", "-NonInteractive", "-File"])
-        .arg(&script)
-        .args(["-Operation", "Sign", "-Path"])
-        .arg(path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .status()?;
-    if !status.success() {
-        return Err(Error::Invalid(format!("Authenticode signing or verification failed: {status}")));
-    }
-    scratch.close()?;
-    Ok(true)
+fn configured(value: impl Fn(&str) -> Option<OsString>) -> bool {
+    CREDENTIALS.iter().any(|name| value(name).is_some_and(|value| !value.is_empty()))
 }
 
 /* === Tests === */
@@ -213,25 +235,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skipped_authenticode_never_opens_the_input() {
-        for provider in [None, Some(""), Some("none")] {
-            assert!(
-                !authenticode_with_provider(Path::new("absent-installer.exe"), provider, |_| panic!(
-                    "No Tool Must Start for a Disabled Provider"
-                ))
-                .unwrap()
-            );
-        }
-        assert!(
-            authenticode_with_provider(Path::new("absent-installer.exe"), Some("unknown"), |_| panic!(
-                "No Tool Must Start for an Invalid Provider"
-            ))
-            .is_err()
-        );
+    fn any_signing_credential_turns_authenticode_on() {
+        assert!(!configured(|_| None));
+        assert!(!configured(|_| Some(OsString::new())));
+        assert!(configured(|name| (name == "AZURE_SIGNING_PROFILE").then(|| "profile".into())));
     }
 
     #[test]
-    fn authenticode_provider_selection() {
-        assert!(authenticode_enabled(Some("azure")).unwrap());
+    fn only_a_recorded_uninstaller_counts_as_signed() -> Result<(), Error> {
+        let folder = tempfile::tempdir()?;
+        let authenticode = Authenticode::stage(folder.path())?;
+        assert!(authenticode.verify_uninstaller().is_err());
+        let record = authenticode.folder.join(RECORD);
+        fs::write(&record, "C:\\kit\\dokime.exe\n")?;
+        assert!(authenticode.verify_uninstaller().is_err());
+        fs::write(&record, "C:\\kit\\dokime.exe\r\nC:\\Temp\\nst1A2B.tmp\r\n")?;
+        authenticode.verify_uninstaller()
     }
 }

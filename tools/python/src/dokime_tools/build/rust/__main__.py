@@ -12,7 +12,6 @@
 # === Imports === #
 
 # Standard Library Imports
-import os
 import subprocess
 import sys
 
@@ -20,6 +19,7 @@ import sys
 # Local Imports
 from dokime_tools import policy
 from dokime_tools.build import cargo, configuration, outputs, paths
+from dokime_tools.package import programs
 from dokime_tools.package.staging import clear_output, stage_file
 
 from ...process import spawn_flags
@@ -71,31 +71,7 @@ def build(profile: str) -> list[str]:
         stage_file(path, destination)
         staged.append(destination)
 
-    # Bundle Each Shipped Plugin With the Command-Line Tool Built Beside It
-    extension = ".exe" if os.name == "nt" else ""
-    for plugin in plugins:
-        project = output / "product" / plugin
-        project.mkdir(parents=True, exist_ok=True)
-        stage_file(binaries / f"{plugin}{extension}", project / f"{plugin}{extension}")
-        (project / "dokime.toml").write_text(f'[plugin]\n[scripts]\nexecutable = "{plugin}"\n', encoding="utf-8")
-        bundle = binaries / f"{plugin}.dokime"
-        subprocess.run(
-            [
-                str(binaries / f"dokime{extension}"),
-                "plugin",
-                "bundle",
-                str(project),
-                "--out",
-                str(bundle),
-            ],
-            cwd=configuration.ROOT,
-            check=True,
-            creationflags=spawn_flags(),
-            stdin=sys.stdin,
-            stdout=sys.stderr,
-            stderr=sys.stderr,
-        )
-        staged.append(bundle)
+    staged.extend(programs.bundle(configuration.ROOT, output, plugin) for plugin in plugins)
     cargo.record_target(configuration.ROOT, messages, profile)
     return configuration.relative([*staged, messages, output / "product/target.txt"])
 

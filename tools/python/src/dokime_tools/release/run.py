@@ -143,11 +143,7 @@ def run(
         registry.provider.require_tag(directory, context.release_tag(directory))
         return
     if verb == "assets":
-        print(
-            json.dumps(
-                staging.assets(directory, settings, context.native_target(settings), context.release_tag(directory), signed=True), indent=2
-            )
-        )
+        print(json.dumps(staging.assets(directory, settings, context.native_target(settings), context.release_tag(directory)), indent=2))
         return
     raise policy.ToolError(f"Select Release Operation: Choose One of {', '.join(VERBS)}")
 
