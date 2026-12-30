@@ -6,7 +6,7 @@ pub trait Request: ReflectMessage + Default + 'static {
     const ID: &'static str;
     const WATCH: bool;
 }
-impl<T: Request> harmos::OperationRequest for Wire<T> {
+impl<T: Request> harmos::sdk::OperationRequest for Wire<T> {
     type Response = Wire<T::Response>;
     const ID: &'static str = T::ID;
     const WATCH: bool = T::WATCH;

@@ -33,7 +33,7 @@ from ..test import archive
 STABLE = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 SUMS = "SHA256SUMS"
 SIGNATURE = "SHA256SUMS.minisig"
-INDEX = "release.json"
+FEED = "latest.json"
 STATE = "published.json"
 ASSETS = "target/release-assets"
 SHARED = "any"

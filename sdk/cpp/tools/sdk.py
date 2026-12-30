@@ -12,7 +12,6 @@
 
 # Standard Library Imports
 import argparse
-import hashlib
 import json
 import os
 import platform
@@ -20,8 +19,8 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import perf_counter
 
@@ -182,6 +181,19 @@ def environment(*, dependencies: bool = True) -> dict[str, str]:
     return environment
 
 
+def strip(prefix: Path) -> None:
+    """Drop the Debug Data vcpkg Embeds in Every Windows Library; It Is Most of Their Size and No Link Needs It."""
+    sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], cwd=ROOT, text=True, creationflags=spawn_flags()).strip())
+    tool = next(sysroot.glob("lib/rustlib/*/bin/llvm-objcopy*"))
+
+    def run(library: Path) -> None:
+        # The Hot Patch Hashes in .chks64 Count the Sections That Are Dropped.
+        subprocess.run([str(tool), "--strip-debug", "--remove-section=.chks64", str(library)], check=True, creationflags=spawn_flags())
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(run, prefix.rglob("*.lib")))
+
+
 def package(directory: Path, environment: dict[str, str]) -> Path:
     """Bundle the SDK Libraries of One Preset With Their Native Dependency Closure Into One Relocatable Archive."""
     cache = {}
@@ -241,12 +253,15 @@ def package(directory: Path, environment: dict[str, str]) -> Path:
         listing = installed / "vcpkg/info" / f"{name}_{versions[name]}_{triplet}.list"
         for line in listing.read_text(encoding="utf-8").splitlines():
             source = installed / line
-            if line.endswith("/") or not source.is_file():
+            # Debug Files Serve Only the Machine That Built the Libraries.
+            if line.endswith("/") or not source.is_file() or source.suffix == ".pdb":
                 continue
             destination = prefix / line.removeprefix(f"{triplet}/")
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
         notices[f"{name} {versions[name]}"] = installed / triplet / "share" / name / "copyright"
+    if os.name == "nt":
+        strip(prefix)
     (prefix / "THIRD-PARTY-NOTICES").write_text(native_notices(notices), encoding="utf-8", newline="\n")
     shutil.copy2(ROOT / "LICENSE", prefix / "LICENSE")
     shutil.copy2(ROOT / "NOTICE", prefix / "NOTICE")
@@ -279,16 +294,15 @@ def package(directory: Path, environment: dict[str, str]) -> Path:
         manifest["compiler"]["toolset"] = environment["VCTOOLSVERSION"].rstrip("\\/")
     (prefix / "dokime-cpp.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
 
-    # Publish the Archive Beside Its Checksum File.
-    archive = directory / f"dokime-cpp-{version}-{target}.tar.gz"
-    output = tarfile.TarFile.gzopen(archive, "w")
-    try:
-        output.add(prefix, arcname="dokime-cpp")
-    finally:
-        output.close()
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    archive.with_name(f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n", encoding="utf-8", newline="\n")
-    print(f"Package C++ SDK: {archive} ({archive.stat().st_size} Bytes, SHA-256 {digest})", flush=True)
+    archive = Path(
+        shutil.make_archive(
+            str(directory / f"dokime-cpp-{version}-{target}"),
+            "zip" if os.name == "nt" else "gztar",
+            root_dir=directory,
+            base_dir=prefix.name,
+        )
+    )
+    print(f"Package C++ SDK: {archive} ({archive.stat().st_size} Bytes)", flush=True)
     return archive
 
 
@@ -309,11 +323,7 @@ def main() -> None:
     directory = ROOT / "target/cp" / options.preset
     directory.mkdir(parents=True, exist_ok=True)
     if options.sdk_package is not None and options.sdk_package.is_file():
-        bundle = tarfile.open(options.sdk_package, "r:gz")
-        try:
-            bundle.extractall(directory / "sdk", filter="data")
-        finally:
-            bundle.close()
+        shutil.unpack_archive(options.sdk_package, directory / "sdk")
         options.sdk_package = directory / "sdk/dokime-cpp"
     if options.sdk_package is not None and not (options.sdk_package / "dokime-cpp.json").is_file():
         raise RuntimeError("Build C++ Package Consumer: Select an Extracted SDK or Its Published Archive With --sdk-package")

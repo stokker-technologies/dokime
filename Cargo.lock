@@ -113,7 +113,7 @@ dependencies = [
  "futures-lite",
  "futures-util",
  "serde",
- "zbus 5.19.0",
+ "zbus 5.19.2",
 ]
 
 [[package]]
@@ -131,7 +131,7 @@ dependencies = [
  "futures-lite",
  "futures-util",
  "serde",
- "zbus 5.19.0",
+ "zbus 5.19.2",
 ]
 
 [[package]]
@@ -602,7 +602,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
- "zbus 5.19.0",
+ "zbus 5.19.2",
 ]
 
 [[package]]
@@ -620,7 +620,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
- "zbus 6.9.0",
+ "zbus 6.11.0",
 ]
 
 [[package]]
@@ -852,7 +852,7 @@ dependencies = [
  "enumflags2",
  "serde",
  "static_assertions",
- "zbus 5.19.0",
+ "zbus 5.19.2",
  "zbus-lockstep",
  "zbus-lockstep-macros",
  "zbus_names",
@@ -867,7 +867,7 @@ checksum = "2230e48787ed3eb4088996eab66a32ca20c0b67bbd4fd6cdfe79f04f1f04c9fc"
 dependencies = [
  "atspi-common",
  "serde",
- "zbus 5.19.0",
+ "zbus 5.19.2",
 ]
 
 [[package]]
@@ -2549,7 +2549,7 @@ dependencies = [
 
 [[package]]
 name = "dokime"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "dokime-derive",
  "dokime-protocol",
@@ -2571,7 +2571,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-benches"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "criterion",
  "dokime",
@@ -2603,7 +2603,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-cli"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "clap",
  "clap_complete",
@@ -2637,7 +2637,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-client-internal"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "dokime",
  "dokime-protocol",
@@ -2652,7 +2652,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-derive"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -2662,7 +2662,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-desktop"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2710,14 +2710,13 @@ dependencies = [
  "url",
  "uuid",
  "windows 0.62.2",
- "windows-sys 0.61.2",
  "wuff",
  "zip",
 ]
 
 [[package]]
 name = "dokime-mcp"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "axum",
  "dokime-client-internal",
@@ -2739,7 +2738,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-operations"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -2775,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-packaging"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -2807,7 +2806,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-plots"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "rayon",
  "resvg",
@@ -2815,7 +2814,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-presentation"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "dokime-plots",
  "dokime-protocol",
@@ -2831,7 +2830,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-protocol"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "gungraun",
  "harmos-protocol",
@@ -2847,7 +2846,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-protocol-generator"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "heck 0.5.0",
  "prost-build",
@@ -2859,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-report"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "dokime-plots",
  "dokime-presentation",
@@ -2875,7 +2874,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-runtime"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2923,7 +2922,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-storage"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -2957,7 +2956,7 @@ dependencies = [
 
 [[package]]
 name = "dokime-test-support"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "ctor",
  "dokime-runtime",
@@ -5100,9 +5099,9 @@ dependencies = [
 
 [[package]]
 name = "harmos"
-version = "0.1.45"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "849d4f836c6d96d84daed8d543c5ba39220c894c1149726274c0335a2cbb249d"
+checksum = "9fca7a784215ce1c374c2841dd58c43cf1074c27e388e1adbd1d6b0e7ab3f6e6"
 dependencies = [
  "bytes",
  "futures-core",
@@ -5123,9 +5122,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-domain"
-version = "0.1.45"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0885f0978c20ce35a51ddba858da05a34b98f6decfde9d5c4dd2021558783dc1"
+checksum = "7f14ffe5fa6513c3c2a859f0c4d9edc5ba61d7168470ec6db172b81226f5edbf"
 dependencies = [
  "harmos-protocol",
  "harmos-sdk-derive",
@@ -5143,9 +5142,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-operations"
-version = "0.1.45"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7da28089fdcdbd96fe1aa229fae9bdd732f454f005d4dc6dd8c8affc8e925413"
+checksum = "b1362c5c0633c27bf2a2866918c169ecd243821a0abc6b2a08509a6da0aa8872"
 dependencies = [
  "aws-lc-rs",
  "futures-core",
@@ -5170,9 +5169,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-packaging"
-version = "0.1.45"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98c43fbaf685258ffe8d9fbf4774d87e7f1685c068daeaadab308826c6cffd4a"
+checksum = "9fba98871373d8e8e850022a21b450a741e0f239ff0495a13a05da91148f89b5"
 dependencies = [
  "harmos-domain",
  "harmos-operations",
@@ -5189,9 +5188,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-protocol"
-version = "0.1.45"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40d8f344c21228648734c474b7600478463c20a90c80b83cbc032b20de9a691b"
+checksum = "c35459d186496189362a64a67fd3b72fec5cb59445a84f541ead4645daf1ad4e"
 dependencies = [
  "globset",
  "prost",
@@ -5207,9 +5206,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-query"
-version = "0.1.45"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d9b9ae3256e241be013b0fa0b16b88670dbf08c26a1ffe8627e955432d571bd"
+checksum = "faf0dd5a12a8b9f8d43763b4b96634a624933917b33ab3ece319ecdd14808ec4"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -5231,9 +5230,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-runtime"
-version = "0.1.45"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e4531d7f585ef25d46f594859589de2bceb69c2857b0feb67680d2b505c6626"
+checksum = "d3a5c7cc1f0285fe5c4d12f84c9a9b4c447f55d101001fcf482316f9e514df1c"
 dependencies = [
  "bytes",
  "futures-core",
@@ -5275,9 +5274,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-sdk-derive"
-version = "0.1.45"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b3b03f7fbae3e6f6eb7047a65b22069b74ce44486f9db0ae359617b234db5be"
+checksum = "8735abca9e0b1f3e35800e311e46dafb07271f16dc50a03e61a7fea25a46b320"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -5288,9 +5287,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-storage"
-version = "0.1.45"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "453a346039649db0c526fdc7269b9ecc8c2f727847a12dde30cadc28c508d20d"
+checksum = "463dd87c5c0ea3be793deb8722cccc6691f0f71ea159a91981c3d7438da42ee2"
 dependencies = [
  "arrow-array",
  "arrow-data",
@@ -7220,7 +7219,7 @@ dependencies = [
  "mac-notification-sys",
  "serde",
  "tauri-winrt-notification",
- "zbus 6.9.0",
+ "zbus 6.11.0",
 ]
 
 [[package]]
@@ -7886,7 +7885,7 @@ dependencies = [
  "serde_bytes",
  "sha2 0.11.3",
  "subtle",
- "zbus 6.9.0",
+ "zbus 6.11.0",
  "zeroize",
  "zgvariant",
 ]
@@ -8626,7 +8625,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-fabric"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "arrow-array",
  "arrow-ipc",
@@ -8647,7 +8646,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-fabric-standin"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "base64 0.23.1",
  "serde_json",
@@ -8657,7 +8656,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-host"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "dokime",
  "harmos",
@@ -8672,12 +8671,12 @@ dependencies = [
  "system-configuration",
  "tokio",
  "windows 0.62.2",
- "zbus 5.19.0",
+ "zbus 5.19.2",
 ]
 
 [[package]]
 name = "plugin-obc"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "dokime",
  "prost",
@@ -10309,7 +10308,7 @@ dependencies = [
  "once_cell",
  "serde",
  "sha2 0.11.3",
- "zbus 5.19.0",
+ "zbus 5.19.2",
 ]
 
 [[package]]
@@ -13907,9 +13906,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+checksum = "ab2f4ff70bd33dde7eeb4f4cc8d227d919fdbb45227c26ea72e4e343fb9ffd7b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -13935,16 +13934,16 @@ dependencies = [
  "uuid",
  "windows-sys 0.61.2",
  "winnow 1.0.5",
- "zbus_macros 5.19.0",
+ "zbus_macros 5.19.2",
  "zbus_names",
  "zvariant",
 ]
 
 [[package]]
 name = "zbus"
-version = "6.9.0"
+version = "6.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
+checksum = "8be2b504253f0d71dd7b6ac3c8e192b8074715b8a1ab368be6701223a8f35788"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -13961,7 +13960,7 @@ dependencies = [
  "uuid",
  "windows-sys 0.101.0",
  "winnow 1.0.5",
- "zbus_macros 6.9.0",
+ "zbus_macros 6.11.0",
  "zbus_utils",
  "zcheapstr",
  "zocket",
@@ -14001,14 +14000,14 @@ checksum = "74801d001b9e7729adb4f1825b67b398185fed424749aa3d8bacf70417137d9a"
 dependencies = [
  "keyring-core",
  "secret-service",
- "zbus 5.19.0",
+ "zbus 5.19.2",
 ]
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+checksum = "c7c03dd632319a517712c52b4839b3ea69b4fe702dc4d695886db808dc5307bd"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -14021,9 +14020,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "6.9.0"
+version = "6.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
+checksum = "18e51f77d7cf7051b9b5857d3e9b96f441b6465aa7b32c50010ee87b67b9b404"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -14044,9 +14043,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_utils"
-version = "6.2.0"
+version = "6.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b180774785a9d3ae6695dbf0d0baac91eb4facef62f7be0007d3e3965d86fc6"
+checksum = "a7e8e49bed430910cae6500b5908ba2ed2cecdcf7a1a545a28cf0b7b31bc7434"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -14359,12 +14358,12 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zocket"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c1011bb7a399425406a26c6f596feccb54832e0aa26faec7281561a5c514cc1"
+checksum = "be8eafa6d56f6eb4297814ce6df32f8a08a4f48a045e6afcc64704ef7c5cb291"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -14381,9 +14380,9 @@ dependencies = [
 
 [[package]]
 name = "zoter"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f443372a23cd604c033c0ada0ac496fab76f72d77bc994ab6a25b71a293bb71b"
+checksum = "b726c9307cab4f40398255f35c4fcab7388ab2a842a1833cef0c33d25c7e35b8"
 dependencies = [
  "libc",
  "tracing",
@@ -14392,15 +14391,15 @@ dependencies = [
 
 [[package]]
 name = "zruntime"
-version = "0.2.5"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48c0667dd8e1db295f4b839a567215743351653ab1668026f47bf8ebc848eb23"
+checksum = "e2cd8a3fd6e3ebdf7f59450972a15f22d86fb97c6e6b07b574f9c7391ec20e4f"
 dependencies = [
  "futures-core",
  "futures-io",
  "libc",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zocket",
 ]
 
@@ -14458,9 +14457,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant"
-version = "5.15.1"
+version = "5.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80bf6d6cd6a4b601acb64cfb8284cdc643fcfa75ef26ae3c46ec8aa4e8a1fbb7"
+checksum = "e00fd8728c81d48b67a05acc60dae50faeefd3e22affd54593d1012f6d766346"
 dependencies = [
  "endi",
  "enumflags2",
@@ -14486,9 +14485,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant_utils"
-version = "4.2.0"
+version = "4.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
+checksum = "4ffb822eb6f6c1e6270fb5b36ed350e44ac6ae864ac333f9e055d72007b507da"
 dependencies = [
  "proc-macro2",
  "quote",

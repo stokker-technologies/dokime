@@ -30,7 +30,7 @@ mod types;
 
 /* === Re-Exports === */
 
-pub(crate) use ::harmos::client::{CallOptions, Watching};
+pub(crate) use ::harmos::sdk::client::{CallOptions, Watching};
 pub use connection::{ConnectionSettings, connect, connect_with};
 pub use dokime_protocol::host::{ExecutionState, ResultStatus};
 pub use handles::{
@@ -50,7 +50,7 @@ pub(crate) use types::*;
 
 pub(crate) use schemas::FrozenSchemaCache;
 
-pub(crate) use ::harmos::ClientSettings;
+pub(crate) use ::harmos::sdk::ClientSettings;
 
 /* === Imports === */
 
@@ -88,7 +88,7 @@ pub struct Client {
 
 impl Client {
     pub(crate) fn from_channel(channel: Channel, settings: ClientSettings) -> Result<Self, tonic::Status> {
-        let transport = ::harmos::Client::new(channel, settings)?;
+        let transport = ::harmos::sdk::Client::new(channel, settings)?;
         let resources = resources::Root::new(transport.transport_handle());
         Ok(Self {
             resources,

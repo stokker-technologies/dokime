@@ -5,7 +5,7 @@ description: Author Dokime plugins, suites, steps, criteria, evidence and docume
 
 # Dokime Authoring
 
-Read [Architecture](../../../docs/project/architecture.md) for current invariants and the
+Read [Architecture](../../../docs/explanation/architecture.md) for current invariants and the
 locked operation grammar. Author plugins with the product SDKs; Rust product
 SDK dependencies stop at protocol. The host owns execution sequencing and cleanup.
 

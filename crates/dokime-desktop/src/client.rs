@@ -7,7 +7,7 @@
 // ***
 
 use gpui_kit::{App, Context, Global, Task};
-use harmos::client::Watching;
+use harmos::sdk::client::Watching;
 use tokio::{
     runtime::{Handle, Runtime},
     sync::mpsc,

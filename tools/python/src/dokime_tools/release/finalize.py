@@ -18,8 +18,7 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 from .. import policy, temporary
-from ..package.changelog import notes
-from . import context, layout, registry, signing
+from . import context, layout, registry, signing, staging
 
 # Type Checking Imports
 
@@ -77,7 +76,7 @@ def finalize(directory: Path, settings: dict) -> None:
             "tag_name": state["tag"],
             "ref": state["sha"],
             "name": state["tag"],
-            "description": notes(directory, state["tag"], tagged=True),
+            "description": staging.text(directory, settings, state["tag"], list(inventory.values())),
             "assets": {"links": [item["link"] for item in state["files"].values()]},
         },
     )

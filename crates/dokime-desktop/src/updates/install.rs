@@ -9,9 +9,8 @@
 // How the running copy was installed, which decides whether and how it updates itself. Updating has
 // two steps, as in editors that update quietly in the background: `stage` unpacks a verified
 // download next to the install while the app keeps running, and `finish` puts it in place when the
-// app restarts or quits. A macOS bundle and an AppImage are swapped with renames; the Windows setup's
-// files are swapped by a small helper once the app has exited, because Windows will not replace a
-// running program. A system package (deb, rpm, MSI), a portable archive or a build from source only
+// app restarts or quits. A macOS bundle and an AppImage are swapped with renames; on Windows the new
+// setup runs silently once the app has exited, because Windows will not replace a running program. A system package (deb, rpm, MSI), a portable archive or a build from source only
 // learn about the release and link to it.
 
 use dokime_runtime::process::command;
@@ -25,12 +24,12 @@ use super::stage::{Staged, remove};
 /// The uninstaller the NSIS setup writes beside the app; its presence marks a setup install.
 const UNINSTALLER: &str = "uninstall.exe";
 
-/// The update helper's file name on Windows.
-pub const HELPER: &str = concat!("dokime-update-helper", ".exe");
+/// Marks a staged setup that has been started, so one that fails is not started on every launch.
+const STARTED: &str = "started";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Install {
-    /// Installed by the Windows setup into a folder the user owns; the helper swaps the files.
+    /// Installed by the Windows setup into a folder the user owns; the new setup replaces the files.
     Setup { exe: PathBuf },
 
     /// A macOS app bundle; the new bundle replaces it.
@@ -96,12 +95,10 @@ impl Install {
         }
     }
 
-    /// The install kind's name in feed keys, for installs that replace themselves. The Windows setup
-    /// takes `files`, a zip of the install folder, so the helper can swap them without running an
-    /// installer.
+    /// The install kind's name in feed keys, for installs that replace themselves.
     pub fn kind(&self) -> Option<&'static str> {
         match self {
-            Self::Setup { .. } => Some("files"),
+            Self::Setup { .. } => Some("setup"),
             Self::App { .. } => Some("app"),
             Self::AppImage { .. } => Some("appimage"),
             Self::Package | Self::Portable => None,
@@ -142,21 +139,15 @@ impl Install {
         }
         let target = self.target().ok_or(Error::Unsupported("this install is updated by downloading the new release"))?;
         let staged = match self {
-            Self::Setup { exe } => {
+            Self::Setup { .. } => {
                 let root = folder.join(version.to_string());
                 remove(&root);
                 std::fs::create_dir_all(&root)?;
-                let result = (|| {
-                    unzip(download, &root)?;
-                    let name = exe.file_name().ok_or(Error::Unsupported("the app has no name"))?;
-                    let files = find_folder(&root, 2, &|dir| dir.join(name).is_file() && dir.join(HELPER).is_file())
-                        .ok_or(Error::Unsupported("the update does not hold this app and its update helper"))?;
-                    Ok::<_, Error>(files)
-                })();
-                let files = result.inspect_err(|_| remove(&root))?;
+                let setup = root.join("setup.exe");
+                std::fs::copy(download, &setup).inspect_err(|_| remove(&root))?;
                 Staged {
                     version: version.clone(),
-                    path: files,
+                    path: setup,
                     target,
                     scratch: Some(root),
                     folder: folder.to_owned(),
@@ -244,54 +235,47 @@ impl Install {
     }
 
     /// The update staged in `folder` that this install at `current` should still take. One that is
-    /// not newer (it is in already), belongs to another install, lost its files, or failed in the
-    /// helper is dropped.
+    /// not newer (it is in already), belongs to another install, lost its files, or whose setup ran
+    /// without success is dropped.
     pub fn pending(&self, folder: &Path, current: &Version) -> Option<Staged> {
         let staged = self.marker(folder)?;
-        let failed = staged.scratch.as_ref().is_some_and(|scratch| scratch.join(crate::updates::helper::FAILED).exists());
-        let usable = staged.version > *current && self.target().as_ref() == Some(&staged.target) && staged.path.exists() && !failed;
+        let started = staged.scratch.as_ref().is_some_and(|scratch| scratch.join(STARTED).exists());
+        let usable = staged.version > *current
+            && self.target().as_ref() == Some(&staged.target)
+            && staged.path.exists()
+            && (!started || self.installing(&staged));
         if usable {
             return Some(staged);
         }
-        // The Helper That Put It In May Still Be Ending; It Leaves Nothing That Matters Behind.
-        if !self.helper_running(&staged) {
+        // The Setup That Put It In May Still Be Ending; the Next Launch Removes It.
+        if !self.installing(&staged) {
             staged.discard();
         }
         None
     }
 
-    /// Whether the Windows helper is swapping `staged` in right now.
-    pub fn helper_running(&self, staged: &Staged) -> bool {
-        matches!(self, Self::Setup { .. }) && staged.scratch.as_deref().is_some_and(crate::updates::helper::is_running)
+    /// Whether the Windows setup of `staged` runs right now: Windows refuses writes to a running program.
+    pub fn installing(&self, staged: &Staged) -> bool {
+        matches!(self, Self::Setup { .. })
+            && staged.scratch.as_ref().is_some_and(|scratch| scratch.join(STARTED).exists())
+            && std::fs::OpenOptions::new().append(true).open(&staged.path).is_err()
     }
 
     /// Puts `staged` in place. On macOS and Linux that happens now, with renames, and is safe while
-    /// the app runs; on Windows the helper does it once this process has exited. With `relaunch`,
+    /// the app runs; on Windows the setup does it once this process has exited. With `relaunch`,
     /// the new version starts once this process is gone, so the caller quits right after.
-    /// `uninstall` names the Windows uninstall entry whose version follows the update.
-    pub fn finish(&self, staged: &Staged, relaunch: bool, uninstall: &str) -> Result<()> {
+    pub fn finish(&self, staged: &Staged, relaunch: bool) -> Result<()> {
         match self {
-            Self::Setup { exe } => {
-                let helper = staged.path.join(HELPER);
-                let mut command = command(&helper);
-                command
-                    .arg("--wait")
-                    .arg(std::process::id().to_string())
-                    .arg("--state")
-                    .arg(staged.scratch.as_deref().ok_or(Error::Unsupported("missing helper state"))?)
-                    .arg("--source")
-                    .arg(&staged.path)
-                    .arg("--target")
-                    .arg(&staged.target)
-                    .arg("--version")
-                    .arg(staged.version.to_string())
-                    .arg("--uninstall")
-                    .arg(uninstall);
+            Self::Setup { .. } => {
+                let scratch = staged.scratch.as_deref().ok_or(Error::Unsupported("the staged setup has no folder"))?;
+                std::fs::write(scratch.join(STARTED), "")?;
+                let mut setup = command(&staged.path);
+                setup.arg("/S").arg("/UPDATE").arg(format!("/WAIT={}", std::process::id()));
                 if relaunch {
-                    command.arg("--launch").arg(exe);
+                    setup.arg("/R");
                 }
-                // The Marker Stays: the Next Launch Tells From It Whether the Helper Got the Update In.
-                command.spawn()?;
+                // The Marker Stays: the Next Launch Tells From It Whether the Setup Got the Update In.
+                setup.spawn()?;
                 Ok(())
             }
             Self::App { bundle } => {
@@ -314,13 +298,6 @@ fn parent_and_name(path: &Path) -> Result<(&Path, String)> {
     let parent = path.parent().ok_or(Error::Unsupported("the app has no parent folder"))?;
     let name = path.file_name().ok_or(Error::Unsupported("the app has no name"))?.to_string_lossy().into_owned();
     Ok((parent, name))
-}
-
-/// Unpacks the zip at `archive` into `folder`, refusing entries that would land outside it.
-fn unzip(archive: &Path, folder: &Path) -> Result<()> {
-    let mut zip =
-        zip::ZipArchive::new(std::fs::File::open(archive)?).map_err(|error| Error::Feed(format!("the update is not a zip: {error}")))?;
-    zip.extract(folder).map_err(|error| Error::Feed(format!("cannot unpack the update: {error}")))
 }
 
 /// The first folder at most `depth` levels into `folder` (itself included) that `matches`.
@@ -429,7 +406,7 @@ mod tests {
         assert!(!download.exists());
         assert_eq!(install.pending(&updates, &Version::new(0, 1, 0)), Some(staged.clone()));
 
-        install.finish(&staged, false, "Dokime").unwrap();
+        install.finish(&staged, false).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
         assert_eq!(install.pending(&updates, &Version::new(0, 1, 0)), None, "a finished update is no longer pending");
     }
@@ -453,7 +430,7 @@ mod tests {
         let install = Install::App { bundle: bundle.clone() };
         let staged = install.stage(&archive, &version(), &folder.path().join("updates")).unwrap();
         assert_eq!(std::fs::read_to_string(bundle.join("Contents/version")).unwrap(), "old");
-        install.finish(&staged, false, "Dokime").unwrap();
+        install.finish(&staged, false).unwrap();
         assert_eq!(std::fs::read_to_string(bundle.join("Contents/version")).unwrap(), "new");
         let leftovers: Vec<_> = std::fs::read_dir(folder.path())
             .unwrap()
@@ -464,29 +441,24 @@ mod tests {
     }
 
     #[test]
-    fn stages_windows_files_for_the_helper() {
-        use std::io::Write as _;
+    fn stages_the_windows_setup_and_starts_it_once() {
         let folder = tempfile::tempdir().unwrap();
         let app = folder.path().join("app");
-        std::fs::create_dir_all(&app).unwrap();
-        let archive = folder.path().join("dokime-0.1.1-windows-x86_64.zip");
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
-        for name in ["dokime.exe", HELPER, "theme/theme.toml"] {
-            zip.start_file(format!("dokime-0.1.1-windows-x86_64/{name}"), zip::write::SimpleFileOptions::default()).unwrap();
-            zip.write_all(name.as_bytes()).unwrap();
-        }
-        zip.finish().unwrap();
+        let download = folder.path().join("dokime-0.1.1-x86_64-pc-windows-msvc-setup.exe");
+        std::fs::write(&download, "setup").unwrap();
 
         let install = Install::Setup { exe: app.join("dokime.exe") };
+        assert_eq!(install.keys_for("windows", "x86_64")[0], "windows-x86_64-setup");
         let updates = folder.path().join("updates");
-        let staged = install.stage(&archive, &version(), &updates).unwrap();
-        assert!(staged.path.ends_with("0.1.1/dokime-0.1.1-windows-x86_64"));
+        let staged = install.stage(&download, &version(), &updates).unwrap();
+        assert_eq!(std::fs::read_to_string(&staged.path).unwrap(), "setup");
         assert_eq!(staged.target, app);
-        assert!(staged.path.join("theme/theme.toml").is_file());
+        assert!(!download.exists());
         assert!(install.pending(&updates, &Version::new(0, 1, 0)).is_some());
 
-        // A Helper That Failed Marks It, and the Update Is Dropped Rather Than Tried on Every Launch.
-        std::fs::write(staged.scratch.as_ref().unwrap().join(crate::updates::helper::FAILED), "no").unwrap();
+        // A Setup That Ended Without Installing Is Dropped Rather Than Started on Every Launch.
+        std::fs::write(updates.join("0.1.1").join(STARTED), "").unwrap();
+        assert!(!install.installing(&staged));
         assert!(install.pending(&updates, &Version::new(0, 1, 0)).is_none());
         assert!(!updates.join("0.1.1").exists());
     }

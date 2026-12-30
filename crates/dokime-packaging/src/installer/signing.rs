@@ -141,13 +141,13 @@ pub fn updater(
         "version":manifest.installer.version,
         "pub_date":published,
         "platforms":{
-            "windows-x86_64":{
+            "windows-x86_64-setup":{
                 "signature":signature,
                 "url":url,
             },
         },
     });
-    fs::write(output.join("release.json"), serde_json::to_vec_pretty(&metadata)?)?;
+    fs::write(output.join("latest.json"), serde_json::to_vec_pretty(&metadata)?)?;
     scratch.close()?;
     Ok(())
 }

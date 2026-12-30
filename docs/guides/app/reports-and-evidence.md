@@ -1,43 +1,32 @@
-# Reports and Evidence
+# Share Results
 
-Dokime gives you two files: a report to read, and an archive with the raw data.
+Dokime gives you two files. Send the **report** to people. Keep the **evidence** for programs, archives and audits.
 
 | | Report | Evidence |
 | --- | --- | --- |
-| File | One HTML file | One ZIP |
-| For | People | Scripts, archives, audits |
-| Holds | Results, limits, plots, notes, media | Everything: records, samples, logs, files and the report |
-| Opens in | Any browser | Any tool that reads SQLite and Arrow |
+| **File** | One HTML file | One ZIP |
+| **Holds** | Results, limits, plots, notes and pictures | Everything: samples, records, logs, files and the report |
+| **Opens in** | Any browser, without installing anything | Any program that reads SQLite and Arrow |
 
-## Export a Cycle
+## Save a Whole Cycle
 
-1. Open the cycle and click **Seal Cycle**. Sealing is final: no run, note or file can be added afterwards.
+1. Open the cycle and click **Seal Cycle**. This closes it for good. Nobody can add a run, a note or a file afterwards.
 2. Click **Download Report** or **Export Evidence**.
 
 ![The HTML report of a finished cycle](../../screenshots/report-light.png)
 
-## Export One Run
+## Save One Run
 
-A finished execution has its own **Save Report** and **Export Evidence**. The cycle can stay open.
+A finished run has its own **Save Report** and **Export Evidence**. The cycle can stay open.
 
-## From the Command Line
+## Choose How Detailed Plots Are
 
-```sh
-dokime --remote lab.pair cycle seal <cycle>
-dokime --remote lab.pair cycle report <cycle> --out report.html
-dokime --remote lab.pair cycle export <cycle> --out evidence.zip
-```
+A day of samples would make a huge report, so long lines are drawn with fewer points. You choose how many under **Settings >
+Reports**. The evidence always holds every sample.
 
-`dokime cycle list` prints the identifiers.
+## Check That Nothing Was Changed
 
-## Large Runs
-
-Reports draw long streams with fewer points, so the file stays small. Set how many and by which method under **Settings >
-Reports**. The evidence archive always holds every sample.
-
-## Check an Archive
-
-An archive carries the SHA-256 of each file. In Python, `verify` compares them all and names a file that differs:
+The archive lists a checksum for each file in it. This Python call compares them all and names the first file that differs:
 
 ```python
 from dokime_sdk import Evidence
@@ -45,4 +34,8 @@ from dokime_sdk import Evidence
 Evidence.open("evidence.zip").verify()
 ```
 
-[Evidence Archive](../../reference/evidence-archive.md) describes what is inside.
+## Related
+
+- [Analyze the Evidence](../../tutorials/analyze-evidence.md): load the samples into a data frame.
+- [Evidence Archive](../../reference/evidence-archive.md): every file and table in the ZIP.
+- [Run Tests From a Terminal](../automation/terminal.md#save-the-results): save both files without the app.

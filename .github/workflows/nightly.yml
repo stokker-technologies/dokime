@@ -67,9 +67,18 @@ jobs:
       run: mise run ci -- nightly-freshness
       env:
         GH_TOKEN: ${{ github.token }}
+    - run: mise run ci -- nightly-version
+      if: steps.freshness.outputs.build == 'true'
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.freshness.outputs.build == 'true'
+      with:
+        name: nightly-version
+        path: target/nightly-version.patch
+        if-no-files-found: error
+        overwrite: true
     env:
       CI_TRANSPORT: 'true'
-      MISE_ENABLE_TOOLS: python,uv
+      MISE_ENABLE_TOOLS: git-cliff,python,rust,uv
     outputs:
       base: ${{ steps.freshness.outputs.base }}
       build: ${{ steps.freshness.outputs.build }}

@@ -1,7 +1,7 @@
 # Back Up and Upgrade
 
-Dokime is pre-1.0: a release can change the storage format, and then it does not open older data. Export what you need
-before you upgrade.
+Dokime is young, and a new version can change how it stores data. It then doesn't open the data of the old version. Save what you
+want to keep before you upgrade.
 
 ## Before an Upgrade
 
@@ -11,8 +11,9 @@ before you upgrade.
 
 ## Upgrade
 
-- **App**: turn on **Update Automatically** under **Settings > Updates**, or click **Check Now**. You can also install a newer
-  version over the old one.
+- **App**: turn on **Update Automatically** under **Settings > Updates**, or click **Check Now**. On Windows the app then installs
+  the new version when you restart or quit it; on Linux it opens the download page. You can also install a newer version over
+  the old one. v0.1.28 and older can't install an update by themselves.
 - **Command**: `mise upgrade`, or replace the file.
 - **SDKs**: raise the version in your project, then run `dokime plugin check .`.
 

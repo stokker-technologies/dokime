@@ -27,7 +27,7 @@ pub struct Staged {
     #[serde(with = "version_text")]
     pub version: Version,
 
-    /// What goes in: the new `.app` bundle, the new AppImage, or the folder of new Windows files.
+    /// What goes in: the new `.app` bundle, the new AppImage, or the new Windows setup.
     pub path: PathBuf,
 
     /// What it replaces: the bundle, the AppImage, or the install folder.
@@ -70,7 +70,7 @@ impl Staged {
         self.forget();
     }
 
-    /// Deletes the marker and the helper's leftovers, keeping the files (they are in place now).
+    /// Deletes the marker, keeping the files (they are in place now).
     pub fn forget(&self) {
         let _ = std::fs::remove_file(self.folder.join(MARKER));
     }

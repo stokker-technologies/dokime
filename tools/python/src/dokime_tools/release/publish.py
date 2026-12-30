@@ -17,7 +17,6 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 from .. import policy
-from ..package.changelog import notes
 from . import context, layout, pins, registry, signing, staging, version
 
 # Type Checking Imports
@@ -57,7 +56,7 @@ def publish(directory: Path, settings: dict) -> None:
     files = layout.uploads(directory, staged=True)
     state = {"sha": sha, "tag": tag, "name": tag, "files": {}}
     if settings["provider"] == "github":
-        release = registry.provider.draft(settings, tag, sha, notes(directory, tag, tagged=True))
+        release = registry.provider.draft(settings, tag, sha, staging.text(directory, settings, tag, files))
         state["release_id"] = release["id"]
         for item in files:
             data = staging.verified_bytes(directory, item)

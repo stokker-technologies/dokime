@@ -90,7 +90,7 @@ impl Cycle {
             Action::New(case_id) => self.command(
                 case_id.clone(),
                 move |h| async move {
-                    let execution_id = harmos::client::request_id()?;
+                    let execution_id = harmos::sdk::client::request_id()?;
                     let binding = api::ExecutionBinding {
                         case_id,
                         execution_id: execution_id.clone(),

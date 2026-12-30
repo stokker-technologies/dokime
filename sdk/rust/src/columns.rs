@@ -19,7 +19,7 @@
 use std::{marker::PhantomData, result};
 
 // Third Party Imports
-use ::harmos::encoding::{Buf, BufMut, DecodeContext, DecodeError, WireType, skip_field};
+use ::harmos::sdk::encoding::{Buf, BufMut, DecodeContext, DecodeError, WireType, skip_field};
 use prost_reflect::{DescriptorPool, MessageDescriptor};
 use prost_types::FileDescriptorSet;
 
@@ -84,7 +84,7 @@ impl<T: Stream> prost::Message for Columns<T> {
     }
 }
 
-impl<T: Stream> ::harmos::Message for Columns<T> {
+impl<T: Stream> ::harmos::sdk::Message for Columns<T> {
     // The Library Refuses a Row Without a Layout Before It Reads Either of These.
     fn name() -> String {
         Self::layout().map_or_else(|_| T::name(), |layout| layout.full_name().into())

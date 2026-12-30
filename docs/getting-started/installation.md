@@ -1,10 +1,10 @@
 # Installation
 
-Install the desktop app to run tests, and an SDK to write them.
+To run tests you need the desktop app. To write them you also need an SDK, which a new project brings along.
 
 ## Desktop App
 
-Download the file for your system from the
+Download the file for your system from the table at the top of the
 [latest release](https://github.com/stokker-technologies/dokime/releases/latest):
 
 | System | File |
@@ -13,8 +13,10 @@ Download the file for your system from the
 | Debian, Ubuntu x64 | `dokime-<version>-x86_64-unknown-linux-gnu.deb` |
 | Fedora, RHEL x64 | `dokime-<version>-x86_64-unknown-linux-gnu.rpm` |
 
-The Windows installer needs no administrator rights. The app brings its own host and the `dokime` command, so nothing else
-is required to run tests. There are no builds for macOS or ARM.
+The Windows installer needs no administrator rights. The app brings everything it takes to run tests, including the `dokime`
+command. There are no builds for macOS or ARM.
+
+### Check the Download
 
 `SHA256SUMS` in the same release holds the checksum of every file. Releases after v0.1.28 also hold its signature,
 `SHA256SUMS.minisig`. To check a download on Linux, save both files beside it and run
@@ -46,16 +48,18 @@ dokime --version
 
 ## SDK
 
-Add the SDK to the project that holds your tests:
+You can skip this for now. `dokime plugin new` creates a project with the SDK already in it, as the [Quickstart](quickstart.md)
+shows. To add it to a project you already have:
 
 | Language | Command | Requires |
 | --- | --- | --- |
 | [Python](../guides/sdks/python.md) | `uv add "dokime-sdk[polars]"` | Python 3.13 |
 | [Rust](../guides/sdks/rust.md) | `cargo add dokime` | |
 | [C#](../guides/sdks/csharp.md) | `dotnet add package Dokime` | .NET 10 |
-| [C++](../guides/sdks/cpp.md) | `dokime plugin new my-project --lang cpp` | C++20 |
+| [C++](../guides/sdks/cpp.md) | See [Toolchain](../guides/sdks/cpp.md#toolchain) | C++20 |
 
 The Python package is `dokime-sdk`. The `dokime` package on PyPI is an unrelated project.
 
-You can skip this step for now: `dokime plugin new` creates a project with the SDK already in it, as the
-[Quickstart](quickstart.md) shows.
+## Next
+
+Run your first test in the [Quickstart](quickstart.md).

@@ -43,3 +43,10 @@
 [data-theme="dark"] .d2-diagram > [data-d2-theme="light"] {
   display: none;
 }
+
+/* Long Names Break in a Phone's Tables Instead of Pushing the Next Column Out. */
+@media (max-width: 50rem) {
+  .sl-markdown-content td code {
+    overflow-wrap: anywhere;
+  }
+}

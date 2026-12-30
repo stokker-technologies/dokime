@@ -27,7 +27,7 @@ use std::{
 };
 
 // Third Party Imports
-use ::harmos::{OperationInput, plugin};
+use ::harmos::sdk::{OperationInput, plugin};
 use harmos_protocol::host::{TimeGetRequest, TimeSleepRequest};
 use prost_reflect::ReflectMessage;
 use prost_types::Timestamp;
@@ -412,7 +412,7 @@ impl Context {
         match &self.transport {
             Transport::Harmos(transport) => Ok(transport.operation_with(request, policy.map(Into::into)).await?),
             Transport::Local(_) => Err(Error::failure(
-                ::harmos::Classification::Refused,
+                ::harmos::sdk::Classification::Refused,
                 "testing_host_unsupported",
                 "Testing Host: Operation Invocation Is Not Simulated",
                 "Exercise This Operation Against a Real Host",
@@ -425,7 +425,7 @@ impl Context {
                 incoming: transport.watch(Wire(request), max_item_bytes).await?,
             }),
             Transport::Local(_) => Err(Error::failure(
-                ::harmos::Classification::Refused,
+                ::harmos::sdk::Classification::Refused,
                 "testing_host_unsupported",
                 format!("Testing Host: {} Is Not Simulated", Q::ID),
                 "Exercise This Operation Against a Real Host",

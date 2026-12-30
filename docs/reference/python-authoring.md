@@ -1,6 +1,6 @@
 # Python Authoring
 
-The names a plugin is written with, and where to read about each. Import them from the module in the heading.
+The names a Python plugin uses, and where to read about each. The heading says which module to import them from.
 
 ## `dokime_sdk`
 
@@ -8,7 +8,7 @@ The names a plugin is written with, and where to read about each. Import them fr
 | --- | --- |
 | `Plugin` | The program. [Attributes](#plugin) below |
 | `Suite` | A group of tests: `identifier`, `label`, `templates` |
-| `Lane(name, serial=True)` | [Limits how many operations run at once](../guides/plugins/operations.md#share-a-device-safely) |
+| `Lane(name, serial=True)` | [Limits how many operations run at once](../guides/plugins/operations.md#take-turns-on-a-device) |
 | `TraceabilityEntry(label, value)` | One line about what was tested. Also `identifier`, `unit`, `section`, `source` |
 
 ### Plugin
@@ -21,7 +21,7 @@ The names a plugin is written with, and where to read about each. Import them fr
 | `suites` | The tests |
 | `observers` | Observers that run outside a test |
 | `operations`, `lanes` | [Operations](../guides/plugins/operations.md) |
-| `settings`, `secrets`, `resources` | [Settings, secrets and connections](../guides/plugins/connect-devices.md) |
+| `settings`, `secrets`, `resources` | [Settings and secrets](../guides/plugins/settings-and-secrets.md), and [connections](../guides/plugins/connect-devices.md) |
 | `failure` | Turns your own exceptions into an `OperationError` |
 
 Override `async initialize(ctx)` and `async finalize(ctx)` to act when the plugin starts and stops, and `traceability(ctx)` to

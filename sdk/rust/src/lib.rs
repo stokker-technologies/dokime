@@ -54,9 +54,9 @@ mod transfers;
 
 /* === Re-Exports === */
 
-pub use ::harmos::plugin::Lane;
-pub use ::harmos::untyped;
-pub use ::harmos::{Error, Result};
+pub use ::harmos::sdk::plugin::Lane;
+pub use ::harmos::sdk::untyped;
+pub use ::harmos::sdk::{Error, Result};
 pub use client::{
     Answers, Attribution, Case, Client, ConnectionSettings, Cycle, Execution, Outcome, Progress, ProgressStream, PromptAnswer, RunOptions,
     connect, connect_with,
@@ -98,7 +98,7 @@ extern crate self as dokime;
 /* === Traits === */
 
 // Protobuf Data with the Harmos Descriptor Contract.
-pub trait Message: ::harmos::Message {}
+pub trait Message: ::harmos::sdk::Message {}
 
 /* === Implementations === */
 
@@ -116,14 +116,14 @@ pub mod encoding {
     /* === Re-Exports === */
 
     pub mod contract {
-        pub use ::harmos::Message;
+        pub use ::harmos::sdk::Message;
     }
     /// What `derive(Parameters)` builds its declarations from.
     pub mod parameters {
         pub use crate::parameters::{combined, parameter, read, stated, swept};
     }
     pub use crate::message::Wire;
-    pub use ::harmos::encoding::*;
+    pub use ::harmos::sdk::encoding::*;
 
     /* === Imports === */
 

@@ -45,6 +45,7 @@ def main(arguments: list[str] | None = None) -> int:
         "operation",
         choices=(
             "nightly-freshness",
+            "nightly-version",
             "nightly-report",
             "release-mode",
             "review",
@@ -118,7 +119,7 @@ def main(arguments: list[str] | None = None) -> int:
                 preset = "release" if options.profile == "release" else "tests"
                 invocation += ["--", "--preset", preset]
                 # Tests Compile Against a Downloaded SDK Package When One Is Present, Otherwise Against the Sources.
-                packages = sorted(Path("target/sdk-cpp").glob("dokime-cpp-*.tar.gz")) if command != "check" else []
+                packages = sorted(Path("target/sdk-cpp").glob("dokime-cpp-*")) if command != "check" else []
                 if len(packages) > 1:
                     raise RuntimeError("Test C++ SDK: Keep One SDK Package in target/sdk-cpp")
                 if packages:
@@ -143,6 +144,11 @@ def main(arguments: list[str] | None = None) -> int:
                 return result.returncode
         return 0
     transport.receive()
+    if operation == "nightly-version":
+        from ..release import nightly
+
+        nightly.version(Path.cwd())
+        return 0
     if operation == "nightly-freshness":
         nightly_freshness.run()
     elif operation == "nightly-report":

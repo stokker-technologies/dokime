@@ -11,7 +11,6 @@
 // `Install::stage` unpacks it beside the install while the app runs; `Install::finish` puts it in
 // place when the app restarts or quits. Every call blocks, so the app runs them off the UI thread.
 
-pub mod helper;
 mod policy;
 mod sources;
 pub(crate) use policy::Preferences;

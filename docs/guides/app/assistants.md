@@ -1,7 +1,7 @@
 # Use an Assistant
 
-Let an artificial intelligence assistant plan cases, start runs and read results. The desktop app is an
-[MCP](https://modelcontextprotocol.io) server, so any assistant that speaks MCP over HTTP can connect.
+You can ask an artificial intelligence assistant to run a test and explain the result. The desktop app offers its functions
+through the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), which most assistants understand.
 
 ## Connect
 
@@ -27,9 +27,11 @@ What you paste looks like this, with your own key in it:
 
 ## Ask
 
+Try something like this:
+
 > Run Thermal Soak at 60, 85 and 105 °C. Which one crossed the limit, and when?
 
-The assistant works on the host the app is connected to, local or remote. You see its runs appear in the app like your own.
+The assistant uses the same host as your app. Its runs appear in the app like your own, and you can stop them there.
 
 ## What It Can Do
 
@@ -40,9 +42,9 @@ It cannot read secrets, change settings, install plugins, share access or delete
 [Assistant Tools](../../reference/assistant-tools.md) lists every tool.
 
 :::caution
-A started test moves real hardware. Give the key only to an assistant you would let press **Start**.
+A test moves real hardware. Connect only an assistant you would trust to press **Start**.
 :::
 
-## Security
+## Who Can Reach It
 
-The server listens on this PC only, needs the key on every request and refuses requests from web pages.
+Only programs on this PC, and only with the key. Requests from web pages are refused.

@@ -24,12 +24,30 @@ from pathlib import Path
 # Local Imports
 from .. import policy
 from ..package.assembly import write_file
+from . import context
 
 # Type Checking Imports
 
 # === Public Exports === #
 
 # === Constants === #
+
+COLUMNS = {"windows-x86_64": "Windows x64", "macos-universal": "macOS Universal", "linux-x86_64": "Linux x64"}
+
+# The Rows of the Downloads Table in Order, Each With the File Names It Holds; {0} Is the Product.
+ROWS = {
+    "Install": r"{0}-[0-9].*",
+    "Command Line": r"{0}-cli-.*",
+    "C++ SDK": r"{0}-cpp-.*",
+    "Plugins": r"{0}-(?:plugins|guests)-.*",
+    "Distribution": r"{0}-distribution-.*",
+    "Checksums": r"SHA256SUMS(?:\.minisig)?",
+    "Protocol": r"{0}-proto-.*",
+    "Schemas": r".*\.schema\.json",
+    "Benchmarks": r"benchmarks\.json",
+    "Update Feed": r"latest\.json",
+    "Compliance": r"{0}-compliance-.*",
+}
 
 # === Types === #
 
@@ -60,8 +78,8 @@ def triple(directory: Path, settings: dict, target: str) -> str:
 
 def asset_name(directory: Path, settings: dict, definition: dict, selected: str, tag: str, source: Path) -> str | None:
     """Accept Only the Locked Download Kinds; Product Examples and Registry Artifacts Stay Out."""
-    if source.name == "release.json":
-        return "release.json"
+    if source.name == context.FEED:
+        return context.FEED
     parts = source.relative_to(directory).parts
     extension = settings.get("plugin_extension")
     plugin_bundle = extension is not None and source.suffix == f".{extension}"
@@ -141,31 +159,13 @@ def plugins(directory: Path, settings: dict, tag: str, targets: list[str], profi
                     "member": f"{package}.{extension}",
                     "path": relative,
                     "target": target,
-                    "triple": abi,
                 }
             )
     return result
 
 
-def plugin_feed(settings: dict, tag: str, bundles: list[dict]) -> dict:
-    entries = {}
-    for bundle in bundles:
-        entry = entries.setdefault(
-            bundle["package"],
-            {
-                "name": bundle["package"],
-                "kind": bundle["kind"],
-                "version": tag[1:],
-                f"requires_{settings['product']}": bundle["requires"],
-                "targets": {},
-            },
-        )
-        entry["targets"][bundle["triple"]] = {key: bundle[key] for key in ("archive", "member", "sha256")}
-    return {"format_version": 2, "plugins": [entries[name] for name in sorted(entries)]}
-
-
 def plugin_archives(directory: Path, root: Path, bundles: list[dict]) -> list[Path]:
-    """Archive Bundle Bytes Once per Kind and Target, Hashing the Exact Member Bytes."""
+    """Archive Bundle Bytes Once per Kind and Target."""
     groups: dict[tuple[str, str], list[dict]] = {}
     for bundle in bundles:
         groups.setdefault((bundle["target"], bundle["archive"]), []).append(bundle)
@@ -179,7 +179,7 @@ def plugin_archives(directory: Path, root: Path, bundles: list[dict]) -> list[Pa
             archive = zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_DEFLATED)
             try:
                 for bundle in sorted(members, key=operator.itemgetter("member")):
-                    bundle["sha256"] = write_file(archive, policy.inside(directory, bundle["path"]), bundle["member"])
+                    write_file(archive, policy.inside(directory, bundle["path"]), bundle["member"])
             finally:
                 archive.close()
         else:
@@ -187,7 +187,6 @@ def plugin_archives(directory: Path, root: Path, bundles: list[dict]) -> list[Pa
             try:
                 for bundle in sorted(members, key=operator.itemgetter("member")):
                     data = policy.inside(directory, bundle["path"]).read_bytes()
-                    bundle["sha256"] = hashlib.sha256(data).hexdigest()
                     metadata = tarfile.TarInfo(bundle["member"])
                     metadata.size = len(data)
                     metadata.mode = 0o644
@@ -207,76 +206,31 @@ def download_url(settings: dict, tag: str, name: str) -> str:
     return f"{base}/{settings['project_id']}/-/releases/{quoted.replace('/', '/downloads/', 1)}"
 
 
-def classify(settings: dict, executables: dict[str, str], name: str) -> dict:
-    """Read Kind, OS, Architecture and Format Back from the Asset Names This Tooling Produces."""
-    product = settings["product"]
-    lowered = name.lower()
-    format_ = next((suffix for suffix in ("tar.gz", "exe", "zip", "deb", "rpm", "whl", "md", "json") if lowered.endswith("." + suffix)), "")
-    for family in ("compliance", "docs", "proto", "reports"):
-        if name.startswith(f"{product}-{family}-") and format_ == "zip":
-            return {"kind": family, "os": "any", "arch": "any", "format": "zip"}
-    if name.endswith(".cdx.json"):
-        os_name, arch = _platform(name.removesuffix(".cdx.json"))
-        return {"kind": "sbom", "os": os_name, "arch": arch, "format": "json"}
-    if name in {"NOTICE", "THIRD-PARTY-NOTICES"}:
-        return {"kind": "notices", "os": "any", "arch": "any", "format": "txt"}
-    if name == "SHA256SUMS":
-        return {"kind": "checksums", "os": "any", "arch": "any", "format": "txt"}
-    if name == "dokime.schema.json":
-        return {"kind": "schema", "os": "any", "arch": "any", "format": "json"}
-    if name == "CHANGELOG.md":
-        return {"kind": "changelog", "os": "any", "arch": "any", "format": "md"}
-    os_name, arch = _platform(name)
-    if format_ == "whl" or name.startswith("dokime_sdk-") and re.fullmatch(r"dokime_sdk-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz", name):
-        return {"kind": "sdk-python", "os": os_name, "arch": arch, "format": format_}
-    if name.startswith(f"{product}-cpp-") and format_ == "tar.gz":
-        return {"kind": "sdk-cpp", "os": os_name, "arch": arch, "format": format_}
-    if format_ == "deb" and name.startswith(f"{product}_"):
-        return {"kind": "installer", "os": "linux", "arch": "x86_64" if name.endswith("_amd64.deb") else arch, "format": "deb"}
-    if format_ == "rpm" and name.startswith(f"{product}-"):
-        return {"kind": "installer", "os": "linux", "arch": arch, "format": "rpm"}
-    if format_ == "exe" and name.startswith(f"{product}-") and name.endswith("-setup.exe"):
-        return {"kind": "installer", "os": os_name, "arch": arch, "format": "exe"}
-    if name.startswith(f"{product}-distribution-") and format_ == "zip":
-        return {"kind": "payload", "os": os_name, "arch": arch, "format": "zip"}
-    if re.match(rf"{re.escape(product)}-(?:plugins|guests)-", name) and format_ in {"zip", "tar.gz"}:
-        return {"kind": "plugin", "os": os_name, "arch": arch, "format": format_}
-
-    def sort_key(item: tuple[str, str]) -> int:
-        return -len(item[0])
-
-    for executable, kind in sorted(executables.items(), key=sort_key):
-        if name.startswith(f"{executable}-") and format_ in {"zip", "tar.gz"}:
-            return {"kind": kind, "os": os_name, "arch": arch, "format": format_}
-    return {"kind": "other", "os": os_name, "arch": arch, "format": format_ or Path(name).suffix[1:].lower() or "txt"}
+def page_url(settings: dict, tag: str) -> str:
+    """The Public Page of One Release."""
+    return download_url(settings, tag, "").removesuffix("/downloads/").removesuffix("/").replace("/releases/download/", "/releases/tag/")
 
 
-def downloads(
-    settings: dict, executables: dict[str, str], *, version: str, channel: str, tag: str, published: str, files: list[dict], sums: str
-) -> dict:
-    """The Download Manifest: Every Staged Upload Classified, Linked Under Its Tag, Hashed from SHA256SUMS."""
-    digests = {}
-    for line in sums.splitlines():
-        digest, separator, name = line.partition("  ")
-        if not separator or name in digests:
-            raise policy.ToolError("Configure Release Downloads: invalid or duplicate SHA256SUMS entry")
-        digests[name] = digest
-    artifacts = []
-    for item in sorted(files, key=operator.itemgetter("name")):
-        # SHA256SUMS cannot list itself; its own digest comes from the upload inventory.
-        digest = item["sha256"] if item["name"] == "SHA256SUMS" else digests.get(item["name"])
-        if digest is None:
-            raise policy.ToolError(f"Configure Release Downloads: SHA256SUMS does not list {item['name']}")
-        artifacts.append(
-            {
-                **classify(settings, executables, item["name"]),
-                "name": item["name"],
-                "url": download_url(settings, tag, item["name"]),
-                "size": item["size"],
-                "sha256": digest,
-            }
-        )
-    return {"version": version, "channel": channel, "tag": tag, "pub_date": published, "artifacts": artifacts}
+def table(settings: dict, tag: str, files: list[dict]) -> str:
+    """Every Upload Linked in One Table: a Column per System That Has Files, a Spanning Cell for Files of Every System."""
+    systems = [system for system in COLUMNS if any(_system(item) == system for item in files)]
+    lines = ["<table>", "<tr><th></th>" + "".join(f"<th>{COLUMNS[system]}</th>" for system in systems) + "</tr>"]
+    placed = set()
+    for row, names in ROWS.items():
+        cells = {}
+        for item in sorted(files, key=operator.itemgetter("name")):
+            if re.fullmatch(names.format(re.escape(settings["product"])), item["name"]):
+                placed.add(item["name"])
+                link = f'<a href="{download_url(settings, tag, item["name"])}">{_label(item["name"])}</a>'
+                cells.setdefault(_system(item), []).append(link)
+        shared = cells.pop(context.SHARED, None)
+        if cells:
+            lines.append(f"<tr><th>{row}</th>" + "".join(f"<td>{'<br>'.join(cells.get(system, []))}</td>" for system in systems) + "</tr>")
+        if shared:
+            lines.append(f'<tr><th>{row}</th><td colspan="{len(systems)}">{"<br>".join(shared)}</td></tr>')
+    if missing := {item["name"] for item in files} - placed:
+        raise policy.ToolError(f"Configure Release Downloads: no table row for {', '.join(sorted(missing))}")
+    return "\n".join([*lines, "</table>"])
 
 
 def upload_manifest(directory: Path, root: Path, files: list[dict]) -> None:
@@ -321,15 +275,19 @@ def uploads(directory: Path, *, staged: bool = False) -> list[dict]:
 # === Private Functions === #
 
 
-def _platform(name: str) -> tuple[str, str]:
-    """OS and Architecture from a Rust Target Triple; Shared SDK Assets Mean Any."""
-    lowered = name.lower()
-    triple = re.search(r"(x86_64|aarch64)-[a-z0-9_]+-(windows|linux|darwin)", lowered)
-    if triple:
-        return {"darwin": "macos"}.get(triple[2], triple[2]), triple[1]
-    if lowered.endswith(".rpm"):
-        return "linux", lowered.removesuffix(".rpm").rsplit(".", 1)[-1]
-    return "any", "any"
+def _system(item: dict) -> str:
+    """The Staging Directory of a File Names Its System."""
+    return item["path"].split("/")[-2]
+
+
+def _label(name: str) -> str:
+    if name == context.SUMS:
+        return name
+    if name.endswith("-setup.exe"):
+        return "Setup"
+    if name.endswith(".schema.json"):
+        return name.removesuffix(".schema.json") + ".toml"
+    return ".tar.gz" if name.endswith(".tar.gz") else Path(name).suffix
 
 
 # === Entry Point === #

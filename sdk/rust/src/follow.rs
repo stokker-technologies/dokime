@@ -152,7 +152,7 @@ pub trait BinaryObserver: Schedule + Sized {
 
 /* === Implementations === */
 
-impl ::harmos::Message for LogMatch {
+impl ::harmos::sdk::Message for LogMatch {
     fn name() -> String {
         "dokime.sdk.LogMatch".into()
     }
@@ -552,7 +552,7 @@ mod tests {
         let metadata = records.records[0].metadata.as_ref().expect("Record Metadata");
         assert_eq!(metadata.identifier, "probe.http_error_log_observer.match");
         assert_eq!(metadata.label, "HTTP Error Log Observer Match");
-        assert_eq!(records.records[0].message, <LogMatch as ::harmos::Message>::name());
+        assert_eq!(records.records[0].message, <LogMatch as ::harmos::sdk::Message>::name());
         // A Pattern That Does Not Compile Fails the Declaration.
         assert!(
             Plugin {
