@@ -13,20 +13,24 @@
 
 pub mod command;
 #[cfg(unix)]
-pub mod unix;
+pub mod echo;
+#[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(target_os = "macos")]
+pub mod macos;
 #[cfg(target_os = "windows")]
 pub mod windows;
 
 /* === Re-Exports === */
 
-#[cfg(unix)]
-pub use unix::Lease;
-#[cfg(unix)]
-pub use unix::{bluetooth, wifi};
+#[cfg(target_os = "linux")]
+pub use linux::{Lease, adapters, bluetooth, connectivity, controls, power, wifi};
+#[cfg(target_os = "macos")]
+pub use macos::{Lease, adapters, bluetooth, connectivity, controls, power, wifi};
 #[cfg(target_os = "windows")]
 pub use windows::apartment::Lease;
 #[cfg(target_os = "windows")]
-pub use windows::{bluetooth, wifi};
+pub use windows::{adapters, bluetooth, connectivity, controls, power, wifi};
 
 /* === Imports === */
 

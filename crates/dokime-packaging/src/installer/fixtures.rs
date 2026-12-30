@@ -27,6 +27,15 @@ use super::{Error, distribution};
 
 /* === Constants === */
 
+/// One Installer Format of the Native Platform.
+pub(super) const FORMAT: &str = if cfg!(target_os = "windows") {
+    "nsis"
+} else if cfg!(target_os = "macos") {
+    "dmg"
+} else {
+    "deb"
+};
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -87,9 +96,8 @@ pub(super) fn organization(directory: &Path, label: &str) -> Result<(), Error> {
 }
 
 pub(super) fn manifest() -> super::Manifest {
-    let format = if cfg!(target_os = "windows") { "nsis" } else { "deb" };
     toml::from_str(&format!(
-        "[installer]\nversion='1.2.3'\nidentifier='com.example.testhub'\nformats=['{format}']\n[dokime]\nversion='1.2.3'\n"
+        "[installer]\nversion='1.2.3'\nidentifier='com.example.testhub'\nformats=['{FORMAT}']\n[dokime]\nversion='1.2.3'\n"
     ))
     .unwrap()
 }

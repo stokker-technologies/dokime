@@ -18,7 +18,7 @@
 // Standard Library Imports
 use std::{
     collections::{BTreeMap, HashMap},
-    env::consts::EXE_SUFFIX,
+    env::consts::{EXE_SUFFIX, OS},
     error::Error,
     fs,
     path::{Path, PathBuf},
@@ -372,7 +372,11 @@ fn prepared_installer_layout_lists_and_runs_its_shipped_template() -> Result<(),
             fs::write(source.path().join("distribution.json"), serde_json::to_vec(&metadata)?)?;
             let plugin = source.path().join("example_pack.dokime");
             fs::write(&plugin, shipped_bundle(&executable, "example_pack", "1.0.0")?)?;
-            let format = if cfg!(target_os = "windows") { "nsis" } else { "deb" };
+            let format = match OS {
+                "windows" => "nsis",
+                "macos" => "dmg",
+                _ => "deb",
+            };
             let manifest = source.path().join("installer.toml");
             fs::write(
                 &manifest,
@@ -393,27 +397,35 @@ fn prepared_installer_layout_lists_and_runs_its_shipped_template() -> Result<(),
                 target: None,
             };
             let prepared = installer::prepare(&manifest, &options, &mut installer::Observer::default()).await?;
-            let directory = if cfg!(target_os = "windows") {
-                prepared.settings().copy_resources(installation.path())?;
-                for name in [format!("dokime{EXE_SUFFIX}"), format!("dokime-gui{EXE_SUFFIX}")] {
-                    fs::copy(prepared.settings().project_out_directory().join(&name), installation.path().join(name))?;
-                }
-                installation.path().to_path_buf()
-            } else {
+            let (directory, executables) = if cfg!(target_os = "linux") {
                 for (destination, source) in &prepared.settings().deb().files {
                     let destination = installation.path().join(destination.strip_prefix("/")?);
                     fs::create_dir_all(destination.parent().unwrap())?;
                     fs::copy(source, destination)?;
                 }
-                installation.path().join("usr/lib/com-example-testhub")
+                let directory = installation.path().join("usr/lib/com-example-testhub");
+                (directory.clone(), directory)
+            } else {
+                let (directory, executables) = if cfg!(target_os = "macos") {
+                    let contents = installation.path().join("Lunar.app/Contents");
+                    (contents.join("Resources"), contents.join("MacOS"))
+                } else {
+                    (installation.path().to_path_buf(), installation.path().to_path_buf())
+                };
+                fs::create_dir_all(&executables)?;
+                prepared.settings().copy_resources(&directory)?;
+                for name in [format!("dokime{EXE_SUFFIX}"), format!("dokime-gui{EXE_SUFFIX}")] {
+                    fs::copy(prepared.settings().project_out_directory().join(&name), executables.join(name))?;
+                }
+                (directory, executables)
             };
             assert!(directory.join("plugins/example_pack.dokime").is_file());
 
             // List the Shipped Entry and Run Its Template Through the Host Client.
-            let product = directory.join(format!("dokime{EXE_SUFFIX}"));
+            let product = executables.join(format!("dokime{EXE_SUFFIX}"));
             assert!(product.is_file());
             let directory = dokime_packaging::installation::directory(&product)?;
-            let (server, client) = open(root.path(), directory).await?;
+            let (server, client) = open(root.path(), &directory).await?;
             assert_eq!(inventory(&client).await?.len(), 1);
             let suite = client.suites.list().await?.values.remove(0);
             let suite_id = suite.metadata.as_ref().unwrap().identifier.clone();

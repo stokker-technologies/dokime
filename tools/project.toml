@@ -33,6 +33,7 @@ verify = ["--version"]
 
 [package.executables.targets]
 linux-x86_64 = "x86_64-unknown-linux-gnu"
+macos-aarch64 = "aarch64-apple-darwin"
 windows-x86_64 = "x86_64-pc-windows-msvc"
 
 [project]
@@ -42,6 +43,8 @@ platforms = ["unix", "windows"]
 [release]
 crates_bootstrap_secret = "CARGO_REGISTRY_TOKEN"
 nightly = true
+# macOS Builds Stay a Preview Until They Can Be Signed.
+nightly_targets = ["macos-aarch64"]
 lock_commands = [
   [
     "cargo",
@@ -93,6 +96,17 @@ path = "target/package/{profile}/{target}/rust/dokime-distribution-{version}-x86
 target = "windows-x86_64"
 
 [[release.assets]]
+kind = "distribution"
+name = "{product}-distribution-{version}-aarch64-apple-darwin.zip"
+path = "target/package/{profile}/{target}/rust/dokime-distribution-{version}-aarch64-apple-darwin.zip"
+target = "macos-aarch64"
+
+[[release.assets]]
+kind = "installer"
+path = "target/package/{profile}/{target}/rust/dokime-{version}-aarch64-apple-darwin.dmg"
+target = "macos-aarch64"
+
+[[release.assets]]
 kind = "installer"
 path = "target/package/{profile}/{target}/rust/dokime-{version}-x86_64-pc-windows-msvc-setup.exe"
 target = "windows-x86_64"
@@ -135,6 +149,7 @@ requires_dokime = ">=0.1.18"
 
 [release.plugins.targets]
 linux-x86_64 = "x86_64-unknown-linux-gnu"
+macos-aarch64 = "aarch64-apple-darwin"
 windows-x86_64 = "x86_64-pc-windows-msvc"
 
 [[release.plugins]]
@@ -145,6 +160,7 @@ requires_dokime = ">=0.1.5"
 
 [release.plugins.targets]
 linux-x86_64 = "x86_64-unknown-linux-gnu"
+macos-aarch64 = "aarch64-apple-darwin"
 windows-x86_64 = "x86_64-pc-windows-msvc"
 
 [[release.plugins]]
@@ -155,6 +171,7 @@ requires_dokime = ">=0.1.5"
 
 [release.plugins.targets]
 linux-x86_64 = "x86_64-unknown-linux-gnu"
+macos-aarch64 = "aarch64-apple-darwin"
 windows-x86_64 = "x86_64-pc-windows-msvc"
 
 [version]

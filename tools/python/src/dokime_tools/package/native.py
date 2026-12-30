@@ -40,6 +40,7 @@ def package(root: Path, profile: str) -> None:
     source = paths.output(root, "build", profile) / "product/distribution"
     kit = json.loads((source / "distribution.json").read_text(encoding="utf-8"))
     windows = "windows" in kit["target"]
+    formats = "nsis" if windows else "dmg" if "darwin" in kit["target"] else "deb,rpm"
     signed = windows and bool(os.environ.get("TAURI_SIGNING_PRIVATE_KEY"))
     stable = os.environ.get("DOKIME_RELEASE_CONTEXT") == "true" or os.environ.get("GITHUB_REF", "").startswith("refs/tags/v")
     if windows and stable and not signed:
@@ -60,7 +61,7 @@ def package(root: Path, profile: str) -> None:
         "--output",
         str(paths.output(root, "package", profile) / "rust"),
         "--format",
-        "nsis" if windows else "deb,rpm",
+        formats,
     ]
     if signed:
         command.append("--sign")

@@ -45,7 +45,7 @@ def export(root: Path, profile: str) -> Path:
     """Record Shipping Command-Line Bytes and Legal Notices."""
     build = paths.output(root, "build", profile)
     native = (build / "product/target.txt").read_text(encoding="utf-8").strip()
-    if native not in {"x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"}:
+    if native not in {"x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"}:
         raise ValueError(f"Package Product: unsupported distribution target: {native}")
     suffix = ".exe" if "windows" in native else ""
     # Read the Build Identity Embedded by DOKIME_SOURCE_REVISION and DOKIME_BUILD_CHANNEL.

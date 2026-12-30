@@ -26,4 +26,4 @@ beside it lists every command and is rewritten at each start.
 "f11" = ""
 ```
 
-`secondary` is `Ctrl`. An empty command turns a shortcut off. Restart Dokime to apply the file.
+`secondary` is `Ctrl`, or `Cmd` on a Mac. An empty command turns a shortcut off. Restart Dokime to apply the file.

@@ -90,7 +90,7 @@ def publish(directory: Path, *, release_notes: str | None = None) -> None:
     with policy.credential_free(settings, profile=PROFILE):
         context.refuse_overrides(directory)
         content = release_notes if release_notes is not None else _notes(directory, settings, sha, source_run, previous_notes)
-        rehearse.stage(directory, settings, profile=PROFILE, targets=list(settings.get("targets", [])), channel=TAG, release_notes=content)
+        rehearse.stage(directory, settings, profile=PROFILE, targets=context.targets(settings, TAG), channel=TAG, release_notes=content)
 
     files = layout.uploads(directory, staged=True)
     summary = json.loads((directory / context.ASSETS / context.SHARED / "reports.json").read_text(encoding="utf-8"))

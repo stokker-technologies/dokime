@@ -32,7 +32,7 @@ from . import context
 
 # === Constants === #
 
-COLUMNS = {"windows-x86_64": "Windows x64", "macos-universal": "macOS Universal", "linux-x86_64": "Linux x64"}
+COLUMNS = {"windows-x86_64": "Windows x64", "macos-aarch64": "macOS Apple Silicon", "linux-x86_64": "Linux x64"}
 
 # The Rows of the Downloads Table in Order, Each With the File Names It Holds; {0} Is the Product.
 ROWS = {
@@ -134,11 +134,8 @@ def plugins(directory: Path, settings: dict, tag: str, targets: list[str], profi
         if kind == "guest" and "targets" in declaration:
             raise policy.ToolError("Configure Release Downloads: guest plugins are target-independent; omit targets")
         declared = declaration.get("targets") if kind == "sidecar" else {"any": "any"}
-        if (
-            not isinstance(declared, dict)
-            or not declared
-            or not set(declared) <= set(settings["targets"] if kind == "sidecar" else ["any"])
-        ):
+        released = context.targets(settings, "nightly") if kind == "sidecar" else ["any"]
+        if not isinstance(declared, dict) or not declared or not set(declared) <= set(released):
             raise policy.ToolError("Configure Release Downloads: sidecar targets must map declared release targets to Rust ABIs")
         for target in targets if kind == "sidecar" else ["any"]:
             abi = declared.get(target)

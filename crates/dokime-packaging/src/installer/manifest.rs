@@ -119,6 +119,7 @@ pub enum Format {
     Nsis,
     Deb,
     Rpm,
+    Dmg,
 }
 
 /* === Traits === */
@@ -269,19 +270,20 @@ impl Manifest {
         if installer_version.is_err() || (version != super::release::NIGHTLY && Version::parse(version).is_err()) {
             return Err(Error::Invalid("versions must be exact semantic versions or Dokime nightly".into()));
         }
-        let windows = self.dokime.target == "x86_64-pc-windows-msvc";
-        let linux = self.dokime.target == "x86_64-unknown-linux-gnu";
-        if !(windows || linux) {
-            return Err(Error::Invalid("unsupported installer target".into()));
-        }
-        if (windows && !cfg!(target_os = "windows")) || (linux && !cfg!(target_os = "linux")) {
+        let (native, formats): (bool, &[Format]) = match self.dokime.target.as_str() {
+            "x86_64-pc-windows-msvc" => (cfg!(target_os = "windows"), &[Format::Nsis]),
+            "x86_64-unknown-linux-gnu" => (cfg!(target_os = "linux"), &[Format::Deb, Format::Rpm]),
+            "aarch64-apple-darwin" => (cfg!(target_os = "macos"), &[Format::Dmg]),
+            _ => return Err(Error::Invalid("unsupported installer target".into())),
+        };
+        if !native {
             return Err(Error::Invalid("installer assembly requires the matching native platform".into()));
         }
         if self.installer.formats.is_empty() {
             return Err(Error::Invalid("at least one installer format is required".into()));
         }
         for (index, format) in self.installer.formats.iter().enumerate() {
-            if self.installer.formats[..index].contains(format) || (windows != (*format == Format::Nsis)) {
+            if self.installer.formats[..index].contains(format) || !formats.contains(format) {
                 return Err(Error::Invalid("duplicate or non-native installer format".into()));
             }
         }
@@ -400,7 +402,7 @@ mod tests {
 
     #[test]
     fn release_versions() {
-        let format = if cfg!(target_os = "windows") { "nsis" } else { "deb" };
+        let format = super::super::fixtures::FORMAT;
         for (version, valid) in [("1.2.3", true), ("nightly", true), ("latest", false), ("^1.2", false)] {
             let text = format!("[installer]\nversion='1.2.3'\nformats=['{format}']\n[dokime]\nversion='{version}'");
             let manifest: Manifest = toml::from_str(&text).unwrap();
@@ -520,8 +522,8 @@ name='x'"
 
     #[test]
     fn native_formats() {
-        let format = if cfg!(target_os = "windows") { "nsis" } else { "deb" };
-        let target = if cfg!(target_os = "windows") { "x86_64-pc-windows-msvc" } else { "x86_64-unknown-linux-gnu" };
+        let format = super::super::fixtures::FORMAT;
+        let target = crate::bundle::native_target();
         let text = format!("[installer]\nversion='1.2.3'\nformats=['{format}','{format}']\n[dokime]\nversion='1.2.3'\ntarget='{target}'");
         let manifest: Manifest = toml::from_str(&text).unwrap();
         assert!(manifest.validate().is_err());

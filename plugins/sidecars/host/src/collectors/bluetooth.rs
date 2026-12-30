@@ -80,6 +80,8 @@ pub struct Radio {
     pub received: Option<f64>,
     pub transmitted: Option<f64>,
     pub connections: Option<i64>,
+    /// The Platform Counts No Bytes, so Rates Stay Absent.
+    pub uncounted: bool,
 }
 
 /// One Counter Value of One Radio Instance.
@@ -276,6 +278,7 @@ pub fn link_row(
                         row.bluetooth_rx_mbps = Some(megabits_per_second(received));
                         row.bluetooth_tx_mbps = Some(megabits_per_second(transmitted));
                     }
+                    _ if selected.iter().all(|radio| radio.uncounted) => {}
                     _ => gap("pending", PENDING.into()),
                 }
             }
