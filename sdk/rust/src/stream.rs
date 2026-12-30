@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::{iter, time::Duration};
 
 // Third Party Imports
-use ::harmos::plugin::{self, CollectionOutput, Publisher};
+use ::harmos::sdk::plugin::{self, CollectionOutput, Publisher};
 use prost::Message;
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
 

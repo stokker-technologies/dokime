@@ -29,7 +29,7 @@ use std::{
 };
 
 // Third Party Imports
-use harmos::plugin::Listener;
+use harmos::sdk::plugin::Listener;
 use harmos_protocol::model::Failure;
 use sha2::{Digest, Sha256};
 use tokio::{fs, signal, sync::Mutex, task::JoinSet};
@@ -298,7 +298,7 @@ impl Plugins {
         let plugin = plugin.assemble();
         let identifier = plugin.registration_identifier().to_owned();
         let bindings = plugin.template_bindings();
-        let plugin = harmos::plugin::Plugin { remote: true, ..plugin.into_harmos()? };
+        let plugin = harmos::sdk::plugin::Plugin { remote: true, ..plugin.into_harmos()? };
         let mut listener = plugin.start(address).await?;
         let placement = PluginPlacement {
             kind: Some(plugin_placement::Kind::Remote(PluginRemote {

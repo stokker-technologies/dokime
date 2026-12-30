@@ -28,7 +28,7 @@ use tonic::{
 use super::pairing::{Pairing, origin};
 use super::{CallOptions, StatusGetOptions};
 use crate::{Client, Error, Result, StorageTransferSettings, configuration};
-use ::harmos::ClientSettings;
+use ::harmos::sdk::ClientSettings;
 
 /* === Constants === */
 

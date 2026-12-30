@@ -19,8 +19,8 @@
 use std::{any::TypeId, future::Future, pin::Pin, sync::Arc};
 
 // Third Party Imports
-use ::harmos::Visibility;
-use ::harmos::plugin;
+use ::harmos::sdk::Visibility;
+use ::harmos::sdk::plugin;
 
 // Local Imports
 use crate::operations;

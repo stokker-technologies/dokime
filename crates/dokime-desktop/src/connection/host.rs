@@ -29,7 +29,7 @@ use std::{
 };
 
 // Third Party Imports
-use harmos::client::Watching;
+use harmos::sdk::client::Watching;
 use harmos_protocol::model;
 use tokio::sync::Mutex;
 use tokio::task::JoinSet;

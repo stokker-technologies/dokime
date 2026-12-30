@@ -24,7 +24,7 @@ use std::future::Future;
 use crate::domain::controls::ControlState;
 use dokime::operations::Context;
 use dokime::{Error, Message, Result};
-use harmos::plugin::StateHandle;
+use harmos::sdk::plugin::StateHandle;
 
 /* === Constants === */
 
@@ -153,7 +153,7 @@ impl Store for Context {
     async fn save(&self, value: Effects, expected: StateHandle) -> Result<bool> {
         match expected.put(&value).await {
             Ok(_) => Ok(true),
-            Err(harmos::Error::Failure(failure)) if failure.code == "state_revision_conflict" => Ok(false),
+            Err(harmos::sdk::Error::Failure(failure)) if failure.code == "state_revision_conflict" => Ok(false),
             Err(error) => Err(error),
         }
     }

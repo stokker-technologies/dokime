@@ -22,7 +22,7 @@ use std::{
 };
 
 // Third Party Imports
-use ::harmos::plugin;
+use ::harmos::sdk::plugin;
 use prost_types::FileDescriptorSet;
 
 // Local Imports
@@ -63,7 +63,7 @@ pub struct RecordType {
     pub(crate) kind: TypeId,
     pub(crate) name: &'static str,
     pub(crate) contract: RecordContract,
-    pub(crate) register: fn(&mut plugin::Registrar<'_>) -> ::harmos::Result<()>,
+    pub(crate) register: fn(&mut plugin::Registrar<'_>) -> ::harmos::sdk::Result<()>,
 }
 
 /// A stream with its message, once its Rust type no longer matters.
@@ -75,7 +75,7 @@ pub struct StreamType {
     pub(crate) message: String,
     pub(crate) types: FileDescriptorSet,
     pub(crate) fields: Vec<FieldContract>,
-    pub(crate) register: fn(&mut plugin::Registrar<'_>) -> ::harmos::Result<()>,
+    pub(crate) register: fn(&mut plugin::Registrar<'_>) -> ::harmos::sdk::Result<()>,
 }
 
 /* === Enums === */

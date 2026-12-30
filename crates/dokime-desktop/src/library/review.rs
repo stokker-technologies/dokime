@@ -190,7 +190,7 @@ pub(super) async fn add(host: host::Session, id: String, selection: api::Registe
     for case in cases {
         executions.push(api::ExecutionBinding {
             case_id: case.case_id,
-            execution_id: harmos::client::request_id()?,
+            execution_id: harmos::sdk::client::request_id()?,
         });
     }
     let options = api::ExecutionsCreateOptions {

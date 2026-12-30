@@ -215,7 +215,7 @@ use dokime_protocol::model::Metadata;
 use dokime_protocol::model::Origin;
 use dokime_protocol::model::PluginActionReply;
 use dokime_protocol::model::Window;
-use harmos::client::{CallOptions, ClientTransport, Watching, action_error, request_id};
+use harmos::sdk::client::{CallOptions, ClientTransport, Watching, action_error, request_id};
 use harmos_protocol::host::InvocationsCreateRequest;
 use harmos_protocol::host::InvocationsCreateResponse;
 use harmos_protocol::host::OperationsGetRequest;

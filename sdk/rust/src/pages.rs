@@ -19,7 +19,7 @@ pub use crate::wire::model::{PluginActionReply, PluginStatus};
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
-use ::harmos::{Visibility, plugin};
+use ::harmos::sdk::{Visibility, plugin};
 
 use crate::context::Executions;
 use crate::message::Wire;
