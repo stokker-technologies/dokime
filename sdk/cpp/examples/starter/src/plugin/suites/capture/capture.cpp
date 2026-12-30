@@ -23,7 +23,7 @@ using dokime::Suite;
 
 namespace starter_project {
 Suite CaptureSuite::definition() {
-  return Suite::from<CaptureSuite>({}, {.identifier = "starter_project.capture", .templates = {ConfirmationTestTemplate::definition()}});
+  return Suite::from<CaptureSuite>({}, {.templates = {ConfirmationTestTemplate::definition()}});
 }
 } // namespace starter_project
 

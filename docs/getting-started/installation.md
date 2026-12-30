@@ -18,7 +18,7 @@ command. There are no builds for macOS or ARM.
 
 ### Check the Download
 
-`SHA256SUMS` in the same release holds the checksum of every file. Releases after v0.1.28 also hold its signature,
+`SHA256SUMS` in the same release holds the checksum of every file. Releases since v0.1.29 also hold its signature,
 `SHA256SUMS.minisig`. To check a download on Linux, save both files beside it and run
 [minisign](https://jedisct1.github.io/minisign/):
 

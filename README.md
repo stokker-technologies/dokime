@@ -274,7 +274,7 @@ The app and every SDK open the same file. [Remote access →](docs/guides/hosts/
 | **Debian, Ubuntu** x64 | `.deb` |
 | **Fedora, RHEL** x64 | `.rpm` |
 
-Every release after v0.1.28 is signed. To check a download on Linux, save `SHA256SUMS` and `SHA256SUMS.minisig` from the
+Every release since v0.1.29 is signed. To check a download on Linux, save `SHA256SUMS` and `SHA256SUMS.minisig` from the
 same release beside it and run [minisign](https://jedisct1.github.io/minisign/):
 
 ```sh

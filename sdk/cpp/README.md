@@ -78,7 +78,7 @@ public:
 class Climate : public dokime::Suite {
 public:
   static dokime::Suite definition() {
-    return dokime::Suite::from<Climate>({}, {.identifier = "bench.climate", .templates = {ThermalSoak::definition()}});
+    return dokime::Suite::from<Climate>({}, {.templates = {ThermalSoak::definition()}});
   }
 };
 

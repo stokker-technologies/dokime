@@ -99,11 +99,6 @@ int main() {
 }
 ```
 
-:::note[Version 0.1.28]
-With the released Rust, C# and C++ packages of version 0.1.28, give each suite its full identifier, such as `chamber.climate`.
-Later versions add the first part themselves.
-:::
-
 ## Choose Names That Last
 
 Names come from your classes. The class `SoakTest` in the suite `ClimateSuite` of `ChamberPlugin` becomes

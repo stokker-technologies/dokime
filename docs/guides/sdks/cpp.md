@@ -81,7 +81,7 @@ public:
 class PowerSuite : public dokime::Suite {
 public:
   static dokime::Suite definition() {
-    return dokime::Suite::from<PowerSuite>({}, {.identifier = "my_project.power", .templates = {LoadTest::definition()}});
+    return dokime::Suite::from<PowerSuite>({}, {.templates = {LoadTest::definition()}});
   }
 };
 ```
