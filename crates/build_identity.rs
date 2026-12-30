@@ -43,7 +43,7 @@ use std::{
 /* === Public Functions === */
 
 pub fn emit() -> (String, &'static str) {
-    for name in ["GITHUB_SHA", "GITHUB_REF", "GITHUB_WORKFLOW_REF"] {
+    for name in ["GITHUB_SHA", "GITHUB_WORKFLOW_REF"] {
         println!("cargo:rerun-if-env-changed={name}");
     }
     let manifest = env::var_os("CARGO_MANIFEST_DIR").expect("Cargo supplies the manifest directory");
@@ -71,9 +71,9 @@ pub fn git(directory: &Path, arguments: &[&str]) -> Option<String> {
 
 // Publication Workflows Own Release and Nightly Channels
 fn channel() -> &'static str {
-    let reference = env::var("GITHUB_REF").unwrap_or_default();
     let workflow = env::var("GITHUB_WORKFLOW_REF").unwrap_or_default();
-    if reference.starts_with("refs/tags/v") && !reference.contains("-dev.") {
+    // CI Builds the Product With the Release Profile on dev Only for a Merged Release
+    if workflow.ends_with("/.github/workflows/ci.yml@refs/heads/dev") && env::var("PROFILE").is_ok_and(|profile| profile == "release") {
         "release"
     } else if workflow.contains("/.github/workflows/nightly.yml@") {
         "nightly"
