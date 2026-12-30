@@ -112,9 +112,7 @@ def stage(
     if native in targets:
         # The staged bytes themselves run, from an isolated directory, exactly as a user's download would.
         dokime_tools.package.verification.verify(directory, profile, native, root / native)
-    print(
-        f"staged {len(files) - 2} download(s), {context.SUMS} and {context.INDEX} for {', '.join(targets) or 'no target'} in {root.relative_to(directory)}"
-    )
+    print(f"staged {len(files)} download(s) for {', '.join(targets) or 'no target'} in {root.relative_to(directory)}")
 
 
 # === Private Functions === #

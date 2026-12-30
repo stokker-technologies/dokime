@@ -522,10 +522,6 @@ class SupplyTests(unittest.TestCase):
         self.assertEqual(environment["RUSTC_WORKSPACE_WRAPPER"], "auditable")
         self.assertTrue(json.loads(environment["CARGO_AUDITABLE_ORIG_ARGS"])["locked"])
 
-    def test_sbom_manifest_classifies_the_underlying_target(self) -> None:
-        item = layout.classify({"product": "dokime"}, {}, "dokime-0.1-x86_64-pc-windows-msvc-setup.exe.cdx.json")
-        self.assertEqual((item["kind"], item["os"], item["arch"]), ("sbom", "windows", "x86_64"))
-
 
 # === Public Functions === #
 

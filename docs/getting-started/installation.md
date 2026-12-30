@@ -4,7 +4,7 @@ To run tests you need the desktop app. To write them you also need an SDK, which
 
 ## Desktop App
 
-Download the file for your system from the
+Download the file for your system from the table at the top of the
 [latest release](https://github.com/stokker-technologies/dokime/releases/latest):
 
 | System | File |

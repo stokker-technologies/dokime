@@ -102,32 +102,9 @@ pub(crate) async fn run(args: Args, settings: Settings) -> Result<()> {
     };
     let mut presets = None;
     if matches!(args.lang, Language::Cpp) && checkout.is_none() {
-        let url = args.sdk_url.unwrap_or_else(|| {
-            // Each Release Attaches One Static SDK per Native Target, Named Like the C++ Package Task Writes It.
-            let target = if cfg!(windows) { "x86_64-pc-windows-msvc" } else { "x86_64-unknown-linux-gnu" };
-            format!(
-                "https://github.com/stokker-technologies/dokime/releases/download/v{0}/dokime-cpp-{0}-{target}.tar.gz",
-                env!("CARGO_PKG_VERSION")
-            )
-        });
-        let digest = match args.sdk_sha256 {
-            Some(digest) => digest,
-            None => {
-                let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-                Client::builder()
-                    .timeout(Duration::from_secs(settings.read_timeout_s))
-                    .build()?
-                    .get(format!("{url}.sha256"))
-                    .send()
-                    .await?
-                    .error_for_status()?
-                    .text()
-                    .await?
-                    .split_whitespace()
-                    .next()
-                    .ok_or("Create C++ Project: Published Checksum Is Empty")?
-                    .into()
-            }
+        let (url, digest) = match args.sdk_url.zip(args.sdk_sha256) {
+            Some(coordinates) => coordinates,
+            None => released_sdk(Duration::from_secs(settings.read_timeout_s)).await?,
         };
         if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err("Create C++ Project: Supply the Published 64-Digit SHA-256".into());
@@ -165,6 +142,22 @@ pub(crate) async fn run(args: Args, settings: Settings) -> Result<()> {
 }
 
 /* === Private Functions === */
+
+/// The C++ SDK this release attaches for the native target and its line in the release's checksums.
+async fn released_sdk(timeout: Duration) -> Result<(String, String)> {
+    let (target, format) = if cfg!(windows) { ("x86_64-pc-windows-msvc", "zip") } else { ("x86_64-unknown-linux-gnu", "tar.gz") };
+    let name = format!("dokime-cpp-{}-{target}.{format}", env!("CARGO_PKG_VERSION"));
+    let release = concat!("https://github.com/stokker-technologies/dokime/releases/download/v", env!("CARGO_PKG_VERSION"));
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let client = Client::builder().timeout(timeout).build()?;
+    let checksums = client.get(format!("{release}/SHA256SUMS")).send().await?.error_for_status()?.text().await?;
+    let digest = listed(&checksums, &name).ok_or_else(|| format!("Create C++ Project: The Release Lists No {name}"))?;
+    Ok((format!("{release}/{name}"), digest.into()))
+}
+
+fn listed<'a>(checksums: &'a str, name: &str) -> Option<&'a str> {
+    checksums.lines().filter_map(|line| line.split_once("  ")).find_map(|(digest, file)| (file == name).then_some(digest))
+}
 
 fn source_checkout(argument: Option<PathBuf>, environment: Option<PathBuf>) -> Result<Option<PathBuf>> {
     argument
@@ -793,6 +786,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_release_checksums_name_the_sdk_exactly() {
+        let checksums = "aa  dokime-cpp-1.0.0-x.zip.old\nbb  dokime-cpp-1.0.0-x.zip\n";
+        assert_eq!(listed(checksums, "dokime-cpp-1.0.0-x.zip"), Some("bb"));
+        assert_eq!(listed(checksums, "dokime-cpp-1.0.0-y.zip"), None);
     }
 
     #[test]

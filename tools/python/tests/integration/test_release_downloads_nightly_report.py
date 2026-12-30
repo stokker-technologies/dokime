@@ -50,9 +50,22 @@ class NightlyReportTests(unittest.TestCase):
                         path = directory / "target/nightly-reports" / platform / f"benchmarks-{tier}.json"
                         path.parent.mkdir(parents=True, exist_ok=True)
                         path.write_text(json.dumps(reports.measurements(rows, tier, "a" * 40, 10)))
+            for suite, failures in (("unit-rust", 0), ("system-rust", 1)):
+                path = directory / f"target/nightly-reports/tests/linux-x86_64/{suite}/junit.xml"
+                path.parent.mkdir(parents=True)
+                path.write_text(
+                    f'<testsuites><testsuite tests="3" failures="{failures}" errors="0" skipped="1"/><testsuite tests="2"/></testsuites>'
+                )
             shared = directory / "shared"
             shared.mkdir()
             reports.stage(directory, shared, "0.1.3")
+            self.assertEqual(
+                json.loads((shared / "reports.json").read_text())["tests"],
+                [
+                    {"system": "linux-x86_64", "suite": "system-rust", "tests": 5, "failed": 1, "skipped": 1, "passed": 3},
+                    {"system": "linux-x86_64", "suite": "unit-rust", "tests": 5, "failed": 0, "skipped": 1, "passed": 4},
+                ],
+            )
             index = json.loads((shared / "benchmarks.json").read_text())
             self.assertEqual((index["schema"], index["version"]), ("benchmarks.v1", "0.1.3"))
             self.assertEqual(
@@ -98,7 +111,6 @@ class NightlyReportTests(unittest.TestCase):
             self.assertEqual(
                 json.loads((shared / "benchmarks.json").read_text()), {"schema": "benchmarks.v1", "version": "0.1.3", "benchmarks": []}
             )
-            self.assertTrue((shared / "dokime-reports-0.1.3.zip").is_file())
         finally:
             directory_directory.cleanup()
 

@@ -25,9 +25,11 @@ from .. import policy
 from . import (
     context,
     layout,
+    prepare,
     registry,
     rehearse,
     reports,
+    staging,
 )
 
 # Type Checking Imports
@@ -39,6 +41,8 @@ from . import (
 TAG = "nightly"
 TITLE = "Nightly"
 PROFILE = "release"
+# The Setup Action Applies This in Every Job That Builds, Tests or Publishes a Nightly.
+VERSION = "target/nightly-version.patch"
 SUMMARY = (
     "Release-profile build of the `dev` branch, replaced by each scheduled or manual nightly run. "
     "Not a release: unsigned, may change or break at any time."
@@ -56,7 +60,19 @@ IMMUTABLE = (
 # === Public Functions === #
 
 
-def publish(directory: Path, *, release_notes: str | None = None, report: bool = False) -> None:
+def version(directory: Path) -> None:
+    """Write the Changes That Give This Run's Files the Next Version, So They Never Share a Name With a Release's."""
+    current = context.release_tag(directory)[1:]
+    try:
+        prepare.refresh(directory, policy.policy(directory, "release"), prepare.planned_version(directory, current))
+    except prepare.NothingToRelease as error:
+        print(error)
+    patch = directory / VERSION
+    patch.parent.mkdir(exist_ok=True)
+    patch.write_text(policy.execute(directory, ["git", "diff"], capture=True), encoding="utf-8", newline="\n")
+
+
+def publish(directory: Path, *, release_notes: str | None = None) -> None:
     settings = policy.policy(directory, "release")
     if settings.get(TAG) is not True:
         raise policy.ToolError(f"Publish Nightly: release.{TAG} must opt in to channel publication")
@@ -77,13 +93,10 @@ def publish(directory: Path, *, release_notes: str | None = None, report: bool =
         rehearse.stage(directory, settings, profile=PROFILE, targets=list(settings.get("targets", [])), channel=TAG, release_notes=content)
 
     files = layout.uploads(directory, staged=True)
-    notes = (directory / context.ASSETS / context.SHARED / "CHANGELOG.md").read_text(encoding="utf-8")
     summary = json.loads((directory / context.ASSETS / context.SHARED / "reports.json").read_text(encoding="utf-8"))
     results = json.loads(os.environ.get("NEEDS", "{}"))
-    # Documentation Builds Beside Publication, So Only The Completed Report States Whether It Was Attached.
-    documentation = any(item["name"] == f"dokime-docs-{TAG}.zip" for item in files) if report else None
-    table = reports.table(summary, results, url, documentation=documentation)
-    notes += "\n<!-- nightly-results -->\n" + table + "\n<!-- /nightly-results -->\n"
+    notes = staging.text(directory, settings, TAG, files)
+    notes += "\n<!-- nightly-results -->\n" + reports.table(summary, results, url) + "\n<!-- /nightly-results -->\n"
     if github:
         _github(directory, settings, files, sha, identifier, notes)
     else:
@@ -101,7 +114,8 @@ def complete(directory: Path) -> bool:
         return False
     # Reuse The Draft Swap So Report Assets, Index And Checksums Change Together.
     notes = re.sub(r"\n<!-- nightly-results -->.*?<!-- /nightly-results -->\n?", "", current["body"], flags=re.DOTALL)
-    publish(directory, release_notes=notes, report=True)
+    # The Downloads Table Is Written Again From the Completed Files.
+    publish(directory, release_notes=notes[notes.index(SUMMARY) :])
     return True
 
 

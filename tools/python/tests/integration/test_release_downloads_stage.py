@@ -27,7 +27,6 @@ import dokime_tools.package.definition
 import dokime_tools.package.verification
 from dokime_tools import policy
 from dokime_tools.ci.matrices import SDK_LANGUAGES
-from dokime_tools.docs import site
 from dokime_tools.release import (
     context,
     layout,
@@ -35,6 +34,7 @@ from dokime_tools.release import (
     registry,
     rehearse,
     sbom,
+    security,
     signing,
     staging,
     version,
@@ -160,7 +160,7 @@ class StageTests(unittest.TestCase):
             finally:
                 directory_directory.cleanup()
 
-    def test_stage_publishes_one_index_and_exact_layout(self) -> None:
+    def test_stage_publishes_the_feed_and_the_compliance_archive(self) -> None:
         for channel, binary in (("stable", "dokime"), ("nightly", "dokime.exe")):
             directory_directory = tempfile.TemporaryDirectory()
             directory = directory_directory.name
@@ -168,7 +168,7 @@ class StageTests(unittest.TestCase):
                 root = Path(directory)
                 feed = {
                     "version": "0.1.3",
-                    "platforms": {"windows-x86_64": {"url": "https://example.test/setup.exe", "signature": "signed"}},
+                    "platforms": {"windows-x86_64-setup": {"url": "https://example.test/setup.exe", "signature": "signed"}},
                 }
                 package = root / "target/package/release/windows-x86_64/rust/dokime-distribution-0.1.3-x86_64-pc-windows-msvc.zip"
                 package.parent.mkdir(parents=True)
@@ -178,19 +178,6 @@ class StageTests(unittest.TestCase):
                         bundle.writestr(name, b"fixture\n")
                 finally:
                     bundle.close()
-                python = root / "target/package/release/any/python"
-                python.mkdir(parents=True)
-                for name in ("dokime_sdk-0.1.3-py3-none-any.whl", "dokime_sdk-0.1.3.tar.gz"):
-                    (python / name).write_bytes(b"packaged Python")
-                documentation = root / site.OUTPUT / site.ARCHIVE
-                documentation.parent.mkdir(parents=True)
-                archive = zipfile.ZipFile(documentation, "w")
-                try:
-                    entry = "0.1" if channel == "stable" else "dev"
-                    archive.writestr(site.STAMP, json.dumps({"entry": entry, "version": "0.1.3", "revision": "a" * 40}))
-                    archive.writestr("index.html", "<!doctype html>")
-                finally:
-                    archive.close()
 
                 def artifact(_: object, source: Path, output: Path, inventories: list[dict]) -> Path:
                     destination = output / (source.name + ".cdx.json")
@@ -219,13 +206,17 @@ class StageTests(unittest.TestCase):
                         path.write_text("exported support file")
                     return ""
 
-                source = root / "input/release.json"
+                for name in ("LICENSE", ".github/SECURITY.md", "tools/config/compliance.md"):
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text("fixture")
+                (root / sbom.EXCEPTIONS).write_text("")
+                source = root / "input/latest.json"
                 source.parent.mkdir()
                 source.write_text(json.dumps(feed))
                 installer = root / "input/dokime-0.1.3-x86_64-pc-windows-msvc-setup.exe"
                 installer.write_bytes(b"installer")
                 declared = [
-                    {"name": "release.json", "path": "input/release.json", "target": "windows-x86_64"},
+                    {"name": "latest.json", "path": "input/latest.json", "target": "windows-x86_64"},
                     {"name": installer.name, "path": "input/" + installer.name, "target": "windows-x86_64"},
                 ]
                 settings = {**SETTINGS, "targets": ["windows-x86_64"]}
@@ -246,7 +237,8 @@ class StageTests(unittest.TestCase):
                     mock.patch.object(policy, "execute", side_effect=export),
                     mock.patch.object(policy, "config", return_value=config),
                     mock.patch.object(version, "run"),
-                    mock.patch.object(staging, "notes", return_value="notes"),
+                    mock.patch.object(security, "audit", return_value={"vulnerabilities": {"list": []}}),
+                    mock.patch.object(security, "changelog", return_value="notes\n"),
                     mock.patch.object(context, "release_tag", return_value="v0.1.3"),
                     mock.patch.object(context, "revision", return_value="a" * 40),
                     mock.patch.object(context, "continuous_integration", return_value=False),
@@ -255,17 +247,29 @@ class StageTests(unittest.TestCase):
                     if channel == "stable":
                         rehearse.rehearse(root, settings, target="windows-x86_64", profile="release", stage_only=True)
                 staged = root / context.ASSETS
-                document = json.loads((staged / context.SHARED / context.INDEX).read_text())
+                document = json.loads((staged / context.SHARED / context.FEED).read_text())
                 self.assertEqual(document["platforms"], feed["platforms"])
-                self.assertEqual(document["plugins"], {"format_version": 2, "plugins": []})
-                manifest = document["downloads"]
-                self.assertIn("dokime.schema.json", {artifact["name"] for artifact in manifest["artifacts"]})
-                self.assertEqual((manifest["channel"], manifest["tag"]), (channel, "v0.1.3" if channel == "stable" else "nightly"))
+                self.assertEqual(document["page"], "https://github.com/example/dokime/releases/tag/v0.1.3")
+                self.assertNotIn("<table>", document["notes"])
+                text = staging.text(root, settings, "v0.1.3", layout.uploads(root))
+                self.assertLess(text.index("## Downloads"), text.index("<table>"))
+                self.assertLess(text.index("</table>"), text.index("## Changelog"))
                 archive = zipfile.ZipFile(staged / context.SHARED / "dokime-compliance-0.1.3.zip")
                 try:
-                    self.assertIn("NOTICE", archive.namelist())
-                    self.assertIn("THIRD-PARTY-NOTICES", archive.namelist())
-                    self.assertIn("artifacts/" + installer.name + ".cdx.json", archive.namelist())
+                    self.assertEqual(
+                        set(archive.namelist()),
+                        {
+                            "README.md",
+                            "licenses/LICENSE",
+                            "licenses/NOTICE",
+                            "licenses/THIRD-PARTY-NOTICES",
+                            "components/" + installer.name + ".cdx.json",
+                            "security/audit.json",
+                            "security/exceptions.toml",
+                            "security/SECURITY.md",
+                            "tests/summary.json",
+                        },
+                    )
                 finally:
                     archive.close()
                 inventory = {}
@@ -274,27 +278,6 @@ class StageTests(unittest.TestCase):
                 staging.checksums(staged / context.SHARED / context.SUMS, inventory)
             finally:
                 directory_directory.cleanup()
-
-    def test_stable_publication_requires_the_documentation_of_its_release_line(self) -> None:
-        directory_directory = tempfile.TemporaryDirectory()
-        directory = directory_directory.name
-        try:
-            root = Path(directory)
-            shared = root / context.ASSETS / context.SHARED
-            shared.mkdir(parents=True)
-            self.assertIsNone(staging._documentation(root, root / context.ASSETS, "v0.2.4", "stable", required=False))
-            self.assertRaises(policy.ToolError, staging._documentation, root, root / context.ASSETS, "v0.2.4", "stable", required=True)
-            archive = root / site.OUTPUT / site.ARCHIVE
-            archive.parent.mkdir(parents=True)
-            for entry, stamped, channel in (("dev", "0.2.4", "stable"), ("0.2", "0.2.3", "stable"), ("0.2", "0.2.4", "nightly")):
-                source = zipfile.ZipFile(archive, "w")
-                try:
-                    source.writestr(site.STAMP, json.dumps({"entry": entry, "version": stamped}))
-                finally:
-                    source.close()
-                self.assertRaises(policy.ToolError, staging._documentation, root, root / context.ASSETS, "v0.2.4", channel, required=True)
-        finally:
-            directory_directory.cleanup()
 
     def test_project_release_assets_leave_out_unshipped_sdks(self) -> None:
         directory_directory = tempfile.TemporaryDirectory()
@@ -322,8 +305,8 @@ class StageTests(unittest.TestCase):
                         self.assertFalse(unshipped & {asset["path"] for asset in declared})
                         names = {asset["name"] for asset in declared}
                         triple = "x86_64-pc-windows-msvc" if target == "windows-x86_64" else "x86_64-unknown-linux-gnu"
-                        self.assertLessEqual({f"dokime-cpp-1.2.3-{triple}.tar.gz", f"dokime-cpp-1.2.3-{triple}.tar.gz.sha256"}, names)
-                        self.assertEqual("release.json" in names, signed and target == "windows-x86_64")
+                        self.assertIn(f"dokime-cpp-1.2.3-{triple}.{'zip' if target == 'windows-x86_64' else 'tar.gz'}", names)
+                        self.assertEqual("latest.json" in names, signed and target == "windows-x86_64")
         finally:
             directory_directory.cleanup()
 

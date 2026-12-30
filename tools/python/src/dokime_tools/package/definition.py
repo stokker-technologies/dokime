@@ -59,7 +59,7 @@ def definitions(directory: Path, profile: str, target: str) -> list[dict]:
         raise policy.ToolError("Package Product: package output names collide")
     for item in result:
         name = item["output"]
-        if re.fullmatch(r"[A-Za-z0-9_.-]+", name) is None or name in {".", "..", "SHA256SUMS", "release.json", "platform.json"}:
+        if re.fullmatch(r"[A-Za-z0-9_.-]+", name) is None or name in {".", "..", "SHA256SUMS", "latest.json", "platform.json"}:
             raise policy.ToolError("Package Product: unsafe or reserved package output name")
     return result
 

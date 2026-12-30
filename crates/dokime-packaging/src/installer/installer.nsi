@@ -82,6 +82,20 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $NoShortcutMode 1
   ${EndIf}
+  ; An Updating Application Starts Setup and Then Exits; Replace Its Files Only After That.
+  ClearErrors
+  ${GetOptions} $CMDLINE "/WAIT=" $0
+  ${IfNot} ${Errors}
+    System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i $0) p .r1'
+    ${If} $1 P<> 0
+      System::Call 'kernel32::WaitForSingleObject(p r1, i 60000) i .r2'
+      System::Call 'kernel32::CloseHandle(p r1)'
+      ${If} $2 <> 0
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
 Section "Install"
@@ -122,12 +136,21 @@ Section "Install"
   !insertmacro NSIS_HOOK_POSTINSTALL
 SectionEnd
 
-Function .onInstSuccess
+!macro Relaunch
   ClearErrors
   ${GetOptions} $CMDLINE "/R" $0
   ${IfNot} ${Errors}
     Exec '"$INSTDIR\${MAINBINARYNAME}.exe"'
   ${EndIf}
+!macroend
+
+Function .onInstSuccess
+  !insertmacro Relaunch
+FunctionEnd
+
+; A Restart Into an Update That Fails Still Ends With the Installed Application Open.
+Function .onInstFailed
+  !insertmacro Relaunch
 FunctionEnd
 
 Function un.onInit

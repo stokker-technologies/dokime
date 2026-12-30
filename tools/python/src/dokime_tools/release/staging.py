@@ -25,17 +25,17 @@ import dokime_tools.package.definition
 import dokime_tools.package.verification
 
 from .. import policy, temporary
-from ..build import paths, wheel
+from ..build import paths
 from ..ci.matrices import SDK_LANGUAGES
-from ..docs import site
-from ..package.changelog import notes
-from . import context, contracts, layout, notices, reports, sbom
+from . import context, contracts, layout, notices, reports, sbom, security
 
 # Type Checking Imports
 
 # === Public Exports === #
 
 # === Constants === #
+
+CHANGES = "CHANGELOG.md"
 
 
 # === Types === #
@@ -75,8 +75,8 @@ def assets(directory: Path, settings: dict, selected: str, tag: str, profile: st
             continue
         relative = definition["path"].format(profile=profile, target=selected, product=settings["product"], version=tag[1:])
         source = policy.inside(directory, relative)
-        # Signed Updater Metadata Merges Into the Release Index Instead of Uploading as a Download.
-        updater = source.name == "release.json"
+        # The Signed Installer's Update Feed Gains the Release's Notes and Page Before Its Upload.
+        updater = source.name == context.FEED
         if updater and not signed:
             continue
         name = layout.asset_name(directory, settings, definition, selected, tag, source)
@@ -86,10 +86,10 @@ def assets(directory: Path, settings: dict, selected: str, tag: str, profile: st
             context.SUMS,
             context.SIGNATURE,
             context.STATE,
-            context.INDEX,
-            "CHANGELOG.md",
+            context.FEED,
+            CHANGES,
+            "benchmarks.json",
             "dokime.schema.json",
-            "plugins.json",
             "upload.json",
             ".",
             "..",
@@ -135,16 +135,17 @@ def stage(
             shutil.rmtree(destination)
     shared = root / context.SHARED
     shared.mkdir(parents=True)
-    for name, content in packaged_notices.items():
-        (shared / name).write_bytes(content)
-    python = paths.output(directory, "package", profile, context.SHARED) / "python"
-    selected_python = wheel.distributions(directory, python, tag[1:])
+    for name, data in packaged_notices.items():
+        (shared / name).write_bytes(data)
+    audit = security.audit(directory)
+    if channel == "stable" and (findings := security.unaccepted(directory, audit)):
+        raise policy.ToolError(f"Stage Release: {sbom.EXCEPTIONS} accepts no {', '.join(findings)}")
+    changes = security.changelog(directory, tag, audit) if release_notes is None else release_notes
+    if source_revision is not None:
+        changes += f"\nSource Commit: {source_revision}\n"
+    (shared / CHANGES).write_text(changes, encoding="utf-8", newline="\n")
     files = []
-    for source in selected_python:
-        destination = shared / source.name
-        shutil.copyfile(source, destination)
-        files.append(describe(root, destination))
-    updater = {"version": tag[1:], "platforms": {}}
+    platforms = {}
     plugins = layout.plugins(directory, settings, tag, targets, profile)
     for selected in targets:
         # Only the native target's executables can run here; other targets arrive verified by their Package jobs.
@@ -153,11 +154,11 @@ def stage(
         (root / selected).mkdir(parents=True)
         declared = assets(directory, settings, selected, tag, profile, signed=signed)
         for asset in declared:
-            if asset["name"] == "release.json":
+            if asset["name"] == context.FEED:
                 metadata = json.loads(policy.inside(directory, asset["path"]).read_text(encoding="utf-8"))
                 if metadata["version"] != tag[1:]:
                     raise policy.ToolError("Stage Release: updater metadata version differs from release")
-                updater["platforms"].update(metadata["platforms"])
+                platforms.update(metadata["platforms"])
                 continue
             # Downloads publish side by side, so a name must be unique across every target.
             if any(item["name"].casefold() == asset["name"].casefold() for item in files):
@@ -172,11 +173,6 @@ def stage(
         if any(item["name"].casefold() == destination.name.casefold() for item in files):
             raise policy.ToolError(f"Stage Release: release download names collide across targets: {destination.name}")
         files.append(describe(root, destination))
-    changelog = root / context.SHARED / "CHANGELOG.md"
-    content = notes(directory, tag) if release_notes is None else release_notes
-    if source_revision is not None:
-        content += f"\nSource Commit: {source_revision}\n"
-    changelog.write_text(content, encoding="utf-8", newline="\n")
     protocol = root / context.SHARED / f"dokime-proto-{tag[1:]}.zip"
     native = context.native()
     if native not in targets:
@@ -216,56 +212,18 @@ def stage(
     files.append(describe(root, protocol))
     files.append(describe(root, schema))
 
-    compliance = root / context.SHARED / f"dokime-compliance-{tag[1:]}.zip"
-    archive = zipfile.ZipFile(compliance, "w", compression=zipfile.ZIP_DEFLATED)
-    try:
-        for name in ("NOTICE", "THIRD-PARTY-NOTICES"):
-            archive.write(shared / name, name)
-        for selected in targets:
-            rust = sbom.workspace(directory, layout.triple(directory, settings, selected), root / selected)
-            for source in rust:
-                archive.write(source, f"crates/{selected}/{source.name}")
-            for item in files:
-                source = root / item["path"]
-                if item["path"].split("/")[0] not in (selected, context.SHARED):
-                    continue
-                if selected != targets[0] and item["path"].split("/")[0] == context.SHARED:
-                    continue
-                inventories = [] if source.parent == shared and source.name.endswith((".whl", ".tar.gz")) else rust
-                destination = sbom.artifact(directory, source, source.parent, inventories)
-                archive.write(destination, "artifacts/" + destination.name)
-    finally:
-        archive.close()
-    files.append(describe(root, compliance))
-    documentation = _documentation(directory, root, tag, channel, required=channel == "stable" and signed)
-    if documentation is not None:
-        files.append(describe(root, documentation))
-    for destination in reports.stage(directory, shared, tag[1:]):
-        files.append(describe(root, destination))
-    executables = {}
-    for executables_item in policy.config(directory).get("package", {}).get("executables", []):
-        executables[executables_item["name"]] = "cli" if executables_item["command"] == settings["product"] else executables_item["command"]
-
-    manifest = layout.downloads(
-        settings,
-        executables,
-        version=tag[1:],
-        channel=channel,
-        tag=tag if channel == "stable" else channel,
-        published=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        files=files,
-        sums="".join(f"{item['sha256']}  {item['name']}\n" for item in files),
-    )
-    # The Desktop Reads The Root Updater Fields; The Other Consumers Read Named Sections.
-    document = {
-        **updater,
-        "notes": content,
-        "pub_date": manifest["pub_date"],
-        "downloads": manifest,
-        "plugins": layout.plugin_feed(settings, tag, plugins),
-    }
-    policy.write_json(root / context.SHARED / context.INDEX, document)
-    files.append(describe(root, root / context.SHARED / context.INDEX))
+    files.append(describe(root, reports.stage(directory, shared, tag[1:])))
+    files.append(describe(root, _compliance(directory, settings, tag, targets, files, audit)))
+    if platforms:
+        feed = {
+            "version": tag[1:],
+            "notes": changes,
+            "pub_date": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "page": layout.page_url(settings, tag),
+            "platforms": platforms,
+        }
+        policy.write_json(shared / context.FEED, feed)
+        files.append(describe(root, shared / context.FEED))
     (root / context.SHARED / context.SUMS).write_text("".join(f"{item['sha256']}  {item['name']}\n" for item in files), encoding="utf-8")
     files.append(describe(root, root / context.SHARED / context.SUMS))
     layout.upload_manifest(directory, root, files)
@@ -289,6 +247,12 @@ def checksums(path: Path, inventory: dict) -> None:
         raise policy.ToolError("Stage Release: SHA256SUMS differs from upload.json")
 
 
+def text(directory: Path, settings: dict, tag: str, files: list[dict]) -> str:
+    """The Release Text: the Downloads Above the Staged Changes."""
+    changes = (context.root(directory) / context.SHARED / CHANGES).read_text(encoding="utf-8")
+    return f"## Downloads\n\n{layout.table(settings, tag, files)}\n\n## Changelog\n\n{changes}"
+
+
 def verified_bytes(root: Path, item: dict) -> bytes:
     data = policy.inside(root, item["path"]).read_bytes()
     if hashlib.sha256(data).hexdigest() != item["sha256"]:
@@ -304,30 +268,29 @@ def describe(root: Path, path: Path) -> dict:
 # === Private Functions === #
 
 
-def _documentation(directory: Path, root: Path, tag: str, channel: str, *, required: bool) -> Path | None:
-    """Stage the Built Documentation Archive of Exactly This Source; Stable Publication Requires It."""
-    documentation = f"{site.OUTPUT}/{site.ARCHIVE}"
-    source = policy.inside(directory, documentation)
-    if not source.is_file() or source.is_symlink():
-        if required:
-            raise policy.ToolError(
-                f"Publish Release: The Documentation Archive Is Required; Build It With mise run docs:build -- --release --archive ({documentation})"
-            )
-        return None
-    archive = zipfile.ZipFile(source)
+def _compliance(directory: Path, settings: dict, tag: str, targets: list[str], files: list[dict], audit: dict) -> Path:
+    """What an IT Department Reviews, in the Folders Every Stokker Technologies Release Shares."""
+    root = context.root(directory)
+    shared = root / context.SHARED
+    destination = shared / f"{settings['product']}-compliance-{tag[1:]}.zip"
+    archive = zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED)
     try:
-        stamp = json.loads(archive.read(site.STAMP))
+        archive.write(directory / "tools/config/compliance.md", "README.md")
+        for source in (directory / "LICENSE", shared / "NOTICE", shared / "THIRD-PARTY-NOTICES"):
+            archive.write(source, f"licenses/{source.name}")
+        for selected in targets:
+            rust = sbom.workspace(directory, layout.triple(directory, settings, selected), root / selected)
+            for item in files:
+                source = root / item["path"]
+                if source.parent.name == selected:
+                    inventory = sbom.artifact(directory, source, source.parent, rust)
+                    archive.write(inventory, f"components/{inventory.name}")
+        archive.writestr("security/audit.json", json.dumps(audit, indent=2) + "\n")
+        archive.write(directory / sbom.EXCEPTIONS, "security/exceptions.toml")
+        archive.write(directory / ".github/SECURITY.md", "security/SECURITY.md")
+        archive.write(shared / "reports.json", "tests/summary.json")
     finally:
         archive.close()
-    major, minor, _ = tag[1:].split(".")
-    entry = "dev" if channel == "nightly" else f"{major}.{minor}"
-    if stamp.get("entry") != entry or (channel != "nightly" and stamp.get("version") != tag[1:]):
-        raise policy.ToolError(
-            f"Stage Documentation: Archive Holds Entry {stamp.get('entry')} {stamp.get('version')}, Expected {entry} {tag[1:]}; "
-            f"Rebuild It With mise run docs:build -- {'' if channel == 'nightly' else '--release '}--archive"
-        )
-    destination = root / context.SHARED / f"dokime-docs-{'nightly' if channel == 'nightly' else tag[1:]}.zip"
-    shutil.copyfile(source, destination)
     return destination
 
 

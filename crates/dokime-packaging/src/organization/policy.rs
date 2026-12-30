@@ -202,7 +202,7 @@ mod tests {
     fn public_sources_reject_credentials_and_non_https_urls() {
         for source in [
             serde_json::json!({"kind": "github", "repository": "org/product"}),
-            serde_json::json!({"kind": "direct", "manifest": "https://example.test/release.json"}),
+            serde_json::json!({"kind": "direct", "manifest": "https://example.test/latest.json"}),
         ] {
             let policy: UpdatePolicy = serde_json::from_value(serde_json::json!({
                 "mode": "manual", "source": "public", "sources": {"public": source}
@@ -210,7 +210,7 @@ mod tests {
             .unwrap();
             policy.validate().unwrap();
         }
-        for url in ["file:///tmp/release.json", "https://user:password@example.test/release.json", "https://example.test/#fragment"] {
+        for url in ["file:///tmp/latest.json", "https://user:password@example.test/latest.json", "https://example.test/#fragment"] {
             assert!(https_url(url).is_err());
         }
     }

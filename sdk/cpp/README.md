@@ -16,7 +16,7 @@ mise trust
 dokime plugin dev .   # try it on a throwaway host
 ```
 
-Or unpack `dokime-cpp-<version>-<target>.tar.gz` from a [release](https://github.com/stokker-technologies/dokime/releases)
+Or unpack the C++ SDK for your system from a [release](https://github.com/stokker-technologies/dokime/releases)
 and add its folder to `CMAKE_PREFIX_PATH`. It holds every dependency, so no package manager is needed. CMake 4.2 or later:
 
 ```cmake
@@ -123,8 +123,8 @@ mise -C sdk/cpp run package
 mise -C sdk/cpp run consumer
 ```
 
-`package -- --preset release` packs an existing build into `target/cp/release/dokime-cpp-<version>-<target>.tar.gz`, with
-its `.sha256`. `consumer -- --source PATH` builds a project against that package. `build` and `test` take
+`package -- --preset release` packs an existing build into `target/cp/release/dokime-cpp-<version>-<target>`, a `.zip` on
+Windows and a `.tar.gz` on Linux. `consumer -- --source PATH` builds a project against that package. `build` and `test` take
 `--sdk-package PATH`, an SDK archive or its extracted folder, and then compile only the tests and examples against it.
 
 vcpkg builds the native dependencies once, in Release, as static libraries on the dynamic runtime. Debug builds of the SDK

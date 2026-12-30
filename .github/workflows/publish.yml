@@ -150,15 +150,6 @@ jobs:
         path: target/cp/release
         run-id: ${{ inputs.build-run || github.run_id }}
         github-token: ${{ github.token }}
-    # Stable Publication Requires the Release Run's Documentation Archive; the Nightly Report Attaches It When Built.
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      if: inputs.channel == 'stable' || inputs.report
-      continue-on-error: ${{ inputs.report }}
-      with:
-        name: build-docs-${{ env.PROFILE }}-any
-        path: target/docs
-        run-id: ${{ inputs.build-run || github.run_id }}
-        github-token: ${{ github.token }}
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       if: inputs.report
       with:
@@ -223,7 +214,7 @@ jobs:
         retention-days: 7
         overwrite: true
       if: '!inputs.rehearse && (!inputs.report || steps.report.outputs.published == ''true'')'
-    - name: Attest Installer, CLI, Sidecar and Wheel Digests
+    - name: Attest Every Download
       uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
       with:
         subject-checksums: target/release-assets/any/SHA256SUMS
@@ -253,7 +244,7 @@ jobs:
         path: ${{ steps.setup.outputs.sccache-path }}
         key: ${{ steps.setup.outputs.sccache-cache-primary-key }}
     env:
-      MISE_ENABLE_TOOLS: aqua:anchore/syft,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,powershell,python,rust,sccache,uv
+      MISE_ENABLE_TOOLS: aqua:anchore/syft,aqua:rustsec/rustsec/cargo-audit,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,powershell,python,rust,sccache,uv
       COMPILER_CACHE_BACKEND: disk
       SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
       COMPILER_CACHE_MODE: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && 'READ_WRITE'
