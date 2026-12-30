@@ -1,14 +1,10 @@
 ---
 title: Roadmap
-description: What is being worked on and what is decided next.
+description: What is decided next and what is recently finished.
 ---
 
-What we are working on and what is decided next. There are no dates: a feature ships when it is finished and tested. The
+What is decided next. There are no dates: a feature ships when it is finished and tested. The
 [changelog](https://github.com/stokker-technologies/dokime/releases) lists what each release holds.
-
-## In Progress
-
-- **Faster plots over long runs.** Changing a plot from the last minute to a whole day should feel immediate.
 
 ## Planned
 
@@ -18,6 +14,12 @@ What we are working on and what is decided next. There are no dates: a feature s
   server today. SSH is written, but not yet part of the released builds.
 
 ## Recently Finished
+
+In [0.1.29](https://github.com/stokker-technologies/dokime/releases/tag/v0.1.29):
+
+- Faster plots over long runs: changing a live plot from the last minute to a longer span reads saved totals instead of every sample.
+- One download table for each release, with signed checksums.
+- Suites and operations in Rust, C# and C++ get their plugin's name in front by themselves, as in Python.
 
 In [0.1.28](https://github.com/stokker-technologies/dokime/releases/tag/v0.1.28):
 

@@ -74,7 +74,6 @@ public sealed class LoadTest : TestTemplate<LoadParameters>
 
 public sealed class PowerSuite : Suite
 {
-  public override string Identifier => "my_project.power";
   public override IReadOnlyList<Type> Templates => [typeof(LoadTest)];
 }
 ```

@@ -78,7 +78,7 @@ fn bench() -> Plugin {
         criteria: vec![Criterion::new("Stays Below Limit", below_limit)],
         ..Template::of::<ThermalSoak>()
     };
-    let suite = Suite { identifier: "bench.climate".into(), templates: vec![template], ..Suite::of::<Climate>() };
+    let suite = Suite { templates: vec![template], ..Suite::of::<Climate>() };
     Plugin { suites: vec![suite], ..Plugin::of::<Bench>("0.1.0") }
 }
 

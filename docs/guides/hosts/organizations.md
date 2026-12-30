@@ -56,7 +56,7 @@ plugins. `--artifacts` uses a downloaded distribution on a PC without internet a
 
 ## Check What You Install
 
-Every release holds `SHA256SUMS` ([signed](../../getting-started/installation.md#desktop-app) after v0.1.28) and notes on each
+Every release holds `SHA256SUMS` ([signed](../../getting-started/installation.md#desktop-app) since v0.1.29) and notes on each
 change that open with the vulnerabilities it fixes. For a review, download its Compliance archive: licenses, a component list
 per download, the vulnerability audit with its accepted exceptions, and a test summary.
 Report a vulnerability as described in the [security policy](../../../.github/SECURITY.md).

@@ -67,7 +67,6 @@ public sealed class ThermalSoak : TestTemplate
 
 public sealed class Climate : Suite
 {
-  public override string Identifier => "bench.climate";
   public override IReadOnlyList<Type> Templates => [typeof(ThermalSoak)];
 }
 

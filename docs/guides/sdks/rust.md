@@ -89,7 +89,7 @@ impl LoadTest {
 struct PowerSuite;
 
 pub fn suite() -> Suite {
-    Suite { identifier: "my_project.power".into(), templates: vec![LoadTest::template()], ..Suite::of::<PowerSuite>() }
+    Suite { templates: vec![LoadTest::template()], ..Suite::of::<PowerSuite>() }
 }
 ```
 
