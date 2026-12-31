@@ -19,7 +19,6 @@ run-name: ${{ github.event_name == 'pull_request' && github.event.action == 'clo
 permissions:
   contents: read
 env:
-  PROFILE: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
   MISE_LOCKED: '1'
   MISE_EXPERIMENTAL: '1'
   CARGO_INCREMENTAL: '0'
@@ -36,6 +35,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      pull-requests: read
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -48,7 +48,7 @@ jobs:
     - id: impact
       run: mise run ci:impact
       env:
-        # A dev Push Compares Against the Last Validated dev Commit, Which the Run List Names.
+        # A dev Push Compares Against the Last Validated dev Commit and Asks Which Branch It Merged.
         GH_TOKEN: ${{ github.token }}
     env:
       MISE_ENABLE_TOOLS: python,uv
@@ -66,6 +66,7 @@ jobs:
       selected: ${{ steps.impact.outputs.selected }}
       skipped: ${{ steps.impact.outputs.skipped }}
       sdks: ${{ steps.impact.outputs.sdks }}
+      release: ${{ steps.impact.outputs.release }}
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
       test_matrix: ${{ steps.impact.outputs.test_matrix }}
   check:
@@ -73,7 +74,7 @@ jobs:
     uses: ./.github/workflows/validate-check.yml
     with:
       channel: ci
-      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
+      profile: ${{ needs.impact.outputs.release == 'true' && 'release' || 'dev' }}
       matrix: ${{ needs.impact.outputs.check_matrix }}
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.check == 'true'
     needs:
@@ -83,7 +84,7 @@ jobs:
     uses: ./.github/workflows/validate-build-product.yml
     with:
       channel: ci
-      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
+      profile: ${{ needs.impact.outputs.release == 'true' && 'release' || 'dev' }}
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_product == 'true'
     needs:
     - impact
@@ -92,7 +93,7 @@ jobs:
     uses: ./.github/workflows/validate-build-tests.yml
     with:
       channel: ci
-      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
+      profile: ${{ needs.impact.outputs.release == 'true' && 'release' || 'dev' }}
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_tests == 'true'
     needs:
     - impact
@@ -107,7 +108,7 @@ jobs:
     uses: ./.github/workflows/validate-build-python.yml
     with:
       channel: ci
-      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
+      profile: ${{ needs.impact.outputs.release == 'true' && 'release' || 'dev' }}
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_python == 'true'
     needs:
     - impact
@@ -116,7 +117,7 @@ jobs:
     uses: ./.github/workflows/validate-build-docs.yml
     with:
       channel: ci
-      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
+      profile: ${{ needs.impact.outputs.release == 'true' && 'release' || 'dev' }}
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_docs == 'true'
     needs:
     - impact
@@ -125,7 +126,7 @@ jobs:
     uses: ./.github/workflows/validate-check-generated.yml
     with:
       channel: ci
-      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
+      profile: ${{ needs.impact.outputs.release == 'true' && 'release' || 'dev' }}
     needs:
     - impact
     - build_python
@@ -136,7 +137,7 @@ jobs:
     uses: ./.github/workflows/validate-test.yml
     with:
       channel: ci
-      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
+      profile: ${{ needs.impact.outputs.release == 'true' && 'release' || 'dev' }}
       platform: ${{ matrix.platform }}
       runner: ${{ matrix.runner }}
       work: ${{ matrix.work }}
@@ -159,9 +160,9 @@ jobs:
     uses: ./.github/workflows/validate-package.yml
     with:
       channel: ci
-      profile: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') && 'release' || 'dev' }}"
+      profile: ${{ needs.impact.outputs.release == 'true' && 'release' || 'dev' }}
       sdks: ${{ needs.impact.outputs.sdks }}
-      sign: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v') }}"
+      sign: ${{ needs.impact.outputs.release == 'true' }}
     secrets: inherit
     needs:
     - impact
@@ -255,7 +256,8 @@ jobs:
 concurrency:
   # A Newer dev Commit Supersedes the Last dev Run, So Pushes Cancel Like Review Updates; the Run That Finishes Saves the Caches.
   # Impact Plans Each dev Push From the Last Validated Commit, So the Newer Run Also Covers What the Cancelled One Left Untested.
-  # A Merged Release Review Runs Alone, So No Later Push Cancels the Validation Its Tag Waits For.
+  # A Merged Release Review Runs Alone, So No Later Push Cancels the Validation Its Tag Waits For. No Job Has Asked GitHub for the
+  # Merged Branch Yet, So Only This Goes by the Title; With an Edited One the Run Can Be Cancelled, and Then Nothing Is Tagged.
   group: "ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && !startsWith(github.event.head_commit.message,
     'chore(release): prepare v') && github.ref) || github.sha }}"
   cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}

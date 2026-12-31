@@ -55,8 +55,6 @@ LANGUAGES = frozenset({"repository", *SDK_LANGUAGES})
 NATIVE_SDKS = frozenset({"csharp", "cpp"})
 # Runs on dev Whose Success Validates Their Commit; a Fork's Review From a Branch Named dev Is Not One of Them.
 VALIDATING = frozenset({"push", "schedule", "workflow_dispatch"})
-# The Squash Title of a Release Review, Which ci.yml Also Matches to Build With the Release Profile.
-RELEASE = "chore(release): prepare v"
 # Consumers Name Every Required Artifact Producer, Including Optional Test Inputs.
 PRODUCERS = {
     "check_generated": {"build_python"},
@@ -204,6 +202,7 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         "selected": sorted(selected),
         "skipped": sorted(set(JOBS) - selected),
         "sdks": sorted(languages & NATIVE_SDKS),
+        "release": event == "release",
         "check_matrix": {"include": checks},
         "test_matrix": {"include": tests},
     }
@@ -258,7 +257,6 @@ def validated_base(event: Mapping[str, Any], directory: Path) -> str | None:
     A Newer Push Cancels the Older Run, so the Previous Commit May Never Have Been Validated. Each Successful Run Covered
     Everything Since the One Before It, so Comparing Against the Last One Leaves No Commit Behind.
     """
-    # Imported Here, Since Only a dev Push Reads the Provider.
     from .review import request
 
     try:
@@ -315,9 +313,10 @@ def _git(directory: Path, *arguments: str) -> bytes:
 
 def _event(name: str, event: Mapping[str, Any]) -> str:
     if name == "push":
-        commit = event.get("head_commit")
-        merged = isinstance(commit, Mapping) and str(commit.get("message", "")).startswith(RELEASE)
-        return "release" if merged else "push"
+        # Imported Here, Since Only a dev Push Reads the Provider.
+        from .review import release_merge
+
+        return "release" if release_merge(event["after"]) else "push"
     if name == "pull_request":
         if event.get("action") == "closed":
             return "closed"

@@ -127,7 +127,6 @@ class ImpactTests(unittest.TestCase):
 
     def test_event_metadata_selects_full_release_and_safe_fallback(self) -> None:
         cases = (
-            ("push", {}, "push"),
             ("workflow_dispatch", {}, "full"),
             ("pull_request", {}, "review"),
             ("pull_request", {"pull_request": None}, "review"),
@@ -135,14 +134,32 @@ class ImpactTests(unittest.TestCase):
             ("pull_request", {"pull_request": {"draft": True}}, "draft"),
             # A Release Review Holds Only the Version and Changelog; Its Merge Is Validated in Full.
             ("pull_request", {"pull_request": {"head": {"ref": "release/v1.2.3"}}}, "draft"),
-            ("push", {"head_commit": {"message": "chore(release): prepare v1.2.3 (#7)"}}, "release"),
-            ("push", {"head_commit": {"message": "chore(release): show v1.2.3 in the screenshots (#8)"}}, "push"),
-            ("push", {"head_commit": None}, "push"),
             ("pull_request", {"action": "closed", "pull_request": {"draft": True}}, "closed"),
         )
         for name, event, expected in cases:
             with self.subTest(name=name, event=event):
                 self.assertEqual(impact._event(name, event), expected)
+
+    def test_the_merged_branch_and_not_the_title_makes_a_release(self) -> None:
+        sha = "a" * 40
+        for branch, repository, expected in (
+            ("release/v1.2.3", "example/dokime", "release"),
+            ("release/v1.2.3", "fork/dokime", "push"),
+            ("fix/release/v1.2.3", "example/dokime", "push"),
+        ):
+            head = {"ref": branch, "repo": {"full_name": repository}}
+            merged = {"merged_at": "now", "merge_commit_sha": sha, "base": {"ref": "dev"}, "head": head}
+            event = {"after": sha, "head_commit": {"message": "chore(release): prepare v1.2.3 (#7)" if expected == "push" else "edited"}}
+            with (
+                self.subTest(branch=branch, repository=repository),
+                patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/dokime"}),
+                patch.object(review, "pages", side_effect=[[], [merged]]),
+                patch.object(review.time, "sleep"),
+            ):
+                self.assertEqual(impact._event("push", event), expected)
+                self.assertEqual(impact.plan(frozenset({"all"}), expected)["release"], expected == "release")
+        with patch.object(review, "pages", return_value=[]), patch.object(review.time, "sleep"), self.assertRaisesRegex(ValueError, sha):
+            impact._event("push", {"after": sha})
 
     def test_matrices_keep_platforms_and_each_artifact_producer(self) -> None:
         for path in ("sdk/python/uv.lock", "sdk/csharp/mise.toml", "sdk/cpp/vcpkg.json", "crates/dokime-desktop/Cargo.toml", "Cargo.lock"):
@@ -259,6 +276,7 @@ class ImpactTests(unittest.TestCase):
                     patch.dict(os.environ, environment),
                     patch.object(Path, "cwd", return_value=directory),
                     patch.object(review, "request", return_value={"workflow_runs": runs}),
+                    patch.object(review, "release_merge", return_value=False),
                 ):
                     payload.write_text(json.dumps({"before": git("rev-parse", after + "^"), "after": after}))
                     output.unlink(missing_ok=True)
@@ -292,11 +310,11 @@ class ImpactTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         try:
             output = Path(temporary.name) / "output"
-            environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_OUTPUT": str(output)}
+            environment = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_OUTPUT": str(output)}
             with patch.dict(os.environ, environment, clear=True):
                 self.assertEqual(impact.main([]), 0)
             outputs = {key: json.loads(value) for key, value in (line.split("=", 1) for line in output.read_text().splitlines())}
-            self.assertEqual(outputs, impact.plan(impact.classify(None), "push"))
+            self.assertEqual(outputs, impact.plan(impact.classify(None), "full"))
         finally:
             temporary.cleanup()
 
