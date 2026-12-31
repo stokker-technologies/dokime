@@ -40,6 +40,7 @@ from dokime_tools.process import spawn_flags
 OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 REQUIRED = "Check / CI / Required"
 VALIDATION = "CI / Validation"
+RELEASE_BRANCH = re.compile(r"release/v\d+\.\d+\.\d+")
 
 # === Types === #
 
@@ -140,6 +141,21 @@ def github_merged_reviews(sha: str) -> list[dict]:
     return selected_items
 
 
+def release_merge(sha: str) -> bool:
+    """Whether a dev Push Merged a Release Review: Its Branch Decides, Since a Title Can Be Edited While Merging."""
+    for attempt in range(6):
+        # GitHub Can Take a Moment to Link a New Commit to Its Pull Request.
+        if attempt:
+            time.sleep(10)
+        if reviews := github_merged_reviews(sha):
+            return any(
+                RELEASE_BRANCH.fullmatch(review["head"]["ref"])
+                and (review["head"].get("repo") or {}).get("full_name") == os.environ["GITHUB_REPOSITORY"]
+                for review in reviews
+            )
+    raise ValueError(f"Plan CI Impact: GitHub names no merged pull request for {sha}; run this job again")
+
+
 def github_release_mode() -> dict[str, str]:
     sha = command("git", "rev-parse", "HEAD")
     if sha != os.environ["GITHUB_SHA"]:
@@ -203,7 +219,7 @@ def lookup(sha: str = "HEAD") -> dict[str, str]:
     """The Green dev Run of a Merged Release Review, Whose Packages the Release Publishes."""
     sha = command("git", "rev-parse", sha)
     reviews = github_merged_reviews(sha)
-    if len(reviews) != 1 or re.fullmatch(r"release/v\d+\.\d+\.\d+", reviews[0]["head"]["ref"]) is None:
+    if len(reviews) != 1 or RELEASE_BRANCH.fullmatch(reviews[0]["head"]["ref"]) is None:
         raise ValueError("Verify Release Evidence: the commit is not one merged release review")
     if os.environ.get("GITHUB_REF", "").startswith("refs/tags/") and os.environ.get("GITHUB_REF_PROTECTED") != "true":
         raise ValueError("Verify Release Evidence: release tag must be protected")
