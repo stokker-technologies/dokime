@@ -53,6 +53,10 @@ DOKIME_REMOTE=bench.pair uv run python -m my_project.plugin
 
 It appears in the app for as long as it runs.
 
+:::caution
+Do this only in a network you trust. The host's calls to a plugin on another PC, and the samples it sends back, are not encrypted yet.
+:::
+
 ## Related
 
 - [Reach a Bench From Another PC](../hosts/remote-access.md): create the `.pair` file.
