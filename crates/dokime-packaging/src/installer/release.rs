@@ -22,7 +22,9 @@ use std::io;
 use std::io::Write;
 use std::{
     collections::BTreeMap,
+    error::Error as _,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 // Third Party Imports
@@ -34,11 +36,14 @@ use semver::Version;
 use serde::Deserialize;
 
 // Local Imports
-use super::{Error, distribution};
+use super::{Error, Observer, Transfer, distribution};
 
 /* === Constants === */
 
 const METADATA_MAX_BYTES: usize = 1024 * 1024;
+
+// Bounds Silence, Not Duration: Every Received Chunk Restarts It, So Slow Downloads Finish.
+const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 // The Mutable Prerelease Channel Whose Distribution Metadata Supplies Its Dokime Version.
 pub const NIGHTLY: &str = "nightly";
@@ -74,20 +79,19 @@ struct Asset {
 /* === Implementations === */
 
 impl Release {
-    pub async fn resolve(version: &str) -> Result<Self, Error> {
+    pub async fn resolve(version: &str, observer: &mut Observer<'_>) -> Result<Self, Error> {
         if version != NIGHTLY {
             Version::parse(version).map_err(|error| Error::Invalid(error.to_string()))?;
         }
         let tag = if version == NIGHTLY { version.to_owned() } else { format!("v{version}") };
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let client =
-            reqwest::Client::builder().https_only(true).user_agent("dokime").build().map_err(|error| Error::Invalid(error.to_string()))?;
+        let client = client(STALL_TIMEOUT).https_only(true).build().map_err(|error| Error::Invalid(error.to_string()))?;
         let repository = env!("CARGO_PKG_REPOSITORY")
             .strip_prefix("https://github.com/")
             .ok_or_else(|| Error::Invalid("Rebuild the CLI With Its GitHub Repository URL".into()))?;
         let url = reqwest::Url::parse(&format!("https://api.github.com/repos/{repository}/releases/tags/{tag}"))
             .map_err(|error| Error::Invalid(error.to_string()))?;
-        let bytes = fetch(&client, &url, METADATA_MAX_BYTES, "release metadata").await?;
+        let bytes = fetch(&client, &url, METADATA_MAX_BYTES, "release details", observer).await?;
         let metadata: Metadata = serde_json::from_slice(&bytes)?;
         let mut assets = BTreeMap::new();
         for asset in metadata.assets {
@@ -100,18 +104,22 @@ impl Release {
                 return Err(Error::Invalid("duplicate release asset name".into()));
             }
         }
-        Self::open(client, assets, cache_root()?).await
+        Self::open(client, assets, cache_root()?, observer).await
     }
 
-    pub async fn open(client: reqwest::Client, assets: BTreeMap<String, reqwest::Url>, cache: PathBuf) -> Result<Self, Error> {
+    async fn open(
+        client: reqwest::Client, assets: BTreeMap<String, reqwest::Url>, cache: PathBuf, observer: &mut Observer<'_>,
+    ) -> Result<Self, Error> {
         let sums_url = assets.get("SHA256SUMS").ok_or_else(|| Error::Invalid("release has no SHA256SUMS".into()))?;
-        let bytes = fetch(&client, sums_url, METADATA_MAX_BYTES, "SHA256SUMS").await?;
+        let bytes = fetch(&client, sums_url, METADATA_MAX_BYTES, "checksums", observer).await?;
         let sums = distribution::checksums(&bytes)?;
         fs::create_dir_all(&cache)?;
         Ok(Self { client, assets, sums, cache })
     }
 
-    pub async fn distribution(&self, version: &str, target: &str, destination: &Path) -> Result<(String, usize), Error> {
+    pub async fn distribution(
+        &self, version: &str, target: &str, destination: &Path, observer: &mut Observer<'_>,
+    ) -> Result<(String, usize), Error> {
         let name = self.distribution_name(version, target)?;
         let suffix = format!("-{target}.zip");
         let version = name
@@ -119,18 +127,21 @@ impl Release {
             .and_then(|name| name.strip_suffix(&suffix))
             .ok_or_else(|| Error::Invalid("invalid distribution archive name".into()))?;
         Version::parse(version).map_err(|error| Error::Invalid(error.to_string()))?;
-        let bytes = self.download(&name, distribution::ARCHIVE_MAX_BYTES).await?;
+        let bytes = self.download(&name, distribution::ARCHIVE_MAX_BYTES, &format!("Dokime {version}"), observer).await?;
+        observer.activity("unpacking", None);
         super::distribution::extract(&bytes, destination, distribution::EXPANDED_MAX_BYTES)?;
         Ok((version.to_owned(), bytes.len()))
     }
 
-    pub async fn plugins(&self, names: &[String], target: &str, version: &str, destination: &Path) -> Result<Vec<PathBuf>, Error> {
+    pub async fn plugins(
+        &self, names: &[String], target: &str, version: &str, destination: &Path, observer: &mut Observer<'_>,
+    ) -> Result<Vec<PathBuf>, Error> {
         if names.is_empty() {
             return Ok(Vec::new());
         }
         let suffix = if target.contains("windows") { "zip" } else { "tar.gz" };
         let name = format!("dokime-plugins-{version}-{target}.{suffix}");
-        let bytes = self.download(&name, distribution::ARCHIVE_MAX_BYTES).await?;
+        let bytes = self.download(&name, distribution::ARCHIVE_MAX_BYTES, "plugins", observer).await?;
         let paths = super::plugins::unpack(&bytes, &name, destination)?;
         super::plugins::select(&paths, names)
     }
@@ -150,7 +161,7 @@ impl Release {
         Ok(name.clone())
     }
 
-    async fn download(&self, name: &str, maximum: usize) -> Result<Vec<u8>, Error> {
+    async fn download(&self, name: &str, maximum: usize, label: &str, observer: &mut Observer<'_>) -> Result<Vec<u8>, Error> {
         let expected = self.sums.get(name).ok_or_else(|| Error::Invalid(format!("SHA256SUMS has no {name} entry")))?;
         let cached = self.cache.join(expected.to_ascii_lowercase());
         match fs::symlink_metadata(&cached) {
@@ -169,7 +180,7 @@ impl Release {
         }
 
         let url = self.assets.get(name).ok_or_else(|| Error::Invalid(format!("release has no {name} asset")))?;
-        let bytes = fetch(&self.client, url, maximum, name).await?;
+        let bytes = fetch(&self.client, url, maximum, label, observer).await?;
         distribution::verify(&bytes, expected)?;
         let mut staged = tempfile::NamedTempFile::new_in(&self.cache)?;
         Write::write_all(&mut staged, &bytes)?;
@@ -192,24 +203,58 @@ impl Release {
 
 /* === Private Functions === */
 
-async fn fetch(client: &reqwest::Client, url: &reqwest::Url, maximum: usize, _name: &str) -> Result<Vec<u8>, Error> {
+fn client(stall: Duration) -> reqwest::ClientBuilder {
+    reqwest::Client::builder().user_agent("dokime").connect_timeout(stall).read_timeout(stall)
+}
+
+async fn fetch(
+    client: &reqwest::Client, url: &reqwest::Url, maximum: usize, label: &str, observer: &mut Observer<'_>,
+) -> Result<Vec<u8>, Error> {
+    let activity = format!("downloading {label}");
+    observer.activity(&activity, None);
     let request = request(client, url, |name| env::var(name).ok())?;
-    let response = request.send().await.map_err(|error| Error::Invalid(error.to_string()))?;
+    let response = request.send().await.map_err(|error| interrupted(label, None, error))?;
     if response.url().host_str() == Some("api.github.com") {
         rate_limit(response.status(), response.headers())?;
     }
-    let mut response = response.error_for_status().map_err(|error| Error::Invalid(error.to_string()))?;
+    let mut response = response.error_for_status().map_err(|error| interrupted(label, None, error))?;
     if response.content_length().is_some_and(|length| length > maximum as u64) {
         return Err(Error::Invalid("release response exceeds its byte limit".into()));
     }
+    let mut transfer = Transfer {
+        received: 0,
+        total: response.content_length(),
+    };
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|error| Error::Invalid(error.to_string()))? {
+    while let Some(chunk) = response.chunk().await.map_err(|error| interrupted(label, Some(transfer), error))? {
         if chunk.len() > maximum.saturating_sub(bytes.len()) {
             return Err(Error::Invalid("release response exceeds its byte limit".into()));
         }
         bytes.extend_from_slice(&chunk);
+        transfer.received = bytes.len() as u64;
+        observer.activity(&activity, Some(transfer));
     }
     Ok(bytes)
+}
+
+fn interrupted(name: &str, transfer: Option<Transfer>, error: reqwest::Error) -> Error {
+    // Redirected Asset URLs Carry Signed Queries.
+    let error = error.without_url();
+    let mut reason = if error.is_timeout() {
+        "the server stopped responding".to_owned()
+    } else {
+        let mut cause = error.source();
+        let mut root = error.to_string();
+        while let Some(error) = cause {
+            root = error.to_string();
+            cause = error.source();
+        }
+        root
+    };
+    if let Some(transfer) = transfer {
+        reason = format!("{reason} after {transfer}");
+    }
+    Error::Download { name: name.to_owned(), reason }
 }
 
 fn request(
@@ -259,11 +304,60 @@ fn cache_root() -> Result<PathBuf, Error> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Event, Stage};
     use super::*;
+    use std::future;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        time,
+    };
 
     fn client() -> reqwest::Client {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        reqwest::Client::builder().build().unwrap()
+        super::client(Duration::from_secs(1)).no_proxy().build().unwrap()
+    }
+
+    // Serves Four of `length` Promised Bytes, Each After a Pause, Then Holds the Connection Open.
+    async fn trickle(length: usize) -> (Result<Vec<u8>, Error>, Vec<Option<Transfer>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = reqwest::Url::parse(&format!("http://{}/kit.zip", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0; 4096]).await.unwrap();
+            stream.write_all(format!("HTTP/1.1 200 OK\r\ncontent-length: {length}\r\n\r\n").as_bytes()).await.unwrap();
+            for _ in 0..4 {
+                time::sleep(Duration::from_millis(400)).await;
+                stream.write_all(b"x").await.unwrap();
+            }
+            future::pending::<()>().await;
+        });
+        let mut transfers = Vec::new();
+        let mut report = |event: Event| {
+            if let Event::Active(activity) = event {
+                transfers.push(activity.transfer);
+            }
+        };
+        let mut observer = Observer::new(&mut report);
+        observer.begin(Stage::Kit);
+        let result = fetch(&client(), &url, 64, "Dokime 1.2.3", &mut observer).await;
+        server.abort();
+        (result, transfers)
+    }
+
+    #[tokio::test]
+    async fn slow_downloads_outlast_the_stall_timeout_and_report_progress() {
+        let (result, transfers) = trickle(4).await;
+        assert_eq!(result.unwrap(), b"xxxx");
+        let expected = (1..=4).map(|received| Some(Transfer { received, total: Some(4) }));
+        assert_eq!(transfers, [None].into_iter().chain(expected).collect::<Vec<_>>());
+    }
+
+    #[tokio::test]
+    async fn stalled_downloads_fail() {
+        let (result, _) = trickle(8).await;
+        let error = result.unwrap_err().to_string();
+        assert!(error.starts_with("Download Dokime 1.2.3: the server stopped responding after"), "{error}");
     }
 
     #[test]

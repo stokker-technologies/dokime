@@ -14,15 +14,21 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{path::PathBuf, time::Instant};
+use std::{
+    io::{self, IsTerminal},
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 // Third Party Imports
 
 // Local Imports
 use crate::Result;
-use dokime_packaging::installer::{Observer, Step};
+use dokime_packaging::installer::{Activity, Event, Observer, Step};
 
 /* === Constants === */
+
+const REDRAW_INTERVAL: Duration = Duration::from_millis(100);
 
 /* === Macros === */
 
@@ -64,6 +70,13 @@ pub struct PackageArgs {
     json: bool,
 }
 
+/// Terminals Redraw One Line for Running Work; Logs Get One Line When It Starts.
+struct Progress {
+    terminal: bool,
+    width: usize,
+    drawn: Option<Instant>,
+}
+
 /* === Enums === */
 
 #[derive(clap::Subcommand)]
@@ -75,6 +88,55 @@ enum Command {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Progress {
+    fn report(&mut self, event: Event) {
+        match event {
+            Event::Active(activity) => self.active(&activity),
+            Event::Finished(step) => self.finished(&step),
+        }
+    }
+
+    fn active(&mut self, activity: &Activity) {
+        let line = format!("  {:<12}{}", format!("{:?}", activity.stage), activity.detail);
+        let Some(transfer) = activity.transfer else {
+            return if self.terminal { self.draw(&line) } else { eprintln!("{line}") };
+        };
+        let complete = transfer.total == Some(transfer.received);
+        let due = self.drawn.is_none_or(|drawn| drawn.elapsed() >= REDRAW_INTERVAL);
+        let sizable = transfer.total.is_none_or(|total| total >= 1_000_000);
+        if self.terminal && sizable && (complete || due) {
+            self.draw(&format!("{line} · {transfer}"));
+            self.drawn = Some(Instant::now());
+        }
+    }
+
+    fn finished(&mut self, step: &Step) {
+        if self.width > 0 {
+            self.draw("");
+            eprint!("\r");
+        }
+        let stage = format!("{:?}", step.stage);
+        if step.failed {
+            eprint!("  {stage:<12}");
+            return;
+        }
+        for (index, detail) in step.details.iter().enumerate() {
+            let label = if index == 0 { stage.as_str() } else { "" };
+            if index + 1 == step.details.len() {
+                eprintln!("  {label:<12}{detail}    {:.1} s", step.duration.as_secs_f64());
+            } else {
+                eprintln!("  {label:<12}{detail}");
+            }
+        }
+    }
+
+    // Padding Erases the Previous Line Without Escape Sequences.
+    fn draw(&mut self, line: &str) {
+        eprint!("\r{line:<width$}", width = self.width);
+        self.width = line.chars().count();
+    }
+}
 
 /* === Public Functions === */
 
@@ -104,20 +166,12 @@ pub async fn run(args: Args) -> Result<()> {
                 formats,
                 target: args.target,
             };
-            let mut report = |step: Step| {
-                if step.failed {
-                    eprint!("  {:<12}", format!("{:?}", step.stage));
-                    return;
-                }
-                for (index, detail) in step.details.iter().enumerate() {
-                    let label = if index == 0 { format!("{:?}", step.stage) } else { String::new() };
-                    if index + 1 == step.details.len() {
-                        eprintln!("  {label:<12}{detail}    {:.1} s", step.duration.as_secs_f64());
-                    } else {
-                        eprintln!("  {label:<12}{detail}");
-                    }
-                }
+            let mut progress = Progress {
+                terminal: io::stderr().is_terminal(),
+                width: 0,
+                drawn: None,
             };
+            let mut report = |event: Event| progress.report(event);
             let mut observer = if args.json { Observer::default() } else { Observer::new(&mut report) };
             let outputs = dokime_packaging::installer::package(&args.manifest, &options, &mut observer).await?;
             if args.json {

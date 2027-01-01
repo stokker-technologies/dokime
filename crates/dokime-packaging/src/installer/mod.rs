@@ -44,7 +44,7 @@ pub(super) use windows::executable;
 pub(super) use unix::{scratch, stage_executable};
 
 pub use manifest::{Format, Manifest};
-pub use observer::{Observer, Stage, Step};
+pub use observer::{Activity, Event, Observer, Stage, Step, Transfer};
 #[cfg(all(test, unix))]
 pub(super) use unix::executable;
 
@@ -132,14 +132,15 @@ async fn prepare_inputs(path: &Path, options: &PackageOptions, observer: &mut Ob
     observer.begin(Stage::Kit);
     let scratch = scratch()?;
     let downloaded = scratch.path().join("distribution");
-    let release = if options.artifacts.is_none() { Some(release::Release::resolve(manifest.dokime.version()).await?) } else { None };
+    let release =
+        if options.artifacts.is_none() { Some(release::Release::resolve(manifest.dokime.version(), observer).await?) } else { None };
     let mut downloaded_bytes = 0;
     let source = if let Some(source) = &options.artifacts {
         source.canonicalize()?
     } else {
         fs::create_dir_all(&downloaded)?;
         let release = release.as_ref().ok_or_else(|| Error::Invalid("missing resolved release".into()))?;
-        let (version, bytes) = release.distribution(manifest.dokime.version(), &manifest.dokime.target, &downloaded).await?;
+        let (version, bytes) = release.distribution(manifest.dokime.version(), &manifest.dokime.target, &downloaded, observer).await?;
         downloaded_bytes = bytes;
         manifest.dokime.version = Some(version);
         downloaded
@@ -182,7 +183,8 @@ async fn prepare_inputs(path: &Path, options: &PackageOptions, observer: &mut Ob
     }
     selected.extend(manifest.plugin_paths(&source.join("organization"))?);
     if let Some(release) = release {
-        let paths = release.plugins(&names, &distribution.target, &distribution.version, &scratch.path().join("release-plugins")).await?;
+        let destination = scratch.path().join("release-plugins");
+        let paths = release.plugins(&names, &distribution.target, &distribution.version, &destination, observer).await?;
         selected.extend(paths);
     }
     let plugins = plugins::stage(&selected, scratch.path(), &distribution.target, &distribution.version)?;
@@ -198,6 +200,9 @@ async fn prepare_inputs(path: &Path, options: &PackageOptions, observer: &mut Ob
     }
     observer.complete(if details.is_empty() { vec!["none".into()] } else { details });
     observer.begin(Stage::Bundle);
+    // The Bundler Fetches NSIS Itself and Reports Nothing While It Does.
+    let tools = if manifest.installer.formats.contains(&Format::Nsis) { " · the first run downloads NSIS" } else { "" };
+    observer.activity(&format!("building {formats}{tools}"), None);
     let signed = distribution.target.contains("windows") && signing::authenticode_enabled();
     let authenticode = signed.then(|| signing::Authenticode::stage(scratch.path())).transpose()?;
     let settings = native::prepare(&manifest, &distribution, &plugins, scratch.path(), options, authenticode.as_ref(), pack)?;
@@ -227,6 +232,9 @@ fn publish(prepared: PreparedInstaller, options: &PackageOptions, observer: &mut
         prepared.manifest.installer.formats.iter().map(|format| format!("{format:?}").to_lowercase()).collect::<Vec<_>>().join(", "),
     ]);
     observer.begin(Stage::Sign);
+    if options.sign || prepared.authenticode.is_some() {
+        observer.activity("signing", None);
+    }
     for path in &outputs {
         native::sign(&prepared.manifest, &prepared.distribution, path, &staged, options, prepared.authenticode.as_ref())?;
     }
@@ -321,7 +329,11 @@ mod tests {
             let exclusion = if excluded { "exclude_plugins=['bench']\n" } else { "" };
             fs::write(&path, format!("[installer]\nversion='1.2.3'\nformats=['{format}']\n{exclusion}[dokime]\nversion='1.2.3'\n"))?;
             let mut steps = Vec::new();
-            let mut report = |step: Step| steps.push((step.stage, step.failed));
+            let mut report = |event: Event| {
+                if let Event::Finished(step) = event {
+                    steps.push((step.stage, step.failed));
+                }
+            };
             let mut observer = Observer::new(&mut report);
             let result = pin!(prepare(&path, &options, &mut observer)).poll(&mut Context::from_waker(Waker::noop()));
             let Poll::Ready(result) = result else { panic!("Local Preparation Must Not Wait for Network or Native Tools") };
@@ -331,7 +343,11 @@ mod tests {
         }
         fs::write(source.path().join("LICENSE"), b"changed")?;
         let mut steps = Vec::new();
-        let mut report = |step: Step| steps.push((step.stage, step.failed));
+        let mut report = |event: Event| {
+            if let Event::Finished(step) = event {
+                steps.push((step.stage, step.failed));
+            }
+        };
         let mut observer = Observer::new(&mut report);
         let result = pin!(prepare(&path, &options, &mut observer)).poll(&mut Context::from_waker(Waker::noop()));
         assert!(matches!(result, Poll::Ready(Err(Error::DistributionDigest { .. }))));
