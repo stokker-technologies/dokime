@@ -27,13 +27,17 @@ const UNTIL_TEXT: &str = "31 March 2027";
 /// [`UNTIL`] and the 90 days the server keeps a day's entry.
 const DELETED_TEXT: &str = "30 June 2027";
 
+const NO_SERVER: &str = "This version has no server to send statistics to, so nothing is collected.";
 pub(crate) const SUMMARY: &str = "Off unless you turn it on. Sends how often Dokime is used, never what you test.";
 pub(crate) const DETAILS: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/docs/reference/usage-statistics.md");
 
-/// This app's usage reports, and why there are none when the user cannot turn them on.
+/// This app's usage reports. What was sent can be deleted even when sharing is no longer possible.
 #[derive(Clone)]
 pub(crate) struct Statistics {
-    pub(crate) usage: Result<Usage, &'static str>,
+    /// None without a server.
+    pub(crate) usage: Option<Usage>,
+    /// Why the user cannot turn sharing on.
+    unavailable: Option<&'static str>,
     /// When the user last turned sharing on, or this session began with it on, in Unix seconds.
     pub(crate) since: Rc<Cell<Option<i64>>>,
     /// Whether Dokime ran here before: the first start is for getting to know it, so the question waits.
@@ -50,46 +54,53 @@ impl Statistics {
     }
 
     pub(crate) fn open(paths: &ApplicationPaths, address: Option<String>, allowed: bool, until: Day) -> Self {
-        let usage = match address.filter(|address| trusted(address)) {
-            _ if !allowed => Err("Turned off by your organization."),
-            None => Err("This version has no server to send statistics to, so nothing is collected."),
-            Some(_) if Day::today() > until => Err("The collection has ended. Nothing is collected any more."),
-            Some(endpoint) => Ok(Usage::new(Config {
+        let usage = address.filter(|address| trusted(address)).map(|endpoint| {
+            Usage::new(Config {
                 app: Product::Dokime,
                 version: env!("CARGO_PKG_VERSION").parse().expect("package version"),
                 until,
                 endpoint,
                 state: paths.root.join("usage.json"),
                 post: Box::new(post),
-            })),
+            })
+        });
+        let unavailable = if !allowed {
+            Some("Turned off by your organization.")
+        } else if usage.is_none() {
+            Some(NO_SERVER)
+        } else if Day::today() > until {
+            Some("The collection has ended. Nothing is collected any more.")
+        } else {
+            None
         };
         Self {
             usage,
+            unavailable,
             since: Default::default(),
             returning: paths.root.join("settings.toml").exists(),
         }
     }
 
     pub fn unavailable(&self) -> Option<&'static str> {
-        self.usage.as_ref().err().copied()
+        self.unavailable
     }
 
     pub fn share(&self, choice: Option<bool>) {
-        if let Ok(usage) = &self.usage {
-            let on = choice == Some(true);
+        if let Some(usage) = &self.usage {
+            let on = choice == Some(true) && self.unavailable.is_none();
             usage.share(on);
             self.since.set(on.then(|| time::OffsetDateTime::now_utc().unix_timestamp()));
         }
     }
 
     pub fn input(&self) {
-        if let Ok(usage) = &self.usage {
+        if let Some(usage) = &self.usage {
             usage.input();
         }
     }
 
     pub fn save(&self) {
-        if let Ok(usage) = &self.usage {
+        if let Some(usage) = &self.usage {
             usage.save();
         }
     }
@@ -98,7 +109,7 @@ impl Statistics {
     pub fn delete(&self) -> impl Future<Output = Result<(), String>> + Send + use<> {
         let usage = self.usage.clone();
         async move {
-            let usage = usage.map_err(str::to_owned)?;
+            let usage = usage.ok_or(NO_SERVER)?;
             tokio::task::spawn_blocking(move || usage.delete()).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
         }
     }

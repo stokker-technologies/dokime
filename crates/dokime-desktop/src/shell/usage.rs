@@ -52,7 +52,7 @@ impl Shell {
     /// Counts the test runs that completed on this app's own host; another host's runs may be counted there.
     pub(super) fn count_runs(&mut self, cx: &mut Context<Self>) {
         let settings = self.settings.read(cx);
-        let Ok(usage) = settings.statistics.usage.clone() else { return };
+        let Some(usage) = settings.statistics.usage.clone() else { return };
         let session = self.session.read(cx);
         let local = matches!(session.status.ownership, BackendOwnership::OwnedLocal);
         let (true, Some(since), Some(host)) = (local, settings.statistics.since.get(), session.client.clone()) else {

@@ -30,19 +30,21 @@ refuses an entry with any other field.
 
 ## How Long It Lasts
 
-Collection ends by itself on 31 March 2027, also in a version you never update. The server deletes each day's entry after 90
-days, so the last one is gone by 30 June 2027. Your network address is not stored, neither with the entries nor in a log.
+Collection ends by itself on 31 March 2027, also in a version you never update. Entries that were still waiting are dropped,
+and the server refuses any that arrive later. It deletes each day's entry after 90 days, so the last one is gone by 30 June
+2027. Your network address is not stored, neither with the entries nor in a log.
 
 ## Stop or Delete
 
 Under **Settings > Privacy**:
 
 - **Share Usage Statistics** turns sharing off. Sending stops immediately and entries that were waiting are deleted.
-- **Delete Usage Data** also deletes everything this installation sent from the server. If you share again later, Dokime uses a
-  new random number.
+- **Delete Usage Data** also deletes everything this installation sent from the server, even after sharing was turned off or
+  the collection ended. If you share again later, Dokime uses a new random number.
 
-Dokime keeps `usage.json` in its [data folder](configuration.md#folders) while you share. Without a connection it holds at most
-the last 31 days, and older ones are dropped.
+Dokime keeps the random number and the entries that wait in `usage.json`, in its [data folder](configuration.md#folders).
+Without a connection it holds at most the last 31 days. The number stays after you turn sharing off, because deleting your data
+needs it, and goes when you use Delete Usage Data.
 
 An organization can turn sharing off for every user with a [policy](../guides/hosts/organizations.md#set-policies). No policy
 turns it on.

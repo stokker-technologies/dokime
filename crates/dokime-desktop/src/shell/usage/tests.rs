@@ -117,8 +117,18 @@ fn nothing_leaves_before_a_yes_or_after_a_no(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| w.press("a", cx));
     assert_eq!(sent(), 1);
 
+    // What Was Sent Can Still Be Deleted After the Collection Ended or a Policy Turned It Off.
+    act(handle, cx, |_, cx| {
+        let settings = shell.read(cx).settings.clone();
+        settings.update(cx, |settings, cx| {
+            settings.statistics = statistics(dir.path(), &address, false, "2026-12-31");
+            settings.statistics.share(Some(true));
+            cx.notify();
+        });
+    });
     act(handle, cx, |w, cx| w.click("Delete", cx));
     wait(handle, cx, "the deletion", |_, _| !state.exists());
+    assert_eq!(sent(), 2, "only the deletion was sent");
     assert!(requests.lock().unwrap()[1].starts_with("POST /v1/delete "));
     let desktop = session.read_with(cx, |s, _| s.desktop.clone());
     runtime.block_on(desktop.shutdown()).unwrap();
