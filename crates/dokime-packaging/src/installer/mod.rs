@@ -20,6 +20,7 @@ mod pack;
 mod plugins;
 mod release;
 mod signing;
+mod toolset;
 
 #[cfg(target_os = "windows")]
 mod windows;
@@ -200,9 +201,7 @@ async fn prepare_inputs(path: &Path, options: &PackageOptions, observer: &mut Ob
     }
     observer.complete(if details.is_empty() { vec!["none".into()] } else { details });
     observer.begin(Stage::Bundle);
-    // The Bundler Fetches NSIS Itself and Reports Nothing While It Does.
-    let tools = if manifest.installer.formats.contains(&Format::Nsis) { " · the first run downloads NSIS" } else { "" };
-    observer.activity(&format!("building {formats}{tools}"), None);
+    observer.activity("staging files", None);
     let signed = distribution.target.contains("windows") && signing::authenticode_enabled();
     let authenticode = signed.then(|| signing::Authenticode::stage(scratch.path())).transpose()?;
     let settings = native::prepare(&manifest, &distribution, &plugins, scratch.path(), options, authenticode.as_ref(), pack)?;
@@ -217,20 +216,28 @@ async fn prepare_inputs(path: &Path, options: &PackageOptions, observer: &mut Ob
 
 pub async fn package(path: &Path, options: &PackageOptions, observer: &mut Observer<'_>) -> Result<Vec<PathBuf>, Error> {
     let prepared = prepare(path, options, observer).await?;
-    let result = publish(prepared, options, observer);
+    let result = assemble(prepared, options, observer).await;
     if let Err(error) = &result {
         observer.failed(error);
     }
     result
 }
 
+async fn assemble(prepared: PreparedInstaller, options: &PackageOptions, observer: &mut Observer<'_>) -> Result<Vec<PathBuf>, Error> {
+    if cfg!(target_os = "windows") && prepared.manifest.installer.formats.contains(&Format::Nsis) {
+        toolset::prepare(observer).await?;
+    }
+    publish(prepared, options, observer)
+}
+
 fn publish(prepared: PreparedInstaller, options: &PackageOptions, observer: &mut Observer<'_>) -> Result<Vec<PathBuf>, Error> {
     let staged = prepared.scratch.path().join("installers");
     fs::create_dir_all(&staged)?;
+    let formats =
+        prepared.manifest.installer.formats.iter().map(|format| format!("{format:?}").to_lowercase()).collect::<Vec<_>>().join(", ");
+    observer.activity(&format!("building {formats}"), None);
     let outputs = native::assemble(&prepared.manifest, &prepared.distribution, &prepared.settings, &staged)?;
-    observer.complete(vec![
-        prepared.manifest.installer.formats.iter().map(|format| format!("{format:?}").to_lowercase()).collect::<Vec<_>>().join(", "),
-    ]);
+    observer.complete(vec![formats]);
     observer.begin(Stage::Sign);
     if options.sign || prepared.authenticode.is_some() {
         observer.activity("signing", None);
