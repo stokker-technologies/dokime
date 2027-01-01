@@ -33,6 +33,9 @@ refuses an entry with any other field.
 Sharing continues until you turn it off. The server deletes each day's entry 90 days after that day, and refuses entries for
 days more than 30 days back.
 
+Weekly totals are kept for good, such as how many installations were active in a week, how many came back and how many test runs
+they completed. They hold no installation numbers, and a group of fewer than five installations is left out.
+
 Your network address reaches the server with each request, as on any website. The server holds it in memory briefly to limit how
 many requests one address can make, and never saves it, neither with the entries nor in a log.
 
@@ -42,7 +45,8 @@ Under **Settings > Privacy**:
 
 - **Share Usage Statistics** turns sharing off. Sending stops immediately and entries that were waiting are deleted.
 - **Delete Usage Data** turns sharing off and deletes everything this installation sent from the server. It works when sharing is
-  already off, too. If you share again later, Dokime uses a new random number.
+  already off, too. Weekly totals that were already formed stay, because nothing in them points to your installation. If you share
+  again later, Dokime uses a new random number.
 
 Dokime keeps the random number and the entries that wait in `usage.json`, in its [data folder](configuration.md#folders).
 Without a connection it holds at most the last 31 days. The number stays after you turn sharing off, because deleting your data
