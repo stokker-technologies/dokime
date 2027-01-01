@@ -125,7 +125,7 @@ class ConfirmationTestTemplate(TestTemplate):
     @step("Confirm")
     async def confirm(self, ctx: dokime_sdk.templates.Context) -> None:
         assert_type(await ctx.prompt("Continue?", choices=["Yes", "No"]), str)
-        assert_type(ConfirmationParameters.attempts, Parameter[int])
+        assert_type(ConfirmationParameters.attempts, Expression)
         assert_type(self.parameters.attempts, int)
         await ctx.record(Confirmation(confirmed=True))
         assert_type(await ctx.records(Confirmation, step=self.confirm).last(), Confirmation)
