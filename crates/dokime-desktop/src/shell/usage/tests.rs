@@ -56,8 +56,8 @@ fn server() -> (String, Requests) {
     (address, requests)
 }
 
-fn statistics(root: &Path, address: &str, allowed: bool, until: &str) -> Statistics {
-    Statistics::open(&ApplicationPaths::new(root), Some(address.into()), allowed, until.parse().unwrap())
+fn statistics(root: &Path, address: &str, allowed: bool) -> Statistics {
+    Statistics::open(&ApplicationPaths::new(root), Some(address.into()), allowed)
 }
 
 #[gpui_kit::test]
@@ -70,7 +70,7 @@ fn nothing_leaves_before_a_yes_or_after_a_no(cx: &mut TestAppContext) {
     let (transport, session, runtime) = cx.update(|cx| connected(dir.path(), cx));
     let (handle, shell) = open(cx, |w, cx| {
         let shell = Shell::new(session.clone(), transport, paths, Default::default(), w, cx);
-        shell.settings.update(cx, |settings, _| settings.statistics = statistics(dir.path(), &address, true, "2099-12-31"));
+        shell.settings.update(cx, |settings, _| settings.statistics = statistics(dir.path(), &address, true));
         shell
     });
     let asked = |w: &mut Window| w.try_find("usage-accept").is_some();
@@ -78,11 +78,7 @@ fn nothing_leaves_before_a_yes_or_after_a_no(cx: &mut TestAppContext) {
     act(handle, cx, |w, _| assert!(!asked(w), "the first start does not ask"));
     act(handle, cx, |w, cx| {
         file::save(dir.path(), |_| ()).unwrap();
-        shell
-            .read(cx)
-            .settings
-            .clone()
-            .update(cx, |settings, _| settings.statistics = statistics(dir.path(), &address, true, "2099-12-31"));
+        shell.read(cx).settings.clone().update(cx, |settings, _| settings.statistics = statistics(dir.path(), &address, true));
         shell.update(cx, |shell, cx| shell.ask_usage(w, cx));
     });
     wait(handle, cx, "the question", |w, _| asked(w));
@@ -117,11 +113,11 @@ fn nothing_leaves_before_a_yes_or_after_a_no(cx: &mut TestAppContext) {
     act(handle, cx, |w, cx| w.press("a", cx));
     assert_eq!(sent(), 1);
 
-    // What Was Sent Can Still Be Deleted After the Collection Ended or a Policy Turned It Off.
+    // What Was Sent Can Still Be Deleted After a Policy Turned Sharing Off.
     act(handle, cx, |_, cx| {
         let settings = shell.read(cx).settings.clone();
         settings.update(cx, |settings, cx| {
-            settings.statistics = statistics(dir.path(), &address, false, "2026-12-31");
+            settings.statistics = statistics(dir.path(), &address, false);
             settings.statistics.share(Some(true));
             cx.notify();
         });

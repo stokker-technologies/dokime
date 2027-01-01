@@ -18,14 +18,8 @@ use component::{
 };
 use dokime_runtime::policy::Policy;
 use gpui_kit::{assets::IconName, *};
-use harmos_usage::{App as Product, Config, Day, Usage};
+use harmos_usage::{App as Product, Config, Usage};
 use std::{cell::Cell, rc::Rc, time::Duration};
-
-/// The last day anything is collected; the question states it.
-const UNTIL: &str = "2027-03-31";
-const UNTIL_TEXT: &str = "31 March 2027";
-/// [`UNTIL`] and the 90 days the server keeps a day's entry.
-const DELETED_TEXT: &str = "30 June 2027";
 
 const NO_SERVER: &str = "This version has no server to send statistics to, so nothing is collected.";
 pub(crate) const SUMMARY: &str = "Off unless you turn it on. Sends how often Dokime is used, never what you test.";
@@ -49,16 +43,14 @@ impl Statistics {
         let address = std::env::var("DOKIME_USAGE_SERVER").ok();
         // A Development Build Reports Only to a Server Named at Run Time.
         let built = option_env!("DOKIME_USAGE_SERVER").filter(|_| !cfg!(debug_assertions)).map(str::to_owned);
-        let until = UNTIL.parse().expect("end date");
-        Self::open(paths, address.or(built), Policy::enforced().allows_usage_statistics(), until)
+        Self::open(paths, address.or(built), Policy::enforced().allows_usage_statistics())
     }
 
-    pub(crate) fn open(paths: &ApplicationPaths, address: Option<String>, allowed: bool, until: Day) -> Self {
+    pub(crate) fn open(paths: &ApplicationPaths, address: Option<String>, allowed: bool) -> Self {
         let usage = address.filter(|address| trusted(address)).map(|endpoint| {
             Usage::new(Config {
                 app: Product::Dokime,
                 version: env!("CARGO_PKG_VERSION").parse().expect("package version"),
-                until,
                 endpoint,
                 state: paths.root.join("usage.json"),
                 post: Box::new(post),
@@ -68,8 +60,6 @@ impl Statistics {
             Some("Turned off by your organization.")
         } else if usage.is_none() {
             Some(NO_SERVER)
-        } else if Day::today() > until {
-            Some("The collection has ended. Nothing is collected any more.")
         } else {
             None
         };
@@ -214,10 +204,10 @@ fn question(cx: &App) -> impl IntoElement + use<> {
         .child(part(IconName::EyeOff, "Never Your Work", vec!["No tests, results, files, names or details of your computer".into()]))
         .child(part(
             IconName::Calendar,
-            "Only for a Limited Time",
+            "Deleted After 90 Days",
             vec![
-                format!("Collection ends by itself on {UNTIL_TEXT}.").into(),
-                format!("Everything is deleted by {DELETED_TEXT} at the latest.").into(),
+                "Each day's entry is deleted from the server 90 days later.".into(),
+                "Sharing continues until you turn it off.".into(),
             ],
         ))
         .child(div().text_color(muted).child("You can turn this off or delete your data at any time in Settings > Privacy."))
@@ -228,18 +218,15 @@ mod tests {
     use super::{ApplicationPaths, Statistics};
 
     #[test]
-    fn a_policy_an_end_date_or_no_server_rules_it_out() {
+    fn a_policy_or_no_server_rules_it_out() {
         let dir = tempfile::tempdir().unwrap();
-        let open = |address: &str, allowed, until: &str| {
-            Statistics::open(&ApplicationPaths::new(dir.path()), Some(address.into()), allowed, until.parse().unwrap())
-                .unavailable()
-                .is_none()
+        let open = |address: &str, allowed| {
+            Statistics::open(&ApplicationPaths::new(dir.path()), Some(address.into()), allowed).unavailable().is_none()
         };
-        assert!(open("https://usage.example.com", true, "2099-12-31"));
-        assert!(!open("https://usage.example.com", false, "2099-12-31"));
-        assert!(!open("https://usage.example.com", true, "2026-12-31"));
+        assert!(open("https://usage.example.com", true));
+        assert!(!open("https://usage.example.com", false));
         for address in ["http://usage.example.com", "file:///tmp/usage", ""] {
-            assert!(!open(address, true, "2099-12-31"), "{address}");
+            assert!(!open(address, true), "{address}");
         }
     }
 }
