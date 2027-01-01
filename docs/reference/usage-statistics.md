@@ -30,7 +30,8 @@ refuses an entry with any other field.
 
 ## How Long It Lasts
 
-Sharing continues until you turn it off. The server deletes each day's entry 90 days after that day, and refuses entries for days more than 30 days back.
+Sharing continues until you turn it off. The server deletes each day's entry 90 days after that day, and refuses entries for
+days more than 30 days back.
 
 Your network address reaches the server with each request, as on any website. The server holds it in memory briefly to limit how
 many requests one address can make, and never saves it, neither with the entries nor in a log.
@@ -54,6 +55,12 @@ Usage Data first.
 
 An organization can turn sharing off for every user with a [policy](../guides/hosts/organizations.md#set-policies). No policy
 turns it on.
+
+## Who Is Responsible
+
+Stokker Technologies receives the entries and uses them only to see whether Dokime is useful and whether people keep using it.
+Write to [privacy@stokkertechnologies.ch](mailto:privacy@stokkertechnologies.ch) with questions, or if you want your entries
+deleted and can't do it in the app. Include the random number from `usage.json`, because nothing else identifies your entries.
 
 ## Try It with a Server of Your Own
 
