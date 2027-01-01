@@ -30,7 +30,7 @@ refuses an entry with any other field.
 
 ## How Long It Lasts
 
-Sharing continues until you turn it off. The server deletes each day's entry 90 days later.
+Sharing continues until you turn it off. The server deletes each day's entry 90 days after that day, and refuses entries for days more than 30 days back.
 
 Your network address reaches the server with each request, as on any website. The server holds it in memory briefly to limit how
 many requests one address can make, and never saves it, neither with the entries nor in a log.
@@ -46,7 +46,11 @@ Under **Settings > Privacy**:
 Dokime keeps the random number and the entries that wait in `usage.json`, in its [data folder](configuration.md#folders).
 Without a connection it holds at most the last 31 days. The number stays after you turn sharing off, because deleting your data
 needs it, and goes when you use Delete Usage Data. It also stays when you update Dokime, or uninstall it and install it again, so
-that one installation is not counted twice. To remove it with Dokime, use Delete Usage Data before you uninstall.
+that one installation is not counted twice.
+
+If the server can't be reached, Delete Usage Data keeps the number, so that you can try again. If you remove the data folder by
+hand, the number is gone and nobody can tell which entries were yours. They stay until their 90 days are over, so use Delete
+Usage Data first.
 
 An organization can turn sharing off for every user with a [policy](../guides/hosts/organizations.md#set-policies). No policy
 turns it on.
