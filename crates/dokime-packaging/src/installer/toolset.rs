@@ -27,7 +27,10 @@ use std::{
 // Third Party Imports
 
 // Local Imports
-use super::{Error, Observer, distribution, release};
+use super::{
+    Error, Observer, distribution,
+    download::{Downloader, Partial, Source},
+};
 
 /* === Constants === */
 
@@ -87,19 +90,25 @@ impl Tool {
         self.members.iter().all(|(name, digest)| fs::read(directory.join(name)).is_ok_and(|bytes| distribution::digest(&bytes) == *digest))
     }
 
-    async fn install(&self, client: &reqwest::Client, tools: &Path, observer: &mut Observer<'_>) -> Result<(), Error> {
+    async fn install(&self, downloader: &Downloader, tools: &Path, observer: &mut Observer<'_>) -> Result<(), Error> {
         let directory = tools.join(self.directory);
         if self.present(&directory) {
             return Ok(());
         }
         let url = reqwest::Url::parse(self.url).map_err(|error| Error::Invalid(error.to_string()))?;
-        let bytes = release::fetch(client, &url, ARCHIVE_MAX_BYTES, self.label, observer).await?;
-        distribution::verify(&bytes, self.sha256)?;
+        let source = Source {
+            url: &url,
+            label: self.label,
+            maximum: ARCHIVE_MAX_BYTES,
+            sha256: Some(self.sha256),
+        };
+        let mut partial = Partial::default();
+        downloader.fetch(&source, &mut partial, observer).await?;
         let parent = directory.parent().unwrap_or(tools);
         fs::create_dir_all(parent)?;
         let staged = tempfile::tempdir_in(parent)?;
         let extracted = staged.path().join("archive");
-        distribution::extract(&bytes, &extracted, MEMBER_MAX_BYTES)?;
+        distribution::extract(&partial.into_bytes(), &extracted, MEMBER_MAX_BYTES)?;
         match fs::remove_dir_all(&directory) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
             _ => {}
@@ -125,11 +134,11 @@ pub(super) async fn prepare(observer: &mut Observer<'_>) -> Result<(), Error> {
 /* === Private Functions === */
 
 async fn install(tools: &Path, compiler_installed: bool, observer: &mut Observer<'_>) -> Result<(), Error> {
-    let client = release::client(release::STALL_TIMEOUT)?;
+    let downloader = Downloader::new()?;
     if !compiler_installed {
-        COMPILER.install(&client, tools, observer).await?;
+        COMPILER.install(&downloader, tools, observer).await?;
     }
-    PLUGINS.install(&client, tools, observer).await
+    PLUGINS.install(&downloader, tools, observer).await
 }
 
 // The Bundler Prefers an Installed Compiler Over Its Own Toolset.

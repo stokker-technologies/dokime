@@ -11,6 +11,7 @@
 
 mod artwork;
 mod distribution;
+mod download;
 mod error;
 mod license;
 mod manifest;

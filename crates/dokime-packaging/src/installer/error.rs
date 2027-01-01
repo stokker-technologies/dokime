@@ -45,6 +45,9 @@ pub enum Error {
     #[error("Download {name}: {reason}; Check the Connection and Run Packaging Again")]
     Download { name: String, reason: String },
 
+    #[error("Find {name}: the Server Has No Such File; Check the Dokime Version and Target")]
+    NotFound { name: String },
+
     #[error("Package Installer: Download a Fresh Kit; Distribution Digest Mismatch: {member}")]
     DistributionDigest { member: String },
 
