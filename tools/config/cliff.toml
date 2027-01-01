@@ -30,6 +30,14 @@ trim = true
 conventional_commits = true
 filter_unconventional = true
 split_commits = false
+# Merged titles that mislead readers of the release notes, corrected by their pull request.
+commit_preprocessors = [
+  { pattern = '^feat\(macos\): build Dokime for Apple Silicon \(#1246\)', replace = "feat(macos): build a nightly preview for Apple Silicon (#1246)" },
+  { pattern = '^feat\(documents\): name template parameters in expressions \(#1267\)', replace = """
+feat(documents)!: name template parameters in expressions (#1267)
+
+BREAKING CHANGE: C# `Expression.Parameter("id")` and C++ `documents::parameter("id")` are gone; write `LoadParameters.Field(row => row.Nominal)` and `parameter(&LoadParameters::nominal)`. In Python, `LoadParameters.nominal` is now an expression, not the `Parameter` declaration""" },
+]
 commit_parsers = [
   # Release mechanics (prepare commits and release-branch merges) are not product changes.
   { message = '^chore\(release\)', skip = true },
