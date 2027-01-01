@@ -68,6 +68,7 @@ use dokime::SummaryTile;
 use dokime::Termination;
 use dokime::model::Section;
 use dokime_client_internal::ExecutionOutcome;
+use dokime_operations::host::documents::current::Run;
 use dokime_operations::host::documents::{expansion, plot};
 use dokime_operations::host::plots::snapshots::list;
 use dokime_protocol::documents::{TimeSeries, Trace};
@@ -286,9 +287,13 @@ impl DocumentFixture {
     }
     fn query(&self, store: &Store, executor: &Runtime) {
         // Query Document Values and Batched Plot Payloads Without Rendering or File Output.
-        let cut = store.cut("document").unwrap();
+        let run = Run {
+            cut: store.cut("document").unwrap(),
+            label: "Run 1".into(),
+        };
+        let cut = &run.cut;
         let (reader, _cancellation) = store.read_session().unwrap();
-        let expansion = expansion::expand(&reader, &[&cut], &self.document, 0, 256).unwrap();
+        let expansion = expansion::expand(&reader, &[cut], &self.document, 0, 256).unwrap();
         assert!(expansion.next.is_none());
         let scope = EvidenceScope {
             execution_id: Some("document".into()),
@@ -301,20 +306,20 @@ impl DocumentFixture {
                 match card.body.as_ref().unwrap() {
                     Body::Summary(summary) => {
                         for tile in &summary.tiles {
-                            black_box(reader.document_value(&cut, tile.value.as_ref().unwrap()).unwrap());
+                            black_box(reader.document_value(cut, tile.value.as_ref().unwrap()).unwrap());
                         }
                     }
                     Body::Plot(plot) => {
                         let mut request = plot::request(plot, scope.clone()).unwrap();
                         request.max_points = Some(1500);
                         requests.push(request);
-                        black_box(plot::presentation(&reader, &cut, plot).unwrap());
+                        black_box(plot::presentation(&reader, &[&run], plot).unwrap());
                     }
                     _ => unreachable!("declared benchmark cards"),
                 }
             }
         }
-        let envelopes = executor.block_on(list::snapshots_at(&reader, &cut, requests, 1500, 0, "v1")).unwrap();
+        let envelopes = executor.block_on(list::snapshots_at(&reader, cut, requests, 1500, 0, "v1")).unwrap();
         assert_eq!(envelopes.len(), self.plots);
         for envelope in envelopes {
             assert_eq!(envelope.payload.as_ref().unwrap().series[0].raw_points, (self.rows / self.plots) as u64);
