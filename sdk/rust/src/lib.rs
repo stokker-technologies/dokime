@@ -120,7 +120,7 @@ pub mod encoding {
     }
     /// What `derive(Parameters)` builds its declarations from.
     pub mod parameters {
-        pub use crate::parameters::{combined, parameter, read, stated, swept};
+        pub use crate::parameters::{combined, parameter, read, reference, stated, swept};
     }
     pub use crate::message::Wire;
     pub use ::harmos::sdk::encoding::*;

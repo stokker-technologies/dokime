@@ -58,16 +58,25 @@ impl Store {
         self.document_value_filtered(cut, expression, &[])
     }
     pub fn document_value_filtered(&self, cut: &ExecutionCut, expression: &DataExpression, filters: &[PlotFilter]) -> Result<Value> {
+        match self.document_scalar(cut, expression, filters)? {
+            Some(value) => scalar::wire(&value),
+            None => Err(Error::Data("capture matching evidence before evaluating this expression")),
+        }
+    }
+    /// A Number a Plot Is Drawn Against; None While the Execution Has No Value for It, as for an Optional Parameter Left Empty.
+    pub fn document_number(&self, cut: &ExecutionCut, expression: &DataExpression) -> Result<Option<f64>> {
+        match self.document_scalar(cut, expression, &[])? {
+            None | Some(ScalarValue::Missing | ScalarValue::Null) => Ok(None),
+            Some(ScalarValue::Text(_) | ScalarValue::Bool(_)) => Err(Error::Declaration("Read Number: Select a Numeric Scalar".into())),
+            Some(value) => Ok(scalar::number(&value).filter(|number| number.is_finite())),
+        }
+    }
+    fn document_scalar(&self, cut: &ExecutionCut, expression: &DataExpression, filters: &[PlotFilter]) -> Result<Option<ScalarValue>> {
         if let Some(data_expression::Kind::Aggregate(aggregate)) = &expression.kind {
             let _span = tracing::debug_span!("document.reduce").entered();
-            let value = self.reduce_expression(
-                cut,
-                aggregate.input.as_deref().ok_or(Error::Data("supply the aggregate input"))?,
-                filters,
-                Aggregate::try_from(aggregate.kind).map_err(|_| Error::Data("select a reducer"))?,
-                aggregate.percentile,
-            )?;
-            return scalar::wire(&value);
+            let input = aggregate.input.as_deref().ok_or(Error::Data("supply the aggregate input"))?;
+            let kind = Aggregate::try_from(aggregate.kind).map_err(|_| Error::Data("select a reducer"))?;
+            return self.reduce_expression(cut, input, filters, kind, aggregate.percentile).map(Some);
         }
         let mut selected = None;
         self.expression_values(cut, expression, None, filters, |_, _, value, _| {
@@ -76,7 +85,7 @@ impl Store {
             }
             Ok(())
         })?;
-        scalar::wire(&selected.ok_or(Error::Data("capture matching evidence before evaluating this expression"))?)
+        Ok(selected)
     }
     pub(crate) fn reduce_expression(
         &self, cut: &ExecutionCut, expression: &DataExpression, filters: &[PlotFilter], kind: Aggregate, percentile: f64,

@@ -25,7 +25,7 @@ use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Expr, Field, Fields, Type};
 
 // Local Imports
-use crate::syntax::{inner, sdk_path, text, type_name};
+use crate::syntax::{described, inner, sdk_path, text, type_name};
 
 /* === Constants === */
 
@@ -154,7 +154,7 @@ fn fields(input: &DeriveInput, form: bool) -> syn::Result<TokenStream> {
     let Fields::Named(fields) = &data.fields else {
         return Err(syn::Error::new_spanned(input, "Parameters Require Named Fields"));
     };
-    let (mut declared, mut read, mut write) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut declared, mut read, mut write, mut accessors) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut defaults = Some(Vec::new());
     for field in &fields.named {
         let (ident, ty) = (field.ident.as_ref().unwrap(), &field.ty);
@@ -178,6 +178,15 @@ fn fields(input: &DeriveInput, form: bool) -> syn::Result<TokenStream> {
             syn::Error::new_spanned(field, format!("Give {identifier} a Label, as in {example}"))
         })?;
         declared.push(declaration(&sdk, ty, &identifier, label, &stated)?);
+        // A Document Names a Parameter as It Names a Row's Field; a Form's Answers Are Not in the Case.
+        if !form {
+            let (visibility, doc) = (&field.vis, described(label, &stated.unit));
+            accessors.push(quote! {
+                #[doc = #doc]
+                #[allow(dead_code)]
+                #visibility fn #ident() -> #sdk::DataExpression { #sdk::encoding::parameters::reference(#identifier) }
+            });
+        }
         read.push(quote!(#ident: #sdk::encoding::parameters::read(values, #identifier)?));
         write.push(quote!(values.insert(#identifier.into(), <#ty as #sdk::ParameterType>::write(self.#ident));));
         let default = match (&stated.default, inner(ty, "Option")) {
@@ -211,6 +220,7 @@ fn fields(input: &DeriveInput, form: bool) -> syn::Result<TokenStream> {
             fn write(self, values: &mut ::std::collections::HashMap<String, #sdk::Value>) { #(#write)* }
         }
         #default
+        impl #name { #(#accessors)* }
     })
 }
 

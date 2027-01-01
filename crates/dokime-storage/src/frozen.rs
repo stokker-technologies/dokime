@@ -22,8 +22,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 // Third Party Imports
 use dokime_protocol::host::{FrozenSchemas, RecordSchema, SchemaField, TelemetrySchema};
 use dokime_protocol::model::{
-    Aggregate, DataExpression, ExpressionSource, FieldContract, FieldReference, Metadata, Plot, RecordContracts, StreamContracts,
-    ValueType, data_expression, written_streams,
+    Aggregate, DataExpression, ExpressionSource, FieldContract, FieldReference, Metadata, Parameter, Plot, RecordContracts,
+    StreamContracts, Suites, ValueType, data_expression, written_streams,
 };
 use harmos_protocol::model::Declarations;
 use prost::{DecodeError, Message};
@@ -54,6 +54,8 @@ pub struct FrozenCatalog {
     pub pool: Option<Result<DescriptorPool, String>>,
     /// Every Declared Record and Stream With Its Fields, Each Carrying the Label and Unit Its Plugin Declared.
     pub schemas: FrozenSchemas,
+    /// Every Template's Declared Parameters, by Template.
+    parameters: BTreeMap<String, Vec<Parameter>>,
 }
 
 /* === Enums === */
@@ -77,7 +79,13 @@ impl FrozenCatalog {
         let pool =
             declarations.types.clone().map(|types| DescriptorPool::from_file_descriptor_set(types).map_err(|error| error.to_string()));
         let schemas = schemas(&declarations, pool.as_ref().and_then(|pool| pool.as_ref().ok()))?;
-        Ok(Self { declarations, pool, schemas })
+        let mut parameters = BTreeMap::new();
+        for section in declarations.sections.iter().filter(|section| section.r#type == "dokime.model.v1.Suites") {
+            for template in Suites::decode(section.payload.as_slice())?.suites.into_iter().flat_map(|suite| suite.templates) {
+                parameters.insert(template.metadata.unwrap_or_default().identifier, template.parameters);
+            }
+        }
+        Ok(Self { declarations, pool, schemas, parameters })
     }
 
     /// The Declared Label, Message Name and Fields of a Stream or Record.
@@ -105,23 +113,33 @@ impl FrozenCatalog {
         field.metadata.as_ref().map(|metadata| metadata.label.as_str()).filter(|label| *label != identifier(field))
     }
 
-    /// The Unit an Expression's Values Carry: Its Field's Through Sampling and Aggregation, None for Arithmetic and Counts.
-    pub fn unit(&self, expression: &DataExpression) -> String {
+    /// A Parameter as Its Template Declares It.
+    pub fn parameter(&self, template: Option<&str>, identifier: &str) -> Option<&Parameter> {
+        let declared = self.parameters.get(template?)?;
+        declared.iter().find(|parameter| parameter.metadata.as_ref().is_some_and(|metadata| metadata.identifier == identifier))
+    }
+
+    /// The Unit an Expression's Values Carry: Its Parameter's, or Its Field's Through Sampling and Aggregation; None for
+    /// Arithmetic and Counts.
+    pub fn unit(&self, template: Option<&str>, expression: &DataExpression) -> String {
+        if let Some(data_expression::Kind::Parameter(identifier)) = &expression.kind {
+            return self.parameter(template, identifier).map(|parameter| parameter.unit.clone()).unwrap_or_default();
+        }
         let Some((reference, source)) = measured(expression) else { return String::new() };
         let declared = self.declared(source).and_then(|(_, _, fields)| fields.iter().find(|entry| identifier(entry) == reference.field));
         declared.map(|field| field.unit.clone()).unwrap_or_default()
     }
 
     /// Give Every Unlabelled Value of a Plot the Label Its Plugin Declared.
-    pub fn describe(&self, plot: &mut Plot) {
+    pub fn describe(&self, template: Option<&str>, plot: &mut Plot) {
         let mut taken = BTreeMap::<String, usize>::new();
         for y in plot.traces.iter().filter_map(|trace| trace.y.as_ref()) {
-            let label = if y.label.is_empty() { self.inherited(y).map(str::to_owned) } else { Some(y.label.clone()) };
+            let label = if y.label.is_empty() { self.inherited(template, y).map(str::to_owned) } else { Some(y.label.clone()) };
             *taken.entry(label.unwrap_or_default()).or_default() += 1;
         }
         for trace in &mut plot.traces {
             if let Some(y) = trace.y.as_mut().filter(|y| y.label.is_empty())
-                && let Some(label) = self.inherited(y)
+                && let Some(label) = self.inherited(template, y)
             {
                 // Traces of Several Streams Share Field Labels, So Each Also Names Its Stream.
                 let source = measured(y).and_then(|(_, source)| self.declared(source)?.0.as_ref()).map(|metadata| metadata.label.as_str());
@@ -139,13 +157,16 @@ impl FrozenCatalog {
             .flatten()
             .filter(|expression| expression.label.is_empty())
         {
-            if let Some(label) = self.inherited(expression) {
+            if let Some(label) = self.inherited(template, expression) {
                 expression.label = label.to_owned();
             }
         }
     }
 
-    fn inherited(&self, expression: &DataExpression) -> Option<&str> {
+    fn inherited(&self, template: Option<&str>, expression: &DataExpression) -> Option<&str> {
+        if let Some(data_expression::Kind::Parameter(identifier)) = &expression.kind {
+            return self.parameter(template, identifier)?.metadata.as_ref().map(|metadata| metadata.label.as_str());
+        }
         let (reference, source) = measured(expression)?;
         self.label(source, &reference.field)
     }
@@ -362,10 +383,10 @@ mod tests {
         let rail = FieldReference::new("rail");
 
         // Sampling and Aggregation Keep a Field's Unit; Counts and Arithmetic Have None.
-        assert_eq!(frozen.unit(&rail.field("voltage").at("event", None)), "V");
-        assert_eq!(frozen.unit(&rail.field("ripple").max()), "mV");
-        assert_eq!(frozen.unit(&rail.field("voltage").count()), "");
-        assert_eq!(frozen.unit(&(rail.field("voltage") - rail.field("ripple"))), "");
+        assert_eq!(frozen.unit(None, &rail.field("voltage").at("event", None)), "V");
+        assert_eq!(frozen.unit(None, &rail.field("ripple").max()), "mV");
+        assert_eq!(frozen.unit(None, &rail.field("voltage").count()), "");
+        assert_eq!(frozen.unit(None, &(rail.field("voltage") - rail.field("ripple"))), "");
 
         // Traces Sharing a Field Label Also Name Their Stream, and a Label the Document States Wins.
         let trace = |y: DataExpression| Trace { y: Some(y), ..Default::default() };
@@ -378,7 +399,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        frozen.describe(&mut plot);
+        frozen.describe(None, &mut plot);
         let labels = plot.traces.iter().map(|trace| trace.y.as_ref().unwrap().label.as_str()).collect::<Vec<_>>();
         assert_eq!(labels, ["Output Rail Voltage", "Input Rail Voltage", "Ripple", "Worst Ripple"]);
     }

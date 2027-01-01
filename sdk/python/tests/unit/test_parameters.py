@@ -20,7 +20,7 @@ from dokime_sdk import Plugin, Suite, _inputs
 from dokime_sdk._generated.proto.model.v1.scalar_pb2 import FILE_SOURCE_DEFAULT, FileValue, Value
 from dokime_sdk._generated.proto.model.v1.suites_pb2 import Suites
 from dokime_sdk._values import decode, encode
-from dokime_sdk.templates import File, Parameter, Parameters, TestTemplate, UInt64
+from dokime_sdk.templates import File, Parameter, Parameters, Prompt, ReferenceBand, TestTemplate, Tile, UInt64
 
 # Type Checking Imports
 
@@ -122,7 +122,7 @@ class ParameterTests(TestCase):
         self.assertEqual([value.integer for value in parameters["channels"].expression.literal.list.values], [1, 6])
         self.assertTrue(parameters["loads"].expansion.cartesian)
         parameters["channel"].ClearField("choices")
-        self.assertEqual(len(RadioParameters.channel._definition().choices), 3)
+        self.assertEqual(len(RadioParameters._parameters["channel"]._definition().choices), 3)
 
     def test_one_value_is_one_case_and_only_stated_values_travel(self) -> None:
         chosen = RadioParameters(country="CH", loads=1, power=3)
@@ -146,9 +146,22 @@ class ParameterTests(TestCase):
 
     def test_subclasses_inherit_fields_and_override_them_in_place(self) -> None:
         self.assertEqual(list(OutdoorParameters._parameters), list(RadioParameters._parameters))
-        self.assertEqual(OutdoorParameters.power._definition().max, 20.0)
+        self.assertEqual(OutdoorParameters._parameters["power"]._definition().max, 20.0)
         self.assertEqual(OutdoorParameters(country="CH", loads=1.0, power=12.5).power, 12.5)
-        self.assertEqual(RadioParameters.power._definition().max, 10.0)
+        self.assertEqual(RadioParameters._parameters["power"]._definition().max, 10.0)
+
+    def test_a_class_names_its_parameters_in_documents(self) -> None:
+        class Inspection(Prompt):
+            label = "Inspection"
+            note: Parameter[str] = Parameter("Note", default="")
+
+        band = ReferenceBand(center=RadioParameters.power, tolerance=RadioParameters.power * 0.1)
+        self.assertEqual(band.message.center.parameter, "power")
+        self.assertEqual(band.message.tolerance.arithmetic.left.parameter, "power")
+        self.assertEqual(repr(RadioParameters.power * 0.1), "Expression((power * 0.1))")
+        self.assertEqual(Tile("Power", RadioParameters.power).message.value.parameter, "power")
+        # A Form's Answers Belong to No Case.
+        self.assertRaisesRegex(AttributeError, "Read the Record's Field", getattr, Inspection, "note")
 
     def test_declarations_name_the_right_form(self) -> None:
         def declare(annotation: object, **options: Any) -> None:  # noqa: ANN401  # Each case states different options.

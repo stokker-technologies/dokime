@@ -142,7 +142,9 @@ impl Observer for OutputObserver {
 Refer to fields as `Output::voltage()`, filter with `Fault::code().eq(3_u64)` and align with
 `Output::voltage().at(Fault::record(), Duration::from_millis(500))`.
 `Output::named("Channel 2", "channel_2")` declares the same fields again. An optional document
-slot takes a field with `.into()`, as in `x: Some(Output::voltage().into())`. Summarize one field with
+slot takes a field with `.into()`, as in `x: Some(Output::voltage().into())`. A document names the value a run's case gives a
+parameter as `LoadParameters::ac_voltage_v()`, as in `center: Some(LoadParameters::ac_voltage_v())`; never repeat a limit a
+parameter states. Summarize one field with
 `ctx.statistics(Output::voltage()).step(apply).read().await?`, refused while the field has no values;
 `ctx.samples(Output::stream()).count().await?` answers whether there are any.
 
@@ -316,7 +318,8 @@ handler annotates its `Request` class and returns that reply. Call the plugin's 
 operations typed, as in `await ctx.operation(Measure(channel=1))`; call operations
 other plugins serve by identifier with a dict, which returns a dict.
 Refer to fields as `Output.voltage`; compare them to filter (`Fault.code == 3`) and align
-them with `Output.voltage.at(Fault, within=0.5)`. `Output.named("Channel 2",
+them with `Output.voltage.at(Fault, within=0.5)`. The class names a parameter the same way, as in
+`ReferenceLine(LoadParameters.ac_voltage_v)`; each run draws its own case's value. `Output.named("Channel 2",
 identifier="channel_2")` declares the same fields again. Queries and subscriptions
 return the declared class.
 Do not redirect Python environments or require context managers.
@@ -368,7 +371,7 @@ public sealed class LoadTestTemplate : TestTemplate<LoadParameters>
 A property's initializer is its default, `required` means it has none and nullable makes it
 optional. Create cases with one value each: `client.Cases.CreateAsync<LoadTestTemplate>([new LoadParameters { ... }])`.
 Refer to fields as `Output.Field(row => row.Voltage)`, filter with `Fault.Field(row => row.Code) == 3` and align
-with `.At(typeof(Fault), TimeSpan.FromSeconds(0.5))`. `Output.Named("Channel 2", "channel_2")` declares the
+with `.At(typeof(Fault), TimeSpan.FromSeconds(0.5))`. Name a parameter as `LoadParameters.Field(row => row.AcVoltageV)`. `Output.Named("Channel 2", "channel_2")` declares the
 same fields again. Create observers inside the `Observers` property, since every sampling period opens its own;
 derive from `WindowObserver<T>` for fast streams. A step writes samples it read at once with
 `await context.SampleAsync(rows, interval: ...)`, to a stream in `Streams` that no observer feeds.
@@ -400,7 +403,8 @@ struct that leaves one out is refused. Rows, observers, parameters and templates
 lists its `steps`, `criteria`, `observers` and `records`, and `streams` only
 for streams none of its observers feed; a step writes one that nothing feeds with
 `ctx.sample(rows, {.interval = ...})`. `ctx.statistics(Supply::field(&Supply::voltage)).max` is a
-number of the field's type, refused while the field has no values; `ctx.samples<Supply>().count()`
+number of the field's type, refused while the field has no values; documents read a parameter as
+`parameter(&LoadParameters::voltage)`; `ctx.samples<Supply>().count()`
 answers whether there are any. `ctx.prompt("Continue?", {"Yes", "No"})` asks a question; a form is a struct whose
 `definition()` returns a `Prompt`, and `ctx.prompt(Inspection{.note = previous})` returns it as submitted. A plugin takes a `PluginContents` aggregate
 (`suites`, `lanes`, `operations`, `settings`, `resources`, `secrets`, `failure`).

@@ -93,6 +93,7 @@ pub(crate) struct Evaluation<'a> {
     attached: BTreeMap<Binding, String>,
     intervals: BTreeMap<(String, String), String>,
     aggregates: RefCell<BTreeMap<Vec<u8>, ScalarValue>>,
+    parameters: RefCell<BTreeMap<String, ScalarValue>>,
 }
 
 struct RetainedTable {
@@ -168,6 +169,23 @@ impl Store {
         Ok(Some(settled))
     }
 
+    /// The Value the Execution's Case Gives a Parameter; Null for an Optional One It Leaves Empty.
+    fn parameter(&self, cut: &ExecutionCut, key: &str) -> Result<ScalarValue> {
+        let Some(origin::Kind::PluginRun(run)) = cut.execution.origin.as_ref().and_then(|o| o.kind.as_ref()) else {
+            return Err(Error::Declaration("Evaluate Expression: Select Parameters from a PluginRun Origin".into()));
+        };
+        match run.test_case.as_ref().and_then(|case| case.parameters.get(key)) {
+            Some(value) => match &value.kind {
+                Some(dokime_protocol::model::value::Kind::File(file)) => Ok(ScalarValue::Text(file.name.clone())),
+                _ => scalar::from_wire(value),
+            },
+            None if self.frozen_catalog(&cut.execution.catalog)?.parameter(cut.execution.template(), key).is_some() => {
+                Ok(ScalarValue::Null)
+            }
+            None => Err(Error::Declaration(format!("Evaluate Expression: Declare the Parameter {key} on the Template").into())),
+        }
+    }
+
     pub(crate) fn constant_expression(&self, cut: &ExecutionCut, expression: &DataExpression) -> Result<ScalarValue> {
         let evaluation = Evaluation {
             store: self,
@@ -176,6 +194,7 @@ impl Store {
             attached: BTreeMap::new(),
             intervals: BTreeMap::new(),
             aggregates: RefCell::new(BTreeMap::new()),
+            parameters: RefCell::new(BTreeMap::new()),
         };
         let batch = RecordBatch::try_from_iter(vec![("constant", Arc::new(UInt64Array::from(vec![0])) as ArrayRef)])?;
         evaluation.value(expression, &batch, 0, 0)
@@ -246,6 +265,7 @@ impl Store {
             attached: BTreeMap::new(),
             intervals: BTreeMap::new(),
             aggregates: RefCell::new(BTreeMap::new()),
+            parameters: RefCell::new(BTreeMap::new()),
         };
         let mut intervals = BTreeSet::new();
         for expression in expressions {
@@ -556,18 +576,12 @@ impl Evaluation<'_> {
             Some(Kind::Record(reference)) => self.field(reference, true, batch, row, None)?,
             Some(Kind::Literal(value)) => scalar::from_wire(value)?,
             Some(Kind::Parameter(key) | Kind::Dimension(key)) => {
-                let Some(origin::Kind::PluginRun(run)) = self.cut.execution.origin.as_ref().and_then(|o| o.kind.as_ref()) else {
-                    return Err(Error::Declaration("Evaluate Expression: Select Parameters from a PluginRun Origin".into()));
-                };
-                let value = run
-                    .test_case
-                    .as_ref()
-                    .and_then(|c| c.parameters.get(key))
-                    .ok_or(Error::Declaration("Evaluate Expression: Declare the Selected Parameter".into()))?;
-                match &value.kind {
-                    Some(dokime_protocol::model::value::Kind::File(file)) => ScalarValue::Text(file.name.clone()),
-                    _ => scalar::from_wire(value)?,
+                if let Some(value) = self.parameters.borrow().get(key) {
+                    return Ok(value.clone());
                 }
+                let value = self.store.parameter(self.cut, key)?;
+                self.parameters.borrow_mut().insert(key.clone(), value.clone());
+                value
             }
             Some(Kind::Transform(transform)) => {
                 let input =
@@ -839,10 +853,11 @@ fn foldable(expression: &DataExpression) -> bool {
             use transform_expression::Kind::{At, Detail};
             matches!(t.kind, Some(At(_) | Detail(_))) && t.input.as_deref().is_none_or(foldable)
         }
-        // A Whole-Run Aggregate Operand Moves as the Run Grows, so Only Literal Operands Fold.
+        // A Whole-Run Aggregate Operand Moves as the Run Grows, so Only Literal and Parameter Operands Fold.
         Some(Kind::Arithmetic(_)) => {
-            expression.operands().all(|operand| matches!(operand.kind, Some(Kind::Literal(_))) || foldable(operand))
-                && expression.operands().any(foldable)
+            expression.operands().all(|operand| {
+                matches!(operand.kind, Some(Kind::Literal(_) | Kind::Parameter(_) | Kind::Dimension(_))) || foldable(operand)
+            }) && expression.operands().any(foldable)
         }
         _ => false,
     }

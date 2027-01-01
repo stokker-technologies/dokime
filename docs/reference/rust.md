@@ -45,6 +45,7 @@ Steps and criteria take their identifier from the function's name. A closure has
 | `#[derive(dokime::Parameters)]` | [Parameters](../guides/tests/parameters.md). On a field: `label`, `unit`, `default` or `sweep`, `choices`, `min`, `max`, `min_items`, `max_items`, `media_types` |
 | `#[dokime(flatten)]` | Includes the parameters of another struct |
 | `TemplateParameters::of::<P>()` | Gives them to a template |
+| `LoadParameters::load()` | The parameter in a document, for plots and tiles |
 | `File` | A file parameter. `default = "assets/profile.csv"` names a file that comes with the plugin |
 | `#[derive(dokime::Prompt)]` | [A form](../guides/tests/prompts.md). On an `Option` field, `required` asks for an answer |
 | `PROMPT_CANCELLED` | The code of the error when the operator cancels |

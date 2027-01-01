@@ -197,13 +197,6 @@ inline Expression field(std::string stream, std::string name) {
   return value;
 }
 
-/// The value a case gives a parameter, by the parameter's identifier.
-inline Expression parameter(std::string identifier) {
-  Expression value;
-  value.message.set_parameter(std::move(identifier));
-  return value;
-}
-
 inline Expression operator+(const Expression &left, const Expression &right) {
   return detail::arithmetic(left, ARITHMETIC_OPERATOR_ADD, right);
 }

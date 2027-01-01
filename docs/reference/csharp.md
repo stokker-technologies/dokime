@@ -38,6 +38,7 @@ These come from `Dokime.Templates`.
 | --- | --- |
 | `Parameters` | Derive your [parameters](../guides/tests/parameters.md) from it |
 | `[Parameter(label)]` | One of them: `Unit`, `Sweep`, `Choices`, `Min`, `Max`, `MinItems`, `MaxItems`, `MediaTypes`. The initial value is the default, and `required` means it has none |
+| `LoadParameters.Field(row => row.Load)` | The parameter in a document, for plots and tiles |
 | `File.Shipped(path)` | A file that comes with the plugin |
 | `Prompt` | [A form](../guides/tests/prompts.md). Override `Label` and `Description`, and declare fields like parameters. `Required = true` asks for an answer to a nullable one |
 | `PromptCancelledException` | Thrown when the operator cancels |

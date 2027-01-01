@@ -19,7 +19,7 @@ var sampledRoundtrip = DataExpression.Parser.ParseFrom(bounded.Message.ToByteArr
 if (sampled.Message.Transform.At.HasWithinS || sampledRoundtrip.Transform.At.WithinS != 0.5 ||
     sampledRoundtrip.Transform.At.RecordType != "status" || !sampled.Detail("event").Message.Transform.Input.Equals(sampled.Message))
   throw new InvalidOperationException("Telemetry at Record: Preserve the Record and Optional Tolerance");
-var band = new Dokime.Documents.ReferenceBand { Center = Expression.Parameter("target"), Tolerance = Expression.Parameter("tolerance") };
+var band = new Dokime.Documents.ReferenceBand { Center = ScanParameters.Field(row => row.Target), Tolerance = ScanParameters.Field(row => row.Tolerance) };
 var surface = new Contour("Temperature Map")
 {
   Identifier = "temperature.map",
@@ -40,6 +40,7 @@ if (decoded.Metadata.Identifier != "scan" || decoded.Sections[0].Metadata.Identi
     decoded.Sections[0].Cards[0].Plot.Traces[0].Z.Arithmetic.Operator != ArithmeticOperator.Subtract ||
     (input - input.Median()).Message.Arithmetic.Right.Aggregate.Kind != Aggregate.Median ||
     decoded.Sections[0].Cards[0].Plot.Render != ContourRender.Bands ||
+    decoded.Sections[0].Cards[0].Plot.ReferenceBands[0].Center.Parameter != "goal" ||
     decoded.Sections[0].Cards[0].Plot.ReferenceBands[0].Tolerance.Parameter != "tolerance")
   throw new InvalidOperationException("canonical contour operands were not copied");
 
@@ -87,3 +88,11 @@ foreach (var reduction in new[] { Reduction.Last, Reduction.Max, Reduction.Mean,
 }
 
 Console.WriteLine("6 builder tests passed");
+
+internal sealed class ScanParameters : Parameters
+{
+  [Parameter("Target", Identifier = "goal")]
+  public double Target { get; init; } = 20.0;
+  [Parameter("Tolerance")]
+  public double Tolerance { get; init; } = 0.5;
+}

@@ -20,6 +20,7 @@
 // Third Party Imports
 
 // Local Imports
+use super::current::Run;
 use crate::host::plots::snapshots::list::numeric;
 use crate::{Error, Result};
 
@@ -42,7 +43,6 @@ use dokime_storage::{ExecutionCut, Store};
 
 use dokime_protocol::model::data_expression;
 use dokime_protocol::model::labels;
-use dokime_protocol::model::value;
 
 /* === Constants === */
 
@@ -143,7 +143,7 @@ pub fn trace_choices(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<V
             .collect(),
         ..Default::default()
     };
-    catalog.describe(&mut choices);
+    catalog.describe(cut.execution.template(), &mut choices);
     let mut choices = choices.traces.into_iter().filter_map(|trace| trace.y).collect::<Vec<_>>();
     for choice in choices.iter_mut().filter(|choice| choice.label.is_empty()) {
         choice.label = source(choice).map(|(reference, _)| labels::title(&reference.field)).unwrap_or_default();
@@ -151,38 +151,32 @@ pub fn trace_choices(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<V
     Ok(choices)
 }
 
-pub fn presentation(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<PlotPresentation> {
-    let value = |expression: Option<&DataExpression>| -> Result<Option<PlotReferenceValue>> {
-        let Some(expression) = expression else {
-            return Ok(None);
-        };
-        let value = store.document_value(cut, expression)?;
-        let value = match value.kind {
-            Some(value::Kind::Number(value)) => value,
-            Some(value::Kind::Integer(value)) => value as f64,
-            Some(value::Kind::UnsignedInteger(value)) => value as f64,
-            _ => return Err(Error::Invalid("Render Plot Reference: Select a Numeric Scalar".into())),
-        };
-        Ok(Some(PlotReferenceValue { constant: Some(value), expression: None }))
-    };
+/// How a Plot Draws, With Every Reference Line and Band Resolved per Run: Runs Giving It the Same Numbers Share One, Runs
+/// That Differ Each Name Theirs, and One Without a Value Is Left Out.
+pub(super) fn presentation(store: &Store, runs: &[&Run], plot: &Plot) -> Result<PlotPresentation> {
     let mut reference_lines = Vec::new();
     for line in &plot.reference_lines {
-        reference_lines.push(PlotReferenceLine {
-            value: value(line.value.as_ref())?,
-            label: Some(line.label.clone()),
-            color: line.color.clone(),
-        });
+        for ([value], label) in references(store, runs, [&line.value], &line.label)? {
+            reference_lines.push(PlotReferenceLine {
+                value,
+                label: Some(label),
+                color: line.color.clone(),
+            });
+        }
     }
     let mut reference_bands = Vec::new();
     for band in &plot.reference_bands {
-        reference_bands.push(PlotReferenceBand {
-            min: value(band.min.as_ref())?,
-            max: value(band.max.as_ref())?,
-            center: value(band.center.as_ref())?,
-            tolerance: value(band.tolerance.as_ref())?,
-            label: Some(band.label.clone()),
-            color: band.color.clone(),
-        });
+        let bounds = [&band.min, &band.max, &band.center, &band.tolerance];
+        for ([min, max, center, tolerance], label) in references(store, runs, bounds, &band.label)? {
+            reference_bands.push(PlotReferenceBand {
+                min,
+                max,
+                center,
+                tolerance,
+                label: Some(label),
+                color: band.color.clone(),
+            });
+        }
     }
     Ok(PlotPresentation {
         style: plot.style,
@@ -200,6 +194,50 @@ pub fn presentation(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<Pl
 
 /* === Private Functions === */
 
+/// The Distinct Numbers the Runs Give One Reference's Expressions, in Run Order, Each With Its Label.
+fn references<const N: usize>(
+    store: &Store, runs: &[&Run], expressions: [&Option<DataExpression>; N], label: &str,
+) -> Result<Vec<([Option<PlotReferenceValue>; N], String)>> {
+    let mut distinct = Vec::<([Option<f64>; N], Vec<&str>)>::new();
+    'runs: for run in runs {
+        let mut values = [None; N];
+        for (value, expression) in values.iter_mut().zip(expressions) {
+            if let Some(expression) = expression {
+                *value = store.document_number(&run.cut, expression)?;
+                if value.is_none() {
+                    continue 'runs;
+                }
+            }
+        }
+        match distinct.iter_mut().find(|(known, _)| *known == values) {
+            Some((_, names)) => names.push(&run.label),
+            None => distinct.push((values, vec![&run.label])),
+        }
+    }
+    let differ = distinct.len() > 1;
+    Ok(distinct
+        .into_iter()
+        .map(|(values, names)| {
+            let names = match names.as_slice() {
+                _ if !differ => String::new(),
+                [name] => (*name).to_owned(),
+                [name, others @ ..] => format!("{name} and {} More", others.len()),
+                [] => String::new(),
+            };
+            let label = match (label, names.as_str()) {
+                (label, "") => label.to_owned(),
+                ("", names) => names.to_owned(),
+                (label, names) => format!("{label} ({names})"),
+            };
+            let value = |constant: f64| PlotReferenceValue {
+                constant: Some(constant),
+                expression: None,
+            };
+            (values.map(|number| number.map(value)), label)
+        })
+        .collect())
+}
+
 /// The stream or record field an expression reads through its aggregates and transforms, and whether it is a record.
 fn source(expression: &DataExpression) -> Option<(&FieldReference, bool)> {
     match expression.kind.as_ref()? {
@@ -216,15 +254,16 @@ fn source(expression: &DataExpression) -> Option<(&FieldReference, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::request;
+    use super::{presentation, request};
+    use crate::host::documents::current::Run;
     use crate::host::plots::snapshots::list::snapshots_at;
     use dokime_protocol::host::evidence::RecordsAppendRequest;
     use dokime_protocol::host::plots::plot_analysis_result;
     use dokime_protocol::host::{ExecutionOutcome, UnevaluatedOutcome, execution_outcome};
     use dokime_protocol::model::{
         Aggregate, AggregateExpression, DataExpression, DocumentFilter, EvidenceScope, FieldReference, FilterOperator, Import, Metadata,
-        Origin, Plot, PlotFilter, PlotKind, RecordContract, RecordContracts, Termination, TransformExpression, Value, data_expression,
-        origin, transform_expression, value,
+        Origin, Parameter, Plot, PlotFilter, PlotKind, PluginRun, RecordContract, RecordContracts, ReferenceBand, ReferenceLine, Suite,
+        Suites, Termination, TestCase, TestCaseTemplate, TransformExpression, Value, data_expression, origin, transform_expression, value,
     };
     use dokime_storage::{Evidence, Execution, Sample, Store};
     use harmos_protocol::model::{Declarations, StreamDeclaration};
@@ -489,6 +528,102 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn references_follow_the_parameters_of_each_run() {
+        let (_root, store, _) = fixture().await;
+        let parameter = |identifier: &str| DataExpression {
+            label: String::new(),
+            kind: Some(data_expression::Kind::Parameter(identifier.into())),
+        };
+        let template = TestCaseTemplate {
+            metadata: Some(Metadata::new("supply", "Supply")),
+            parameters: ["nominal", "ceiling"]
+                .map(|identifier| Parameter {
+                    metadata: Some(Metadata::new(identifier, "Declared")),
+                    unit: "V".into(),
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        let mut catalog = Declarations::decode(store.cut("execution").unwrap().execution.catalog.as_slice()).unwrap();
+        catalog.sections.push(Default::default());
+        let section = catalog.sections.last_mut().unwrap();
+        section.r#type = "dokime.model.v1.Suites".into();
+        section.payload = Suites {
+            suites: vec![Suite {
+                templates: vec![template],
+                ..Default::default()
+            }],
+        }
+        .encode_to_vec();
+        let runs = [("a", 5.0, None), ("b", 12.0, Some(13.0)), ("c", 12.0, Some(13.0)), ("d", 12.0, None)].map(|(id, nominal, ceiling)| {
+            let values = [("nominal", Some(nominal)), ("ceiling", ceiling)];
+            let case = TestCase {
+                parameters: values.into_iter().filter_map(|(name, value)| Some((name.into(), value?.into()))).collect(),
+                ..Default::default()
+            };
+            let run = PluginRun {
+                plugin: "fixture".into(),
+                template: "supply".into(),
+                digest: vec![1],
+                started_at: Some(Default::default()),
+                test_case: Some(case),
+            };
+            let execution = Execution {
+                identifier: id.into(),
+                cycle: "cycle".into(),
+                origin: Some(Origin { kind: Some(origin::Kind::PluginRun(run)) }),
+                catalog: catalog.encode_to_vec(),
+                ..Default::default()
+            };
+            store.create(&execution).unwrap();
+            Run {
+                cut: store.cut(id).unwrap(),
+                label: format!("Supply {id}"),
+            }
+        });
+        let runs = runs.iter().collect::<Vec<_>>();
+        let mut plot = Plot {
+            reference_bands: vec![ReferenceBand {
+                center: Some(parameter("nominal")),
+                tolerance: Some(parameter("nominal") * 0.5),
+                label: "Allowed".into(),
+                ..Default::default()
+            }],
+            reference_lines: [parameter("ceiling"), parameter("ceiling") - 1.0]
+                .map(|value| ReferenceLine {
+                    value: Some(value),
+                    label: "Ceiling".into(),
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        let bands = |runs: &[&Run]| {
+            let bands = presentation(&store, runs, &plot).unwrap().reference_bands.into_iter();
+            bands.map(|band| (band.label.unwrap(), band.center.unwrap().constant, band.tolerance.unwrap().constant)).collect::<Vec<_>>()
+        };
+        // Runs That Agree Share One Band Under Its Own Label; Runs That Differ Each Name Theirs.
+        assert_eq!(bands(&runs[1..]), [("Allowed".into(), Some(12.0), Some(6.0))]);
+        assert_eq!(
+            bands(&runs),
+            [("Allowed (Supply a)".into(), Some(5.0), Some(2.5)), ("Allowed (Supply b and 2 More)".into(), Some(12.0), Some(6.0))]
+        );
+        // A Run That Leaves an Optional Parameter Empty Draws No Line for It.
+        let lines = |runs: &[&Run]| {
+            let lines = presentation(&store, runs, &plot).unwrap().reference_lines.into_iter();
+            lines.map(|line| (line.label.unwrap(), line.value.unwrap().constant)).collect::<Vec<_>>()
+        };
+        assert_eq!(lines(&runs), [("Ceiling".into(), Some(13.0)), ("Ceiling".into(), Some(12.0))]);
+        assert_eq!(lines(&runs[..1]), []);
+        let frozen = store.frozen_catalog(&runs[0].cut.execution.catalog).unwrap();
+        assert_eq!(frozen.unit(Some("supply"), &parameter("nominal")), "V");
+        assert_eq!(frozen.unit(Some("other"), &parameter("nominal")), "");
+        plot.reference_lines[0].value = Some(parameter("missing"));
+        assert!(presentation(&store, &runs, &plot).unwrap_err().to_string().contains("Declare the Parameter missing"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -701,8 +701,11 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let mut intervals = Vec::new();
     let mut statistics = PlotStatistics::default();
     let frozen = store.frozen_catalog(&cut.execution.catalog)?;
-    let field_unit =
-        |field: &str| selected.fields.get(field).map_or_else(|| frozen.unit(&FieldReference::new(stream).field(field)), |e| frozen.unit(e));
+    let template = cut.execution.template();
+    let field_unit = |field: &str| {
+        let plain = || frozen.unit(template, &FieldReference::new(stream).field(field));
+        selected.fields.get(field).map_or_else(plain, |expression| frozen.unit(template, expression))
+    };
     let x_unit = x.as_deref().map(field_unit).unwrap_or_default();
     payload.x_unit.clone_from(&x_unit);
     payload.z_unit = z.as_deref().map(field_unit).unwrap_or_default();

@@ -251,6 +251,8 @@ def describe(value: DataExpression) -> str:
     if kind in ("stream", "record"):
         selected = value.stream if kind == "stream" else value.record
         return f"{selected.identifier}.{selected.field}"
+    if kind == "parameter":
+        return value.parameter
     if kind == "aggregate":
         name = AggregateMessage.Name(value.aggregate.kind).removeprefix("AGGREGATE_").lower()
         rank = f"{value.aggregate.percentile:g}" if name == "percentile" else ""

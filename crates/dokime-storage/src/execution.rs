@@ -29,6 +29,7 @@ use dokime_protocol::model::ExecutionProgressValue;
 use dokime_protocol::model::Origin;
 use dokime_protocol::model::Provenance;
 use dokime_protocol::model::Termination;
+use dokime_protocol::model::origin;
 
 /* === Constants === */
 
@@ -158,6 +159,16 @@ pub enum ExecutionState {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Execution {
+    /// The Template This Execution Runs; None for an Import.
+    pub fn template(&self) -> Option<&str> {
+        match self.origin.as_ref()?.kind.as_ref()? {
+            origin::Kind::PluginRun(run) => Some(&run.template),
+            _ => None,
+        }
+    }
+}
 
 impl ExecutionState {
     /// The State a Stored Execution Row Records.

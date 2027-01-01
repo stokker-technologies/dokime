@@ -44,6 +44,7 @@ These come from `dokime::templates`.
 | --- | --- |
 | A struct with `definition()` | [Parameters](../guides/tests/parameters.md). The initial values are the defaults. Name the test's member `parameters` |
 | `Parameter::of<&P::load>(label, options)` | One of them: `unit`, `sweep`, `choices`, `min`, `max`, `min_items`, `max_items`, `media_types`, `required` |
+| `parameter(&P::load)` | The parameter in a document, for plots and tiles |
 | `dokime::File::shipped(path)` | A file that comes with the plugin |
 | A struct whose `definition()` returns a `Prompt` | [A form](../guides/tests/prompts.md): `label`, `fields` |
 | `PromptCancelled` | Thrown when the operator cancels |

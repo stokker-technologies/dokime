@@ -38,10 +38,23 @@ TEST_CASE("Telemetry at Records Preserves Owned Operands and Optional Tolerance"
   REQUIRE_THROWS_AS(input.at("status", std::chrono::seconds(-1)), invalid_argument);
 }
 
+namespace {
+struct ScanParameters {
+  double target = 20.0;
+  double tolerance = 0.5;
+  static std::vector<dokime::templates::Parameter> definition() {
+    using dokime::templates::Parameter;
+    return {Parameter::of<&ScanParameters::target>("Target", {.identifier = "goal"}),
+            Parameter::of<&ScanParameters::tolerance>("Tolerance")};
+  }
+};
+} // namespace
+
 TEST_CASE("Documents Preserve Composed Plot Operands") {
   using namespace dokime::documents;
+  using dokime::templates::parameter;
   auto input = field("scan", "temperature");
-  const ReferenceBand band{.center = parameter("target"), .tolerance = parameter("tolerance")};
+  const ReferenceBand band{.center = parameter(&ScanParameters::target), .tolerance = parameter(&ScanParameters::tolerance)};
   const Contour surface{
       .label = "Temperature Map",
       .identifier = "temperature.map",
@@ -66,7 +79,9 @@ TEST_CASE("Documents Preserve Composed Plot Operands") {
   REQUIRE(captured.traces(0).z().arithmetic().operator_() == ARITHMETIC_OPERATOR_SUBTRACT);
   REQUIRE((input - input.median()).message.arithmetic().right().aggregate().kind() == AGGREGATE_MEDIAN);
   REQUIRE((2.0 / input).message.arithmetic().left().literal().number() == 2.0);
+  REQUIRE(captured.reference_bands(0).center().parameter() == "goal");
   REQUIRE(captured.reference_bands(0).tolerance().parameter() == "tolerance");
+  REQUIRE(parameter(&ScanParameters::target).title == "Target");
   REQUIRE(decoded.sections(0).cards(1).evidence() == dokime::EVIDENCE_CARD_RECORDS);
   const auto grid =
       Card(GridChart{

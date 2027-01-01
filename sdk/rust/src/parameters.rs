@@ -24,8 +24,8 @@ use prost_types::Timestamp;
 // Local Imports
 use crate::wire::model::{Null, ValueList};
 use crate::{
-    Error, Metadata, Parameter, ParameterExpansion, ParameterExpression, ParameterExpressions, Result, Value, ValueType,
-    parameter_expansion, parameter_expression, value,
+    DataExpression, Error, Metadata, Parameter, ParameterExpansion, ParameterExpression, ParameterExpressions, Result, Value, ValueType,
+    data_expression, parameter_expansion, parameter_expression, value,
 };
 
 /* === Constants === */
@@ -64,7 +64,8 @@ macro_rules! scalars {
 /// A template's parameters, declared by `#[derive(dokime::Parameters)]`; one value is one case.
 ///
 /// The template lists them as `TemplateParameters::of::<SweepParameters>()`, a step reads its case with
-/// `ctx.parameters::<SweepParameters>()`, and `()` stands for no stated value.
+/// `ctx.parameters::<SweepParameters>()`, and `()` stands for no stated value. A document names the value a case gives a
+/// parameter as `SweepParameters::nominal()`.
 pub trait Parameters: Sized + 'static {
     #[doc(hidden)]
     fn declare() -> Vec<Parameter>;
@@ -157,6 +158,14 @@ pub fn parameter<T: ParameterType>(identifier: &str, label: &str) -> Parameter {
         element_type: T::ELEMENT as i32,
         required: T::REQUIRED,
         ..Default::default()
+    }
+}
+
+/// A Parameter as Documents Read It.
+pub fn reference(identifier: &str) -> DataExpression {
+    DataExpression {
+        label: String::new(),
+        kind: Some(data_expression::Kind::Parameter(identifier.into())),
     }
 }
 
@@ -271,6 +280,13 @@ mod tests {
         assert_eq!(mode.choices, [String::from("slow").write(), String::from("fast").write()]);
         assert!(!cycles.required && cycles.expression.is_none());
         assert!(serial.required && serial.expression.is_none());
+    }
+
+    #[test]
+    fn a_document_names_a_declared_parameter() {
+        let named = |expression: crate::DataExpression| expression.kind;
+        assert_eq!(named(Sweep::nominal()), Some(crate::data_expression::Kind::Parameter("nominal".into())));
+        assert_eq!(named(Supply::offset()), Some(crate::data_expression::Kind::Parameter("offset".into())));
     }
 
     #[test]

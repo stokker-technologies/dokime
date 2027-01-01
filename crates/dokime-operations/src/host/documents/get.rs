@@ -425,7 +425,7 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                 .iter()
                 .filter(|run| {
                     card_scope.execution_id.as_ref().is_none_or(|id| *id == run.cut.execution.identifier)
-                        && card_scope.template_id.as_deref().is_none_or(|id| current::template_id(&run.cut.execution) == Some(id))
+                        && card_scope.template_id.as_deref().is_none_or(|id| run.cut.execution.template() == Some(id))
                 })
                 .collect::<Vec<_>>();
             let body = match card.body.as_ref() {
@@ -600,11 +600,11 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                         plot.filters.extend(card.filters.clone());
                         let fixed = &selected.last().ok_or_else(|| Error::Invalid("Get Document Plot: Select a Run".into()))?.cut;
                         let catalog = reader.frozen_catalog(&fixed.execution.catalog)?;
-                        catalog.describe(&mut plot);
+                        catalog.describe(fixed.execution.template(), &mut plot);
                         let document_traces = plot.traces.clone();
                         if !preferences.traces.is_empty() {
                             plot.traces = preferences.traces.clone();
-                            catalog.describe(&mut plot);
+                            catalog.describe(fixed.execution.template(), &mut plot);
                         }
                         let positions = selected
                             .iter()
@@ -616,6 +616,7 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                                 sequence: run.cut.frontier,
                             })
                             .collect();
+                        let runs = selected;
                         let mut selected = plot::request(&plot, card_scope.clone())?;
                         if let Some(points) = preferences.display_points {
                             selected.max_points = Some(u64::from(points));
@@ -624,7 +625,7 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                             selected.technique = preferences.downsample;
                         }
                         selected.at = Some(ReadCut { positions, revisions: Vec::new() });
-                        let mut presentation = plot::presentation(reader, fixed, &plot)?;
+                        let mut presentation = plot::presentation(reader, &runs, &plot)?;
                         if card_scope.execution_id.is_none() {
                             selected.series_by = Some("Run".into());
                             if plot.kind == PlotKind::TimeSeries as i32 {
@@ -774,7 +775,7 @@ fn tile_unit(reader: &Store, run: &Run, tile: &SummaryTile) -> Result<String> {
         return Ok(tile.unit.clone());
     }
     let catalog = reader.frozen_catalog(&run.cut.execution.catalog)?;
-    Ok(tile.value.as_ref().map(|value| catalog.unit(value)).unwrap_or_default())
+    Ok(tile.value.as_ref().map(|value| catalog.unit(run.cut.execution.template(), value)).unwrap_or_default())
 }
 
 fn filters(card: &Card) -> Vec<PlotFilter> {

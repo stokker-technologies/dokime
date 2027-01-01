@@ -12,6 +12,7 @@
 /* === Imports === */
 
 // Standard Library Imports
+#include <any>
 #include <chrono>
 #include <cmath>
 #include <concepts>
@@ -28,6 +29,7 @@
 // Third Party Imports
 
 // Local Imports
+#include "dokime/expressions.hpp"
 #include "dokime/rows.hpp"
 #include "dokime/values.hpp"
 
@@ -156,6 +158,7 @@ public:
       }
     };
     result.required_ = options.required;
+    result.member_ = Member;
     result.write_ = [](const Parameter &self, const void *parameters) -> std::optional<Value> {
       const auto &value = static_cast<const P *>(parameters)->*Member;
       if constexpr (std::is_same_v<V, File> && !Kind::list) {
@@ -200,6 +203,7 @@ public:
 
 private:
   template <class P> friend struct ParametersCodec;
+  template <class V, class P> friend documents::Expression parameter(V P::*member);
   Parameter() = default;
 
   std::invalid_argument refuse(const std::string &action) const {
@@ -262,6 +266,7 @@ private:
   std::optional<Value> (*write_)(const Parameter &, const void *) = nullptr;
   void (*read_)(const Parameter &, void *, const Value *, bool) = nullptr;
   bool required_ = false;
+  std::any member_;
 };
 
 /// A form for the operator, its fields declared like parameters; `ctx.prompt(Inspection{.note = previous})` opens it with the
@@ -354,6 +359,18 @@ template <class P> struct ParametersCodec {
     return result;
   }
 };
+
+/// The value a run's case gives a parameter, for plots and tiles, as in `parameter(&SweepParameters::nominal)`.
+template <class V, class P> documents::Expression parameter(V P::*member) {
+  static_assert(!detail::Form<P>, "Read Parameter: Record What a Prompt Submitted and Read the Record's Field");
+  for (const auto &declared : ParametersCodec<P>::members())
+    if (const auto *known = std::any_cast<V P::*>(&declared.member_); known && *known == member) {
+      dokime::detail::payloads::DataExpression message;
+      message.set_parameter(declared.identifier());
+      return documents::Expression(std::move(message), declared.label());
+    }
+  throw std::invalid_argument("Read a Parameter of " + detail::type_name<P>() + ": List the Member in Its definition()");
+}
 
 namespace detail {
 template <class T>

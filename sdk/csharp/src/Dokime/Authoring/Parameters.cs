@@ -103,6 +103,27 @@ public abstract class Parameters
   }
 }
 
+/// <summary>Names the parameters a class declares in documents.</summary>
+public static class ParameterFields
+{
+  extension<T>(T) where T : Parameters
+  {
+    /// <summary>The value a run's case gives a parameter, as in <c>LoadParameters.Field(row => row.Nominal)</c>.</summary>
+    public static Documents.Expression Field<TValue>(System.Linq.Expressions.Expression<Func<T, TValue>> parameter)
+    {
+      if (typeof(Prompt).IsAssignableFrom(typeof(T)))
+        throw new ArgumentException($"Read {typeof(T).Name}: Record What Was Submitted and Read the Record's Field");
+      var property = (parameter.Body as System.Linq.Expressions.MemberExpression)?.Member;
+      var member = ParameterMember.Of(typeof(T)).FirstOrDefault(member => member.Property.Name == property?.Name)
+        ?? throw new ArgumentException($"Read a Parameter of {typeof(T).Name}: Select One Declared Property");
+      return new(new()
+      {
+        Parameter = member.Identifier
+      }, member.Label);
+    }
+  }
+}
+
 internal sealed class ParameterMember
 {
   private static readonly ConcurrentDictionary<System.Type, ParameterMember[]> Known = new();

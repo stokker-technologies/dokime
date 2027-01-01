@@ -729,7 +729,7 @@ mod tests {
             let plots = document.sections[0].cards.iter().map(|card| {
                 let Some(card::Body::Plot(plot)) = &card.body else { panic!("Expected a Plot") };
                 let mut plot = plot.clone();
-                frozen.describe(&mut plot);
+                frozen.describe(None, &mut plot);
                 plot
             });
             host.store.create(&Execution {
