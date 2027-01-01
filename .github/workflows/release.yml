@@ -53,6 +53,34 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+  key:
+    # A Wrong Signing Key Shows Here, Before a Release Is Offered or Tagged.
+    name: Release / Signing Key
+    needs:
+    - mode
+    if: needs.mode.outputs.mode == 'prepare' || needs.mode.outputs.mode == 'tag'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment: signing
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ needs.mode.outputs.sha || github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: ./.github/actions/setup
+      with:
+        platform: unix
+        cache-backend: ''
+        cache-mode: ''
+        bootstrap: '[]'
+    - run: mise run release:key
+      env:
+        STKR_SIGNING_KEY: ${{ secrets.STKR_SIGNING_KEY }}
+    env:
+      MISE_ENABLE_TOOLS: minisign,python,uv
+    permissions:
+      contents: read
   prepare:
     name: Release / Prepare
     runs-on: ubuntu-26.04
@@ -69,10 +97,6 @@ jobs:
         cache-backend: ''
         cache-mode: ''
         bootstrap: '[]'
-    # A Wrong Signing Key Shows Here, Before a Release Is Offered.
-    - run: mise run release:key
-      env:
-        STKR_SIGNING_KEY: ${{ secrets.STKR_SIGNING_KEY }}
     # A Pull Request Opened With the Job's Own Token Would Not Start CI.
     - name: Create the App Token
       id: app
@@ -106,7 +130,7 @@ jobs:
         key: ${{ steps.setup.outputs.uv-cache-primary-key }}
         path: ${{ steps.setup.outputs.uv-path }}
     env:
-      MISE_ENABLE_TOOLS: aqua:anchore/syft,aqua:rustsec/rustsec/cargo-audit,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,powershell,python,rust,uv
+      MISE_ENABLE_TOOLS: aqua:anchore/syft,aqua:rustsec/rustsec/cargo-audit,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,powershell,python,rust,uv
       CRATES_BOOTSTRAP_AVAILABLE: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
       CI_TRANSPORT: 'true'
       RELEASE_PROFILE: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'dev' }}
@@ -118,6 +142,7 @@ jobs:
       contents: read
     needs:
     - mode
+    - key
     if: needs.mode.outputs.mode == 'prepare'
     # Each Green dev Validation Refreshes the Standing Release Review; Only the Newest Refresh Matters.
     concurrency:
@@ -140,9 +165,6 @@ jobs:
         cache-backend: ''
         cache-mode: ''
         bootstrap: '["mise run ci:prerequisites -- --gui-packages"]'
-    - run: mise run release:key
-      env:
-        STKR_SIGNING_KEY: ${{ secrets.STKR_SIGNING_KEY }}
     - id: crates
       uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       if: env.CARGO_REGISTRY_TOKEN == ''
@@ -179,7 +201,7 @@ jobs:
         key: ${{ steps.setup.outputs.uv-cache-primary-key }}
         path: ${{ steps.setup.outputs.uv-path }}
     env:
-      MISE_ENABLE_TOOLS: aqua:anchore/syft,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,powershell,python,rust,uv
+      MISE_ENABLE_TOOLS: aqua:anchore/syft,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,powershell,python,rust,uv
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
       PROFILE: ${{ needs.validated.outputs.review_profile }}
       CI_TRANSPORT: 'true'
@@ -194,6 +216,7 @@ jobs:
       id-token: write
     needs:
     - mode
+    - key
     - validated
     if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.mode.outputs.mode == 'tag'
     concurrency:

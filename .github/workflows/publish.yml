@@ -209,7 +209,7 @@ jobs:
         ["target/ci/package-{profile}-python-any.tar.zst","target/ci/package-{profile}-rust-unix.tar.zst","target/ci/package-{profile}-rust-windows.tar.zst"${{
         inputs.channel == 'nightly' && ',"target/ci/package-{profile}-rust-macos.tar.zst"' || '' }}]
     # The Rehearsal Holds No Publishing Credentials, so It Runs on the Release Review Outside Any Environment.
-    environment: ${{ !inputs.rehearse && (inputs.channel == 'stable' && 'release' || 'nightly') || '' }}
+    environment: ${{ !inputs.rehearse && (inputs.channel == 'stable' && 'signing' || 'nightly') || '' }}
     permissions:
       checks: read
       contents: write
