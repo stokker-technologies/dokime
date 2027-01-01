@@ -42,6 +42,9 @@ pub enum Error {
     )]
     GithubRateLimit { limit: Option<u64>, reset: Option<u64> },
 
+    #[error("Download {name}: {reason}; Check the Connection and Run Packaging Again")]
+    Download { name: String, reason: String },
+
     #[error("Package Installer: Download a Fresh Kit; Distribution Digest Mismatch: {member}")]
     DistributionDigest { member: String },
 

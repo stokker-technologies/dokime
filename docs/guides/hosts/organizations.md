@@ -54,6 +54,9 @@ dokime installer package --manifest installer.toml --output dist
 The command downloads that release, adds the plugins and writes the installer to `dist`. `exclude_plugins` leaves out bundled
 plugins. `--artifacts` uses a downloaded distribution on a PC without internet access.
 
+The terminal shows the running step and how much has been downloaded. A slow download keeps going; one that receives nothing
+for 30 seconds stops with an error. Run the command again to start that download over.
+
 ## Check What You Install
 
 Every release holds `SHA256SUMS` ([signed](../../getting-started/installation.md#desktop-app) since v0.1.29) and notes on each
