@@ -20,9 +20,9 @@ The message ends with the last lines the plugin printed. Two common ones:
 
 ## Sampling Has Gaps
 
-Something blocks the plugin. A blocking driver call in one handler holds up all the others, so
-[run it in a thread](plugins/connect-devices.md#keep-slow-calls-from-blocking). When a single read fails, the run gets a note with the
-reason.
+A run that missed samples gets a note that counts them for each stream. Usually something blocks the plugin. A blocking driver call in
+one handler holds up all the others, so [run it in a thread](plugins/connect-devices.md#keep-slow-calls-from-blocking). A PC that is too
+busy causes the same. When a single read fails, the run gets a note with the reason.
 
 ## Several Cases Disturb Each Other
 

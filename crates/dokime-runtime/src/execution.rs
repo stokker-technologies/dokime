@@ -16,6 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::{BTreeMap, BTreeSet};
 use std::error;
 use std::sync::{Arc, Weak, atomic::AtomicU32};
 
@@ -40,7 +41,7 @@ use crate::{
     execution_manager::{Active, ExecutionManager},
     host::lock,
     run_control::RunControl,
-    streams::{ExecutionTime, SampleScope, gap_evidence},
+    streams::{ExecutionTime, SampleScope, StreamGap, gap_evidence},
 };
 use harmos_protocol::model::{Classification, Failure};
 
@@ -393,16 +394,19 @@ fn stream_failure(action: &str, source: &(dyn error::Error + 'static)) -> Option
 
 /// Note Each Observer Failure Streak on the Execution as the Observer's Plugin: Once When It Starts, Once When It Recovers.
 ///
-/// After `stop` the reports already sent are still noted, then the task ends.
-async fn note_observer_reports(mut reports: UnboundedReceiver<ObserverReport>, context: Context, stop: CancellationToken) {
+/// After `stop` the reports already sent are still noted, then the task ends with the streams it noted.
+async fn note_observer_reports(
+    mut reports: UnboundedReceiver<ObserverReport>, context: Context, stop: CancellationToken,
+) -> BTreeSet<String> {
+    let mut noted = BTreeSet::new();
     for index in 0_u64.. {
         let report = tokio::select! {
             biased;
             report = reports.recv() => report,
             () = stop.cancelled() => reports.try_recv().ok(),
         };
-        let Some(ObserverReport { stream, error, skipped, recovered, .. }) = report else { return };
-        let mut message = if recovered {
+        let Some(ObserverReport { stream, error, skipped, recovered, .. }) = report else { break };
+        let message = if recovered {
             format!("Observer {stream} Recovered; Its Hole of {skipped} Samples Is Recorded as a Gap in the Stream. Cause: {error}")
         } else {
             format!(
@@ -410,21 +414,48 @@ async fn note_observer_reports(mut reports: UnboundedReceiver<ObserverReport>, c
                  Fail the Execution Instead. Cause: {error}"
             )
         };
-        let mut bound = context.settings.message_bytes / 2;
-        if message.len() > bound {
-            while !message.is_char_boundary(bound) {
-                bound -= 1;
-            }
-            message.truncate(bound);
+        note(&context, format!("observer:{stream}:{index}"), message).await;
+        noted.insert(stream);
+    }
+    noted
+}
+
+/// Warn on the Execution About the Samples Its Streams Missed, Leaving Out Those Whose Observer Failure Is Already `noted`.
+///
+/// A plugin that does not answer in time leaves only gaps behind, so without this note a passed execution hides them.
+async fn note_missed_samples(store: &Store, context: &Context, execution: &str, noted: &BTreeSet<String>) -> Result<()> {
+    let frontier = store.cut(execution)?.frontier;
+    let mut missed = BTreeMap::<String, u64>::new();
+    for evidence in store.evidence_of_kinds(execution, &["streams:gap"], frontier)? {
+        let gap: StreamGap = serde_json::from_slice(&evidence.payload)
+            .map_err(|source| Error::Invalid(format!("Note Missed Samples: Read a Stream Gap: {source}")))?;
+        if !noted.contains(&gap.stream) {
+            let total = missed.entry(gap.stream).or_default();
+            *total = total.saturating_add(gap.missed);
         }
-        let request = NotesCreateRequest {
-            value: Some(NoteWritable { message }),
-            request_id: format!("observer:{stream}:{index}"),
-            ..Default::default()
-        };
-        if let Err(error) = notes::create::handle(&context, request).await {
-            tracing::warn!(%stream, %error, "Note Observer Report: The Stream's Gap Still Records the Hole");
-        }
+    }
+    if missed.is_empty() {
+        return Ok(());
+    }
+    let streams = missed.iter().map(|(stream, missed)| format!("{stream} ({missed})")).collect::<Vec<_>>().join(", ");
+    let message = format!(
+        "Warning: Samples Are Missing Because the Plugin or This PC Did Not Keep Up. Run Blocking Calls in a Thread, or Sample Less \
+         Often. Missed Samples by Stream: {streams}"
+    );
+    note(context, "missed-samples".into(), message).await;
+    Ok(())
+}
+
+/// Write One Bounded Note on the Calling Execution; a Refused Note Only Warns, Because the Evidence Still Records the Hole.
+async fn note(context: &Context, request_id: String, mut message: String) {
+    message.truncate(message.floor_char_boundary(context.settings.message_bytes / 2));
+    let request = NotesCreateRequest {
+        value: Some(NoteWritable { message }),
+        request_id,
+        ..Default::default()
+    };
+    if let Err(error) = notes::create::handle(context, request).await {
+        tracing::warn!(%error, "Note Missing Samples: The Stream's Gap Still Records the Hole");
     }
 }
 
@@ -614,6 +645,10 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     // Each Owner's Observer Failures and Recoveries Become Notes While the Execution Runs.
     let (mut observer_notes, stop_notes) = (JoinSet::new(), CancellationToken::new());
     let mut trailing = Vec::new();
+    let notes_context = Context {
+        caller: Some(resources.clone()),
+        ..resources.context.as_ref().clone()
+    };
     // Bind Each Installed Owner Through the Library's Existing Activation Path.
     for (owner, streams) in std::iter::once((entry.name.clone(), own_streams)).chain(owners) {
         let mut owner_resources = resources.clone();
@@ -883,7 +918,10 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     let closed = active.close().await;
     // Closed Bindings Report Nothing More; Note What They Reported While the Execution Is Still Open.
     stop_notes.cancel();
-    while observer_notes.join_next().await.is_some() {}
+    let mut noted = BTreeSet::new();
+    while let Some(streams) = observer_notes.join_next().await {
+        noted.extend(streams.unwrap_or_default());
+    }
     // A Gap a Stream Ended On Has No Later Row to Carry It Into Storage.
     for mut gaps in trailing {
         while let Ok(TrailingGap { stream, gap }) = gaps.try_recv() {
@@ -893,6 +931,9 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 lock(&host.inner.sample_failures)?.insert(execution.clone(), action);
             }
         }
+    }
+    if let Err(error) = note_missed_samples(&host.inner.store, &notes_context, &execution, &noted).await {
+        tracing::warn!(%execution, %error, "Note Missed Samples: The Streams' Gaps Still Record the Holes");
     }
     host.settle_content(&execution).await;
     // Keep the Run's Failure First and Attach a Failed Close.
