@@ -29,6 +29,7 @@ installer = [
   "dep:tempfile",
   "dep:thiserror",
   "dep:time",
+  "dep:tokio",
   "dep:windows-sys",
   "dep:zip",
 ]
@@ -77,6 +78,7 @@ roxmltree = { workspace = true }
 # Concurrency
 
 # Async
+tokio = { workspace = true, optional = true }
 
 # Networking
 reqwest = { workspace = true }

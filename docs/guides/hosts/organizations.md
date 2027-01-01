@@ -54,8 +54,9 @@ dokime installer package --manifest installer.toml --output dist
 The command downloads that release, adds the plugins and writes the installer to `dist`. `exclude_plugins` leaves out bundled
 plugins. `--artifacts` uses a downloaded distribution on a PC without internet access.
 
-The terminal shows the running step and how much has been downloaded. A slow download keeps going; one that receives nothing
-for 30 seconds stops with an error. Run the command again to start that download over.
+The terminal shows the running step and how much has been downloaded. When the connection drops, or receives nothing for 30
+seconds, the download retries and continues where it stopped. If it gives up, or you stop it, run the command again: the
+release download continues from there.
 
 ## Check What You Install
 

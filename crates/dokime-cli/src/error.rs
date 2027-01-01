@@ -101,7 +101,12 @@ impl Error {
     pub fn exit_code(&self) -> u8 {
         match self {
             Self::Invalid(_) | Self::Endpoint(_) => 2,
-            Self::Installer(installer::Error::Invalid(_) | installer::Error::License { .. } | installer::Error::SigningConfiguration) => 2,
+            Self::Installer(
+                installer::Error::Invalid(_)
+                | installer::Error::NotFound { .. }
+                | installer::Error::License { .. }
+                | installer::Error::SigningConfiguration,
+            ) => 2,
             Self::Capacity(_) => 4,
             Self::Status(status) if status.code() == tonic::Code::ResourceExhausted => 4,
             Self::Status(status) if status.code() == tonic::Code::InvalidArgument => 2,
