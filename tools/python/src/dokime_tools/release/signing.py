@@ -57,19 +57,22 @@ def public_key(settings: dict) -> str | None:
 
 
 def check(directory: Path, settings: dict) -> None:
-    """Prove Before Anything Is Tagged That the Stored Key Belongs to the Declared Public Key."""
-    pair = _pair(settings)
-    if pair is None:
-        return
+    """Prove Before Anything Is Tagged That Both Stored Keys Belong to the Public Keys That Users and the App Trust."""
+    pair, updater = _pair(settings), _updater(directory)
+    if updater is None:
+        raise policy.ToolError(f"Sign Release: the {UPDATER} secret is missing")
+    comment = f"{settings['product']} signing key check"
     scratch = temporary.Directory()
     try:
-        sums = scratch.path / context.SUMS
-        sums.write_text("signing key check\n", encoding="utf-8")
-        secret, key = pair
-        _minisign(directory, sums, scratch.path / context.SIGNATURE, _key_file(secret), key, f"{settings['product']} signing key check")
+        sample, signature = scratch.path / "sample", scratch.path / "sample.minisig"
+        sample.write_text("signing key check\n", encoding="utf-8")
+        if pair is not None:
+            _minisign(directory, sample, signature, _key_file(pair[0]), pair[1], comment)
+            print("Sign Release: The Signing Key Belongs to release.signing_public_key")
+        _minisign(directory, sample, signature, *updater, comment, os.environ.get(UPDATER_PASSWORD, ""))
+        print("Sign Release: The Updater Key Belongs to the App's UPDATER_PUBLIC_KEY")
     finally:
         scratch.close()
-    print("Sign Release: The Signing Key Belongs to release.signing_public_key")
 
 
 def sign(directory: Path, settings: dict) -> None:

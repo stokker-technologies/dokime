@@ -46,6 +46,11 @@ class SigningTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.secret, self.public = self._key("release")
         self.settings = {**SETTINGS, "signing_public_key": self.public}
+        self.updater = self._updater("updater")
+        trust = self.root / signing.UPDATER_TRUST
+        trust.parent.mkdir(parents=True)
+        public = base64.b64encode((self.root / "updater.pub").read_bytes()).decode()
+        trust.write_text(f'pub const UPDATER_PUBLIC_KEY: &str = "{public}";', encoding="utf-8")
         self.shared = self.root / context.ASSETS / context.SHARED
         self.shared.mkdir(parents=True)
         (self.shared / "dokime.zip").write_bytes(b"download")
@@ -62,6 +67,13 @@ class SigningTests(unittest.TestCase):
         command = ["minisign", "-G", *kind, "-W", "-s", str(secret), "-p", str(public)]
         subprocess.run(command, check=True, capture_output=True, stdin=subprocess.DEVNULL)
         return secret.read_text(encoding="utf-8").splitlines()[1], public.read_text(encoding="utf-8").splitlines()[1]
+
+    def _updater(self, name: str) -> dict[str, str]:
+        """The Two Stored Secrets of a New Updater Key With a Password."""
+        secret, public = self.root / f"{name}.key", self.root / f"{name}.pub"
+        command = ["minisign", "-G", "-s", str(secret), "-p", str(public)]
+        subprocess.run(command, check=True, capture_output=True, input=b"password\npassword\n")
+        return {signing.UPDATER: base64.b64encode(secret.read_bytes()).decode(), signing.UPDATER_PASSWORD: "password"}
 
     def _names(self) -> list[str]:
         return [item["name"] for item in layout.uploads(self.root, staged=True)]
@@ -80,7 +92,7 @@ class SigningTests(unittest.TestCase):
             signing.verify(self.root, self.settings, self.shared)
 
     def test_undeclared_key_ships_unsigned(self) -> None:
-        with mock.patch.dict(os.environ, {signing.SECRET: self.secret}):
+        with mock.patch.dict(os.environ, {signing.SECRET: self.secret, **self.updater}):
             signing.check(self.root, SETTINGS)
             signing.sign(self.root, SETTINGS)
         signing.verify(self.root, SETTINGS, self.shared)
@@ -92,13 +104,20 @@ class SigningTests(unittest.TestCase):
             with self.subTest(operation=operation.__name__):
                 with self.assertRaisesRegex(policy.ToolError, signing.SECRET):
                     operation(self.root, self.settings)
-                with mock.patch.dict(os.environ, {signing.SECRET: other}), self.assertRaises(policy.ToolError):
+                with mock.patch.dict(os.environ, {signing.SECRET: other, **self.updater}), self.assertRaises(policy.ToolError):
                     operation(self.root, self.settings)
         self.assertEqual(self._names(), ["dokime.zip", context.SUMS])
-        with mock.patch.dict(os.environ, {signing.SECRET: self.secret}):
+        with mock.patch.dict(os.environ, {signing.SECRET: self.secret, **self.updater}):
             signing.check(self.root, self.settings)
         with self.assertRaisesRegex(policy.ToolError, "minisign public key"):
             signing.public_key({"signing_public_key": "untrusted comment"})
+
+    def test_missing_or_foreign_updater_key_is_refused_before_tagging(self) -> None:
+        with mock.patch.dict(os.environ, {signing.SECRET: self.secret}), self.assertRaisesRegex(policy.ToolError, signing.UPDATER):
+            signing.check(self.root, self.settings)
+        for updater in (self._updater("foreign"), {**self.updater, signing.UPDATER_PASSWORD: "wrong"}):
+            with mock.patch.dict(os.environ, {signing.SECRET: self.secret, **updater}), self.assertRaises(policy.ToolError):
+                signing.check(self.root, self.settings)
 
     def test_retried_upload_replaces_only_changed_draft_files(self) -> None:
         item = {"name": context.SIGNATURE, "sha256": "a" * 64, "size": 1}
@@ -126,13 +145,7 @@ class SigningTests(unittest.TestCase):
 
     def test_the_feed_carries_the_updater_signature_of_the_staged_setup(self) -> None:
         setup = self._stage_setup()
-        secret, public = self.root / "updater.key", self.root / "updater.pub"
-        command = ["minisign", "-G", "-s", str(secret), "-p", str(public)]
-        subprocess.run(command, check=True, capture_output=True, input=b"password\npassword\n")
-        trust = self.root / signing.UPDATER_TRUST
-        trust.parent.mkdir(parents=True)
-        trust.write_text(f'pub const UPDATER_PUBLIC_KEY: &str = "{base64.b64encode(public.read_bytes()).decode()}";', encoding="utf-8")
-        stored = {signing.SECRET: self.secret, signing.UPDATER: base64.b64encode(secret.read_bytes()).decode()}
+        stored = {signing.SECRET: self.secret, **self.updater}
         with mock.patch.dict(os.environ, {signing.SECRET: self.secret}), self.assertRaisesRegex(policy.ToolError, signing.UPDATER):
             signing.sign(self.root, self.settings)
         for password, signed in (("wrong", False), ("password", True)):
@@ -151,7 +164,7 @@ class SigningTests(unittest.TestCase):
         self.assertEqual(platform["url"], f"https://github.com/example/dokime/releases/download/v0.1.3/{setup.name}")
         signature = self.root / "setup.minisig"
         signature.write_bytes(base64.b64decode(platform["signature"]))
-        command = ["minisign", "-V", "-q", "-p", str(public), "-m", str(setup), "-x", str(signature)]
+        command = ["minisign", "-V", "-q", "-p", str(self.root / "updater.pub"), "-m", str(setup), "-x", str(signature)]
         subprocess.run(command, check=True, capture_output=True)
 
     def _stage_setup(self) -> Path:

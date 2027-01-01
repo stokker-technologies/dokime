@@ -55,7 +55,7 @@ jobs:
       pull-requests: read
   key:
     # A Wrong Signing Key Shows Here, Before a Release Is Offered or Tagged.
-    name: Release / Signing Key
+    name: Release / Signing Keys
     needs:
     - mode
     if: needs.mode.outputs.mode == 'prepare' || needs.mode.outputs.mode == 'tag'
@@ -77,6 +77,8 @@ jobs:
     - run: mise run release:key
       env:
         STKR_SIGNING_KEY: ${{ secrets.STKR_SIGNING_KEY }}
+        TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     env:
       MISE_ENABLE_TOOLS: minisign,python,uv
       GH_TOKEN: ${{ github.token }}
