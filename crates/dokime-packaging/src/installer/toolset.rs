@@ -145,6 +145,7 @@ fn compiler_installed() -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "windows")]
     use super::*;
 
     #[test]
