@@ -61,7 +61,7 @@ impl Statistics {
         } else if usage.is_none() {
             Some(NO_SERVER)
         } else {
-            None
+            usage.as_ref().filter(|usage| usage.is_closed()).map(|_| "The collection has ended. Nothing is collected any more.")
         };
         Self {
             usage,
@@ -135,8 +135,8 @@ fn trusted(address: &str) -> bool {
     })
 }
 
-/// One request without a User-Agent, cookies or redirects.
-fn post(address: &str, body: Vec<u8>) -> Result<(), String> {
+/// One request without a User-Agent, cookies or redirects, and the status the server answers with.
+fn post(address: &str, body: Vec<u8>) -> Result<u16, String> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let send = || {
         reqwest::blocking::Client::builder()
@@ -148,8 +148,7 @@ fn post(address: &str, body: Vec<u8>) -> Result<(), String> {
             .body(body)
             .send()
     };
-    let response = send().map_err(|error| error.without_url().to_string())?;
-    if response.status().is_success() { Ok(()) } else { Err(format!("The server answered {}.", response.status())) }
+    send().map(|response| response.status().as_u16()).map_err(|error| error.without_url().to_string())
 }
 
 /// Explains what is shared and asks for it. Both answers look alike, no key accepts, and leaving the
@@ -218,7 +217,7 @@ mod tests {
     use super::{ApplicationPaths, Statistics};
 
     #[test]
-    fn a_policy_or_no_server_rules_it_out() {
+    fn a_policy_a_missing_server_or_a_closed_collection_rules_it_out() {
         let dir = tempfile::tempdir().unwrap();
         let open = |address: &str, allowed| {
             Statistics::open(&ApplicationPaths::new(dir.path()), Some(address.into()), allowed).unavailable().is_none()
@@ -228,5 +227,7 @@ mod tests {
         for address in ["http://usage.example.com", "file:///tmp/usage", ""] {
             assert!(!open(address, true), "{address}");
         }
+        std::fs::write(dir.path().join("usage.json"), r#"{"closed":true}"#).unwrap();
+        assert!(!open("https://usage.example.com", true));
     }
 }
