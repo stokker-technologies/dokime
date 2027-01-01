@@ -38,7 +38,7 @@ use dokime_storage::{CycleRow, Execution, ExecutionCut, ExecutionState, Store};
 
 /* === Structs === */
 
-pub(crate) struct Run {
+pub struct Run {
     pub cut: ExecutionCut,
     pub label: String,
 }

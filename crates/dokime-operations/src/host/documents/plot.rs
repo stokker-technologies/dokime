@@ -153,7 +153,7 @@ pub fn trace_choices(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<V
 
 /// How a Plot Draws, With Every Reference Line and Band Resolved per Run: Runs Giving It the Same Numbers Share One, Runs
 /// That Differ Each Name Theirs, and One Without a Value Is Left Out.
-pub(super) fn presentation(store: &Store, runs: &[&Run], plot: &Plot) -> Result<PlotPresentation> {
+pub fn presentation(store: &Store, runs: &[&Run], plot: &Plot) -> Result<PlotPresentation> {
     let mut reference_lines = Vec::new();
     for line in &plot.reference_lines {
         for ([value], label) in references(store, runs, [&line.value], &line.label)? {
