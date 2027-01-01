@@ -40,6 +40,7 @@ use harmos_runtime::{
     storage::{Batch, Cursor, StreamConsumer},
 };
 use prost_types::Timestamp;
+use serde::{Deserialize, Serialize};
 use tokio::sync::watch::{self, Sender};
 
 // Local Imports
@@ -84,6 +85,15 @@ struct SampleRow {
     /// Interval Streams Publish `harmos.batch` Rows of Columns; Device Streams Publish One Row per Sample.
     interval: bool,
     sequence: u64,
+}
+
+/// The Payload of a `streams:gap`: How Many Samples a Stream Missed, and When.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct StreamGap {
+    pub stream: String,
+    pub missed: u64,
+    pub start_ns: i64,
+    pub end_ns: i64,
 }
 
 /// One Stream's Share of a Delivery, in Publication Order.
@@ -361,12 +371,17 @@ pub(crate) fn gap_evidence(stream: &str, gap: &Gap, receipt_ns: i64) -> Evidence
         let time = Timestamp::from(time);
         time.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(time.nanos))
     });
-    let payload = serde_json::json!({"stream": stream, "missed": gap.missed, "start_ns": start_ns, "end_ns": end_ns});
+    let payload = StreamGap {
+        stream: stream.into(),
+        missed: gap.missed,
+        start_ns,
+        end_ns,
+    };
     Evidence {
         kind: "streams:gap".into(),
         source_ns: start_ns,
         receipt_ns,
-        payload: payload.to_string().into_bytes(),
+        payload: serde_json::to_vec(&payload).expect("a stream gap is plain JSON"),
         ..Default::default()
     }
 }

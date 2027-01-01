@@ -25,9 +25,14 @@ use std::{
 
 // Third Party Imports
 use serde_json::Value;
+use tonic::transport::Endpoint;
 
 // Local Imports
-use super::support;
+use super::{client_runs_thermal_suite_over_grpc::HostProcess, support};
+use dokime_client_internal::Client;
+use dokime_protocol::host::evidence::{
+    AnnotationOwner, AnnotationOwnerOwner, AnnotationSelection, ExecutionNoteOwner, annotation_owner_owner,
+};
 use dokime_protocol::model::Termination;
 use dokime_runtime::Host;
 use dokime_storage::Store;
@@ -87,7 +92,7 @@ fn window_lag_recovers() -> Result<(), Box<dyn Error>> {
         let ended_ns = execution.evidence.iter().filter(|evidence| evidence.kind == "step:end").map(|evidence| evidence.source_ns).max();
         let ended_ns = ended_ns.unwrap();
         let last_ns = lagged.iter().copied().max().unwrap();
-        let (mut accounted_ns, mut resumed) = (last_ns, false);
+        let (mut accounted_ns, mut resumed, mut total) = (last_ns, false, 0);
         for evidence in gaps {
             let gap: Value = serde_json::from_slice(&evidence.payload)?;
             assert_eq!(gap["stream"], "execution.window.lag");
@@ -95,6 +100,7 @@ fn window_lag_recovers() -> Result<(), Box<dyn Error>> {
             let start_ns = gap["start_ns"].as_i64().unwrap();
             let end_ns = gap["end_ns"].as_i64().unwrap();
             assert!(missed > 0);
+            total += missed;
             assert_eq!(end_ns - start_ns, i64::try_from(missed)? * 1_000_000);
             assert_eq!(evidence.source_ns, start_ns);
             assert!(last_ns >= end_ns || end_ns > ended_ns, "Only the Gap the Stream Ends On Has No Later Sample");
@@ -116,6 +122,25 @@ fn window_lag_recovers() -> Result<(), Box<dyn Error>> {
         let through = store.cut(&execution.execution.identifier)?.frontier;
         let saved = store.evidence_page(&execution.execution.identifier, 0, through, NonZeroUsize::new(1000).unwrap())?;
         assert_eq!(saved, execution.evidence);
+        drop(store);
+
+        // The Operator Reads One Note That Counts Every Missed Sample.
+        let process = HostProcess::start(root.path()).await?;
+        let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
+        let owner = annotation_owner_owner::Kind::Execution(ExecutionNoteOwner {
+            cycle_id: execution.execution.cycle.clone(),
+            execution_id: execution.execution.identifier.clone(),
+        });
+        let selection = AnnotationSelection {
+            owner: Some(AnnotationOwner {
+                owner: Some(AnnotationOwnerOwner { kind: Some(owner) }),
+            }),
+            ..Default::default()
+        };
+        let notes = client.evidence.notes.list(selection).await?.notes;
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].message.ends_with(&format!("Missed Samples by Stream: execution.window.lag ({total})")), "{}", notes[0].message);
+        process.close().await?;
         Ok(())
     }))
 }

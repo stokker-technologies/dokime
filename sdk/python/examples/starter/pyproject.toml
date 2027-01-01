@@ -21,7 +21,8 @@ dependencies = ["dokime-sdk~=0.1.29", "rich"]
 Repository = "https://github.com/your-organization/starter-project"
 
 [dependency-groups]
-dev = ["ruff", "ty", "types-protobuf"]
+# The Tests Read Samples as Data Frames.
+dev = ["dokime-sdk[polars]", "ruff", "ty", "types-protobuf"]
 
 # === Build === #
 

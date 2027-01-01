@@ -21,7 +21,8 @@ This creates a working project and opens it in the app. To use the package in a 
 uv add "dokime-sdk[polars]"
 ```
 
-The `polars` extra reads samples as data frames. Leave it out in a plugin that doesn't need them.
+The `polars` extra reads samples as data frames. A project made with `dokime plugin new` already has it for its tests. Leave it out in
+a plugin that doesn't need them.
 
 ## A Complete Test
 
