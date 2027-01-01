@@ -43,7 +43,7 @@ use super::{Error, Observer, Transfer, distribution};
 const METADATA_MAX_BYTES: usize = 1024 * 1024;
 
 // Bounds Silence, Not Duration: Every Received Chunk Restarts It, So Slow Downloads Finish.
-const STALL_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 // The Mutable Prerelease Channel Whose Distribution Metadata Supplies Its Dokime Version.
 pub const NIGHTLY: &str = "nightly";
@@ -84,8 +84,7 @@ impl Release {
             Version::parse(version).map_err(|error| Error::Invalid(error.to_string()))?;
         }
         let tag = if version == NIGHTLY { version.to_owned() } else { format!("v{version}") };
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let client = client(STALL_TIMEOUT).https_only(true).build().map_err(|error| Error::Invalid(error.to_string()))?;
+        let client = client(STALL_TIMEOUT)?;
         let repository = env!("CARGO_PKG_REPOSITORY")
             .strip_prefix("https://github.com/")
             .ok_or_else(|| Error::Invalid("Rebuild the CLI With Its GitHub Repository URL".into()))?;
@@ -203,11 +202,16 @@ impl Release {
 
 /* === Private Functions === */
 
-fn client(stall: Duration) -> reqwest::ClientBuilder {
+pub(super) fn client(stall: Duration) -> Result<reqwest::Client, Error> {
+    builder(stall).https_only(true).build().map_err(|error| Error::Invalid(error.to_string()))
+}
+
+fn builder(stall: Duration) -> reqwest::ClientBuilder {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     reqwest::Client::builder().user_agent("dokime").connect_timeout(stall).read_timeout(stall)
 }
 
-async fn fetch(
+pub(super) async fn fetch(
     client: &reqwest::Client, url: &reqwest::Url, maximum: usize, label: &str, observer: &mut Observer<'_>,
 ) -> Result<Vec<u8>, Error> {
     let activity = format!("downloading {label}");
@@ -314,8 +318,7 @@ mod tests {
     };
 
     fn client() -> reqwest::Client {
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        super::client(Duration::from_secs(1)).no_proxy().build().unwrap()
+        super::builder(Duration::from_secs(1)).no_proxy().build().unwrap()
     }
 
     // Serves Four of `length` Promised Bytes, Each After a Pause, Then Holds the Connection Open.
