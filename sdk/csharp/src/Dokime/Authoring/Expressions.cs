@@ -44,9 +44,6 @@ public class Expression
   /// <summary>A field of a stream named at run time; read a declared stream's field from its class, as in <c>Rail.Field(row => row.Voltage)</c>.</summary>
   public static Expression Field(string stream, string field) => new(new() { Stream = new FieldReference { Identifier = stream, Field = field } });
 
-  /// <summary>The value a case gives a parameter, by the parameter's identifier.</summary>
-  public static Expression Parameter(string identifier) => new(new() { Parameter = identifier });
-
   /// <summary>A number is a literal operand.</summary>
   public static implicit operator Expression(double number) => new(new() { Literal = new Value { Number = number } });
 

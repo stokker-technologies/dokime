@@ -23,7 +23,7 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 
 // Local Imports
-use crate::host::documents::current::{run_label, template_id};
+use crate::host::documents::current::run_label;
 use crate::{Error, Result};
 use dokime_protocol::host::plots::{PlotCartesianMode, PlotEnvelope, PlotFrame, PlotRequest, plot_analysis_result::Kind};
 use dokime_protocol::model::{EvidenceScope, ExpressionSource, PlotKind, value};
@@ -202,7 +202,7 @@ pub(super) fn members<'a>(
 ) -> impl Iterator<Item = (usize, &'a CycleRow)> {
     rows.iter().enumerate().filter(move |(_, row)| {
         let execution = &row.snapshot.execution;
-        template_id(execution).is_some_and(|id| Some(id) == scope.template_id.as_deref())
+        execution.template().is_some_and(|id| Some(id) == scope.template_id.as_deref())
             && scope.case_id.as_ref().is_none_or(|id| *id == row.case_id)
             && at.is_none_or(|at| {
                 at.positions.iter().any(|position| position.history.as_ref().is_some_and(|history| history.epoch == execution.identifier))

@@ -319,7 +319,7 @@ fn record_schema(reader: &Store, cut: &ExecutionCut, kind: &str) -> Result<Optio
                 id: field.name().into(),
                 value_type: value_type as i32,
                 nullable: field.supports_presence(),
-                unit: Some(catalog.unit(&FieldReference::new(kind).record(field.name()))).filter(|unit| !unit.is_empty()),
+                unit: Some(catalog.unit(None, &FieldReference::new(kind).record(field.name()))).filter(|unit| !unit.is_empty()),
             }
         })
         .collect();

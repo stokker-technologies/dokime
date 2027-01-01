@@ -61,6 +61,7 @@ runs however the test ends.
 | --- | --- |
 | `Parameters` | A class of [parameters](../guides/tests/parameters.md) |
 | `Parameter(label)` | `unit`, `default` or `sweep`, `choices`, `min`, `max`, `min_items`, `max_items`, `media_types` |
+| `LoadParameters.load` | The parameter in a document, for plots and tiles |
 | `File.asset(path)` | A file shipped with the plugin |
 | `Prompt` | A class that is [a form](../guides/tests/prompts.md) |
 | `PromptCancelled` | Raised when the operator cancels |

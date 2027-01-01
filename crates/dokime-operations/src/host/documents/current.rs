@@ -27,9 +27,7 @@ use super::{append_parts, get::prepare_document};
 use crate::host::{Context, cases, execution_state};
 use crate::{Error, Result};
 use dokime_protocol::host::{DocumentScope, PlannedCase};
-use dokime_protocol::model::{
-    Card, Document, EvidenceCard, EvidenceScope, Metadata, PlotKind, Section, Suites, TestCaseTemplate, card, origin,
-};
+use dokime_protocol::model::{Card, Document, EvidenceCard, EvidenceScope, Metadata, PlotKind, Section, Suites, TestCaseTemplate, card};
 use dokime_storage::{CycleRow, Execution, ExecutionCut, ExecutionState, Store};
 
 /* === Constants === */
@@ -114,7 +112,7 @@ pub(super) fn cycle_document(
     let mut runs = Vec::new();
     for (ordinal, row) in rows.iter().enumerate() {
         let execution = &row.snapshot.execution;
-        if template_id(execution).is_none() || (!scope.case_id.is_empty() && row.case_id != scope.case_id) {
+        if execution.template().is_none() || (!scope.case_id.is_empty() && row.case_id != scope.case_id) {
             continue;
         }
         let cut = if let Some(fixed) = fixed {
@@ -140,12 +138,12 @@ pub(super) fn cycle_document(
     selected.document.metadata = Some(Metadata::new("default", "Cycle Report"));
     let mut seen = BTreeSet::new();
     // Unplanned Executions Follow the Plan in Admission Order.
-    let admitted = selected.runs.iter().filter_map(|run| template_id(&run.cut.execution));
+    let admitted = selected.runs.iter().filter_map(|run| run.cut.execution.template());
     for id in plan.iter().map(|case| case.template_id.as_str()).chain(admitted) {
         if !seen.insert(id) {
             continue;
         }
-        let runs = selected.runs.iter().filter(|run| template_id(&run.cut.execution) == Some(id)).collect::<Vec<_>>();
+        let runs = selected.runs.iter().filter(|run| run.cut.execution.template() == Some(id)).collect::<Vec<_>>();
         let Some(newest) = runs.last() else { continue };
         let Some(mut document) = template(&newest.cut.execution)?.and_then(|template| template.cycle_document) else { continue };
         name_sections(&mut document.sections, id);
@@ -191,13 +189,6 @@ pub(super) fn execution_document(cut: &ExecutionCut) -> Result<Document> {
     }))
 }
 
-pub(crate) fn template_id(execution: &Execution) -> Option<&str> {
-    match execution.origin.as_ref()?.kind.as_ref()? {
-        origin::Kind::PluginRun(run) => Some(&run.template),
-        _ => None,
-    }
-}
-
 pub(crate) async fn cycle_plan(context: &Context, cycle: &str, rows: &mut [CycleRow]) -> Result<Vec<PlannedCase>> {
     let bound = rows.iter().map(|row| row.case_id.clone()).collect();
     let plan = cases::storage::list(context, cycle, &bound).await?;
@@ -234,7 +225,7 @@ pub(crate) fn evidence_scope(scope: &DocumentScope) -> EvidenceScope {
 /* === Private Functions === */
 
 fn template(execution: &Execution) -> Result<Option<TestCaseTemplate>> {
-    let Some(id) = template_id(execution) else { return Ok(None) };
+    let Some(id) = execution.template() else { return Ok(None) };
     let catalog = Declarations::decode(execution.catalog.as_slice())?;
     for section in catalog.sections.iter().filter(|section| section.r#type == "dokime.model.v1.Suites") {
         let suites = Suites::decode(section.payload.as_slice())?;

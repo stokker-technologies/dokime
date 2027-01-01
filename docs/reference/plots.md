@@ -73,7 +73,8 @@ from `dokime_sdk.templates`.
 | `ReferenceBand(min=, max=, label=, color=)` | A shaded range |
 | `ReferenceBand(center=, tolerance=, label=, color=)` | A shaded range around a center |
 
-Each value is a number or an expression, such as `Rail.voltage.median()`.
+Each value is a number or an expression, such as `Rail.voltage.median()` or `SupplyParameters.nominal`. An optional parameter left
+empty draws nothing. In a cycle document, each distinct value is drawn once, and its label names the runs it belongs to.
 
 ## Grid
 
@@ -104,7 +105,8 @@ pressure = GridChart("Pressure", y=[Pad.pressure], grid=layout)
 
 | | |
 | --- | --- |
-| Arithmetic | `+` `-` `*` `/` between fields, numbers and summaries |
+| Parameters | `SupplyParameters.nominal`: the value the run's case gives a parameter |
+| Arithmetic | `+` `-` `*` `/` between fields, parameters, numbers and summaries |
 | Summaries | `count()` `sum()` `min()` `max()` `mean()` `median()` `std()` `rms()` `first()` `last()` `percentile(rank)` |
 | Conditions | `==` `!=` `<` `<=` `>` `>=` `.contains(text)` `.exists()` |
 | At an event | `.at(Trip, within=0.5)`: the value held when each `Trip` was written, at most half a second old |

@@ -118,6 +118,79 @@ const TimeSeries rail{
     .label = "Rail", .y = {Rail::field(&Rail::voltage)}, .reference_lines = {nominal}, .reference_bands = {allowed}};
 ```
 
+When the limits depend on the case, take them from the test's [parameters](parameters.md). Name a parameter on its class, as you
+name a field on its stream:
+
+```rust
+#[derive(dokime::Parameters)]
+struct SupplyParameters {
+    #[dokime(label = "Nominal", unit = "V", sweep = [5.0, 12.0])]
+    nominal: f64,
+    #[dokime(label = "Tolerance", unit = "V", default = 0.1)]
+    tolerance: f64,
+}
+
+fn allowed() -> ReferenceBand {
+    ReferenceBand {
+        center: Some(SupplyParameters::nominal()),
+        tolerance: Some(SupplyParameters::tolerance()),
+        label: "Allowed".into(),
+        ..Default::default()
+    }
+}
+```
+
+```python
+from dokime_sdk.templates import Parameter, Parameters
+
+
+class SupplyParameters(Parameters):
+    nominal: Parameter[float] = Parameter("Nominal", unit="V", sweep=[5.0, 12.0])
+    tolerance: Parameter[float] = Parameter("Tolerance", unit="V", default=0.1)
+
+
+allowed = ReferenceBand(center=SupplyParameters.nominal, tolerance=SupplyParameters.tolerance, label="Allowed")
+```
+
+```csharp
+public sealed class SupplyParameters : Parameters
+{
+  [Parameter("Nominal", Unit = "V", Sweep = new[] { 5.0, 12.0 })]
+  public double Nominal { get; init; }
+
+  [Parameter("Tolerance", Unit = "V")]
+  public double Tolerance { get; init; } = 0.1;
+
+  public static readonly ReferenceBand Allowed = new()
+  {
+    Center = SupplyParameters.Field(row => row.Nominal),
+    Tolerance = SupplyParameters.Field(row => row.Tolerance),
+    Label = "Allowed",
+  };
+}
+```
+
+```cpp
+struct SupplyParameters {
+  double nominal = 5.0;
+  double tolerance = 0.1;
+
+  static std::vector<Parameter> definition() {
+    return {Parameter::of<&SupplyParameters::nominal>("Nominal", {.unit = "V", .sweep = {5.0, 12.0}}),
+            Parameter::of<&SupplyParameters::tolerance>("Tolerance", {.unit = "V"})};
+  }
+};
+
+ReferenceBand allowed() {
+  return {.center = parameter(&SupplyParameters::nominal),
+          .tolerance = parameter(&SupplyParameters::tolerance),
+          .label = "Allowed"};
+}
+```
+
+Each run draws the limits of its own case. In a cycle document, runs with the same limits share one band, and runs with
+different limits get one each, labelled with the run.
+
 These lines are only drawn. To make a test fail at a limit, write a [criterion](criteria.md).
 
 ## Plot One Value Against Another

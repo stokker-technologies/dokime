@@ -333,7 +333,7 @@ fn check_template(findings: &mut Vec<Finding>, template: &TestCaseTemplate, oper
 }
 
 fn check_expression(findings: &mut Vec<Finding>, subject: &str, expression: &DataExpression, scope: &Scope<'_>) {
-    let input = match expression.kind.as_ref() {
+    match expression.kind.as_ref() {
         Some(data_expression::Kind::Stream(reference)) => {
             match scope.streams.get(&reference.identifier) {
                 Some(row) => field(findings, subject, "Stream", &reference.identifier, row, &reference.field),
@@ -343,32 +343,25 @@ fn check_expression(findings: &mut Vec<Finding>, subject: &str, expression: &Dat
                 }
                 None => (),
             }
-            None
         }
-        Some(data_expression::Kind::Record(reference)) => {
-            match scope.records.get(&reference.identifier) {
-                Some(message) => field(findings, subject, "Record", &reference.identifier, message, &reference.field),
-                None => findings.push(error_at(subject, &format!("Declare the Record {}", reference.identifier))),
-            }
-            None
-        }
+        Some(data_expression::Kind::Record(reference)) => match scope.records.get(&reference.identifier) {
+            Some(message) => field(findings, subject, "Record", &reference.identifier, message, &reference.field),
+            None => findings.push(error_at(subject, &format!("Declare the Record {}", reference.identifier))),
+        },
         Some(data_expression::Kind::Parameter(parameter)) if !scope.parameters.contains(parameter.as_str()) => {
-            findings.push(warning_at(subject, &format!("Declare the Parameter {parameter} on the Template")));
-            None
+            findings.push(error_at(subject, &format!("Declare the Parameter {parameter} on the Template")));
         }
-        Some(data_expression::Kind::Aggregate(aggregate)) => aggregate.input.as_deref(),
         Some(data_expression::Kind::Transform(transform)) => {
             if let Some(transform_expression::Kind::At(at)) = &transform.kind
                 && !scope.records.contains_key(&at.record_type)
             {
                 findings.push(error_at(subject, &format!("Declare the Record {}", at.record_type)));
             }
-            transform.input.as_deref()
         }
-        _ => None,
-    };
-    if let Some(input) = input {
-        check_expression(findings, subject, input, scope);
+        _ => (),
+    }
+    for operand in expression.operands() {
+        check_expression(findings, subject, operand, scope);
     }
 }
 
@@ -609,12 +602,18 @@ mod tests {
 
     #[test]
     fn undeclared_streams_fields_operations_and_duplicates_are_errors() {
-        let expressions = vec![FieldReference::new("demo.readings").field("voltage"), FieldReference::new("demo.missing").field("value")];
+        let limit = DataExpression {
+            kind: Some(dokime_protocol::model::data_expression::Kind::Parameter("limit".into())),
+            ..Default::default()
+        };
+        let missing = FieldReference::new("demo.missing").field("value") - limit;
+        let expressions = vec![FieldReference::new("demo.readings").field("voltage"), missing];
         let found = findings("demo", Some(&plugin(expressions, "demo.suite.case.absent", 2)));
         let errors =
             found.iter().filter(|finding| finding.level == Level::Error).map(|finding| finding.message.as_str()).collect::<Vec<_>>();
         assert!(errors.contains(&"Use a Field Stream demo.readings Declares Instead of voltage"), "{errors:?}");
         assert!(errors.contains(&"Declare the Stream demo.missing"), "{errors:?}");
+        assert!(errors.contains(&"Declare the Parameter limit on the Template"), "{errors:?}");
         assert!(errors.contains(&"Serve the Operation demo.suite.case.absent of Step Run"), "{errors:?}");
         assert!(errors.contains(&"Give the Template a Unique Identifier"), "{errors:?}");
     }

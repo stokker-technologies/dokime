@@ -59,6 +59,11 @@ pub fn text(meta: &ParseNestedMeta<'_>) -> syn::Result<String> {
     Ok(meta.value()?.parse::<syn::LitStr>()?.value())
 }
 
+/// What the Function Naming a Field or Parameter Says It Is.
+pub fn described(label: &str, unit: &str) -> String {
+    if unit.is_empty() { label.to_owned() } else { format!("{label} [{unit}]") }
+}
+
 /// The Last Segment of a Type's Path, Such as `String`.
 pub fn type_name(ty: &Type) -> Option<String> {
     let Type::Path(path) = ty else {

@@ -22,6 +22,8 @@ from typing import Any, ClassVar, Self, TypeVar, cast, dataclass_transform, get_
 import harmos.plugin
 
 # Local Imports
+from ._expressions import Expression
+from ._generated.proto.model.v1.expressions_pb2 import DataExpression
 from ._generated.proto.model.v1.parameters_pb2 import Parameter as ParameterMessage
 from ._generated.proto.model.v1.parameters_pb2 import ParameterExpression
 from ._generated.proto.model.v1.scalar_pb2 import (
@@ -62,6 +64,8 @@ _SCALAR_KINDS: dict[object, tuple[type, ValueType]] = {
 
 class Parameter[T]:
     """One Parameter of a Template: Its Annotation States the Type, `| None` Makes It Optional.
+
+    An instance holds the value; the class names it in documents, as in `ReferenceLine(SweepParameters.nominal)`.
 
     `sweep` runs one case per value when cases are created without parameters. The host checks limits and choices.
     """
@@ -112,14 +116,14 @@ class Parameter[T]:
         self.name = name
 
     @overload
-    def __get__(self, instance: None, owner: type) -> Self: ...
+    def __get__(self, instance: None, owner: type) -> Expression: ...
 
     @overload
     def __get__(self, instance: object, owner: type) -> T: ...
 
-    def __get__(self, instance: object | None, owner: type) -> Self | T:
+    def __get__(self, instance: object | None, owner: type) -> Expression | T:
         if instance is None:
-            return self
+            return cast(type[Fields], owner)._expression(self)
         values = cast(Fields, instance)._values
         if self.name in values:
             return cast(T, values[self.name])
@@ -254,6 +258,10 @@ class Fields:
         object.__setattr__(self, "_values", dict(values))
         return self
 
+    @classmethod
+    def _expression(cls, parameter: Parameter[Any]) -> Expression:
+        raise AttributeError(f"Read {cls.__name__}.{parameter.name}: Record What Was Submitted and Read the Record's Field")
+
     def _stated(self) -> dict[str, Value]:
         return {name: self._parameters[name]._encoded(value) for name, value in self._values.items()}
 
@@ -270,6 +278,10 @@ class Parameters(Fields, what="Parameters"):
         missing = [name for name, item in self._parameters.items() if name not in values and item.default is _REQUIRED]
         if missing:
             raise TypeError(f"Build {type(self).__name__}: Give a Value for {', '.join(missing)}")
+
+    @classmethod
+    def _expression(cls, parameter: Parameter[Any]) -> Expression:
+        return Expression(DataExpression(parameter=parameter.name), title=parameter.label)
 
 
 # === Public Functions === #

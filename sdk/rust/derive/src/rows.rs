@@ -24,6 +24,7 @@ use syn::{DeriveInput, Type, Visibility};
 
 // Local Imports
 use crate::message::Kind;
+use crate::syntax::described;
 
 /* === Constants === */
 
@@ -101,7 +102,7 @@ impl Declaration {
                  value,
                  ..
              }| {
-                let doc = if unit.is_empty() { label.clone() } else { format!("{label} [{unit}]") };
+                let doc = described(label, unit);
                 quote! {
                     #[doc = #doc]
                     #[allow(dead_code)]
