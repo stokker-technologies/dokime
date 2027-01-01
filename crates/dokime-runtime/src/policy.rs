@@ -66,6 +66,9 @@ pub struct Policy {
 
     /// `false` refuses installing, upgrading and removing plugins.
     pub plugin_install: Option<bool>,
+
+    /// `false` keeps usage statistics off; `true` still leaves the choice to the user.
+    pub usage_statistics: Option<bool>,
 }
 
 struct Gate;
@@ -93,14 +96,19 @@ impl Policy {
         Self::locked()
     }
 
-    /// What Applies When the Policy Cannot Be Read: Updates Off, No Remote Access, No Plugin Changes.
+    /// What Applies When the Policy Cannot Be Read: Updates Off, No Remote Access, No Plugin Changes, No Usage Statistics.
     pub fn locked() -> Self {
         Self {
             update_mode: Some(Mode::Disabled),
             update_manifest: None,
             remote_access: Some(false),
             plugin_install: Some(false),
+            usage_statistics: Some(false),
         }
+    }
+
+    pub fn allows_usage_statistics(&self) -> bool {
+        self.usage_statistics != Some(false)
     }
 
     pub fn allows_remote_access(&self) -> bool {
@@ -139,6 +147,7 @@ impl Policy {
             update_manifest: registry::string("UpdateManifest")?,
             remote_access: registry::flag("RemoteAccess")?,
             plugin_install: registry::flag("PluginInstall")?,
+            usage_statistics: registry::flag("UsageStatistics")?,
         })
     }
 
@@ -263,6 +272,7 @@ mod tests {
         assert!(policy.allows_remote_access());
         assert!(policy.gate().is_none());
         assert!(Policy::locked().gate().is_some());
+        assert!(policy.allows_usage_statistics() && !Policy::locked().allows_usage_statistics());
         assert!(Policy::default().require_plugin_install().is_ok());
         assert_eq!(policy.require_plugin_install().unwrap_err().to_string(), INSTALL_DISABLED);
         let unreadable = Policy::unreadable(Error::Invalid("unreadable".into()));
@@ -284,10 +294,10 @@ mod tests {
         let root = tempfile::tempdir()?;
         let path = root.path().join("policy.toml");
         assert_eq!(Policy::read_file(&path)?, Policy::default());
-        std::fs::write(&path, "update_mode = \"disabled\"\nremote_access = false\nplugin_install = false\n")?;
+        std::fs::write(&path, "update_mode = \"disabled\"\nremote_access = false\nplugin_install = false\nusage_statistics = false\n")?;
         let policy = Policy::read_file(&path)?;
         assert_eq!(policy.update_mode, Some(Mode::Disabled));
-        assert!(!policy.allows_remote_access() && !policy.allows_plugin_install());
+        assert!(!policy.allows_remote_access() && !policy.allows_plugin_install() && !policy.allows_usage_statistics());
         std::fs::write(&path, "plugins = false\n")?;
         assert!(Policy::read_file(&path).is_err());
         Ok(())

@@ -26,6 +26,7 @@ use crate::{
     route::{Route, SECTIONS, Section},
     state::{Change, Projection, Session},
     updates::Updates,
+    usage::Statistics,
 };
 use file::{Density, Personal, Theme};
 use gpui_kit::{
@@ -73,6 +74,7 @@ pub(crate) struct Settings {
     state: Entity<SettingsState>,
     pub(crate) personal: Personal,
     updates: Entity<Updates>,
+    pub(crate) statistics: Statistics,
     interface: Entity<assistants::Interface>,
     error: Option<String>,
     notice: Option<String>,
@@ -143,6 +145,7 @@ impl Settings {
         .detach();
         let mut this = Self {
             interface,
+            statistics: Statistics::new(&paths),
             sources,
             plugins,
             secrets,
@@ -161,6 +164,8 @@ impl Settings {
             inline: Default::default(),
         };
         this.apply(personal, cx);
+        // Also Clears What an Earlier Run Queued, When Sharing Was Turned Off in the File Since.
+        this.statistics.share(this.personal.usage_statistics);
         this
     }
     fn apply(&mut self, value: Personal, cx: &mut Context<Self>) {
@@ -189,6 +194,9 @@ impl Settings {
         });
         if value.updates != self.personal.updates {
             self.updates.update(cx, |u, cx| u.configure(&value.updates, cx));
+        }
+        if value.usage_statistics != self.personal.usage_statistics {
+            self.statistics.share(value.usage_statistics);
         }
         self.interface.update(cx, |interface, cx| interface.configure(value.assistants, cx));
         if value.window != self.personal.window {
@@ -406,19 +414,63 @@ impl Settings {
         ]
     }
 }
+impl Settings {
+    fn privacy(&self, cx: &Context<Self>) -> Vec<SettingItem> {
+        let unavailable = self.statistics.unavailable();
+        let shared = self.personal.usage_statistics == Some(true) && unavailable.is_none();
+        let toggle = Self::action(cx, move |this, w, cx| {
+            if shared {
+                this.save(|p| p.usage_statistics = Some(false), cx);
+            } else {
+                let settings = cx.entity();
+                w.defer(cx, move |w, cx| crate::usage::ask(settings, w, cx));
+            }
+        });
+        let disabled = unavailable.is_some();
+        let delete = Self::action(cx, |this, _, cx| this.delete_statistics(cx));
+        vec![
+            also_found_by(
+                row("Share Usage Statistics", unavailable.unwrap_or(crate::usage::SUMMARY), None, move |_| {
+                    use component::Disableable;
+                    let toggle = toggle.clone();
+                    Switch::new("usage-statistics").checked(shared).disabled(disabled).on_click(move |_, w, cx| toggle(w, cx))
+                }),
+                &["privacy", "analytics", "telemetry", "tracking"],
+            ),
+            row("Delete Usage Data", "Deletes what this installation shared from the server, and turns sharing off.", None, move |cx| {
+                button(cx, "Delete", delete.clone())
+            }),
+            row("Privacy Details", "Every value that is sent, where it is kept and for how long.", None, |cx| {
+                button(cx, "Open", Rc::new(|_, cx| cx.open_url(crate::usage::DETAILS)))
+            }),
+        ]
+    }
+    fn delete_statistics(&mut self, cx: &mut Context<Self>) {
+        self.save(|p| p.usage_statistics = Some(false), cx);
+        client::unary(cx, self.statistics.delete(), |this, result, cx| {
+            this.notice = Some(match result {
+                Ok(()) => "Your usage data is deleted.".into(),
+                Err(error) => format!("Your usage data was not deleted. Try again later. {error}"),
+            });
+            cx.notify();
+        })
+        .detach();
+    }
+}
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = component::setting::Settings::new("settings")
             .state(&self.state)
             .sidebar_width((cx.theme().font_size * (200. / 15.)).min(px(250.)))
             .with_group_variant(GroupBoxVariant::Outline);
-        for (heading, range) in [("Application", 0..6), ("Server", 6..12)] {
+        for (heading, range) in [("Application", 0..7), ("Server", 7..13)] {
             let mut group = SettingSection::new(heading);
             for &(section, title) in &SECTIONS[range] {
                 let items = match section {
                     Section::Appearance => self.appearance(cx),
                     Section::Assistants => self.assistants(cx),
                     Section::Updates => self.update_rows(cx),
+                    Section::Privacy => self.privacy(cx),
                     Section::Connection => self.backends(cx),
                     Section::Identity => self.identity(),
                     Section::Reports | Section::Sync => self.preferences(section, cx),

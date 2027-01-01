@@ -84,6 +84,7 @@ harmos-protocol = { version = "=0.1.47" }
 harmos-query = { version = "=0.1.47" }
 harmos-runtime = { version = "=0.1.47" }
 harmos-storage = { version = "=0.1.47" }
+harmos-usage = { version = "=0.1.47" }
 
 # Error Handling
 thiserror = { version = "2.0.21" }

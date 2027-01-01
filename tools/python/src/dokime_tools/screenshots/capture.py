@@ -75,7 +75,7 @@ class Desktop:
         self.home = root / theme
         self.home.mkdir()
         # Both Desktops Serve Assistants, Each on a Port of Its Own.
-        settings = f'theme = "{theme}"\n[updates]\nautomatic = false\n[assistants]\nport = {7338 + THEMES.index(theme)}\n'
+        settings = f'theme = "{theme}"\nusage_statistics = false\n[updates]\nautomatic = false\n[assistants]\nport = {7338 + THEMES.index(theme)}\n'
         (self.home / "settings.toml").write_text(settings, encoding="utf-8")
         reader, writer = os.pipe()
         owner.start(

@@ -21,7 +21,7 @@ Not configured: Dokime uses the organization pack beside the program, else its d
       <string id="UpdateManifest">Update source</string>
       <string id="UpdateManifest_Explain">Replaces every other update source with an HTTPS update manifest your organization hosts, such as a mirror of approved releases. Releases are verified with Dokime's update signature whatever the source.
 
-Dokime refuses a URL that is not HTTPS; it then applies the locked policy (updates, remote access and plugin changes off) until the value is fixed.</string>
+Dokime refuses a URL that is not HTTPS; it then applies the locked policy (updates, remote access, plugin changes and usage statistics off) until the value is fixed.</string>
       <string id="RemoteAccess">Allow remote access</string>
       <string id="RemoteAccess_Explain">Controls whether a Dokime host on this PC may accept connections from other machines.
 
@@ -32,6 +32,11 @@ Enabled or not configured: users can turn on remote access and pair other machin
 
 Disabled: plugin installs, upgrades and removals are refused by the host, from the desktop and from any client. Plugins already installed keep running. Bundles copied into the host's plugins folder still load, so deploy approved plugins there with your software deployment tool, and restrict that folder with file permissions or application control if users must not add their own.
 Enabled or not configured: users can manage plugins.</string>
+      <string id="UsageStatistics">Allow usage statistics</string>
+      <string id="UsageStatistics_Explain">Controls whether users may choose to share usage statistics. Sharing is off until a user turns it on, whatever this policy says.
+
+Disabled: Dokime never asks, never counts and never sends usage statistics, and users cannot turn them on.
+Enabled or not configured: each user decides. Dokime sends nothing before the user agrees.</string>
     </stringTable>
     <presentationTable>
       <presentation id="UpdateMode">

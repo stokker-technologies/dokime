@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Group Policy and Intune template for Dokime. Values land under SOFTWARE\Policies\Stokker\Dokime;
-     Dokime reads HKLM before HKCU, and an unreadable policy turns updates, remote access and plugin changes off. -->
+     Dokime reads HKLM before HKCU, and an unreadable policy turns updates, remote access, plugin changes and usage statistics off. -->
 <policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
   <policyNamespaces>
     <target prefix="dokime" namespace="Stokker.Policies.Dokime" />
@@ -50,6 +50,12 @@
       <disabledValue><decimal value="0" /></disabledValue>
     </policy>
     <policy name="PluginInstall" class="Both" displayName="$(string.PluginInstall)" explainText="$(string.PluginInstall_Explain)" key="SOFTWARE\Policies\Stokker\Dokime" valueName="PluginInstall">
+      <parentCategory ref="Dokime" />
+      <supportedOn ref="SUPPORTED_Dokime" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="UsageStatistics" class="Both" displayName="$(string.UsageStatistics)" explainText="$(string.UsageStatistics_Explain)" key="SOFTWARE\Policies\Stokker\Dokime" valueName="UsageStatistics">
       <parentCategory ref="Dokime" />
       <supportedOn ref="SUPPORTED_Dokime" />
       <enabledValue><decimal value="1" /></enabledValue>

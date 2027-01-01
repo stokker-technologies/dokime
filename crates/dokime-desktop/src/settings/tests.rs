@@ -101,6 +101,7 @@ fn dialog(cx: &mut TestAppContext) {
         "Saved Backends",
         "Assistant Access",
         "Update Automatically",
+        "Share Usage Statistics",
         "Application Root",
         "Operator",
         "Report Points",

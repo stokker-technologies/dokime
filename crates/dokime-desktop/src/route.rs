@@ -48,6 +48,7 @@ pub enum Section {
     Connection,
     Assistants,
     Updates,
+    Privacy,
     Diagnostics,
     Identity,
     Reports,
@@ -60,11 +61,12 @@ pub enum Section {
 
 /// Settings pages: the Application group (this app on this machine) first, then the Server group
 /// (the connected host). `settings::GROUPS` slices this list.
-pub const SECTIONS: [(Section, &str); 12] = [
+pub const SECTIONS: [(Section, &str); 13] = [
     (Section::Appearance, "Appearance"),
     (Section::Connection, "Connection"),
     (Section::Assistants, "Assistants"),
     (Section::Updates, "Updates"),
+    (Section::Privacy, "Privacy"),
     (Section::Diagnostics, "Diagnostics"),
     (Section::Identity, "Identity"),
     (Section::Reports, "Reports"),

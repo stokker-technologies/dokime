@@ -13,11 +13,12 @@ A policy fixes a setting for every user of a PC. A policy that is not set leaves
 | Update source | `update_manifest` | HTTPS address of your own update manifest |
 | Allow remote access | `remote_access` | `false` keeps the listener off and refuses new access files |
 | Allow plugin changes | `plugin_install` | `false` refuses installing, updating and removing plugins |
+| Allow usage statistics | `usage_statistics` | `false` keeps [usage statistics](../../reference/usage-statistics.md) off and never asks; no value turns them on |
 
 **Windows.** Use Group Policy or Intune with `Dokime.admx`, in the `policy` folder of the Windows `dokime-distribution` archive of
 each [release](https://github.com/stokker-technologies/dokime/releases). The values live under
-`SOFTWARE\Policies\Stokker\Dokime` as `UpdateMode`, `UpdateManifest`, `RemoteAccess` and `PluginInstall`. The machine's policy
-wins over the user's.
+`SOFTWARE\Policies\Stokker\Dokime` as `UpdateMode`, `UpdateManifest`, `RemoteAccess`, `PluginInstall` and `UsageStatistics`. The
+machine's policy wins over the user's.
 
 **Linux.** Write `/etc/dokime/policy.toml`:
 
@@ -25,9 +26,11 @@ wins over the user's.
 update_mode = "manual"
 remote_access = false
 plugin_install = false
+usage_statistics = false
 ```
 
-If a policy cannot be read, Dokime applies the strictest one: no updates, no remote access and no plugin changes.
+If a policy cannot be read, Dokime applies the strictest one: no updates, no remote access, no plugin
+changes and no usage statistics.
 
 ## Build Your Own Installer
 

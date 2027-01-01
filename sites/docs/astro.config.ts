@@ -155,6 +155,7 @@ export default defineConfig({
             },
             "reference/manifest",
             "reference/configuration",
+            "reference/usage-statistics",
             "reference/evidence-archive",
             "reference/assistant-tools",
             "reference/shortcuts",

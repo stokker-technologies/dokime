@@ -60,6 +60,9 @@ pub(crate) struct Personal {
     pub window: Layout,
     pub updates: Preferences,
     pub assistants: super::assistants::Assistants,
+    /// Whether the user shares usage statistics; absent until they were asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage_statistics: Option<bool>,
 }
 
 impl Default for Personal {
@@ -73,6 +76,7 @@ impl Default for Personal {
             window: Layout::default(),
             updates: Preferences::default(),
             assistants: Default::default(),
+            usage_statistics: None,
         }
     }
 }

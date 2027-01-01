@@ -37,6 +37,7 @@ impl Shell {
         }
         self.stopping = true;
         self.layout.save(&self.paths, window);
+        self.settings.read(cx).statistics.save();
         let desktop = self.session.read(cx).desktop.clone();
         let handle = window.window_handle();
         self.deadline = Some(cx.spawn(async move |this, cx| {

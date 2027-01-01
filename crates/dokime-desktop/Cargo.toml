@@ -30,6 +30,7 @@ dokime-protocol.workspace = true
 gpui-kit = { workspace = true, features = ["tree-sitter-html", "tree-sitter-toml", "tree-sitter-yaml"] }
 harmos-protocol.workspace = true
 harmos-runtime.workspace = true
+harmos-usage.workspace = true
 harmos.workspace = true
 image.workspace = true
 regex.workspace = true

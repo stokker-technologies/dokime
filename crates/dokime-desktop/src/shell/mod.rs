@@ -14,6 +14,7 @@ mod page;
 mod palette;
 mod sidebar;
 mod status;
+mod usage;
 #[cfg(test)]
 #[path = "../cycle/workspace_tests.rs"]
 mod workspace_tests;
@@ -64,6 +65,9 @@ pub struct Shell {
     active_cycle: Option<String>,
     layout: Layout,
     focus: FocusHandle,
+    runs: usage::Runs,
+    /// Whether the usage question was put in this session, so it never comes back after a No.
+    asked: bool,
     stopping: bool,
     deadline: Option<Task<()>>,
 }
@@ -110,6 +114,7 @@ impl Shell {
             }
             if !cycles.read(cx).loading() {
                 this.watch_runs(cx);
+                this.count_runs(cx);
             }
             if this.updates.read(cx).waiting
                 && this.running(cx) == 0
@@ -126,6 +131,7 @@ impl Shell {
         cx.observe(&session.read(cx).inbox.clone(), |_, _, cx| cx.notify()).detach();
         cx.observe_in(&session, window, |this, _, window, cx| {
             this.title(window, cx);
+            this.ask_usage(window, cx);
             cx.notify();
         })
         .detach();
@@ -161,6 +167,7 @@ impl Shell {
             cx.notify();
         })
         .detach();
+        cx.observe_keystrokes(|this, _, _, cx| this.settings.read(cx).statistics.input()).detach();
         let console = cx.new(|cx| Console::new(session.clone(), window, cx));
         cx.observe(&console, |_, console, cx| {
             if !console.read(cx).visible {
@@ -205,6 +212,8 @@ impl Shell {
             active_cycle: None,
             layout,
             focus,
+            runs: Default::default(),
+            asked: false,
             stopping: false,
             deadline: None,
         }
@@ -384,7 +393,8 @@ impl Render for Shell {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .on_action(cx.listener(Self::run_command));
+            .on_action(cx.listener(Self::run_command))
+            .child(self.settings.read(cx).statistics.pointer());
         if self.stopping {
             return root.child(v_flex().size_full().items_center().justify_center().child("Stopping Backend and Saving Evidence…"));
         }

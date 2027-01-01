@@ -39,5 +39,7 @@ pub mod parameters;
 
 pub mod updates;
 
+mod usage;
+
 #[cfg(test)]
 pub(crate) mod testing;

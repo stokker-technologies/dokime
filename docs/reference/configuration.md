@@ -10,6 +10,7 @@ Where settings live, for the app, the host and your scripts.
 | `DOKIME_CREDENTIAL_NAMESPACE` | Where secrets are kept, to separate two hosts on one PC |
 | `DOKIME_APPLICATION_ROOT` | The app's data folder |
 | `DOKIME_PLUGIN_ROOT` | The folder of installed plugins |
+| `DOKIME_USAGE_SERVER` | The server for [usage statistics](usage-statistics.md), if you share them |
 | `RUST_LOG` | How much is logged, such as `info` or `debug` |
 
 ## Folders
