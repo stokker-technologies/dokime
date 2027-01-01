@@ -79,6 +79,7 @@ jobs:
         STKR_SIGNING_KEY: ${{ secrets.STKR_SIGNING_KEY }}
     env:
       MISE_ENABLE_TOOLS: minisign,python,uv
+      GH_TOKEN: ${{ github.token }}
     permissions:
       contents: read
   prepare:
