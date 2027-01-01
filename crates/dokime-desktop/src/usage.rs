@@ -206,6 +206,7 @@ fn question(cx: &App) -> impl IntoElement + use<> {
             "Deleted After 90 Days",
             vec![
                 "Each day's entry is deleted from the server 90 days later.".into(),
+                "Only weekly totals for all installations together are kept.".into(),
                 "Sharing continues until you turn it off.".into(),
             ],
         ))
